@@ -27,12 +27,14 @@ namespace DeadlyJenga.Modes
         void OnParticipantConnectionLeft(string id)
         {
             manualDropRequests.Remove(id);
+            pvpIssuedLife.Remove(id);
+            pvpSecondary.Remove(id);
             UnregisterRemote(id);
         }
 
         bool DropEquipmentManually(string id)
         {
-            if(!Authority||!equipment.TryGetValue(id,out var state)||state.kind<EquipmentKind.Speed||
+            if(!Authority||pvpSecondary.Contains(id)||!equipment.TryGetValue(id,out var state)||state.kind<EquipmentKind.Speed||
                 state.kind>EquipmentKind.Dagger||state.builtIn||state.roleIssued||
                 state.kind==EquipmentKind.PoweredArmor&&state.drawn||pickups.Count>=128||
                 float.IsNaN(state.remaining)||float.IsInfinity(state.remaining))return false;
