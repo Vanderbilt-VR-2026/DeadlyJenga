@@ -503,9 +503,27 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Press("play-custom", "Reopen the family picker");
                 yield return Press("play-survival", "Choose Disaster Survival again");
                 var map = Play.PlayMaps(Play.PlaySurvivalMode)[0];
+                const string travelNotice = "Host request received";
+                typeof(IslandRoomConnection).GetField("lobbyNotice", Any).SetValue(lobby.Room, travelNotice);
+                yield return null;
+                var notice = lobby.GetComponentsInChildren<UnityEngine.UI.Text>(true)
+                    .FirstOrDefault(text => text.name == "Host requests");
+                Require(notice && notice.isActiveAndEnabled && notice.text == travelNotice,
+                    "An active lobby notice uses the real desktop overlay");
                 before = sounds.Count;
                 yield return Press("play-survival-map-0", "Queue the short Disaster Survival start");
+                float untilCovered = Time.realtimeSinceStartup + 35;
+                CandySessionTravel travel = null;
+                while (Time.realtimeSinceStartup < untilCovered)
+                {
+                    travel = Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
+                        .FirstOrDefault(cover => cover.FadeAmount >= .99f);
+                    if (travel) break;
+                    yield return null;
+                }
+                Require(travel && !notice.isActiveAndEnabled, "The lobby notice cannot overlay the white travel curtain");
                 yield return PlayMatch("play:survival/" + map.id, "Disaster Survival");
+                Check(!notice.isActiveAndEnabled, "The retained lobby notice stays hidden in the match");
                 var lobbyTones = sounds.Skip(before).Where(item => ReferenceEquals(item.session, lobby) &&
                     (item.cue is CandySound.MatchCountdownTick or CandySound.MatchCountdownStart)).Select(item => item.cue).ToArray();
                 Check(lobbyTones.SequenceEqual(new[] { CandySound.MatchCountdownTick, CandySound.MatchCountdownTick, CandySound.MatchCountdownStart }),
