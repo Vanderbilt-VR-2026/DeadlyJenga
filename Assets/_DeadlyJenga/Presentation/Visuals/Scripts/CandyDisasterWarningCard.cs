@@ -104,7 +104,7 @@ namespace DeadlyJenga.Presentation
         readonly Image background;
         string currentLabel;
         float verticalOffset;
-        int displayedSeconds;
+        int displayedSeconds = -1;
 
         public CandyDisasterWarningCard(RectTransform parent)
         {
@@ -122,7 +122,8 @@ namespace DeadlyJenga.Presentation
             title.resizeTextForBestFit = true;
             title.resizeTextMinSize = 18;
             title.resizeTextMaxSize = 29;
-            countdown = Label(background.rectTransform, "", Peach, 27, new Vector2(77, 45), new Vector2(188, 0));
+            countdown = Label(background.rectTransform, "", Peach, 27, new Vector2(86, 45), new Vector2(183, 0));
+            countdown.gameObject.name = "Countdown";
             countdown.alignment = TextAnchor.MiddleRight;
             description = Label(background.rectTransform, "", Ivory, 15, new Vector2(444, 36), new Vector2(0, -50));
             description.gameObject.name = "Description";
@@ -166,6 +167,7 @@ namespace DeadlyJenga.Presentation
             if (displayedSeconds != remaining)
             {
                 displayedSeconds = remaining;
+                countdown.fontSize = remaining > 0 ? 27 : 18;
                 countdown.text = remaining > 0 ? remaining + " s" : "QUEUED";
             }
 
@@ -186,7 +188,7 @@ namespace DeadlyJenga.Presentation
             art.transform.parent.GetComponent<RectTransform>().anchoredPosition = new Vector2(-163, extra * .5f);
             PlaceCopy(eyebrow, illustrated, 17 + extra * .5f);
             PlaceCopy(title, illustrated, -11 + extra * .5f);
-            countdown.rectTransform.anchoredPosition = new Vector2(188, extra * .5f);
+            countdown.rectTransform.anchoredPosition = new Vector2(183, extra * .5f);
         }
 
         public void Hide()

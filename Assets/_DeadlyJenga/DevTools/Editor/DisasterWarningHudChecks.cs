@@ -233,6 +233,8 @@ namespace DeadlyJenga.DevTools.Editor
                     return;
                 }
                 if (Time.frameCount < menuSettledFrame) return;
+                if (capScenario && UnityEngine.Object.FindFirstObjectByType<CandySessionTravel>() is { FadeAmount: > .001f })
+                    return;
                 Check(!session.MenuOpen && (!Application.isBatchMode || session.IsVR),
                     $"The gameplay menu stays closed on the normal view path (XR={session.IsVR}, cursor={Cursor.lockState})");
                 if (!automatic)
@@ -385,7 +387,8 @@ namespace DeadlyJenga.DevTools.Editor
             var hazards = ActiveHazards();
             bool fireQueued = string.Equals(frame.disasterWarning, QueuedHazard, StringComparison.Ordinal);
             bool cardVisible = canvas.isActiveAndEnabled && warningCard.gameObject.activeInHierarchy;
-            bool queuedText = cardVisible && warningCard.GetComponentsInChildren<Text>().Any(label => label.text == "QUEUED");
+            var countdown = cardVisible ? warningCard.Find("Background/Countdown")?.GetComponent<Text>() : null;
+            bool queuedText = countdown && countdown.text == "QUEUED";
             if (phase == 8)
             {
                 if (!fireQueued || frame.disasterWarningRemaining <= 0 || !cardVisible || queuedText) return;
@@ -399,6 +402,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!fireQueued || frame.disasterWarningRemaining != 0 || !queuedText) return;
                 Check(liveClock.WarningWaitingForSlot && hazards.Length == 2 && queuedStarts == 0,
                     "An overdue countdown stays pending at zero and renders QUEUED with both slots occupied");
+                Check(countdown.preferredWidth <= countdown.rectTransform.rect.width &&
+                    countdown.preferredHeight <= countdown.rectTransform.rect.height,
+                    $"The complete queued label fits its card ({countdown.preferredWidth:F1} / {countdown.rectTransform.rect.width:F1})");
                 queuedAt = frame.elapsed;
                 Capture("disaster-cap-queued");
                 Advance(10, 20);
