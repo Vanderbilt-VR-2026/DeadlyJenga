@@ -587,9 +587,10 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Press("play-pvp-mode-" + vip, "Picking VIP opens its map selector");
             yield return ExpectPage("PvpMaps", "VIP map selector");
             var vipMaps = Play.PlayMaps("vip");
+            var expectedPvp = PlayApprovedMaps.Ids.Where(id => id != "block-spires" &&
+                id != "mode-needlefrost-keep" && id != "mode-shrine-city").ToHashSet();
             Note("INFO VIP maps: " + string.Join(", ", vipMaps.Select(m => m.id)));
-            Check(vipMaps.Count > 0 && vipMaps.All(m => PlayApprovedMaps.Contains(m.id) && PlayMenuRules.Allows(m.id, "vip")),
-                "VIP lists only approved maps that support VIP");
+            Check(expectedPvp.SetEquals(vipMaps.Select(m => m.id)), "VIP lists every eligible Play Approved map");
             for (int i = 0; i < vipMaps.Count; i++) Check(Shown("play-pvp-map-" + i), "VIP map button " + vipMaps[i].title);
             Shot("04-pvp-vip-maps");
             yield return Press("play-back-pvp-maps", "BACK from the map selector");
@@ -600,8 +601,9 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Press("play-pvp-mode-" + team, "Picking Last Team Standing opens its map selector");
                 yield return ExpectPage("PvpMaps", "Last Team Standing map selector");
                 var teamMaps = Play.PlayMaps("teamtickets");
-                Check(teamMaps.Count > 0 && teamMaps.All(m => PlayApprovedMaps.Contains(m.id) && PlayMenuRules.Allows(m.id, "teamtickets")),
-                    "Last Team Standing lists only approved maps that support it: " + string.Join(", ", teamMaps.Select(m => m.id)));
+                Check(expectedPvp.SetEquals(teamMaps.Select(m => m.id)), "Last Team Standing lists every eligible Play Approved map");
+                for (int i = 0; i < teamMaps.Count; i++)
+                    Check(Shown("play-pvp-map-" + i), "Last Team Standing map button " + teamMaps[i].title);
                 Shot("04b-pvp-team-maps");
                 yield return Press("play-back-pvp-maps", "BACK from the team map selector");
             }

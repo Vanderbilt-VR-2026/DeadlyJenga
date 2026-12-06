@@ -87,7 +87,13 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                 "Play modes are Survival, Team Elimination and VIP");
             Check(pairs.Any(p => p.map == "mode-walled-castle" && p.mode == "vip"),
                 "VIP is offered on the approved Castle map");
-            Check(pairs.Where(p => p.map == "fossil-basin").All(p => p.mode == "survival"), "Extinction Event is Survival only");
+            var expectedPvp = PlayApprovedMaps.Ids.Where(id => id != "block-spires" &&
+                id != "mode-needlefrost-keep" && id != "mode-shrine-city").ToHashSet();
+            foreach (var mode in new[] { "vip", "teamtickets" })
+            {
+                var actual = pairs.Where(pair => pair.mode == mode).Select(pair => pair.map).ToHashSet();
+                Check(actual.SetEquals(expectedPvp), mode + " offers every eligible map: " + string.Join(", ", actual));
+            }
             foreach (var map in new[] { "castle", "block-spires", "tidal-circuit", "fossil-basin", "mode-tycoon",
                          "mode-walled-castle", "mode-twin-caldera", "mode-gingerbread-kingdom", "mode-needlefrost-keep" })
                 Check(pairs.Any(p => p.map == map && p.mode == "survival"), "Survival is offered on " + map);

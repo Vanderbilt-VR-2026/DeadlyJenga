@@ -71,6 +71,16 @@ namespace DeadlyJenga.CastlePrototype
             AddMap(list,"twin-caldera","Ragnarok","survival",10,scene);
             var caldera=list.Find(map=>map.id=="mode-twin-caldera");
             if(caldera!=null) caldera.supportedModes=new[]{"survival","demo"};
+            foreach (var map in list)
+            {
+                if (map?.supportedModes == null || map.supportedModes.Length == 0) continue;
+                foreach (string mode in new[] { "vip", "teamtickets" })
+                {
+                    if (!PlayMenuRules.Allows(map.id, mode) || map.SupportsMode(mode)) continue;
+                    Array.Resize(ref map.supportedModes, map.supportedModes.Length + 1);
+                    map.supportedModes[map.supportedModes.Length - 1] = mode;
+                }
+            }
             maps=list.ToArray();
         }
         static void AddMap(System.Collections.Generic.List<Map> list,string family,string title,string mode,int population,string scene,bool walkableIsland=false)

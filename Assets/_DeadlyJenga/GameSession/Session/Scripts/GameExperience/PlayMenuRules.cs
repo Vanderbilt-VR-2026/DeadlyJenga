@@ -20,23 +20,14 @@ namespace DeadlyJenga.CastlePrototype
         // Held back from Play even while Core still lists it as approved (Bushido is paused).
         static readonly string[] paused = { "mode-shrine-city" };
 
-        // Map id -> sheet modes available with the current match rules.
-        static readonly Dictionary<string, string[]> sheet = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        static readonly string[] survivalMaps =
         {
-            ["castle"] = new[] { "survival", "teamtickets" },                    // Cargo
-            ["block-spires"] = new[] { "survival", "teamtickets" },              // Pileup
-            ["mode-tycoon"] = new[] { "survival", "teamtickets" },               // Waterpark
-            ["mode-walled-castle"] = new[] { "survival", "teamtickets", "vip" },  // Castle
-            ["tidal-circuit"] = new[] { "survival", "teamtickets" },             // Obstacle Circuit
-            ["fossil-basin"] = new[] { "survival" },                             // Extinction Event (custom Survival)
-            ["mode-gingerbread-kingdom"] = new[] { "survival", "teamtickets" },
-            ["mode-twin-caldera"] = new[] { "survival", "teamtickets" },         // Ragnarok
-            ["mode-sphinx-junction"] = new[] { "survival", "teamtickets", "vip" }, // Egyptian Cowboy, once approved
-            ["mode-needlefrost-keep"] = new[] { "survival", "teamtickets" },     // Ice Castle (Q90)
-            ["mode-shrine-city"] = new[] { "survival" },                         // Bushido, paused
+            "castle", "block-spires", "mode-tycoon", "mode-walled-castle", "tidal-circuit",
+            "fossil-basin", "mode-gingerbread-kingdom", "mode-twin-caldera", "mode-sphinx-junction",
+            "mode-needlefrost-keep", "mode-shrine-city",
         };
 
-        public static IEnumerable<string> SheetMaps => sheet.Keys;
+        public static IEnumerable<string> SheetMaps => survivalMaps;
         public static bool IsPaused(string mapId) => Array.IndexOf(paused, mapId) >= 0;
 
         public static string Family(string modeId) =>
@@ -48,10 +39,12 @@ namespace DeadlyJenga.CastlePrototype
         public static bool ValidChoice(string choice) =>
             choice == Auto || choice == AutoPvp || choice == AutoSurvival || choice == Manual;
 
-        // A pair is offered in Play when its map is approved, not paused, and the sheet lists the mode.
-        public static bool Allows(string mapId, string modeId) =>
-            !string.IsNullOrEmpty(mapId) && PlayApprovedMaps.Contains(mapId) && !IsPaused(mapId) &&
-            sheet.TryGetValue(mapId, out var modes) && Array.IndexOf(modes, modeId) >= 0;
+        public static bool Allows(string mapId, string modeId)
+        {
+            if (!PlayApprovedMaps.Contains(mapId) || IsPaused(mapId)) return false;
+            if (modeId == Survival) return Array.IndexOf(survivalMaps, mapId) >= 0;
+            return Family(modeId) == Pvp && mapId != "block-spires" && mapId != "mode-needlefrost-keep";
+        }
 
         // Whether Play offers this catalog pair: allowed above, the mode is on, and the map can load in this build.
         public static bool Offers(IslandLobbyCatalog.Map map, IslandLobbyCatalog.Mode mode) =>
