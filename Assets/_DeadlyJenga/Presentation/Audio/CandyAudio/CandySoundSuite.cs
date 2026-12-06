@@ -9,6 +9,14 @@ namespace DeadlyJenga.CandyAudio
         internal static bool Contains(CandySound sound)
             => sound >= CandySound.ScoreboardOpen && sound <= CandySound.HealthRegenerating || IsVipCue(sound) || IsMarinaCue(sound) || IsHomeCue(sound);
 
+        internal static void TerminalFocus(ref string current, string next)
+        {
+            if (current == next) return;
+            if (current != null) Local(CandySound.HomeUnhover);
+            current = next;
+            if (current != null) Local(CandySound.HomeHover);
+        }
+
         internal static bool IsHomeCue(CandySound sound) => sound >= CandySound.HomeHover && sound <= CandySound.HomeClick;
 
         static bool IsVipCue(CandySound sound) => sound >= CandySound.VipDesignationChanged && sound <= CandySound.VipOwnEliminated;

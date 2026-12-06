@@ -32,17 +32,20 @@ namespace DeadlyJenga.Presentation
             if (slash <= 5 || slash >= profile.Length - 1) return null;
             string mode = profile.Substring(5, slash - 5);
             string map = profile.Substring(slash + 1);
-            string mapTitle = Title(details.Maps, map);
-            string modeTitle = mode == "survival" ? "Disaster Survival" : Title(details.Modes, mode);
+            string mapTitle = FindOption(details.Maps, map)?.title;
+            var modeOption = FindOption(details.Modes, mode);
+            string modeTitle = mode == "survival" ? "Disaster Survival" : modeOption?.title;
             if (mapTitle == null || modeTitle == null) return null;
-            return new CandyMapTravelPreview(parent, mapTitle, modeTitle, MapPreviewImages.Get(map),
+            string description = mode == "survival" ? "Outlast the disasters and find safer ground as the map breaks apart." :
+                modeOption?.description;
+            return new CandyMapTravelPreview(parent, mapTitle, modeTitle, description, MapPreviewImages.Get(map),
                 CandyModeArtwork.Lobby(mode), Surface(map, details.Setup?.rules));
         }
 
-        static string Title(IReadOnlyList<LobbyOption> options, string id)
+        static LobbyOption FindOption(IReadOnlyList<LobbyOption> options, string id)
         {
             for (int i = 0; i < options.Count; i++)
-                if (options[i]?.id == id) return options[i].title;
+                if (options[i]?.id == id) return options[i];
             return null;
         }
 
@@ -53,7 +56,7 @@ namespace DeadlyJenga.Presentation
             _ => rules?.island == IslandRule.Walkable ? "OCEAN" : "SAND"
         };
 
-        CandyMapTravelPreview(Transform owner, string map, string mode, Texture mapArt, Texture modeArt, string surface)
+        CandyMapTravelPreview(Transform owner, string map, string mode, string description, Texture mapArt, Texture modeArt, string surface)
         {
             var root = new GameObject("Play map loading preview", typeof(RectTransform), typeof(Canvas),
                 typeof(CanvasGroup));
@@ -79,8 +82,14 @@ namespace DeadlyJenga.Presentation
                 new Vector2(Width, 112), new Vector2(0, 117), new Color(.13f,.135f,.26f,1));
             Art(modeCard.rectTransform, modeArt, new Vector2(100, 100), new Vector2(-221, 0));
             var modeLabel = CandyResultsHud.Label("Mode name", modeCard.rectTransform,
-                new Vector2(432, 100), new Vector2(58, 0), 37);
+                new Vector2(432, 46), new Vector2(58, 24), 32);
             modeLabel.text = mode;
+            var modeDescription = CandyResultsHud.Label("Mode description", modeCard.rectTransform,
+                new Vector2(418, 52), new Vector2(58, -22), 17);
+            modeDescription.text = description;
+            modeDescription.resizeTextForBestFit = true;
+            modeDescription.resizeTextMinSize = 12;
+            modeDescription.resizeTextMaxSize = 17;
 
             var mapCard = CandyResultsHud.Panel("Map card", panel.rectTransform,
                 new Vector2(Width, 280), new Vector2(0, -91), new Color(.1f,.10f,.23f,1));
@@ -132,7 +141,7 @@ namespace DeadlyJenga.Presentation
             Follow(eye);
             opacity.alpha = amount;
             float pulse = .5f - .5f * Mathf.Cos(elapsed * 2.9f);
-            warning.color = Color.Lerp(new Color(.68f, .025f, .06f), new Color(1, .07f, .125f), pulse);
+            warning.color = Color.Lerp(new Color(.34f, .008f, .025f), new Color(1, .10f, .14f), pulse * pulse);
         }
 
         internal void Follow(Camera eye)

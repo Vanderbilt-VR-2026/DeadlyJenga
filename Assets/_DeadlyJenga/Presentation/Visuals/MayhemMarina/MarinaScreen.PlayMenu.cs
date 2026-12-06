@@ -46,12 +46,16 @@ namespace DeadlyJenga.CandyArt.Marina
             if (play == null) return;
 
             var start = PlayPageRoot(PlayPage.Start);
-            Panel("Featured play frame", start, new Vector2(0, 8), new Vector2(614, 158), new Color(.24f, .16f, .39f));
-            var auto = Button("play-auto", new Vector2(0, 8), new Vector2(580, 138), Coral, () => play.StartAutoPlay(PlayScope.Everything),
+            var auto = Button("play-auto", new Vector2(0, 22), new Vector2(580, 116), Coral, () => play.StartAutoPlay(PlayScope.Everything),
                 () => play.CanChoosePlay, start);
-            ActionText("PLAY", new Vector2(560, 86), 80, auto).rectTransform.anchoredPosition = new Vector2(0, 16);
-            autoSubtitle = Text("RANDOM MAP & GAME MODE", new Vector2(0, -44), new Vector2(540, 26), 19, auto);
-            autoSubtitle.color = Plum;
+            var playFace = auto.GetComponent<Image>();
+            playFace.sprite = CandyHudVisuals.GlossyPlayFace(false);
+            playFace.type = Image.Type.Simple;
+            var playIcon = LiveImage(auto, new Vector2(-118, 0), new Vector2(66, 66));
+            playIcon.texture = CandyHudVisuals.Icon(CandyHudIcon.Play);
+            ActionText("PLAY", new Vector2(268, 86), 72, auto).rectTransform.anchoredPosition = new Vector2(42, 0);
+            autoSubtitle = Text("Random Mode and Map", new Vector2(0, -54), new Vector2(540, 26), 20, start);
+            autoSubtitle.color = Cream;
             var custom = Button("play-custom", new Vector2(0, -112), new Vector2(300, 46), Lilac, () => OpenPlayPage(PlayPage.Custom),
                 () => play.CanChoosePlay, start);
             ActionText("CUSTOM PLAY", new Vector2(280, 42), 26, custom);
@@ -267,7 +271,7 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 case PlayPage.Start:
                     mainHeading.text = "PLAY";
-                    autoSubtitle.text = play.CanChoosePlay ? "RANDOM MAP & GAME MODE" :
+                    autoSubtitle.text = play.CanChoosePlay ? "Random Mode and Map" :
                         lobby.Busy ? "Connecting…" : "The host picks the game";
                     break;
                 case PlayPage.Custom:

@@ -88,7 +88,9 @@ namespace DeadlyJenga.CastlePrototype
         Image lobbyAimDot;
         Canvas lobbyAimCanvas;
         Canvas nextMatchCanvas;
-        Text nextMatchLabel;
+        Text nextMatchLabel, nextMatchNames, nextMatchCancel;
+        RawImage nextMatchModeArt, nextMatchMapArt;
+        string nextMatchProfile, terminalAudioTarget;
         Camera nextMatchCamera;
         bool nextMatchVr;
         int nextMatchSeconds=-1;
@@ -169,13 +171,14 @@ namespace DeadlyJenga.CastlePrototype
             }
             if(!inputFocused||LocalModalBlocked||lobby==null||!NetworkActors.Alive(Player)||!Player.gameObject.activeInHierarchy||!Player.ViewCamera)
             {
+                CandySoundSuite.TerminalFocus(ref terminalAudioTarget,null);
                 terminalRequireRelease=true;wardrobeDragDevice=0;draggingKeyboard=false;
                 if(lobbyAimDot)lobbyAimDot.gameObject.SetActive(false);
                 return;
             }
             var mouse=Mouse.current;var eye=Player.ViewCamera;
             UpdateMayhemMarina();
-            if(UpdateWardrobe()){if(lobbyAimDot)lobbyAimDot.gameObject.SetActive(false);return;}
+            if(UpdateWardrobe()){CandySoundSuite.TerminalFocus(ref terminalAudioTarget,null);if(lobbyAimDot)lobbyAimDot.gameObject.SetActive(false);return;}
             bool vr = Player.IsVR;
             bool codePointer = !vr && lobby.CodeFocused && MenuGamepad.UsingPointer;
             bool gamepadInteract = !vr && MenuGamepad.InteractPressed;
@@ -235,9 +238,10 @@ namespace DeadlyJenga.CastlePrototype
         {
             var experience=session as IGameExperienceControls;
             var view=session?.ActiveCamera;
-            bool show=view&&ReferenceEquals(Services.Session,session)&&experience?.AutomaticRounds==true&&
-                experience.GamePhase==RoomGamePhase.Selected&&experience.CountdownSeconds>0&&experience.CountdownSeconds<=25f&&
-                experience.ProfileId?.StartsWith("play:",StringComparison.Ordinal)==true;
+            string profile = experience?.ProfileId;
+            int slash = profile?.IndexOf('/') ?? -1;
+            bool show=view&&ReferenceEquals(Services.Session,session)&&experience?.GamePhase==RoomGamePhase.Selected&&
+                experience.CountdownSeconds>0&&slash>5&&slash<profile.Length-1&&profile.StartsWith("play:",StringComparison.Ordinal);
             if(!show)
             {
                 if(nextMatchCanvas)nextMatchCanvas.enabled=false;
@@ -249,10 +253,19 @@ namespace DeadlyJenga.CastlePrototype
                 hud.transform.SetParent(transform,false);
                 nextMatchCanvas=hud.GetComponent<Canvas>();
                 nextMatchCanvas.sortingOrder=26;
-                nextMatchLabel=CandyHudCards.Create((RectTransform)hud.transform,"Next match",
-                    new Vector2(0,334),new Vector2(270,40),18,TextAnchor.MiddleCenter);
-                CandyHudCards.Badge(nextMatchLabel);
-                CandyHudCards.Tint(nextMatchLabel,CandyHudVisuals.Mint,.45f);
+                var card = CandyResultsHud.Panel("Next match card", hud.transform, new Vector2(510, 114),
+                    new Vector2(0, 284), new Color(.08f,.045f,.15f,.94f));
+                nextMatchLabel = CandyResultsHud.Label("Next match", card.transform, new Vector2(312, 30), new Vector2(0, 30), 22);
+                nextMatchLabel.color = CandyHudVisuals.Mint;
+                nextMatchNames = CandyResultsHud.Label("Mode and map", card.transform, new Vector2(324, 32), Vector2.zero, 19);
+                nextMatchNames.resizeTextForBestFit = true;
+                nextMatchNames.resizeTextMinSize = 12;
+                nextMatchNames.resizeTextMaxSize = 19;
+                nextMatchCancel = CandyResultsHud.Label("Cancel instructions", card.transform,
+                    new Vector2(330, 25), new Vector2(0, -31), 13);
+                nextMatchModeArt = NextMatchPicture(card.transform, -202);
+                nextMatchMapArt = NextMatchPicture(card.transform, 202);
+                foreach (var graphic in card.GetComponentsInChildren<Graphic>()) graphic.raycastTarget = false;
             }
             if(nextMatchCamera!=view||nextMatchVr!=session.IsVR)
             {
@@ -261,11 +274,42 @@ namespace DeadlyJenga.CastlePrototype
                 CandyHudLayout.Configure(nextMatchCanvas,transform,view,nextMatchVr);
             }
             nextMatchCanvas.enabled=true;
+            if (nextMatchProfile != profile)
+            {
+                nextMatchProfile = profile;
+                string mode = profile.Substring(5, slash - 5);
+                string map = profile.Substring(slash + 1);
+                var details = lobby as ILobbyDetails;
+                string modeTitle = mode == "survival" ? "Disaster Survival" : details?.Modes.FirstOrDefault(item => item.id == mode)?.title ?? mode;
+                string mapTitle = details?.Maps.FirstOrDefault(item => item.id == map)?.title ?? map;
+                nextMatchNames.text = modeTitle + " · " + mapTitle;
+                SetNextMatchPicture(nextMatchModeArt, CandyModeArtwork.Lobby(mode));
+                SetNextMatchPicture(nextMatchMapArt, MapPreviewImages.Get(map));
+            }
+            nextMatchCancel.text = lobby.IsHost ? "Cancel at the main terminal" : "Host can cancel at the main terminal";
             int seconds=Mathf.CeilToInt(experience.CountdownSeconds);
             if(seconds==nextMatchSeconds)return;
             nextMatchSeconds=seconds;
             nextMatchLabel.text="NEXT MATCH IN "+seconds+" S";
         }
+        static RawImage NextMatchPicture(Transform parent, float x)
+        {
+            var image = new GameObject("Next match picture", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+            image.rectTransform.SetParent(parent,false);
+            image.rectTransform.anchoredPosition = Vector2.right * x;
+            image.raycastTarget = false;
+            return image;
+        }
+
+        static void SetNextMatchPicture(RawImage image, Texture texture)
+        {
+            image.texture = texture;
+            image.enabled = texture;
+            if (!texture) return;
+            float aspect = (float)texture.width / texture.height;
+            image.rectTransform.sizeDelta = new Vector2(Mathf.Min(76, 76 * aspect), Mathf.Min(76, 76 / aspect));
+        }
+
         readonly RoomLeaveConfirmation terminalLeave=new RoomLeaveConfirmation();
         bool ConfirmingTerminalLeave=>lobby.Connected&&!lobby.IsHost&&!lobby.Busy&&terminalLeave.Pending(lobby,lobby.HostCode,Time.unscaledTime);
         string TerminalLeaveLabel(string idle)=>ConfirmingTerminalLeave?
@@ -347,11 +391,13 @@ namespace DeadlyJenga.CastlePrototype
             PreviewMapChoice(nearest?.id);
             if (DragRoomCodeKeyboard(ray, pressed, held, pointerDevice, distance, out float keyboardDepth))
             {
+                CandySoundSuite.TerminalFocus(ref terminalAudioTarget,null);
                 DrawLobbyAim(ray, keyboardDepth, true);
                 return;
             }
             if (!wardrobeOpen && spectatorWall && spectatorWall.TryPoint(ray,distance,out int channel,out float tvDepth))
             {
+                CandySoundSuite.TerminalFocus(ref terminalAudioTarget,null);
                 DrawLobbyAim(ray,tvDepth,true);
                 if (pressed && spectatorWall.OpenFullScreen(channel))
                 {
@@ -362,6 +408,11 @@ namespace DeadlyJenga.CastlePrototype
                 return;
             }
             bool actionable = nearest != null && nearest.button.interactable;
+            var targetTransform = actionable && !wardrobeOpen ? nearest.button.transform : null;
+            bool terminal = targetTransform && ((hostStation && targetTransform.IsChildOf(hostStation)) ||
+                (setupStation && targetTransform.IsChildOf(setupStation)) ||
+                (joinStation && targetTransform.IsChildOf(joinStation)));
+            CandySoundSuite.TerminalFocus(ref terminalAudioTarget, terminal ? nearest.id : null);
             if(actionable)
             {
                 if(nearest.physical)UpdatePhysicalKey(nearest,true);

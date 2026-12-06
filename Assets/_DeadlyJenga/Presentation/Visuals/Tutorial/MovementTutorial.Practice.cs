@@ -161,7 +161,7 @@ namespace DeadlyJenga.CastlePrototype
                     index==2?(vr?"Sight + fire":gamepad?"LT + RT":"Aim + fire"):(vr?(handInput?"Pinch":"Primary"):gamepad?"X":"R");
                 cue=handInput?Cue.Gesture:Cue.Face; cap.gameObject.SetActive(!handInput);highlight.gameObject.SetActive(!handInput);
             }
-            if(!inviting) titleText.text=new[]{"Strike purple","Swap for pistol","Target practice","Manual reload","Practice complete"}[index];
+            if(!inviting) titleText.text=new[]{"Hit the purple climbing crate","Pick up the pistol","Target practice","Manual reload","Practice complete"}[index];
         }
         void AnimateCombatControl()
         {
@@ -204,7 +204,7 @@ namespace DeadlyJenga.CastlePrototype
             if(distance>12)
             {
                 if(outsideSince==0) outsideSince=Time.unscaledTime;
-                bodyText.text="Return to purple · "+Mathf.Max(0,Mathf.CeilToInt(2-(Time.unscaledTime-outsideSince)))+"s";
+                bodyText.text="Return to the purple climbing crate · "+Mathf.Max(0,Mathf.CeilToInt(2-(Time.unscaledTime-outsideSince)))+"s";
                 if(Time.unscaledTime-outsideSince>=2) Stop(true);
                 return true;
             }
@@ -222,8 +222,8 @@ namespace DeadlyJenga.CastlePrototype
             var pickup=practice as IEquipmentPickupSource;
             pin.gameObject.SetActive(index==1 && pickup!=null);
             if(index==1 && pickup!=null) pin.position=pickup.Position;
-            if(index==0) { bodyText.text=vr?"Swing bat into purple":gamepad?"Right trigger · strike purple":"Left click · strike purple"; if(practice.BatHit)next=1; }
-            if(index==1) {bodyText.text=vr?"Climb purple · grab the pistol":gamepad?"Climb purple · X to swap":"Climb purple · E to swap"; if(practice.PistolEquipped)next=2;}
+            if(index==0) { bodyText.text=vr?"Swing the bat at the purple climbing crate":gamepad?"Right trigger · hit the purple climbing crate":"Left click · hit the purple climbing crate"; if(practice.BatHit)next=1; }
+            if(index==1) {bodyText.text=vr?"The pistol spawned on top of the crate. Climb up and grab it.":gamepad?"The pistol spawned on top of the crate. Climb up and press X to swap.":"The pistol spawned on top of the crate. Climb up and press E to swap."; if(practice.PistolEquipped)next=2;}
             if(index==2)
             {
                 bodyText.text=$"Hits {Mathf.Min(practice.Hits,3)}/3 · sighted {Mathf.Min(practice.ScopedHits,1)}/1";

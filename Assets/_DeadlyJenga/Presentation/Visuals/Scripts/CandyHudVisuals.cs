@@ -26,6 +26,39 @@ namespace DeadlyJenga.CastlePrototype
         {
             get{if(!pill){pill=Sprite.Create(Rounded,new Rect(0,0,32,32),new Vector2(.5f,.5f),100,0,SpriteMeshType.FullRect,new Vector4(10,10,10,10));pill.hideFlags=HideFlags.HideAndDontSave;}return pill;}
         }
+        static Sprite circularPlay, roundedPlay;
+        public static Sprite GlossyPlayFace(bool circular)
+        {
+            var existing = circular ? circularPlay : roundedPlay;
+            if (existing) return existing;
+            int width = circular ? 192 : 320, height = circular ? 192 : 96;
+            float radius = circular ? 93 : 20;
+            var texture = new Texture2D(width,height,TextureFormat.RGBA32,false)
+                { name = "Glossy Play button face", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
+            var pixels = new Color32[width * height];
+            var middle = new Vector2((width - 1) * .5f, (height - 1) * .5f);
+            var corners = middle - Vector2.one * (radius + 2);
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                var position = new Vector2(x,y) - middle;
+                var corner = new Vector2(Mathf.Max(0,Mathf.Abs(position.x)-corners.x), Mathf.Max(0,Mathf.Abs(position.y)-corners.y));
+                float depth = radius - corner.magnitude;
+                float up = y / (height - 1f);
+                float rim = Mathf.SmoothStep(.53f, 1f, Mathf.Clamp01(depth / 9f));
+                float reflection = .23f * Mathf.Exp(-Mathf.Pow((up - .74f) / .095f, 2));
+                float brightness = Mathf.Clamp01(Mathf.Lerp(.52f, .91f, up) * rim + reflection);
+                pixels[y * width + x] = new Color(brightness,brightness,brightness,Mathf.Clamp01(depth + .5f));
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            existing = Sprite.Create(texture,new Rect(0,0,width,height),Vector2.one*.5f);
+            existing.hideFlags = HideFlags.HideAndDontSave;
+            if (circular) circularPlay = existing;
+            else roundedPlay = existing;
+            return existing;
+        }
+
         static readonly Dictionary<int,Texture2D> controllers=new Dictionary<int,Texture2D>();
         internal static Texture2D ControllerDiagram(int part,bool left)
         {

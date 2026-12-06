@@ -105,10 +105,19 @@ namespace DeadlyJenga.Presentation
             mainPage=Node("Home actions",content,new Vector2(0,-70),new Vector2(620,470)).gameObject;
             quick=source as IHomeQuickPlayControls;
             entryPage=Node("Choose startup experience",content,new Vector2(0,-70),new Vector2(620,470)).gameObject;
-            var play = ButtonAt(entryPage.transform,"PLAY",new Vector2(0,121),new Vector2(580,156),controls.RandomLobby,featured:true);
+            Label(entryPage.transform,"Configure Game",new Vector2(0,280),new Vector2(570,52),34,Color.white);
+            var play = ButtonAt(entryPage.transform,"PLAY",new Vector2(0,92),new Vector2(300,300),controls.RandomLobby,featured:true);
             play.name = "PLAY MODE";
-            play.GetComponentInChildren<Text>().fontSize = 76;
-            var developer = ButtonAt(entryPage.transform,"DEVELOPER MODE",new Vector2(0,4),new Vector2(348,58),controls.Demo);
+            play.image.sprite = DeadlyJenga.CastlePrototype.CandyHudVisuals.GlossyPlayFace(true);
+            play.image.type = Image.Type.Simple;
+            play.image.alphaHitTestMinimumThreshold = .15f;
+            var playTitle = play.GetComponentInChildren<Text>();
+            playTitle.fontSize = 66;
+            playTitle.rectTransform.anchoredPosition = new Vector2(0,-56);
+            var playIcon = Node("Play symbol",play.transform,new Vector2(0,48),new Vector2(128,128)).gameObject.AddComponent<RawImage>();
+            playIcon.texture = DeadlyJenga.CastlePrototype.CandyHudVisuals.Icon(DeadlyJenga.CastlePrototype.CandyHudIcon.Play);
+            playIcon.raycastTarget = false;
+            var developer = ButtonAt(entryPage.transform,"DEVELOPER MODE",new Vector2(0,-118),new Vector2(348,58),controls.Demo);
             developer.GetComponentInChildren<Text>().fontSize = 22;
             quickPage=Node("Quick Play",content,new Vector2(0,-70),new Vector2(620,520)).gameObject;
             BuildQuickPlay();
@@ -364,7 +373,7 @@ namespace DeadlyJenga.Presentation
                 {
                     if(!button.gameObject.activeInHierarchy||!button.interactable)continue;
                     var rect=(RectTransform)button.transform;var local=rect.InverseTransformPoint(pointer.position);
-                    if(rect.rect.Contains(new Vector2(local.x,local.y))){target=button;break;}
+                    if(HomeHit(button, rect, local)){target=button;break;}
                 }
                 MenuAim.PresentBeam(ref homeAimBeam, transform, ray, pointer.position-ray.direction*.015f, tracked, target);
                 if (!selectReady)
@@ -385,7 +394,8 @@ namespace DeadlyJenga.Presentation
                 {
                     if(!button.gameObject.activeInHierarchy||!button.interactable)continue;
                     var rect=(RectTransform)button.transform;
-                    if(RectTransformUtility.RectangleContainsScreenPoint(rect,mouseScreen,null)){target=button;break;}
+                    if(RectTransformUtility.ScreenPointToLocalPointInRectangle(rect,mouseScreen,null,out var local) &&
+                        HomeHit(button, rect, local)){target=button;break;}
                 }
                 // Mouse clicks are dispatched once by the EventSystem. The virtual pad pointer submits here.
                 pressed=MenuGamepad.UsingPointer&&MenuGamepad.Pressed;
@@ -401,6 +411,16 @@ namespace DeadlyJenga.Presentation
             if(gazeFocus)gazeFocus.GetComponent<HomeButtonFeedback>()?.Focus(vr||MenuGamepad.UsingPointer);
             if(target&&pressed){selectReady=false;MenuAim.Consume();target.onClick.Invoke();}
         }
+        static bool HomeHit(Button button, RectTransform transform, Vector2 local)
+        {
+            Rect bounds = transform.rect;
+            if (!bounds.Contains(local)) return false;
+            if (button.name != "PLAY MODE") return true;
+            Vector2 delta = local - bounds.center;
+            float radius = bounds.width * .48f;
+            return delta.sqrMagnitude <= radius * radius;
+        }
+
         void SetSlide()
         {
             if(slides.Length==0)return;
