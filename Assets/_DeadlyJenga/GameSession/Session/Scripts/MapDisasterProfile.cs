@@ -93,17 +93,7 @@ namespace DeadlyJenga.CastlePrototype
             for(int i=0;i<values.Length&&i<parameters.Count;i++)
                 if(parameters[i].id.ToLowerInvariant().Contains("force"))values[i]=parameters[i].Clamp(values[i]*scale);
         }
-        // Host round time is restored on migration, so tier choice doesn't depend on an RNG or a local timer.
-        public static MapDisasterTier MatchTier(GameModeKind mode, float elapsed, bool continuous = false)
-        {
-            if (continuous) return MapDisasterTier.Medium;
-            elapsed = Mathf.Round(elapsed);
-            if (mode is GameModeKind.TeamTickets or GameModeKind.Vip)
-                return elapsed < 120 ? MapDisasterTier.Low : MapDisasterTier.Medium;
-            if (mode == GameModeKind.Survival)
-                return elapsed < 60 ? MapDisasterTier.Low : elapsed < 120 ? MapDisasterTier.Medium : MapDisasterTier.High;
-            return MapDisasterTier.Medium;
-        }
+        public const MapDisasterTier AutomaticTier = MapDisasterTier.High;
 
         public static void ApplyMatchTier(GameObject prefab, MapDisasterTier tier,
             IReadOnlyList<DisasterParameter> parameters, float[] values)

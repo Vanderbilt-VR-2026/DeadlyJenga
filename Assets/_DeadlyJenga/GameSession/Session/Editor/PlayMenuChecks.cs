@@ -61,14 +61,8 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
         static void CheckDisasterTiers()
         {
-            Check(MapDisasterProfile.MatchTier(GameModeKind.TeamTickets, 30) == MapDisasterTier.Low &&
-                MapDisasterProfile.MatchTier(GameModeKind.Vip, 119.8f) == MapDisasterTier.Medium,
-                "Public PvP starts on Low and uses Medium from the two-minute mark");
-            Check(MapDisasterProfile.MatchTier(GameModeKind.Survival, 20) == MapDisasterTier.Low &&
-                MapDisasterProfile.MatchTier(GameModeKind.Survival, 60) == MapDisasterTier.Medium &&
-                MapDisasterProfile.MatchTier(GameModeKind.Survival, 120) == MapDisasterTier.High &&
-                MapDisasterProfile.MatchTier(GameModeKind.Survival, 20, continuous:true) == MapDisasterTier.Medium,
-                "Survival escalates through three tiers and continuous weather uses Medium");
+            Check(MapDisasterProfile.AutomaticTier == MapDisasterTier.High,
+                "All automatic match and map-scripted disasters use High");
             var parameters = new[]
             {
                 new DisasterParameter("force", "Force", 0, 40, 10),
