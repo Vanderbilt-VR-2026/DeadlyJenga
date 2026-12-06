@@ -198,6 +198,8 @@ namespace DeadlyJenga.DevTools.Editor
                 yield break;
             }
 
+            yield return Sprint(session, player, body);
+
             yield return Measure("speed-powerup", session, player, () => boost ? boost.VrRenderer : null,
                 () => receiver.Apply(new Effect { type = speed, strength = 1, duration = 20, source = player.gameObject }),
                 null, () => receiver.Remove(speed));
@@ -215,7 +217,6 @@ namespace DeadlyJenga.DevTools.Editor
                 null, () => { grip.SetValue(player, .12f); if (body) tunnel = Mathf.Max(tunnel, body.Opacity); }, () => grip.SetValue(player, 1f));
             Check(tunnel > .5f, $"Low stamina drives the tunnel (opacity {tunnel:F2})");
 
-            yield return Sprint(session, player, body);
             yield return LowHealth(session, player, body);
 
             field.SetValue(player, oldMode);
@@ -283,9 +284,21 @@ namespace DeadlyJenga.DevTools.Editor
             floor.layer = Layers.Surface;
             floor.transform.position = new Vector3(150, 9, 150);
             floor.transform.localScale = new Vector3(70, 2, 70);
-            var support = floor.GetComponent<BoxCollider>();
-            bool OnCourse() => player.Grounded && player.StandingSurface == support;
+            // Cargo still applies its sand rule in Demo. A static Surface floor is treated as exposed sand.
+            var support = floor.AddComponent<Rigidbody>();
+            support.isKinematic = true;
+            bool OnCourse() => player.Grounded && player.StandingBody == support && !player.Sinking;
             bool SprintingOnCourse() => OnCourse() && player.IsVR && player.StatusText == "SPRINTING";
+            bool OtherChannelsClear()
+            {
+                var material = body ? body.ScreenMaterial : null;
+                if (!material) return true;
+                var state = material.GetVector("_State");
+                const float tolerance = .02f;
+                return state.x < tolerance && state.y < tolerance && state.w < tolerance &&
+                    material.GetVector("_Powerups").sqrMagnitude < tolerance * tolerance &&
+                    material.GetFloat("_Recovery") < tolerance && material.GetFloat("_Impact") < tolerance;
+            }
 
             void Drive()
             {
@@ -299,10 +312,11 @@ namespace DeadlyJenga.DevTools.Editor
                 Physics.SyncTransforms();
                 ((ITeleportable)player).Teleport(start, Quaternion.identity);
                 float until = Time.realtimeSinceStartup + 2f;
-                while (!OnCourse() && Time.realtimeSinceStartup < until)
+                while ((!OnCourse() || !OtherChannelsClear()) && Time.realtimeSinceStartup < until)
                     yield return Hold(session, player, 1);
-                Check(OnCourse(), $"VR sprint fixture starts grounded on its own support at {player.transform.position}");
-                if (!OnCourse()) yield break;
+                bool ready = OnCourse() && OtherChannelsClear();
+                Check(ready, $"VR sprint fixture is on its kinematic support with no sinking or other overlay at {player.transform.position}");
+                if (!ready) yield break;
 
                 until = Time.realtimeSinceStartup + 2f;
                 while (OnCourse() && !SprintingOnCourse() && Time.realtimeSinceStartup < until)
@@ -323,14 +337,16 @@ namespace DeadlyJenga.DevTools.Editor
                 while (SprintingOnCourse() && SprintChannel() < .8f && Time.realtimeSinceStartup < until)
                     yield return Hold(session, player, 1, Drive);
 
-                int frames = 0, sprintFrames = 0;
+                int frames = 0, sprintFrames = 0, isolatedFrames = 0;
                 float tunnel = SprintChannel();
                 void ObserveSprint()
                 {
                     Drive();
                     frames++;
                     if (SprintingOnCourse()) sprintFrames++;
-                    tunnel = Mathf.Max(tunnel, SprintChannel());
+                    float sprint = SprintChannel();
+                    if (sprint > .5f && OtherChannelsClear()) isolatedFrames++;
+                    tunnel = Mathf.Max(tunnel, sprint);
                 }
 
                 yield return Measure("sprint", session, player, () => body ? body.VrRenderer : null, null, ObserveSprint,
@@ -338,7 +354,8 @@ namespace DeadlyJenga.DevTools.Editor
                 float distance = Vector3.ProjectOnPlane(player.transform.position - start, Vector3.up).magnitude;
                 Check(frames >= 40 && sprintFrames == frames && distance >= 1,
                     $"VR sprint stayed on its support through the captures ({sprintFrames}/{frames} sprint frames, {distance:F1} m)");
-                Check(tunnel > .5f, $"Sprinting drives the VR sprint tunnel channel ({tunnel:F2})");
+                Check(frames >= 40 && isolatedFrames == frames,
+                    $"Only the sprint channel was visible during sampling ({isolatedFrames}/{frames}, peak sprint {tunnel:F2})");
             }
             finally
             {
