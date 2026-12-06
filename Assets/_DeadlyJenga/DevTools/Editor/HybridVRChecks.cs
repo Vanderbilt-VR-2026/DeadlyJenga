@@ -219,8 +219,8 @@ namespace DeadlyJenga.DevTools.Editor
                 var trackedHead = new Vector3(.13f, 1.40f, -.07f);
                 player.SetAutoDetectHybrid(false);
                 player.UseStationaryVR();
-                player.vrTurn = SurvivorVRTurn.Smooth;
-                player.vrSmoothDegreesPerSecond = 360;
+                session.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
+                session.SetMenu(false);
                 InputSystem.QueueDeltaStateEvent(headset.trackingState, 3);
                 InputSystem.QueueDeltaStateEvent(headset.devicePosition, trackedHead);
                 InputSystem.QueueDeltaStateEvent(headset.deviceRotation, Quaternion.Euler(6, 17, 0));
@@ -232,8 +232,18 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(!(bool)rebase.GetValue(player) &&
                       Vector3.Distance(player.viewCamera.transform.localPosition, trackedHead) < .001f,
                     "The synthetic headset supplies a seated pose and the production tracking rebase completes");
-                var start=player.transform.rotation;var eye=player.viewCamera.transform.position;player.ApplyVRTurn(1,.25f);
-                Check(Mathf.Abs(Quaternion.Angle(start,player.transform.rotation)-90)<.1f,"360-degree-per-second setting produces a 90-degree quarter-second turn");
+                float readyDeadline = Time.unscaledTime + 6f;
+                while (player.InputSuspended && Time.unscaledTime < readyDeadline)
+                    yield return null;
+                Check(player.IsVR && player.HasInputFocus && !player.InputSuspended && !player.Climbing && !player.Vaulting,
+                    $"Look test has active VR gameplay input (VR={player.IsVR}, focus={player.HasInputFocus}, suspended={player.InputSuspended}, climb={player.Climbing}, vault={player.Vaulting})");
+                player.vrTurn = SurvivorVRTurn.Smooth;
+                player.vrSmoothDegreesPerSecond = 360;
+                var start = player.transform.rotation;
+                var eye = player.viewCamera.transform.position;
+                player.ApplyVRTurn(1, .25f);
+                float yaw = Quaternion.Angle(start, player.transform.rotation);
+                Check(Mathf.Abs(yaw - 90) < .1f, $"360-degree-per-second setting produces a 90-degree quarter-second turn (measured {yaw:F2}°)");
                 Check(Vector3.Distance(eye,player.viewCamera.transform.position)<.001f,"Fast turning preserves the headset pivot");
                 var tiltBefore=player.viewCamera.transform.rotation;
                 PlayerPrefs.DeleteKey(pitchKey);
