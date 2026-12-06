@@ -83,7 +83,8 @@ namespace DeadlyJenga.CastlePrototype
         Image wardrobePadCursor;
 
         Camera wardrobeCamera, fittingCamera, fittingEye;
-        Quaternion originalFacing, fittingRotation, fittingTrackingBasis;
+        Quaternion originalFacing, fittingRotation, fittingTrackingBasis, fittingVisualRotation;
+        Transform fittingVisual;
         readonly InputAction fittingStick = new InputAction("Wardrobe orbit", binding: "<XRController>{RightHand}/primary2DAxis");
         bool fittingStickHeld;
         float fittingHomeYaw, fittingGalleryDistance;
@@ -260,8 +261,12 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (cam != fittingCamera) return;
             var visual = wardrobePlayer?.gameObject.GetComponent<IModeActor>()?.Visual;
-            if (visual)
+            if (visual && visual != wardrobePlayer.transform)
             {
+                // Showcase follows the player’s tracked heading; turn only the fitting camera’s avatar.
+                fittingVisual = visual;
+                fittingVisualRotation = visual.rotation;
+                visual.rotation = Quaternion.Euler(0, fittingHomeYaw + 180, 0);
                 fittingRenderers.Clear();
                 visual.GetComponentsInChildren(false, fittingRenderers);
                 foreach (var renderer in fittingRenderers) MoveToFittingLayer(renderer.gameObject);
@@ -281,6 +286,8 @@ namespace DeadlyJenga.CastlePrototype
         void EndFittingRender(ScriptableRenderContext context, Camera cam)
         {
             if (cam != fittingCamera) return;
+            if (fittingVisual) fittingVisual.rotation = fittingVisualRotation;
+            fittingVisual = null;
             foreach (var saved in fittingLayers)
                 if (saved.node) saved.node.layer = saved.layer;
             fittingLayers.Clear();

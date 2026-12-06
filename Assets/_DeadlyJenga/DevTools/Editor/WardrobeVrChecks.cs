@@ -238,7 +238,25 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(faces && faces.ShowingFront && faceGroup && faceGroup.alpha > .5f,
                     $"Gallery panel shows its face to the third-person camera (alpha {(faceGroup ? faceGroup.alpha : -1):F2})");
 
-                Capture(fitting, "q105-vr-wardrobe-third-person.png");
+                // Wait for any arrival effect from stepping onto the fitting station.
+                yield return Wait(1.2f);
+                var visual = player.gameObject.GetComponent<IModeActor>()?.Visual;
+                var originalVisualRotation = visual ? visual.rotation : Quaternion.identity;
+                float frontAlignment = -1;
+                void InspectFront(UnityEngine.Rendering.ScriptableRenderContext _, Camera drawing)
+                {
+                    if (drawing == fitting && visual)
+                    {
+                        var toCamera = Vector3.ProjectOnPlane(fitting.transform.position - visual.position, Vector3.up);
+                        frontAlignment = Vector3.Dot(toCamera.normalized, visual.forward);
+                    }
+                }
+                UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += InspectFront;
+                try { Capture(fitting, "q105-vr-wardrobe-third-person.png"); }
+                finally { UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= InspectFront; }
+                Check(frontAlignment > .9f, $"The real avatar faces the fitting camera at neutral ({frontAlignment:F3})");
+                Check(visual && Quaternion.Angle(visual.rotation, originalVisualRotation) < .1f,
+                    "Fitting render restores the normal avatar orientation");
 
                 IEnumerator Tap(Vector2 stick)
                 {
