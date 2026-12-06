@@ -353,6 +353,21 @@ namespace DeadlyJenga.DevTools.Editor
                     target.Place(player.transform.position + Vector3.right * 8, Quaternion.identity);
                     block.transform.position = waterOrigin + Vector3.forward * 5;
                     block.SetActive(true);
+                    Physics.SyncTransforms();
+                    var reticle = Object.FindFirstObjectByType<CandyWeaponReticle>();
+                    const System.Reflection.BindingFlags privateInstance =
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                    var sample = typeof(CandyWeaponReticle).GetMethod("SampleContact", privateInstance);
+                    var sampledDepth = typeof(CandyWeaponReticle).GetField("aimDepth", privateInstance);
+                    Check(reticle && sample != null && sampledDepth != null, "The live weapon reticle exposes the contact sample");
+                    if (reticle && sample != null && sampledDepth != null)
+                    {
+                        sample.Invoke(reticle, new object[] { new Pose(waterOrigin, Quaternion.identity),
+                            player.GetComponent<IModeActor>(), 16f });
+                        var depth = (float)sampledDepth.GetValue(reticle);
+                        Check(Mathf.Abs(depth - 4.6f) < .12f,
+                            $"First muzzle contact is the block face at {depth:F2} m");
+                    }
                     yield return Shot("Water Pistol block", water, "water-pistol", Vector3.forward, true, true, waterImpact: true);
                     block.SetActive(false);
                     target.Place(player.transform.position + Vector3.forward * 5, Quaternion.identity);

@@ -200,6 +200,7 @@ namespace DeadlyJenga.DevTools.Editor
             Check(CandyPlayerAvatar.WithStyle(requested, CandyPlayerAvatar.StyleBits(requested)).poweredArmor,
                 "Existing powered armor bit round-trips");
             requested.poweredArmor = false;
+            var firstFittingCamera = view.transform.Find("Wardrobe third-person scene camera")?.GetComponent<Camera>();
             Click(view, "Done");
             Check(!view.WardrobeOpen, "Done closes the wardrobe");
             lobby.Player.Place(view.WardrobePosition + Vector3.up * .62f, Quaternion.identity);
@@ -211,6 +212,9 @@ namespace DeadlyJenga.DevTools.Editor
             while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline) yield return null;
             Check(view.WardrobeOpen && lobby.Player is IMovementState { Grounded: true },
                 "The wardrobe opens once the actual survivor lands");
+            var reopenedFittingCamera = view.transform.Find("Wardrobe third-person scene camera")?.GetComponent<Camera>();
+            Check(firstFittingCamera && reopenedFittingCamera == firstFittingCamera && reopenedFittingCamera.enabled,
+                "Reopening uses the same live third-person camera");
             view.SetWardrobeOpen(false);
 
             var details = (ILobbyDetails)lobby;
