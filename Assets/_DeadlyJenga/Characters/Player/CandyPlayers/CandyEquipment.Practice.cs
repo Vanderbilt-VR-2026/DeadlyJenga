@@ -79,10 +79,14 @@ namespace DeadlyJenga.CandyPlayers
                     if (!hit)
                     {
                         hit = true;
-                        var origin = owner.motor.FootPosition;
-                        var forward = Vector3.ProjectOnPlane(owner.avatar.viewCamera.transform.forward,Vector3.up).normalized;
+                        var bounds = target.bounds;
+                        var approach = contact.point - bounds.center;
+                        var top = bounds.center + new Vector3(
+                            Mathf.Clamp(approach.x, -bounds.extents.x * .55f, bounds.extents.x * .55f),
+                            bounds.extents.y + .17f,
+                            Mathf.Clamp(approach.z, -bounds.extents.z * .55f, bounds.extents.z * .55f));
                         frame.pickups = new[] { new EquipmentPickup { id = 1, kind = EquipmentKind.CompactSidearm,
-                            position = origin + Vector3.up * .9f - forward * .25f + Vector3.Cross(Vector3.up,forward)*.65f } };
+                            position = top } };
                     }
                     return true;
                 }

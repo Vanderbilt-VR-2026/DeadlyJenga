@@ -189,7 +189,7 @@ namespace DeadlyJenga.CastlePrototype
             pin.gameObject.SetActive(index==1 && pickup!=null);
             if(index==1 && pickup!=null) pin.position=pickup.Position;
             if(index==0) { bodyText.text=vr?"Swing bat into purple":gamepad?"Right trigger · strike purple":"Left click · strike purple"; if(practice.BatHit)next=1; }
-            if(index==1) {bodyText.text=vr?"Grab marked pickup to swap":gamepad?"X at pickup to swap":"E at pickup to swap"; if(practice.PistolEquipped)next=2;}
+            if(index==1) {bodyText.text=vr?"Climb purple · grab the pistol":gamepad?"Climb purple · X to swap":"Climb purple · E to swap"; if(practice.PistolEquipped)next=2;}
             if(index==2)
             {
                 bodyText.text=$"Hits {Mathf.Min(practice.Hits,3)}/3 · sighted {Mathf.Min(practice.ScopedHits,1)}/1";
