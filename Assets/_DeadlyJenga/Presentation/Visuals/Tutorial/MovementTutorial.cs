@@ -158,7 +158,11 @@ namespace DeadlyJenga.CastlePrototype
             }
             if (settingsStep && !tablet) tablet = GetComponent<SessionPresentation>();
             bool tabletGuiding = settingsStep && tablet && tablet.TabletVisible;
-            if (tabletGuiding) cardReveal.alpha = 0;
+            if (tabletGuiding)
+            {
+                cardReveal.alpha = 0;
+                ResetNavigation();
+            }
             // Tablet selection belongs to the tablet while it is visible.
             if (!tabletGuiding && !Navigate(Keyboard.current)) return;
             if (combat) { TickCombat(); return; }

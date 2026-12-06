@@ -540,6 +540,10 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(guidance.isActiveAndEnabled && !guidance.raycastTarget &&
                         guidance.text.StartsWith("TUTORIAL",StringComparison.Ordinal),
                         "The actual open tablet shows noninteractive tutorial guidance above its controls");
+                    var hintPoint = view.WorldToViewportPoint(guidance.rectTransform.position);
+                    Check(hintPoint.z > 0 && hintPoint.x is > 0 and < 1 && hintPoint.y is > 0 and < 1,
+                        "Tablet tutorial guidance is inside the XR view");
+                    Frame("06-tablet-guidance");
                     deadline=Time.realtimeSinceStartup+5;
                     while(PlayerPrefs.GetInt(Seen)!=1 && Time.realtimeSinceStartup<deadline) yield return null;
                     Check(PlayerPrefs.GetInt(Seen)==1,"Visiting Movement Settings finishes the tour and records completion");

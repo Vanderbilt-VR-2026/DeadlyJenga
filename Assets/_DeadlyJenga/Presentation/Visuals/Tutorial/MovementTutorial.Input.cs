@@ -167,7 +167,7 @@ namespace DeadlyJenga.CastlePrototype
                 if(vr) MenuAim.PulsePress(pressingDevice);
                 if(confirmationUntil==0) { confirmationUntil=Time.unscaledTime+4; UpdateNavigationLabel(); }
                 else if(accept) { inviting=false; TutorialSound(CandyTutorialSounds.Cue.Start); if(combat) StartCombat(); else Show(0); }
-                else if (!combat) Show(index-1);
+                else if (!combat) Show(index == (int)Motion.Settings && vr && !ar ? (int)Motion.Climb : index - 1);
                 else { ReleasePractice(); OfferCombat(); }
             }
             return true;
