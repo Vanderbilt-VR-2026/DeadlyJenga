@@ -340,8 +340,9 @@ namespace DeadlyJenga.Presentation
             bannerGroup = plate.gameObject.AddComponent<CanvasGroup>();
             bannerGroup.blocksRaycasts = bannerGroup.interactable = false;
             CandyResultsHud.Panel("Transition highlight", plate.transform, new Vector2(104, 5), new Vector2(0, 62), accent);
-            var title = CandyResultsHud.Label("Transition title", plate.transform, new Vector2(760, 69), new Vector2(0, 13), arriving ? 50 : 61);
+            var title = CandyResultsHud.Label("Transition title", plate.transform, new Vector2(760, 86), new Vector2(0, 13), arriving ? 50 : 57);
             title.color = accent;
+            title.verticalOverflow = VerticalWrapMode.Overflow;
             title.text = arriving ? "BACK AT THE MARINA" : "GAME OVER";
             var detail = CandyResultsHud.Label("Transition detail", plate.transform, new Vector2(684, 35), new Vector2(0, -41), 22);
             string winner = MatchRuntime.Current?.Frame?.winner;

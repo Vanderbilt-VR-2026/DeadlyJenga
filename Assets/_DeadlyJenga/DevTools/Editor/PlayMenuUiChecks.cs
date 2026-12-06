@@ -833,7 +833,15 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return null;
             }
             Check(finish, "Actual round end plays the new Game Over card");
-            if (finish) EyeShot(game.ActiveCamera, "05-vip-game-over");
+            if (finish)
+            {
+                Canvas.ForceUpdateCanvases();
+                var gameOverTitle = finish.GetComponentsInChildren<UnityEngine.UI.Text>()
+                    .FirstOrDefault(label => label.text == "GAME OVER");
+                Check(gameOverTitle && gameOverTitle.cachedTextGenerator.characterCountVisible >= gameOverTitle.text.Length,
+                    "Game Over title generates each visible letter");
+                EyeShot(game.ActiveCamera, "05-vip-game-over");
+            }
 
             deadline = Time.realtimeSinceStartup + 35;
             Canvas results = null;
