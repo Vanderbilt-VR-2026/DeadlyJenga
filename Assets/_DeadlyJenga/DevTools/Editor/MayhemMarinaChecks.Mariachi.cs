@@ -1,5 +1,7 @@
 using System.Collections;
+using System.IO;
 using System.Linq;
+using DeadlyJenga.Core;
 using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CastlePrototype;
 using UnityEditor;
@@ -78,6 +80,108 @@ namespace DeadlyJenga.DevTools.Editor
 
             // Near the band the 2D lobby music steps back so the band leads the plaza.
             Note($"MARIACHI lobby music duck={CandyLobbyMusic.Duck:F2} (1 = no duck; depends on where the listener is)");
+            yield return CheckAddedResidents(lobby, band);
+        }
+
+        static IEnumerator CheckAddedResidents(IslandLobby lobby, AudioSource recording)
+        {
+            Transform Find(string role) => lobby.transform.Find("Marina resident " + role);
+            var sextet = new[] { "Guitar", "Trumpet", "Violin", "GreenTrumpet", "BlueGuitar", "PurpleViolin" };
+            var residents = sextet.Select(Find).ToArray();
+            bool ready = residents.All(a => a && a.GetComponentInChildren<Animation>());
+            Soft(ready, "The two rows contain performers with imported animation");
+            var added = new[] { "DockJanitor", "CustodianVacuum", "CustodianScrub" }.Select(Find).ToArray();
+            Soft(added.All(a => a && a.GetComponent<Rigidbody>() && a.GetComponent<CapsuleCollider>()),
+                "The dock janitor and both custodians have their own bodies at runtime");
+            if (!ready || added.Any(a => !a)) yield break;
+            Soft(residents.All(a => a.GetComponentInChildren<Animation>().IsPlaying("Perform")) && recording.isPlaying,
+                "All six musicians play their instrument animations with the recording");
+            Soft(residents.SelectMany(a => a.GetComponents<AudioSource>()).Count(s => s.isPlaying && s.clip == recording.clip) == 1,
+                "The expanded band plays one shared audio recording");
+            bool HasFinish(Transform a, string finish) => a.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .Any(r => r.sharedMaterials.Where((m, i) => m && r.sharedMesh &&
+                    i < r.sharedMesh.subMeshCount && r.sharedMesh.GetIndexCount(i) > 0)
+                    .Any(m => m.name.Contains(finish)));
+            for (int i = 3; i < residents.Length; i++)
+                Soft(HasFinish(residents[i], sextet[i] + ":Midnight charro wool"), sextet[i] + " wears the authored color");
+            Soft(HasFinish(added[0], "DockJanitor:Sage workwear duck canvas"), "Dock janitor wears green workwear");
+            Soft(HasFinish(added[1], "Custodian vacuum enamel") && HasFinish(added[2], "Custodian square frames") &&
+                HasFinish(added[2], "Custodian folded teal cloth"), "The vacuum, Square eyewear and washcloth all render");
+            Soft(added.Skip(1).All(a => !HasFinish(a, "beard") && !HasFinish(a, "whisker")),
+                "Both custodians use clean-shaven material sections");
+
+            float height = lobby.Player is IMovementState movement ? movement.Height : .85f;
+            Soft(Mathf.Abs(added[2].GetComponent<CapsuleCollider>().height * added[2].lossyScale.y / height - .50f) < .12f,
+                "The scrubbing custodian has a player-scaled kneeling collider");
+            var dock = lobby.transform.InverseTransformPoint(added[0].position);
+            Soft(dock.x is > -20f and < -18f && dock.z is > -25f and < -24.2f,
+                $"The green janitor works within the east dock end ({dock})");
+
+            var output = new CaptureOutput("marina-expanded-cast");
+            var camera = new GameObject("Marina cast review").AddComponent<Camera>();
+            camera.fieldOfView = 43;
+            camera.nearClipPlane = .03f;
+            var target = new RenderTexture(1440, 960, 24) { antiAliasing = 4 };
+            var image = new Texture2D(1440, 960, TextureFormat.RGB24, false);
+            camera.targetTexture = target;
+            void Capture(string name, Vector3 eye, Vector3 look)
+            {
+                camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye));
+                var active = RenderTexture.active;
+                try
+                {
+                    camera.Render();
+                    RenderTexture.active = target;
+                    image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0);
+                    image.Apply();
+                    string path = output.PathFor(name + ".png");
+                    File.WriteAllBytes(path, image.EncodeToPNG());
+                    output.Add(path, name, "image", image.width, image.height);
+                    Note("CAPTURE FILE " + Path.GetFullPath(path));
+                }
+                finally { RenderTexture.active = active; }
+            }
+            try
+            {
+                var stage = lobby.transform;
+                Capture("mariachi-sextet", stage.TransformPoint(new Vector3(3.95f,2.27f,-.95f)),
+                    stage.TransformPoint(new Vector3(4.35f,1.15f,-6.48f)));
+                var anchors = added.Select(a => a.position).ToArray();
+                var movementChecked = new bool[3];
+                var inAction = new bool[3];
+                var tools = added.Select(a => a.GetComponentsInChildren<Transform>()
+                    .FirstOrDefault(t => t.name == "Mop")).ToArray();
+                var first = tools.Select(t => t ? t.localPosition : Vector3.zero).ToArray();
+                var toolMoved = new bool[3];
+                var names = new[] { "dock-janitor", "long-nose-vacuum", "kneeling-scrub" };
+                float until = Time.realtimeSinceStartup + 24;
+                while (Time.realtimeSinceStartup < until && (!movementChecked.All(v => v) || !inAction.All(v => v) || !toolMoved.All(v => v)))
+                {
+                    for (int i = 0; i < added.Length; i++)
+                    {
+                        var a = added[i];
+                        movementChecked[i] |= Vector3.Distance(anchors[i], a.position) > .12f;
+                        toolMoved[i] |= tools[i] && Vector3.Distance(tools[i].localPosition, first[i]) > .022f;
+                        var player = a.GetComponentInChildren<Animation>();
+                        if (inAction[i] || !player.IsPlaying("Perform") || player["Perform"].weight < .9f) continue;
+                        inAction[i] = true;
+                        float aim = height * (i == 2 ? .36f : .46f);
+                        var look = a.position + Vector3.up * aim;
+                        Capture(names[i], look + a.forward * 1.47f + a.right * .97f + Vector3.up * .26f, look);
+                    }
+                    yield return Wait(.18f);
+                }
+                for (int i = 0; i < added.Length; i++)
+                    Soft(movementChecked[i] && inAction[i] && toolMoved[i], names[i] + " changes position and moves its tool in the live work clip");
+            }
+            finally
+            {
+                camera.targetTexture = null;
+                target.Release();
+                Object.Destroy(target);
+                Object.Destroy(image);
+                Object.Destroy(camera.gameObject);
+            }
         }
 
         // Unity 6 has no public AudioImporter.normalize; read the serialized flag instead.

@@ -9,11 +9,36 @@ namespace DeadlyJenga.Characters
     // bodies so contact cannot displace their performance marks.
     public sealed class MarinaCast : MonoBehaviour
     {
-        static readonly string[] Roles = { "Cashier", "Guitar", "Trumpet", "Violin", "Drifter", "Worker", "Janitor" };
-        static readonly Vector3[] Marks = {
-            new(16.06f,1.91f,4.12f), new(2.95f,.71f,-5.95f), new(4.55f,.71f,-5.95f),
-            new(6.05f,.71f,-5.80f), new(-10.09f,1.07f,14.85f), new(14.08f,1.91f,2.65f), new(-3.6f,1.86f,.4f)
+        enum Role { Cashier, Guitar, Trumpet, Violin, Drifter, Worker, Janitor,
+            DockJanitor, GreenTrumpet, BlueGuitar, PurpleViolin, CustodianVacuum, CustodianScrub }
+        readonly struct Placement
+        {
+            public readonly Role Role;
+            public readonly string Model;
+            public readonly Vector3 Mark;
+            public readonly float Facing, Height;
+            public Placement(Role role, string model, Vector3 mark, float facing = -24, float height = 1.71f)
+            { Role = role; Model = model; Mark = mark; Facing = facing; Height = height; }
+        }
+        static readonly Placement[] Cast = {
+            new(Role.Cashier, "Cashier", new(16.06f,1.91f,4.12f), -90, 1.79f),
+            new(Role.Guitar, "Guitar", new(2.95f,.71f,-5.95f)),
+            new(Role.Trumpet, "Trumpet", new(4.55f,.71f,-5.95f)),
+            new(Role.Violin, "Violin", new(6.05f,.71f,-5.80f)),
+            new(Role.Drifter, "Drifter", new(-10.09f,1.07f,14.85f), 132),
+            new(Role.Worker, "Worker", new(14.08f,1.91f,2.65f), 180, 1.30f),
+            new(Role.Janitor, "Janitor", new(-3.6f,1.86f,.4f)),
+            new(Role.DockJanitor, "Janitor", new(-19.03f,.72f,-24.62f), 90),
+            new(Role.GreenTrumpet, "Trumpet", new(4.29f,.71f,-6.95f)),
+            new(Role.BlueGuitar, "Guitar", new(2.69f,.71f,-6.95f)),
+            new(Role.PurpleViolin, "Violin", new(5.78f,.71f,-6.95f)),
+            new(Role.CustodianVacuum, "CustodianVacuum", new(-6.18f,1.86f,2.30f), 12, 1.76f),
+            new(Role.CustodianScrub, "CustodianScrub", new(6.85f,1.86f,3.1f), -15, 1.76f)
         };
+        static bool TakesStage(Role role) => role is Role.Guitar or Role.Trumpet or Role.Violin
+            or Role.GreenTrumpet or Role.BlueGuitar or Role.PurpleViolin;
+        static bool UsesCart(Role role) => role is Role.Janitor or Role.DockJanitor;
+        static bool CleansPlaza(Role role) => role is Role.CustodianVacuum or Role.CustodianScrub;
         [System.Serializable] sealed class Finish { public string name; public float r,g,b,metal,smooth; }
         [System.Serializable] sealed class Palette { public Finish[] entries; }
         readonly Dictionary<string,Material> finishes=new();
@@ -35,14 +60,54 @@ namespace DeadlyJenga.Characters
                 finishes.Add(f.name,m);
             }
         }
-        void Dress(GameObject visual)
+        static Color? UniformColor(Role role, string material)
+        {
+            if (material == "Midnight charro wool")
+                return role switch {
+                    Role.GreenTrumpet => new Color(.065f,.36f,.205f),
+                    Role.BlueGuitar => new Color(.085f,.27f,.54f),
+                    Role.PurpleViolin => new Color(.35f,.12f,.45f),
+                    _ => null
+                };
+            if (material == "Sage workwear duck canvas")
+                return role switch {
+                    Role.DockJanitor => new Color(.20f,.51f,.18f),
+                    Role.CustodianVacuum => new Color(.54f,.26f,.39f),
+                    Role.CustodianScrub => new Color(.22f,.40f,.59f),
+                    _ => null
+                };
+            if (material == "Spruce coverall binding")
+                return role switch {
+                    Role.DockJanitor => new Color(.09f,.29f,.12f),
+                    Role.CustodianVacuum => new Color(.28f,.095f,.17f),
+                    Role.CustodianScrub => new Color(.08f,.22f,.34f),
+                    _ => null
+                };
+            return null;
+        }
+
+        Material CostumeFinish(Material original, Role role)
+        {
+            if (!original || !finishes.TryGetValue(original.name,out var shared)) return original;
+            var color=UniformColor(role,original.name);
+            if (!color.HasValue) return shared;
+            var key=role+":"+original.name;
+            if (finishes.TryGetValue(key,out var costume)) return costume;
+            costume=new Material(shared){name=key};
+            costume.SetColor("_BaseColor",color.Value);
+            if (costume.IsKeywordEnabled("_EMISSION")) costume.SetColor("_EmissionColor",color.Value*.07f);
+            finishes.Add(key,costume);
+            return costume;
+        }
+
+        void Dress(GameObject visual, Role role)
         {
             foreach(var renderer in visual.GetComponentsInChildren<SkinnedMeshRenderer>())
             {
                 var slots=renderer.sharedMaterials;
                 TurnSkinOutward(renderer,slots);
                 for(int i=0;i<slots.Length;i++)
-                    if(slots[i] && finishes.TryGetValue(slots[i].name,out var finish))slots[i]=finish;
+                    slots[i]=CostumeFinish(slots[i],role);
                 renderer.sharedMaterials=slots;
             }
         }
@@ -51,11 +116,16 @@ namespace DeadlyJenga.Characters
         // you looked through the face into the back of the head ("hollow head"). Each closed skin
         // shell that encloses a negative volume gets its triangles and normals turned around.
         public static bool IsSkin(Material m) => m && (m.name.Contains("candy glaze") || m.name.Contains("shop attendant") || m.name.Contains("lemon rind"));
-        readonly List<Mesh> fixedMeshes=new();
+        readonly Dictionary<Mesh,Mesh> fixedMeshes=new();
         void TurnSkinOutward(SkinnedMeshRenderer renderer,Material[] slots)
         {
             var source=renderer.sharedMesh;
             if(!source || !source.isReadable) { Debug.LogWarning("Marina resident mesh is not readable: "+renderer.name); return; }
+            if (fixedMeshes.TryGetValue(source,out var existing))
+            {
+                renderer.sharedMesh=existing;
+                return;
+            }
             var vertices=source.vertices;
             // Vertices split at seams share a position; join them so a whole head counts as one shell.
             var parent=new int[vertices.Length];
@@ -96,7 +166,7 @@ namespace DeadlyJenga.Characters
             // Scale-free: most of the shell's volume must point inward (works in any import unit).
             foreach(var shell in volume) if(shell.Value < -.3f*size[shell.Key] && count[shell.Key]>=40) flip.Add(shell.Key);
             Debug.Log($"[MarinaCast] {renderer.name}: {volume.Count} skin shells, turned {flip.Count} outward ({string.Join(", ",volume.Select(v=>$"{v.Value/Mathf.Max(1e-9f,size[v.Key]):F2}x{count[v.Key]}"))})");
-            if(flip.Count==0) return;
+            if(flip.Count==0) { fixedMeshes.Add(source,source); return; }
             var mesh=Instantiate(source); mesh.name=source.name+" (outward skin)";
             var normals=mesh.normals; var tangents=mesh.tangents;
             var turned=new bool[vertices.Length];
@@ -118,9 +188,13 @@ namespace DeadlyJenga.Characters
                 if(i<tangents.Length) tangents[i].w=-tangents[i].w;
             }
             mesh.normals=normals; if(tangents.Length==vertices.Length) mesh.tangents=tangents;
-            renderer.sharedMesh=mesh; fixedMeshes.Add(mesh);
+            renderer.sharedMesh=mesh; fixedMeshes.Add(source,mesh);
         }
-        void OnDestroy() { foreach(var m in finishes.Values) Destroy(m); foreach(var m in fixedMeshes) Destroy(m); }
+        void OnDestroy()
+        {
+            foreach(var material in finishes.Values) Destroy(material);
+            foreach(var mesh in fixedMeshes) if(mesh.Key!=mesh.Value) Destroy(mesh.Value);
+        }
         sealed class Resident
         {
             public Rigidbody Body;
@@ -129,16 +203,14 @@ namespace DeadlyJenga.Characters
             public Quaternion Facing;
             public string Clip;
             public float Until;
+            public Role Role;
         }
-        readonly Resident[] actors = new Resident[7];
+        readonly Resident[] actors = new Resident[Cast.Length];
         readonly System.Random random = new(49251);
         float clock;
         int lastBar = -1;
         bool performing;
         ISessionInfo session;
-        // Head-top height of each source model in metres. The Worker is the small player-style
-        // figure, measured to the top of its hair.
-        static readonly float[] SourceHeights = { 1.79f, 1.71f, 1.71f, 1.71f, 1.71f, 1.30f, 1.71f };
         float playerHeight = .85f, pace = .5f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -157,54 +229,60 @@ namespace DeadlyJenga.Characters
             pace = playerHeight / 1.7f;
             for (int i = 0; i < actors.Length; i++)
             {
-                var prefab = Resources.Load<GameObject>("MarinaCast/"+Roles[i]);
-                if (!prefab) { Debug.LogError("Missing Marina performer "+Roles[i]); continue; }
-                var host = new GameObject("Marina resident "+Roles[i]);
+                var part=Cast[i];
+                var role=part.Role;
+                var prefab=Resources.Load<GameObject>("MarinaCast/"+part.Model);
+                if (!prefab) { Debug.LogError("Missing Marina performer "+part.Model); continue; }
+                var host=new GameObject("Marina resident "+role);
                 host.transform.SetParent(transform,false);
-                Vector3 home = transform.TransformPoint(Marks[i]);
-                if (i == 4 && Physics.Raycast(home+Vector3.up*3,Vector3.down,out var hit,5,1|(1<<Layers.Surface),QueryTriggerInteraction.Ignore)) home.y = hit.point.y;
-                var facing = transform.rotation * Quaternion.Euler(0,i == 0 ? -90 : i == 4 ? 132 : i == 5 ? 180 : -24,0);
+                Vector3 home=transform.TransformPoint(part.Mark);
+                if (role==Role.Drifter && Physics.Raycast(home+Vector3.up*3,Vector3.down,out var hit,5,1|(1<<Layers.Surface),QueryTriggerInteraction.Ignore)) home.y=hit.point.y;
+                var facing=transform.rotation*Quaternion.Euler(0,part.Facing,0);
                 host.transform.SetPositionAndRotation(home,facing);
                 var body=host.AddComponent<Rigidbody>(); body.isKinematic=true; body.useGravity=false;
                 body.interpolation=RigidbodyInterpolation.Interpolate;
                 var capsule=host.AddComponent<CapsuleCollider>();
                 // Q87: every resident stands as tall as the lobby player (the models are 1.7 m people,
                 // the player about 0.85 m). Scaling the host scales body, collider and animation together.
-                host.transform.localScale=Vector3.one*(playerHeight/(SourceHeights[i]*Mathf.Max(.01f,transform.lossyScale.y)));
-                capsule.radius=i==4?.28f:.23f; capsule.height=i==4?.86f:i==5?1.02f:1.52f;
+                host.transform.localScale=Vector3.one*(playerHeight/(part.Height*Mathf.Max(.01f,transform.lossyScale.y)));
+                capsule.radius=role==Role.Drifter?.28f:.23f;
+                capsule.height=role switch {
+                    Role.Drifter => .86f, Role.Worker => 1.02f, Role.CustodianScrub => .88f, _ => 1.52f
+                };
                 capsule.center=Vector3.up*(capsule.height*.5f);
-                if(i==6)
+                if(UsesCart(role))
                 {
                     var cart = host.AddComponent<BoxCollider>();
                     cart.size=new Vector3(.48f,.50f,.79f); cart.center=new Vector3(.22f,.28f,.81f);
                 }
                 var visual=Instantiate(prefab,host.transform,false);
-                Dress(visual);
+                Dress(visual,role);
                 foreach(var marker in visual.GetComponentsInChildren<Transform>(true))
-                    if(marker.name=="CastForward_"+Roles[i])
+                    if(marker.name=="CastForward_"+part.Model)
                     {
                         var forward=host.transform.InverseTransformPoint(marker.position); forward.y=0;
                         if(forward.sqrMagnitude>.01f) visual.transform.localRotation=Quaternion.Inverse(Quaternion.LookRotation(forward))*visual.transform.localRotation;
                         break;
                     }
-                if(i==4) visual.transform.localPosition+=Vector3.down*.222f;
+                if(role==Role.Drifter) visual.transform.localPosition+=Vector3.down*.222f;
                 var player=visual.GetComponentInChildren<Animation>();
                 if(!player) player=visual.AddComponent<Animation>();
                 player.playAutomatically=false;
                 // Q26: with renderer-based culling the band could stop on one frame and look frozen.
                 // Seven performers, so always animating them is cheap.
                 player.cullingType=AnimationCullingType.AlwaysAnimate;
-                foreach(var clip in Resources.LoadAll<AnimationClip>("MarinaCast/"+Roles[i]))
+                foreach(var clip in Resources.LoadAll<AnimationClip>("MarinaCast/"+part.Model))
                     if(clip.legacy && !clip.name.StartsWith("__") && !player.GetClip(clip.name))
                         player.AddClip(clip,clip.name);
                 if(player["Idle"]==null || player["Carry"]==null || player["Ready"]==null ||
                     player["Perform"]==null || player["Accent"]==null)
                 {
-                    Debug.LogError("Incomplete imported motion library for Marina "+Roles[i]);Destroy(host);continue;
+                    Debug.LogError("Incomplete imported motion library for Marina "+role);Destroy(host);continue;
                 }
                 foreach(AnimationState motion in player)motion.wrapMode=WrapMode.Loop;
                 player["Ready"].wrapMode=WrapMode.ClampForever;
-                actors[i]=new Resident { Body=body,Player=player,Home=home,Destination=home,Facing=facing,Until=i*.5f };
+                actors[i]=new Resident { Body=body,Player=player,Home=home,Destination=home,Facing=facing,
+                    Until=i*.5f,Role=role };
                 Play(actors[i],"Idle");
             }
         }
@@ -236,15 +314,17 @@ namespace DeadlyJenga.Characters
             {
                 lastBar=Mathf.FloorToInt((clock+30)/40);
                 performing=true;
-                for(int i=1;i<=3;i++) performing &= actors[i]!=null && (actors[i].Body.position-actors[i].Home).sqrMagnitude<.002f;
+                for(int i=0;i<actors.Length;i++)
+                    if (TakesStage(Cast[i].Role))
+                        performing &= actors[i]!=null && (actors[i].Body.position-actors[i].Home).sqrMagnitude<.002f;
             }
             if(bar>=14.624f)performing=false;
             for(int i=0;i<actors.Length;i++)
             {
                 var a=actors[i]; if(a==null)continue;
-                if(i>=1 && i<=3)
+                if(TakesStage(a.Role))
                 {
-                    if(bar>=36 || performing)
+                    if(bar>=34 || performing)
                     {
                         if(Walk(a,a.Home,.88f*pace))continue;
                         a.Body.MoveRotation(Quaternion.RotateTowards(a.Body.rotation,a.Facing,230*Time.fixedDeltaTime));
@@ -254,17 +334,33 @@ namespace DeadlyJenga.Characters
                     Play(a,"Idle");
                     if(clock>=a.Until){a.Destination=a.Home+Offset(Range(-.42f,.42f),Range(-.4f,1.1f)); a.Until=clock+Range(4,7);}
                 }
-                else if(i==0)Play(a,Mathf.Repeat(clock,19)>12?"Perform":"Idle");
-                else if(i==4)Play(a,Mathf.Repeat(clock,13)>11?"Accent":"Idle");
-                else
-                {
-                    if(Walk(a,a.Destination,(i==6?.62f:.47f)*pace))continue;
-                    Play(a,i==6?"Perform":"Idle");
-                    if(clock<a.Until)continue;
-                    a.Destination=a.Home+(i==6?Offset(Range(-2,1.5f),Range(.1f,2.8f)):Offset(Range(-.09f,.09f),Range(-.15f,2.8f)));
-                    a.Until=clock+(a.Destination-a.Body.position).magnitude/((i==6?.62f:.47f)*pace)+Range(4,10);
-                }
+                else if(a.Role==Role.Cashier) Play(a,Mathf.Repeat(clock,19)>12?"Perform":"Idle");
+                else if(a.Role==Role.Drifter) Play(a,Mathf.Repeat(clock,13)>11?"Accent":"Idle");
+                else Work(a);
             }
+        }
+
+        Vector3 WorkOffset(Role role)
+        {
+            return role switch {
+                Role.DockJanitor => Offset(Range(-.42f,.38f),Range(-.10f,.10f)),
+                Role.Janitor => Offset(Range(-2,1.5f),Range(.1f,2.8f)),
+                Role.CustodianVacuum => Offset(Range(-1.4f,.1f),Range(-.55f,2.2f)),
+                Role.CustodianScrub => Offset(Range(-.36f,.9f),Range(-.18f,2.1f)),
+                _ => Offset(Range(-.09f,.09f),Range(-.15f,2.8f))
+            };
+        }
+
+        void Work(Resident actor)
+        {
+            var role=actor.Role;
+            bool cleans=UsesCart(role)||CleansPlaza(role);
+            float speed=(role==Role.DockJanitor?.45f:cleans?.62f:.47f)*pace;
+            if (Walk(actor,actor.Destination,speed)) return;
+            Play(actor,cleans?"Perform":"Idle");
+            if (clock<actor.Until) return;
+            actor.Destination=actor.Home+WorkOffset(role);
+            actor.Until=clock+(actor.Destination-actor.Body.position).magnitude/speed+Range(4,10);
         }
     }
 }

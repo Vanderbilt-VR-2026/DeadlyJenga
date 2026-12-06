@@ -7,7 +7,7 @@ namespace DeadlyJenga.CandyAudio
     // component. Sound stays in Presentation and follows the visible performer.
     public sealed class MarinaResidentAudio : MonoBehaviour
     {
-        static readonly string[] Roles={"Cashier","Guitar","Trumpet","Violin","Drifter","Worker","Janitor"};
+        static readonly string[] Roles={"Cashier","Guitar","Trumpet","Violin","Drifter","Worker","Janitor","DockJanitor"};
         static readonly string[] Sounds={"DisapprovingHuff","CounterKnock","CharroLeather","MariachiSet","SleepyBreath","BottleSlosh","StoreHeel","CoatRustle","WetMop","CartRoll"};
 
         // Q103: the band was still near-silent on Quest (quiet recording, music bus at 0.18 and a
@@ -110,7 +110,7 @@ namespace DeadlyJenga.CandyAudio
                     else if(i<=3 && state=="Carry" && beat%3==0)sound=2;
                     else if(i==4)sound=state=="Accent"&&changed?5:state=="Idle"&&beat%4==0?4:-1;
                     else if(i==5)sound=state=="Carry"?6:beat%4==0?7:-1;
-                    else if(i==6)sound=state=="Carry"?9:state=="Perform"?8:-1;
+                    else if(i==6 || i==7)sound=state=="Carry"?9:state=="Perform"?8:-1;
                     if(sound>=0 && clips[sound])
                     {
                         if(music){s.Stop();s.pitch=1;s.clip=clips[sound];s.Play();}
