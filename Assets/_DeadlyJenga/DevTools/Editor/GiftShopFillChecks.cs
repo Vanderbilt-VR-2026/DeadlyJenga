@@ -395,6 +395,21 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                 }
+                var baked = new Mesh();
+                try
+                {
+                    foreach (var renderer in p.GetComponentsInChildren<SkinnedMeshRenderer>())
+                    {
+                        if (!renderer.enabled || !renderer.sharedMesh) continue;
+                        renderer.BakeMesh(baked);
+                        foreach (var vertex in baked.vertices)
+                        {
+                            var local = p.InverseTransformPoint(renderer.transform.TransformPoint(vertex));
+                            radius = Mathf.Max(radius, new Vector2(local.x, local.z).magnitude);
+                        }
+                    }
+                }
+                finally { Object.Destroy(baked); }
                 return radius * p.localScale.x;
             }).ToArray();
             float clearance = float.MaxValue;
@@ -650,7 +665,7 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(W(13.44f, 3.18f, 5.18f), W(12.42f, 3.70f, -.94f), 66, tag + "-approved-worm-and-rail.png");
             Capture(W(13.12f, 3.10f, 6.66f), W(16.02f, 3.82f, 8.14f), 62, tag + "-approved-toffee-and-desk.png");
             Capture(W(14.0f, 3.41f, 1.94f), W(16.24f, 2.79f, 2.41f), 58, tag + "-approved-wave-cabinet.png");
-            Capture(W(11.0f, 3.20f, 6.18f), W(10.80f, 3.49f, 8.22f), 62, tag + "-approved-lollipop.png");
+            Capture(W(11.0f, 3.20f, 6.18f), W(11.62f, 3.49f, 7.78f), 62, tag + "-approved-lollipop.png");
         }
 
         static void Capture(Vector3 eye, Vector3 target, float fov, string file, int w = 1440, int h = 900)
