@@ -12,7 +12,7 @@ namespace DeadlyJenga.Core
             "castle",
             "block-spires", "tidal-circuit", "fossil-basin",
             "mode-tycoon", "mode-walled-castle", "mode-twin-caldera",
-            "mode-gingerbread-kingdom", "mode-sphinx-junction",
+            "mode-sphinx-junction",
             "mode-needlefrost-keep",
         };
 
