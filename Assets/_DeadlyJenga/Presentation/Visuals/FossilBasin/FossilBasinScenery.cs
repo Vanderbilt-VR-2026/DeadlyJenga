@@ -17,6 +17,7 @@ namespace DeadlyJenga.Presentation
         GameObject animal;
         GameObject islands;
         Mesh islandMesh;
+        Material islandHaze;
         void OnEnable()
         {
             if (animal) animal.SetActive(true);
@@ -35,50 +36,45 @@ namespace DeadlyJenga.Presentation
 
         void BuildIslandProfiles()
         {
-            var vertices = new Vector3[12];
-            var uv = new Vector2[12];
-            var triangles = new int[18];
-            // Short stretches of coastline at different distances give the decks real parallax.
-            AddProfile(0, -32, 157, 110, 0, 229);
-            AddProfile(1, 38, 186, 119, 253, 489);
-            AddProfile(2, -148, 138, 68, 508, 710);
-            islandMesh = new Mesh { name = "Jurassic offshore silhouettes", vertices = vertices, uv = uv, triangles = triangles };
-            islandMesh.RecalculateBounds();
-            islands = new GameObject("Jurassic offshore islands");
-            islands.transform.SetParent(transform, false);
-            islands.AddComponent<MeshFilter>().sharedMesh = islandMesh;
-            var renderer = islands.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = islandProfiles;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
-
-            void AddProfile(int index, float heading, float radius, float width, float top, float bottom)
+            var atlas = islandProfiles.GetTexture("_BaseMap") as Texture2D;
+            islandHaze = CandyFarHorizon.Material(atlas, "Jurassic sunset island haze");
+            if (islandHaze)
             {
-                var rotation = Quaternion.Euler(0, heading, 0);
-                var center = rotation * Vector3.forward * radius + Vector3.down * .2f;
-                var side = rotation * Vector3.right * (width * .5f);
-                var rise = Vector3.up * (width * (bottom - top) / 2172f * 1.45f);
-                int first = index * 4;
-                vertices[first] = center - side;
-                vertices[first + 1] = center - side + rise;
-                vertices[first + 2] = center + side + rise;
-                vertices[first + 3] = center + side;
-                float low = 1 - bottom / 724f, high = 1 - top / 724f;
-                uv[first] = new Vector2(0, low);
-                uv[first + 1] = new Vector2(0, high);
-                uv[first + 2] = new Vector2(1, high);
-                uv[first + 3] = new Vector2(1, low);
-                int t = index * 6;
-                triangles[t] = first; triangles[t + 1] = first + 1; triangles[t + 2] = first + 2;
-                triangles[t + 3] = first; triangles[t + 4] = first + 2; triangles[t + 5] = first + 3;
+                islandHaze.SetFloat("_Mist", .58f);
+                islandHaze.SetFloat("_EdgeFade", .23f);
+                islandHaze.SetFloat("_FootFade", .30f);
+                islandHaze.SetColor("_HazeColor", new Color(.34f, .19f, .27f));
+            }
+
+            var arcs = new CandyFarHorizon.Arcs();
+            // Lay the distant silhouettes first and leave the sunset opening clear.
+            Strip(-104, -65, 498, 26, .18f, .87f, 508, 710, .38f);
+            Strip(-39, -13, 455, 28, .04f, .55f, 253, 489, .43f);
+            Strip(18, 47, 532, 22, .11f, .89f, 508, 710, .42f);
+            Strip(109, 149, 474, 31, .46f, .96f, 253, 489, .35f);
+            // A few smaller, distinct waterline forms provide visible parallax from the decks.
+            Strip(-65, -47, 315, 13, .015f, .31f, 0, 229, .17f);
+            Strip(48, 66, 273, 16, .62f, .995f, 0, 229, .16f);
+            Strip(145, 156, 334, 15, .895f, .995f, 253, 489, .21f);
+
+            islandMesh = arcs.Build("Jurassic curved island silhouettes");
+            islands = CandyFarHorizon.Draw(transform, "Jurassic offshore islands", Vector3.zero,
+                islandMesh, islandHaze ? islandHaze : islandProfiles).gameObject;
+
+            void Strip(float from, float to, float radius, float height,
+                float left, float right, int top, int bottom, float haze)
+            {
+                const float imageHeight = 724f;
+                arcs.Add(from, to, radius, -.46f, height, left, right,
+                    1 - bottom / imageHeight, 1 - top / imageHeight, haze);
             }
         }
 
         void OnDestroy()
         {
             if (islandMesh) Destroy(islandMesh);
+            if (islandHaze) Destroy(islandHaze);
         }
-
         CandyEnvironment environment;
         bool sandOff;
         CandySeaLife seaLife;

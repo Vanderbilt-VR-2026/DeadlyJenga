@@ -8,6 +8,7 @@ Shader "Candy Tropical/Far Horizon Strip"
         _Haze("Extra haze for the whole strip",Range(0,1))=0
         _Mist("Extra mist at the waterline",Range(0,1))=.55
         _EdgeFade("Fade length at the arc ends",Range(.01,.5))=.14
+        _FootFade("Fade height above the waterline",Range(.01,.5))=.07
         _HazeColor("Haze colour when fog is off",Color)=(.55,.80,.95,1)
     }
     SubShader
@@ -28,7 +29,7 @@ Shader "Candy Tropical/Far Horizon Strip"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
             CBUFFER_START(UnityPerMaterial)
-            half _Haze,_Mist,_EdgeFade;
+            half _Haze,_Mist,_EdgeFade,_FootFade;
             half4 _HazeColor;
             CBUFFER_END
             float _CandyOutage;
@@ -59,7 +60,7 @@ Shader "Candy Tropical/Far Horizon Strip"
                 color=lerp(color,haze,saturate(amount+mist*(1-amount)));
                 // No hard card edges: fade the arc ends and the very bottom.
                 alpha*=smoothstep(0,_EdgeFade,i.arc.x)*smoothstep(0,_EdgeFade,1-i.arc.x);
-                alpha*=smoothstep(0,.07,i.arc.y);
+                alpha*=smoothstep(0,_FootFade,i.arc.y);
                 color*=lerp(1,.025,saturate(_CandyOutage));
                 return half4(MixFog(color,i.fog),alpha);
             }

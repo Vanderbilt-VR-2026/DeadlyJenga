@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.CastlePrototype;
@@ -439,6 +440,10 @@ namespace DeadlyJenga.DevTools.Editor
         static void StepMatchedReference(float dt)
         {
             if(dt<=3)return;
+            var liveCamera = Services.Session.ActiveCamera;
+            if (liveCamera) camera.farClipPlane = liveCamera.farClipPlane;
+            Check(liveCamera && camera.farClipPlane >= 630f,
+                $"reference camera covers the offshore horizon at the live {camera.farClipPlane:G} m clipping distance");
             var skull=map.Blocks.FirstOrDefault(body=>body.name=="Shark skull and upper teeth");
             var renderer=skull?skull.GetComponentInChildren<MeshRenderer>():null;
             Check(renderer&&renderer.sharedMaterial&&renderer.sharedMaterial.shader.isSupported&&
@@ -459,9 +464,15 @@ namespace DeadlyJenga.DevTools.Editor
             BlenderShot("M11-camp-offshore-cay",new Vector3(-3.9f,2.35f,-20.14f),new Vector3(-20f,4f,-42f),62);
             var islands = map.transform.Find("Jurassic offshore islands");
             var profiles = islands ? islands.GetComponent<MeshRenderer>() : null;
+            var islandMesh = islands ? islands.GetComponent<MeshFilter>()?.sharedMesh : null;
+            var arcCoordinates = new List<Vector3>();
+            if (islandMesh) islandMesh.GetUVs(1, arcCoordinates);
+            int stripCount = arcCoordinates.Count(point => point.x == 0 && point.y == 0);
             Check(profiles && profiles.enabled && profiles.sharedMaterial && profiles.sharedMaterial.mainTexture &&
-                islands.GetComponent<MeshFilter>().sharedMesh.vertexCount == 12,
-                "three offshore island profiles rendered by one textured mesh");
+                profiles.sharedMaterial.shader.name == "Candy Tropical/Far Horizon Strip" &&
+                profiles.sharedMaterial.GetFloat("_FootFade") >= .25f &&
+                islandMesh && islandMesh.subMeshCount == 1 && stripCount == 7,
+                $"seven curved offshore island strips rendered by one textured mesh (found {stripCount})");
             CaptureExpansionSunViews();
             End();
         }
