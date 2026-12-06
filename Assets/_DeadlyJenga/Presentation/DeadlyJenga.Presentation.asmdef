@@ -8,6 +8,8 @@
         "Unity.XR.Interaction.Toolkit",
         "Unity.XR.ARFoundation",
         "Unity.XR.CoreUtils",
+        "Unity.XR.CompositionLayers",
+        "Unity.XR.OpenXR",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.RenderPipelines.Universal.Runtime"
     ],

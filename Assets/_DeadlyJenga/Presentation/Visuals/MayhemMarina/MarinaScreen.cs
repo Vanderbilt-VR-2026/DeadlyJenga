@@ -50,7 +50,8 @@ namespace DeadlyJenga.CandyArt.Marina
         float endMatchConfirmUntil;
         IMatchReviewControls Review=>MatchRuntime.Current as IMatchReviewControls;
         bool MatchEnded=>MatchRuntime.Current?.Frame?.phase is RoundPhase.Victory or RoundPhase.Results;
-        bool CanConfigureNext=>MatchRuntime.Current?.Authority==true&&MatchRuntime.Current.Frame.phase==RoundPhase.Results;
+        bool CuratedMatch => (lobby as IGameExperienceControls)?.ProfileId?.StartsWith("play:", StringComparison.Ordinal) == true;
+        bool CanConfigureNext=>!CuratedMatch&&MatchRuntime.Current?.Authority==true&&MatchRuntime.Current.Frame.phase==RoundPhase.Results;
         readonly Text[] standingRows=new Text[5],standingStats=new Text[5],activityRows=new Text[5],activityDetails=new Text[5],hazardRows=new Text[4];
         readonly RawImage[] standingHeads=new RawImage[5],victimHeads=new RawImage[5],killerHeads=new RawImage[5],hazardArt=new RawImage[4];
         Text modeMissing,mapMissing,joinStatus,hostStatus,marquee;
@@ -333,7 +334,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 if(child.name.StartsWith("Cinema title",StringComparison.Ordinal))child.gameObject.SetActive(!visiting);
             matchReturn.gameObject.SetActive(visiting);
             matchReturnTitle.text=MatchEnded?"View results":lobby.CanStart?"Return to match":"Watching match";
-            matchAction.gameObject.SetActive(visiting&&(MatchEnded||Review?.CanEndGame==true));
+            matchAction.gameObject.SetActive(visiting&&(MatchEnded?!CuratedMatch:Review?.CanEndGame==true));
             matchActionTitle.text=MatchEnded?(CanConfigureNext?"Configure next match":MatchRuntime.Current?.Authority==true?"Finishing round…":"Host sets next match"):
                 Time.unscaledTime<endMatchConfirmUntil?"Confirm end match":"End match";
             if(!visiting||MatchEnded)endMatchConfirmUntil=0;
@@ -472,7 +473,8 @@ namespace DeadlyJenga.CandyArt.Marina
             };
             liveStandings.text=MatchEnded?"FINAL STANDINGS":"STANDINGS";
             matchSummary.text="Winner: "+CandyHudContent.Safe(string.IsNullOrWhiteSpace(frame.winner)?"No winner":frame.winner,48)+
-                (CanConfigureNext?"\nChoose Configure next match to pick a map, mode and settings.":
+                (CuratedMatch?CuratedMarinaStatus():
+                    CanConfigureNext?"\nChoose Configure next match to pick a map, mode and settings.":
                     frame.phase==RoundPhase.Victory?"\nFinal results are coming up.":"\nView results, or wait for the host to configure the next match.");
             var owner=match as Component;
             var portraits=owner?CandyScorePortraits.For(owner.gameObject):null;
@@ -509,14 +511,23 @@ namespace DeadlyJenga.CandyArt.Marina
                 if(hazard==null||hazard.residualOnly)continue;
                 SetHazard(slot++,hazard.kind,hazard.label??hazard.kind,hazard.warning);
             }
-            if(slot<hazardRows.Length&&frame.disasterWarningRemaining>0&&!string.IsNullOrEmpty(frame.disasterWarning))
-                SetHazard(slot++,frame.disasterWarning,frame.disasterWarning,frame.disasterWarningRemaining);
+            if(slot<hazardRows.Length&&!string.IsNullOrEmpty(frame.disasterWarning))
+                SetHazard(slot++,frame.disasterWarning,frame.disasterWarning,frame.disasterWarningRemaining,
+                    queued:frame.disasterWarningRemaining<=0);
             liveHazards.text=slot==0?"DISASTERS   None active or incoming":"DISASTERS";
             for(;slot<hazardRows.Length;slot++)
             {
                 SetLiveImage(hazardArt[slot],null);
                 hazardRows[slot].text="";
             }
+        }
+        string CuratedMarinaStatus()
+        {
+            var flow = lobby as IGameExperienceControls;
+            if (flow?.GamePhase == RoomGamePhase.LoadingLobby) return "\nReturning to Marina…";
+            if (flow?.GamePhase == RoomGamePhase.Results && flow.AutomaticRounds)
+                return $"\nReturn to Marina in {Mathf.CeilToInt(flow.CountdownSeconds)} s";
+            return "\nFinal results are coming up.";
         }
         void MatchAction()
         {
@@ -530,10 +541,11 @@ namespace DeadlyJenga.CandyArt.Marina
             else endMatchConfirmUntil=Time.unscaledTime+5;
             Refresh();
         }
-        void SetHazard(int slot,string kind,string title,float warning)
+        void SetHazard(int slot,string kind,string title,float warning,bool queued=false)
         {
             SetLiveImage(hazardArt[slot],CandyDisasterWarningCard.GetImage(kind)??CandyDisasterWarningCard.GetImage(title));
-            hazardRows[slot].text=CandyHudContent.Safe(CandyDisasterWarningCard.DisplayName(title),24)+(warning>0?$" in {Mathf.CeilToInt(warning)}s":" active");
+            hazardRows[slot].text=CandyHudContent.Safe(CandyDisasterWarningCard.DisplayName(title),24)+
+                (queued?" queued":warning>0?$" in {Mathf.CeilToInt(warning)}s":" active");
         }
 
         static void FitPreview(RawImage image,Text missing)

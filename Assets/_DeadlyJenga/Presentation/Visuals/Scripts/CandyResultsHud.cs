@@ -11,6 +11,7 @@ namespace DeadlyJenga.Presentation
     public sealed class CandyResultsHud : MonoBehaviour
     {
         const int FullPage = 5, SplitPage = 5, PortraitSize = 74;
+        const float XrResultsDistance = 1.3f;
         static readonly Color Ink = new Color(.075f, .049f, .17f, .99f);
         static readonly Color Gold = new Color(1f, .81f, .43f);
         static readonly Color Lavender = new Color(.69f, .62f, .91f);
@@ -131,9 +132,14 @@ namespace DeadlyJenga.Presentation
             if (wasVr && eye)
             {
                 var rect = (RectTransform)canvas.transform;
-                rect.SetParent(transform, false);
+                if (rect.parent != transform)
+                {
+                    // The shared filter writes camera-local offsets. This panel uses world-space placement.
+                    if (rect.TryGetComponent<CandyHudShakeFilter>(out var filter)) filter.Unbind();
+                    rect.SetParent(transform, false);
+                }
                 rect.sizeDelta = CandyHudLayout.ReferenceSize;
-                rect.SetPositionAndRotation(eye.transform.position + openingForward * 1.8f,
+                rect.SetPositionAndRotation(eye.transform.position + openingForward * XrResultsDistance,
                     Quaternion.LookRotation(openingForward, Vector3.up));
                 rect.localScale = Vector3.one * .0015f;
             }
@@ -156,7 +162,12 @@ namespace DeadlyJenga.Presentation
             resultsPanel.anchoredPosition = Vector2.down * (wasVr ? 0 : 15 * (1 - reveal));
             Draw(match, frame);
             if (canvas.enabled) podium.Draw();
-            labels[1].text = MultiplayerPanel.LobbyAction(session.Multiplayer).ToUpperInvariant();
+            var flow = session as IGameExperienceControls;
+            bool curatedReturn = flow?.ProfileId?.StartsWith("play:", StringComparison.Ordinal) == true;
+            buttons[0].gameObject.SetActive(!curatedReturn);
+            buttons[1].rectTransform.anchoredPosition = new Vector2(curatedReturn ? 0 : 246, -294);
+            labels[1].text = curatedReturn ? CuratedReturnLabel(flow) :
+                MultiplayerPanel.LobbyAction(session.Multiplayer).ToUpperInvariant();
             string code = MultiplayerPanel.JoinCode(session.Multiplayer);
             roomCode.text = code.Length > 0 ? "JOIN CODE   " + code + (wasVr ? "" : "   ·   COPY") : "";
             if(!inputFocused||MenuAim.InputConsumed){releaseResultsSelect=true;return;}
@@ -195,7 +206,7 @@ namespace DeadlyJenga.Presentation
             }
             for (int i = 0; i < targets.Length; i++)
             {
-                bool enabled = i == 0 ? CanStartRound(match.Authority, session as IGameExperienceControls) : i == 1 ||
+                bool enabled = i == 0 ? !curatedReturn && CanStartRound(match.Authority, flow) : i == 1 ||
                     (split ? i == 2 ? Pages(sorted.Length, PageSize) > 1 : Pages(infectors.Length, SplitPage) > 1
                     : i == 2 ? page > 0 : page + 1 < Pages(sorted.Length, PageSize));
                 RaycastHit hit=default;
@@ -248,6 +259,14 @@ namespace DeadlyJenga.Presentation
                 return "NEXT LOBBY IN "+Mathf.CeilToInt(controls.CountdownSeconds)+" S";
             if (CanStartRound(authority, controls)) return "STAY / NEXT ROUND";
             return controls?.Experience == GameExperience.Game ? "STAY · WAIT FOR ROOM LEADER" : "STAY · WAIT FOR HOST";
+        }
+
+        static string CuratedReturnLabel(IGameExperienceControls controls)
+        {
+            if (controls.GamePhase == RoomGamePhase.LoadingLobby) return "RETURNING TO MARINA…";
+            if (controls.GamePhase == RoomGamePhase.Results && controls.AutomaticRounds)
+                return $"RETURN TO MARINA · {Mathf.Max(0, Mathf.CeilToInt(controls.CountdownSeconds))} S";
+            return "RETURN TO MARINA";
         }
 
         void Act(int index)

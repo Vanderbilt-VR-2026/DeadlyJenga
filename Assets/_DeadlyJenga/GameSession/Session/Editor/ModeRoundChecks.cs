@@ -312,6 +312,17 @@ namespace DeadlyJenga.CastlePrototype.Editor
             Check(first-warningAt>=r.disasterWarningSeconds,"Warnings precede launch by configured time");
             Check(launched>=15&&last>1700,"Full 30-minute simulation continues bounded late-round disaster pacing");
             int blocked=0;clock.Reset(r,0);for(int t=0;t<500;t++)clock.Tick(r,t,2,()=>"hazard",id=>{blocked++;return true;});Check(blocked==0,"Concurrent disaster cap prevents additional launches");
+            var capped = ModeSimulation.Defaults(GameModeKind.Survival);
+            capped.maxConcurrentDisasters = 2;
+            clock.Restore(100, "third", 1, 0);
+            int fired = 0;
+            bool Launch(string id) { if (id == "third") fired++; return true; }
+            clock.Tick(capped, 101, 2, () => "unexpected", Launch);
+            Check(clock.WarningWaitingForSlot && clock.Pending == "third" && fired == 0,
+                "Third disaster waits behind the cap after its warning finishes");
+            clock.Tick(capped, 101.5f, 1, () => "unexpected", Launch);
+            Check(!clock.WarningWaitingForSlot && clock.Pending == "" && fired == 1,
+                "Queued disaster launches once a slot opens and clears its waiting state");
             r.mode=GameModeKind.Demo;clock.Reset(r,0);for(int t=0;t<500;t++)clock.Tick(r,t,0,()=>"hazard",id=>{blocked++;return true;});Check(blocked==0,"Demo never auto-launches disasters");
 
             var survival=ModeSimulation.Defaults(GameModeKind.Survival);

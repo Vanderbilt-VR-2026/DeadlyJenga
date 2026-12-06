@@ -166,7 +166,7 @@ namespace DeadlyJenga.Presentation
             if (displayedSeconds != remaining)
             {
                 displayedSeconds = remaining;
-                countdown.text = remaining + " s";
+                countdown.text = remaining > 0 ? remaining + " s" : "QUEUED";
             }
 
             bool opening = !border.gameObject.activeSelf;

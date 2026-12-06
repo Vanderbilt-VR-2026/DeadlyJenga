@@ -1,9 +1,14 @@
 using System.Collections.Generic;
 using DeadlyJenga.Core;
 using DeadlyJenga.CandyArt;
+using Unity.XR.CompositionLayers;
+using Unity.XR.CompositionLayers.Extensions;
+using Unity.XR.CompositionLayers.Layers;
+using Unity.XR.CompositionLayers.Services;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.XR;
+using UnityEngine.XR.OpenXR;
 
 namespace DeadlyJenga.Presentation
 {
@@ -17,8 +22,11 @@ namespace DeadlyJenga.Presentation
         Mesh columnMesh, curtainMesh;
         Material columnMaterial, curtainMaterial;
         static readonly int CurtainColor=Shader.PropertyToID("_BaseColor");
+        static readonly int CurtainFullscreen=Shader.PropertyToID("_Fullscreen");
+        static readonly Color TravelWhite = new(.985f,.99f,1,1);
+        CompositionLayer panorama;
+        Texture panoramaTexture;
         float started,duration,finishedAt,finishFrom,fade,arrivalFade;
-        Camera curtainCamera;
         Camera revealCamera;
         IWorldQuery revealWorld;
         Component visitLobby;
@@ -30,8 +38,6 @@ namespace DeadlyJenga.Presentation
         bool awaitingDepartureReveal, arrivalSettled;
         const float RevealTimeout = 3.5f, RevealHardLimit = 8f;
         int smoothFrames;
-        bool curtainStereo;
-        float curtainNear,curtainAspect,curtainFov;
         bool finishing,arrival,visualArrival,replayQueuedArrival;float columnHeight=150,arrivalTime,arrivalTick;
         GameObject queuedVisualArrival;
         public float FadeAmount=>fade;
@@ -117,29 +123,8 @@ namespace DeadlyJenga.Presentation
             curtain.forceRenderingOff=!active;
             if(!active)return;
 
-            var plane=curtain.transform;
-            plane.SetPositionAndRotation(camera.transform.position,camera.transform.rotation);
-            float depth=camera.nearClipPlane+.08f;
-            plane.position+=camera.transform.forward*depth;
-            if(curtainCamera!=camera||curtainStereo!=camera.stereoEnabled||curtainNear!=camera.nearClipPlane||
-                curtainAspect!=camera.aspect||curtainFov!=camera.fieldOfView)
-            {
-                curtainCamera=camera;curtainStereo=camera.stereoEnabled;curtainNear=camera.nearClipPlane;
-                curtainAspect=camera.aspect;curtainFov=camera.fieldOfView;
-                Vector2 extent=Vector2.zero;
-                for(int eye=0;eye<(curtainStereo?2:1);eye++)
-                {
-                    var projection=!curtainStereo?Camera.MonoOrStereoscopicEye.Mono:
-                        eye==0?Camera.MonoOrStereoscopicEye.Left:Camera.MonoOrStereoscopicEye.Right;
-                    for(int corner=0;corner<4;corner++)
-                    {
-                        var point=camera.ViewportToWorldPoint(new Vector3(corner&1,corner>>1,depth),projection);
-                        var local=camera.transform.InverseTransformPoint(point);
-                        extent=Vector2.Max(extent,new Vector2(Mathf.Abs(local.x),Mathf.Abs(local.y)));
-                    }
-                }
-                plane.localScale=new Vector3(extent.x*2.22f+.02f,extent.y*2.22f+.02f,1);
-            }
+            // The shader covers both eye viewports in clip space. This position is only for renderer culling.
+            curtain.transform.position=camera.transform.position;
         }
         void AfterCamera(ScriptableRenderContext context,Camera camera)
         {
@@ -248,16 +233,52 @@ namespace DeadlyJenga.Presentation
                 curtainMesh=new Mesh{name="Travel fade quad"};
                 curtainMesh.vertices=new[]{new Vector3(-.5f,-.5f,0),new Vector3(.5f,-.5f,0),new Vector3(-.5f,.5f,0),new Vector3(.5f,.5f,0)};
                 curtainMesh.triangles=new[]{0,2,1,1,2,3};
+                curtainMesh.bounds=new Bounds(Vector3.zero,Vector3.one*8);
                 go.GetComponent<MeshFilter>().sharedMesh=curtainMesh;
                 curtain=go.GetComponent<MeshRenderer>();
                 curtainMaterial=new Material(overlay){renderQueue=4999};
+                curtainMaterial.SetFloat(CurtainFullscreen,1);
                 curtain.sharedMaterial=curtainMaterial;
                 curtain.shadowCastingMode=ShadowCastingMode.Off;
                 curtain.receiveShadows=false;
                 curtain.allowOcclusionWhenDynamic=false;
                 curtain.forceRenderingOff=true;
             }
+            BuildHeadsetPanorama();
             AddBots();Render();
+        }
+
+        void BuildHeadsetPanorama()
+        {
+            if (!XRSettings.isDeviceActive || CompositionLayerManager.Instance?.LayerProvider == null) return;
+            LayerData data;
+            var pixels = new Color[16];
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = TravelWhite;
+            if (OpenXRRuntime.IsExtensionEnabled("XR_KHR_composition_layer_cube"))
+            {
+                var cube = new Cubemap(4, TextureFormat.RGBA32, false);
+                for (int face = 0; face < 6; face++) cube.SetPixels(pixels, (CubemapFace)face);
+                cube.Apply(false, true);
+                panoramaTexture = cube;
+                data = new CubeProjectionLayerData();
+            }
+            else if (OpenXRRuntime.IsExtensionEnabled("XR_KHR_composition_layer_equirect2"))
+            {
+                var sphere = new Texture2D(8, 2, TextureFormat.RGBA32, false);
+                sphere.SetPixels(pixels);
+                sphere.Apply(false, true);
+                panoramaTexture = sphere;
+                data = new EquirectMeshLayerData { Radius = 0, UpperVerticalAngleInDegrees = 90, LowerVerticalAngleInDegrees = 90 };
+            }
+            else return;
+
+            var cover = new GameObject("OpenXR 360 white travel cover");
+            cover.transform.SetParent(transform,false);
+            cover.SetActive(false);
+            panorama = cover.AddComponent<CompositionLayer>();
+            panorama.ChangeLayerDataType(data);
+            panorama.Order = 100;
+            cover.AddComponent<TexturesExtension>().LeftTexture = panoramaTexture;
         }
         // On Home there is no body, so the beam rises around the menu camera's floor point.
         void AddViewer()
@@ -354,7 +375,7 @@ namespace DeadlyJenga.Presentation
             if(finishing)fade=finishFrom*(1-Mathf.SmoothStep(0,1,end));
             else if(arrival)fade=arrivalFade*(1-Mathf.SmoothStep(0,1,arrivalReadyAt<0?0:(Time.unscaledTime-arrivalReadyAt)/.5f));
             else if(awaitingDepartureReveal)fade=1;
-            else fade=Mathf.SmoothStep(0,1,Mathf.InverseLerp(Mathf.Max(0,duration-.36f),duration-.055f,elapsed));
+            else fade=Mathf.SmoothStep(0,1,Mathf.InverseLerp(Mathf.Max(0,duration-.36f),duration-.11f,elapsed));
             float strength=finishing?1-Mathf.SmoothStep(0,1,Mathf.Clamp01((Time.unscaledTime-finishedAt)/.35f)):arrival?1:Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.12f,p));
             var session = Services.Session;
             var rider = session?.Player;
@@ -367,8 +388,14 @@ namespace DeadlyJenga.Presentation
             }
             if(curtain)
             {
-                curtainMaterial.SetColor(CurtainColor,new Color(.985f,.99f,1,fade));
+                var color=TravelWhite;
+                color.a=fade;
+                curtainMaterial.SetColor(CurtainColor,color);
             }
+            // The opaque compositor layer remains directional coverage while Unity is between renders.
+            // Regular stereo rendering handles the ramp in and out.
+            if (panorama && panorama.gameObject.activeSelf != (fade >= .999f))
+                panorama.gameObject.SetActive(fade >= .999f);
         }
         void OnGUI()
         {
@@ -385,6 +412,7 @@ namespace DeadlyJenga.Presentation
             RenderPipelineManager.endCameraRendering-=AfterCamera;
             if(columnMaterial)Destroy(columnMaterial);ReleaseColumnMesh();
             if(curtainMaterial)Destroy(curtainMaterial);if(curtainMesh)Destroy(curtainMesh);
+            if(panoramaTexture)Destroy(panoramaTexture);
             if(current==this)
             {
                 current=null;

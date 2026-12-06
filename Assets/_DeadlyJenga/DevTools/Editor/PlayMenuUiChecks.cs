@@ -51,6 +51,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunMatchCards() => Begin("match-cards", false);
         public static void RunVipHudAndResults() => Begin("vip-hud-results", false);
+        public static void RunMatchReturn() => Begin("match-return", false);
         public static void RunScreens() => Begin("screens", false);
         public static void RunAutoEverything() => Begin("auto-all", false);
         public static void RunAutoPvp() => Begin("auto-pvp", false);
@@ -191,9 +192,10 @@ namespace DeadlyJenga.DevTools.Editor
                 case "screens": yield return Screens(); break;
                 case "match-cards": yield return MatchCards(); break;
                 case "vip-hud-results":
+                case "match-return":
                     vipHudSounds.Clear();
                     CandyAudioEngine.SoundPlayed += ObserveVipSound;
-                    try { yield return MatchCards(true); }
+                    try { yield return MatchCards(true, Stage == "match-return"); }
                     finally { CandyAudioEngine.SoundPlayed -= ObserveVipSound; }
                     break;
                 case "auto-all": yield return AutoCycle(PlayScope.Everything, "play-auto", null, StopKind.Interval); break;
@@ -235,9 +237,15 @@ namespace DeadlyJenga.DevTools.Editor
             var provider = RoomGameExperience.Current;
             var flowField = typeof(RoomGameExperience).GetField("flow", Any);
             var snapshot = ((RoomGameFlow)flowField.GetValue(provider)).State;
-            snapshot.timings.selection = 3; snapshot.timings.results = 3;
-            flowField.SetValue(provider, new RoomGameFlow(snapshot));
-            Note("INFO lobby interval shortened to 3 s and results to 3 s for this test (game default 30 s / 12 s)");
+            if (Stage == "match-return")
+                Require(snapshot.timings.results == 10, "Curated Play retains the production ten-second Results interval");
+            else
+            {
+                snapshot.timings.selection = 3;
+                snapshot.timings.results = 3;
+                flowField.SetValue(provider, new RoomGameFlow(snapshot));
+                Note("INFO lobby interval and results shortened to 3 s for this test");
+            }
 
             lobby.SetMenu(false);
             lobby.SurvivorBots?.Clear();
@@ -680,7 +688,7 @@ namespace DeadlyJenga.DevTools.Editor
             Shot("07-start-after-match");
         }
 
-        static IEnumerator MatchCards(bool resultsReview = false)
+        static IEnumerator MatchCards(bool resultsReview = false, bool autoReturnTest = false)
         {
             var hudAssembly = typeof(CandyMatchHud).Assembly;
             var modeArtwork = hudAssembly.GetType("DeadlyJenga.Presentation.CandyModeArtwork");
@@ -689,7 +697,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(introArt.Invoke(null, new object[] { mode }) is Texture2D picture && picture,
                     "Mode has a loadable intro image: " + mode);
 
-            foreach (var mode in resultsReview ? new[] { "vip", "teamtickets" } : new[] { "vip", "teamtickets", "survival" })
+            var modes = autoReturnTest ? new[] { "vip" } :
+                resultsReview ? new[] { "vip", "teamtickets" } : new[] { "vip", "teamtickets", "survival" };
+            foreach (var mode in modes)
             {
                 yield return Press("play-custom", "CUSTOM PLAY for " + mode);
                 string mapButton;
@@ -785,11 +795,24 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return CheckTeamLostLife(game, match, intro.transform.parent);
                 if (resultsReview && mode == "vip")
                 {
-                    yield return CheckVipHudAndResults(game, match, intro.transform.parent);
+                    yield return CheckVipHudAndResults(game, match, intro.transform.parent, autoReturnTest);
                     returningBotNames = match.Frame.players.Where(row => row.bot).Select(row => row.name).ToArray();
                 }
                 PlayerPrefs.SetInt(Mode, XRSimulationManager.Desktop);
-                yield return EndMatchToLobby(mode, false);
+                if (autoReturnTest)
+                {
+                    var originalLobby = lobby;
+                    var originalBody = lobby.Player.gameObject;
+                    float returnDeadline = Time.realtimeSinceStartup + 45;
+                    while (!ReferenceEquals(Services.Session, originalLobby) && Time.realtimeSinceStartup < returnDeadline)
+                        yield return null;
+                    Require(ReferenceEquals(Services.Session, originalLobby) && originalLobby.Player.gameObject == originalBody,
+                        "The Results countdown automatically returns to the same retained Marina and lobby body");
+                    var feet = originalLobby.transform.InverseTransformPoint(originalBody.transform.position);
+                    Check(feet.x > 0 && feet.x < 9 && feet.z > -4.5f && feet.z < 1,
+                        $"Automatic return places the player on the plaza in front of the mariachi band (local feet={feet})");
+                }
+                else yield return EndMatchToLobby(mode, false);
                 if (returningBotNames != null)
                 {
                     float arrivalDeadline = Time.realtimeSinceStartup + 5;
@@ -902,7 +925,7 @@ namespace DeadlyJenga.DevTools.Editor
             }), "Scripted snapshots route uncredited rival, team kill and own VIP loss once to distinct sounds");
         }
 
-        static IEnumerator CheckVipHudAndResults(CastlePlaySession game, IMatchRuntime match, Transform hud)
+        static IEnumerator CheckVipHudAndResults(CastlePlaySession game, IMatchRuntime match, Transform hud, bool checkReturn = false)
         {
             var own = match.Frame.players.First(row => row.id == match.LocalActorId);
             var rival = match.Frame.players.First(row => row.team != own.team && row.isVip);
@@ -980,6 +1003,19 @@ namespace DeadlyJenga.DevTools.Editor
                 .FirstOrDefault(image => image.name == "Mode artwork");
             Check(art && art.texture && results.GetComponentsInChildren<UnityEngine.UI.Image>()
                 .Any(image => image.name == "Rank badge"), "Results shows mode art and ranked portrait rows");
+            if (checkReturn)
+            {
+                var flow = game as IGameExperienceControls;
+                float distance = Vector3.Distance(game.ActiveCamera.transform.position, results.transform.position);
+                var filter = results.GetComponent<CandyHudShakeFilter>();
+                Check(game.IsVR && results.renderMode == RenderMode.WorldSpace && distance is > 1.2f and < 1.45f &&
+                    (!filter || !filter.enabled), $"XR mirror Results stays in player space at {distance:F2} m through LateUpdate");
+                var resultsLabels = results.GetComponentsInChildren<UnityEngine.UI.Text>();
+                Check(flow?.GamePhase == RoomGamePhase.Results && flow.CountdownSeconds is > 8 and <= 10 &&
+                    resultsLabels.Any(label => label.text.StartsWith("RETURN TO MARINA · ", StringComparison.Ordinal)) &&
+                    !resultsLabels.Any(label => label.text.Contains("NEXT ROUND", StringComparison.Ordinal)),
+                    $"Curated Results shows the return button with its live countdown ({flow?.CountdownSeconds:F2} s)");
+            }
             EyeShot(game.ActiveCamera, "06-vip-post-game-scoreboard");
 
             deadline = Time.realtimeSinceStartup + 24;

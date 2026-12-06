@@ -17,6 +17,7 @@ namespace DeadlyJenga.CastlePrototype
     [DefaultExecutionOrder(300)]
     public sealed partial class RoomGameExperience : MonoBehaviour, IGameExperienceControls
     {
+        const double PlayResultsSeconds = 10;
         IslandRoomConnection room;
         RoomGameFlow flow;
         RoomGameFlow cachedFlow;
@@ -239,7 +240,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             if(!PrepareStandaloneDemo())return false;
             flow=new RoomGameFlow(new GameFlowState{roomId=Guid.NewGuid().ToString("N"),authorityTerm=1,playerPlaylist=true,
-                timings=new GameFlowTimings{selection=30,sceneTimeout=75}});
+                timings=new GameFlowTimings{selection=30,results=PlayResultsSeconds,sceneTimeout=75}});
             if(automatic&&!flow.Configure(State.authorityTerm,false,true))return false;
             preparedHomeRoom=State.roomId;preparedHomeAutomatic=automatic;preparedHomeSelection=State.selectionVersion;
             return true;
@@ -266,7 +267,8 @@ namespace DeadlyJenga.CastlePrototype
             bool open=State?.openDevelopment==true;
             bool loadedMatch=UnityEngine.Object.FindFirstObjectByType<CastlePlaySession>();
             flow=new RoomGameFlow(new GameFlowState{roomId=Guid.NewGuid().ToString("N"),authorityTerm=1,demo=!game,openDevelopment=open,
-                playerPlaylist=PlayerPlaylist,timings=new GameFlowTimings{selection=PlayerPlaylist?30:8,sceneTimeout=PlayerPlaylist?75:25}});
+                playerPlaylist=PlayerPlaylist,timings=new GameFlowTimings{selection=PlayerPlaylist?30:8,
+                    results=PlayerPlaylist?PlayResultsSeconds:12,sceneTimeout=PlayerPlaylist?75:25}});
             if(game&&loadedMatch)flow.ReturnToLobby(1);
             dispatched="";sceneSelectionError="";lastTick=Time.realtimeSinceStartupAsDouble;
         }

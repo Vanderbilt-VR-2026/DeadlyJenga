@@ -10,13 +10,14 @@ namespace DeadlyJenga.Modes
         float next,readyAt;
         bool planned;
         public string Pending {get;private set;}="";
+        public bool WarningWaitingForSlot { get; private set; }
         public float WarningRemaining(float now)=>planned?Mathf.Max(0,readyAt-now):0;
         public float NextIn(float now)=>planned?0:Mathf.Max(0,next-now);
         public ModeDisasterClock(int seed=1189){random=new System.Random(seed);}
         const float SurvivalFirstDisaster=20;
         public void Reset(ModeRules rules,float now)
         {
-            Pending="";planned=false;
+            Pending="";planned=false;WarningWaitingForSlot=false;
             float first=rules.mode==GameModeKind.Survival?SurvivalFirstDisaster:Interval(rules,0);
             next=now+first-(UsesLaunchCadence(rules)?WarningLead(rules):0);
         }
@@ -34,7 +35,7 @@ namespace DeadlyJenga.Modes
             return Mathf.Clamp(rules.disasterWarningSeconds,2,Mathf.Min(SurvivalFirstDisaster,shortest));
         }
         public void Restore(float now,string warning,float warningRemaining,float nextIn)
-        {Pending=warning??"";planned=Pending.Length>0;readyAt=now+Mathf.Clamp(warningRemaining,0,30);next=now+Mathf.Max(0,nextIn);}
+        {Pending=warning??"";planned=Pending.Length>0;WarningWaitingForSlot=planned&&warningRemaining<=0;readyAt=now+Mathf.Clamp(warningRemaining,0,30);next=now+Mathf.Max(0,nextIn);}
         float Interval(ModeRules rules,float elapsed)
         {
             float min=Mathf.Max(10,rules.disasterMinInterval),max=Mathf.Max(min,rules.disasterMaxInterval);
@@ -51,8 +52,8 @@ namespace DeadlyJenga.Modes
             if(planned)
             {
                 if(elapsed<readyAt)return false;
-                if(active>=cap){readyAt=elapsed+.35f;return false;}
-                string id=Pending;planned=false;Pending="";
+                if(active>=cap){WarningWaitingForSlot=true;readyAt=elapsed+.35f;return false;}
+                string id=Pending;planned=false;Pending="";WarningWaitingForSlot=false;
                 bool started=launch(id);
                 next=elapsed+(started?Interval(rules,elapsed)-(launchCadence?WarningLead(rules):0):10);
                 return started;

@@ -118,7 +118,9 @@ namespace DeadlyJenga.Presentation
                 if(remaining>0&&remaining<next){name=label;next=remaining;}
                 if(running&&remaining<=0&&active!=null&&!active.Contains(label))active.Add(label);
             }
-            Offer(frame?.disasterWarning,frame?.disasterWarningRemaining??0);
+            string scheduled = frame?.disasterWarning;
+            float scheduledRemaining = frame?.disasterWarningRemaining ?? 0;
+            Offer(scheduled, scheduledRemaining);
             foreach(var view in Tracked.Waves)
             {
                 if(view==null||view is Object obj&&!obj)continue;
@@ -131,7 +133,8 @@ namespace DeadlyJenga.Presentation
                 var disaster=view?.Capture();
                 if(disaster!=null&&!disaster.residualOnly)Offer(disaster.label,disaster.warning,true);
             }
-            seconds=name!=null?next:0;return name;
+            seconds=name!=null?next:0;
+            return name ?? (scheduledRemaining <= 0 && active?.Contains(scheduled) != true ? scheduled : null);
         }
         IMatchRuntime soundMatch;
         RoundPhase soundPhase;
