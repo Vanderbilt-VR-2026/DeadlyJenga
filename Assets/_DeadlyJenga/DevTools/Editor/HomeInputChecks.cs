@@ -66,6 +66,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if(EditorApplication.timeSinceStartup>deadline)throw new TimeoutException("Home input fixture exceeded its wall-clock deadline");
                 if(run.MoveNext())return;
+                SessionState.SetInt(Key+"ExitCode",0);
                 File.AppendAllText(Report,"PASS Complete home/gamepad fixture\n");
             }
             catch(Exception e){File.AppendAllText(Report,"FAIL "+e+"\n");}
@@ -91,6 +92,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetString(Key+"Saved",JsonUtility.ToJson(new Saved{scenes=scenes,hasPreference=PlayerPrefs.HasKey("DeadlyJenga.PreferredControlMode"),preference=PlayerPrefs.GetInt("DeadlyJenga.PreferredControlMode",0)}));
             PlayerPrefs.SetInt("DeadlyJenga.PreferredControlMode",4);
             SessionState.SetBool(Key,true);
+            SessionState.SetInt(Key+"ExitCode",2);
             EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));EditorApplication.EnterPlaymode();
         }
         static void State(PlayModeStateChange state)
@@ -101,8 +103,11 @@ namespace DeadlyJenga.DevTools.Editor
             var saved=JsonUtility.FromJson<Saved>(SessionState.GetString(Key+"Saved",""));
             if(saved.hasPreference)PlayerPrefs.SetInt("DeadlyJenga.PreferredControlMode",saved.preference);else PlayerPrefs.DeleteKey("DeadlyJenga.PreferredControlMode");
             PlayerPrefs.Save();
-            SessionState.SetBool(Key,false);EditorSceneManager.RestoreSceneManagerSetup(saved.scenes);
-            ValidationRunGate.Release(Key);File.AppendAllText(Report,"CLEANUP returned to saved Edit Mode scenes and input preference\n");
+            SessionState.SetBool(Key,false);
+            if (!Application.isBatchMode) EditorSceneManager.RestoreSceneManagerSetup(saved.scenes);
+            ValidationRunGate.Release(Key);
+            File.AppendAllText(Report,"CLEANUP restored the input preference and released the validation gate\n");
+            if (Application.isBatchMode) EditorApplication.Exit(SessionState.GetInt(Key+"ExitCode",2));
         }
         static void Check(bool pass,string message)
         {
