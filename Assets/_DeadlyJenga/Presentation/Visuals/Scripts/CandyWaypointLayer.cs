@@ -45,6 +45,7 @@ namespace DeadlyJenga.Presentation
             if(!found)return false;
             Text label;if(used==labels.Count){label=CandyHudCards.Create(root,"Objective waypoint",Vector2.zero,size,16,TextAnchor.MiddleCenter);CandyHudCards.Emblem(label,"gem",Color.white,true);labels.Add(label);}else label=labels[used];used++;
             label.name = vipRole ?? "Objective waypoint";
+            label.verticalOverflow = vipRole == null ? VerticalWrapMode.Truncate : VerticalWrapMode.Overflow;
             var panel = label.transform.parent.GetComponent<Image>();
             panel.color = vipRole == null ? Color.clear : Color.Lerp(new Color(.08f,.06f,.14f,.96f),accent,.28f);
             CandyHudCards.Place(label,placed.center,size);label.text=title+"\n<color=#F4DCFF><size=14>"+CandyHudContent.Direction(eye,world)+"</size></color>";

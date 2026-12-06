@@ -653,22 +653,25 @@ namespace DeadlyJenga.DevTools.Editor
             Canvas results = null;
             while (Time.realtimeSinceStartup < deadline)
             {
-                results = game.ActiveCamera?.GetComponentsInChildren<Canvas>()
+                results = game.GetComponentsInChildren<Canvas>(true)
                     .FirstOrDefault(item => item.name == "Visual - round results");
                 if (match.Frame.phase == RoundPhase.Results && results && results.isActiveAndEnabled) break;
                 yield return null;
             }
             Require(results && results.isActiveAndEnabled && match.Frame.phase == RoundPhase.Results,
-                "Actual VIP elimination opens the post-game scoreboard");
+                $"Actual VIP elimination opens the post-game scoreboard (phase={match.Frame.phase}, canvas={results != null}, visit={game.VisitingLobby})");
             EyeShot(game.ActiveCamera, "06-vip-post-game-scoreboard");
 
             deadline = Time.realtimeSinceStartup + 24;
             bool Returned() => IslandLobby.Persistent && IslandLobby.Persistent.SurvivorBots != null &&
                 bots.All(id => IslandLobby.Persistent.SurvivorBots.Members.Any(bot =>
-                    bot && bot.GetComponent<IModeActor>()?.ActorId == "lobby-bot-" + id));
+                    bot && bot.activeInHierarchy && bot.GetComponent<IModeActor>()?.ActorId == "lobby-bot-" + id &&
+                    Vector3.Distance(bot.transform.position, IslandLobby.Persistent.Center) < 150));
             while (!Returned() && Time.realtimeSinceStartup < deadline) yield return null;
+            int returned = IslandLobby.Persistent?.SurvivorBots?.Members.Count(bot => bot &&
+                bots.Contains(bot.GetComponent<IModeActor>()?.ActorId?.Replace("lobby-bot-", ""))) ?? 0;
             Check(Returned() && ReferenceEquals(Services.Session, game) && match.Frame.phase == RoundPhase.Results,
-                "Every match bot is in retained Marina while the human is still at Results");
+                $"{returned}/{bots.Length} match bots are in retained Marina while the human is still at Results");
         }
 
         // Keep the spawned player's position. Frame the HUD facing the clearest view from that spot.

@@ -326,7 +326,7 @@ namespace DeadlyJenga.Presentation
                 f.remaining < 0 && string.IsNullOrEmpty(own?.spectating);
             CandyHudCards.Visible(status, !Expanded && !idleSandbox);
             bool showObjective=!Expanded&&own!=null&&f.rules.mode!=GameModeKind.MurderMystery&&
-                (f.rules.mode==GameModeKind.CaptureFlag||f.rules.mode==GameModeKind.Vip||f.rules.mode==GameModeKind.Ninja&&f.lantern?.active==true)&&!introCard.Visible;
+                (f.rules.mode==GameModeKind.CaptureFlag||f.rules.mode==GameModeKind.Ninja&&f.lantern?.active==true)&&!introCard.Visible;
             if(showObjective)UpdateObjective(f,own);
             CandyHudCards.Visible(objective,showObjective);
             if(own!=null)
@@ -503,20 +503,7 @@ namespace DeadlyJenga.Presentation
             objective.fontSize=17;
             CandyHudCards.Place(objective,new Vector2(-462,245),new Vector2(width,110));
             text.Clear();text.Append(f.rules.mode==GameModeKind.CaptureFlag&&f.flags.Length>2?(vr?"FLAG FOCUS · Modes menu\n":"FLAG FOCUS · G: NEXT ENEMY\n"):"<color=#61369B>Objective</color>\n");
-            if (f.rules.mode == GameModeKind.Vip)
-            {
-                MatchPlayerFrame friendly = null, opposing = null;
-                foreach (var player in f.players)
-                {
-                    if (!player.isVip) continue;
-                    if (player.team == own.team) friendly = player;
-                    else opposing = player;
-                }
-                if (own.isVip) text.AppendLine("YOU ARE THE VIP - STAY ALIVE");
-                else if (friendly != null) text.Append("PROTECT ").AppendLine(CandyHudContent.Safe(friendly.name, 20));
-                if (opposing != null) text.Append("ELIMINATE ").AppendLine(CandyHudContent.Safe(opposing.name, 20));
-            }
-            else if(f.rules.mode==GameModeKind.Ninja)
+            if(f.rules.mode==GameModeKind.Ninja)
             {
                 var lantern=f.lantern;
                 var carrier=System.Array.Find(f.players,p=>p.id==lantern.carrier);
@@ -543,7 +530,6 @@ namespace DeadlyJenga.Presentation
             }
             else if(f.rules.mode==GameModeKind.KingOfHill)text.Append("Stand inside the hill to score.\nThe highest safe region can move.");
             else if(f.rules.mode==GameModeKind.BlockControl)text.Append("Stand on blocks to claim them.\nYour team earns points while it owns them.");
-            else if(f.rules.mode==GameModeKind.Vip)text.Append("Protect your VIP. Eliminate the opposing VIP.\nAt time, higher VIP health wins.");
             else if(f.rules.mode==GameModeKind.TeamTickets)text.Append("Each team shares its respawns.\nEliminate rivals; protect your remaining lives.");
             else if(f.rules.mode==GameModeKind.Infection)text.Append(own.role=="infected"?"Tag survivors with a punch.\nInfect everyone before time runs out.":"Avoid infected players.\nEliminated survivors join the infected.");
             else if(f.rules.mode==GameModeKind.Survival)text.Append("Stay above the ocean.\nOutlast the other survivors.");
@@ -618,7 +604,7 @@ namespace DeadlyJenga.Presentation
                         if (!vip.isVip || !vip.alive || vip.dying || vip.id == own.id) continue;
                         bool friendly = vip.team == own.team;
                         waypoints.Show(camera, vip.viewPosition + Vector3.up * .5f,
-                            (friendly ? "PROTECT OUR VIP" : "TARGET RIVAL VIP") + " · " + CandyHudContent.Safe(vip.name, 16),
+                            friendly ? "PROTECT OUR VIP" : "TARGET RIVAL VIP",
                             TeamColor(f, vip.team), friendly ? "Friendly VIP blip" : "Rival VIP blip");
                     }
                 }
