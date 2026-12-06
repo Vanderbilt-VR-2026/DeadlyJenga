@@ -59,6 +59,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunAutoPvp() => Begin("auto-pvp", false);
         public static void RunAutoSurvival() => Begin("auto-survival", false);
         public static void RunTerminalAudio() => Begin("terminal-audio", false);
+        public static void RunLobbySocial() => Begin("lobby-social", false);
         public static void RunLobbyTablet() => Begin("lobby-tablet", false);
         public static void RunXr() => Begin("xr", true);
 
@@ -191,6 +192,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 case "terminal-audio": yield return TerminalAudio(); break;
                 case "lobby-tablet": yield return LobbyTablet(); break;
+                case "lobby-social": yield return LobbySocial(); break;
                 case "screens": yield return Screens(); break;
                 case "main-entry-review": yield return MainEntryReview(); break;
                 case "match-cards": yield return MatchCards(); break;
@@ -207,6 +209,42 @@ namespace DeadlyJenga.DevTools.Editor
                 case "auto-survival": yield return AutoCycle(PlayScope.Survival, "play-auto-survival", new[] { "play-custom", "play-survival" }, StopKind.Interval); break;
                 case "xr": yield return XrStart(); break;
             }
+        }
+
+        static IEnumerator LobbySocial()
+        {
+            float until = Time.realtimeSinceStartup + 20;
+            while (lobby.SurvivorBots.Count < 3 && Time.realtimeSinceStartup < until) yield return null;
+            var members = lobby.SurvivorBots.Members.Where(member => member).ToArray();
+            Require(members.Length >= 3, "The actual Play lobby populates at least one companion group");
+            var starts = members.Select(member => member.transform.position).ToArray();
+            var waves = new HashSet<GameObject>();
+            void OnEmote(GameObject who, string cue)
+            {
+                if (cue == "FriendlyWave" && members.Contains(who)) waves.Add(who);
+            }
+
+            var plaza = lobby.transform.TransformPoint(new Vector3(4.5f, .72f, -2.5f));
+            var arrival = lobby.transform.TransformPoint(new Vector3(-10, .72f, -8));
+            bool gathered = false;
+            GameEvents.Emoted += OnEmote;
+            try
+            {
+                until = Time.realtimeSinceStartup + 32;
+                while (Time.realtimeSinceStartup < until)
+                {
+                    int atPlaza = members.Count(member => member && (member.transform.position - plaza).sqrMagnitude < 16);
+                    int atArrival = members.Count(member => member && (member.transform.position - arrival).sqrMagnitude < 16);
+                    gathered |= atPlaza >= 2 || atArrival >= 2;
+                    if (gathered && waves.Count >= 2) break;
+                    yield return Wait(.25f);
+                }
+                int traveled = members.Where((member, index) =>
+                    member && (member.transform.position - starts[index]).sqrMagnitude > 4).Count();
+                Check(gathered && traveled >= 2, $"Companions walk to a shared Marina stop ({traveled} moved over 2 m)");
+                Check(waves.Count >= 2, $"Distinct lobby bots perform grounded friendly gestures ({waves.Count} seen)");
+            }
+            finally { GameEvents.Emoted -= OnEmote; }
         }
 
         static IEnumerator MainEntryReview()

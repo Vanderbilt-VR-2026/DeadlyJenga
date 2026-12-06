@@ -190,6 +190,7 @@ namespace DeadlyJenga.CastlePrototype
                         target = Mathf.Max(target, humans + ExperienceProvider.ReturningBotCount);
                     lobbyBots.TargetPopulation=target;
                     lobbyBots.FillToTarget();
+                    TickMarinaSocial();
                     if(ExperienceProvider.IsRotatingLobby)
                     {
                         int index=0;
