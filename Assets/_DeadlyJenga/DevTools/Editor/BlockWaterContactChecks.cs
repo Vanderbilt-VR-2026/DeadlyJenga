@@ -29,7 +29,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void Run() => Begin("Water");
         public static void RunCheckedWater() => Begin("Water", true);
-        public static void RunSand() => Begin("Sand");
+        public static void RunSand() => Begin("Sand", true);
         public static void RunGameViews() => Begin("GameView");
         public static void RunCargoAppearance() => Begin("CargoAppearance");
 
