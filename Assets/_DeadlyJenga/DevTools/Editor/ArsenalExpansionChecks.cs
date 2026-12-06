@@ -2019,7 +2019,18 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(!effects.transform.Find(impactName), "The Spiker crystal breaks after its brief contact hold");
                     }
                 }
-                yield return CheckSpikerHands(runtime, player, wall);
+                // The off-map firing range must not interrupt a magazine test with a map death.
+                bool originalGodMode = player.GodModeEnabled;
+                try
+                {
+                    player.SetGodMode(true);
+                    Check(player.GodModeEnabled, "The local Demo firing range isolates magazine handling from map deaths");
+                    yield return CheckSpikerHands(runtime, player, wall);
+                }
+                finally
+                {
+                    player.SetGodMode(originalGodMode);
+                }
                 player.Place(new Vector3(150,10.05f,149), Quaternion.identity);
                 wall.transform.position = new Vector3(150,14,157);
                 Physics.SyncTransforms();
