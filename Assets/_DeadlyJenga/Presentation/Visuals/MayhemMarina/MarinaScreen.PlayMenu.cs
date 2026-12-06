@@ -337,7 +337,8 @@ namespace DeadlyJenga.CandyArt.Marina
                     float seconds = play.PlayCountdown;
                     var flow = lobby as IGameExperienceControls;
                     var phase = flow?.GamePhase ?? RoomGamePhase.Idle;
-                    ShowRunningPreview(flow?.ProfileId, scope != PlayScope.None && phase != RoomGamePhase.LoadingGame);
+                    ShowRunningPreview(flow?.ProfileId, scope != PlayScope.None && phase != RoomGamePhase.LoadingGame,
+                        phase == RoomGamePhase.Selected ? seconds : 0f);
                     runningTime.color = seconds > 0 && seconds <= 5 ? Coral : Cream;
                     runningTime.text = phase == RoomGamePhase.LoadingGame ? "Loading the game…" :
                         seconds > 0 ? $"Starts in {Mathf.CeilToInt(seconds)} s" : phase == RoomGamePhase.Choosing ? "" : "Get ready…";
@@ -350,7 +351,7 @@ namespace DeadlyJenga.CandyArt.Marina
             return true;
         }
 
-        void ShowRunningPreview(string profile, bool showLastResult)
+        void ShowRunningPreview(string profile, bool showLastResult, float nextCountdown)
         {
             if (profile != runningArtProfile)
             {
@@ -365,8 +366,10 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 shownResultRevision = LobbyLastRoundBoard.LatestResultRevision;
                 runningLastResult.text = CandyHudContent.Safe(LobbyLastRoundBoard.LatestResultHeadline, 60);
-                runningResultUntil = Time.unscaledTime + 4f;
+                runningResultUntil = float.PositiveInfinity;
             }
+            if (showLastResult && float.IsPositiveInfinity(runningResultUntil) && nextCountdown > 0)
+                runningResultUntil = Time.unscaledTime + Mathf.Clamp(nextCountdown - 1f, 0f, 4f);
             float resultsAlpha = showLastResult && runningLastResult.text.Length > 0
                 ? Mathf.Clamp01((runningResultUntil - Time.unscaledTime) / .6f) : 0f;
             runningResult.alpha = resultsAlpha;

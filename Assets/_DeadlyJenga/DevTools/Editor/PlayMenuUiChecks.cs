@@ -62,6 +62,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPvpLoadoutNetwork() => Begin("pvp-loadout-network", false);
         static bool testingLoadoutTransport;
         public static void RunAutoEverything() => Begin("auto-all", false);
+        public static void RunAutoplayResultHandoff() => Begin("auto-result-handoff", false);
         public static void RunAutoPvp() => Begin("auto-pvp", false);
         public static void RunAutoSurvival() => Begin("auto-survival", false);
         public static void RunTerminalAudio() => Begin("terminal-audio", false);
@@ -223,6 +224,7 @@ namespace DeadlyJenga.DevTools.Editor
                     try { yield return MatchCards(true, Stage == "match-return"); }
                     finally { CandyAudioEngine.SoundPlayed -= ObserveVipSound; }
                     break;
+                case "auto-result-handoff": yield return AutoplayResultHandoff(); break;
                 case "auto-all": yield return AutoCycle(PlayScope.Everything, "play-auto", null, StopKind.Interval); break;
                 case "auto-pvp": yield return AutoCycle(PlayScope.Pvp, "play-auto-pvp", new[] { "play-custom", "play-pvp" }, StopKind.Tablet); break;
                 case "auto-survival": yield return AutoCycle(PlayScope.Survival, "play-auto-survival", new[] { "play-custom", "play-survival" }, StopKind.Interval); break;
@@ -414,7 +416,7 @@ namespace DeadlyJenga.DevTools.Editor
             var provider = RoomGameExperience.Current;
             var flowField = typeof(RoomGameExperience).GetField("flow", Any);
             var snapshot = ((RoomGameFlow)flowField.GetValue(provider)).State;
-            if (Stage == "match-return")
+            if (Stage is "match-return" or "auto-result-handoff")
                 Require(snapshot.timings.results == 10, "Curated Play retains the production ten-second Results interval");
             else
             {
@@ -1484,6 +1486,42 @@ namespace DeadlyJenga.DevTools.Editor
         // ---------------------------------------------------------------- Auto Play cycles
 
         enum StopKind { Interval, Tablet }
+
+        static IEnumerator AutoplayResultHandoff()
+        {
+            yield return Press("play-custom", "Open Custom Play");
+            yield return Press("play-survival", "Open Disaster Survival");
+            yield return Press("play-auto-survival", "Start Survival Auto Play");
+            float deadline = Time.realtimeSinceStartup + 45;
+            while (Phase is not (RoomGamePhase.LoadingGame or RoomGamePhase.Playing) && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            yield return PlayMatch(ProfileId, "Autoplay first match");
+
+            var runtime = MatchRuntime.Current as MatchModeRuntime;
+            Require(runtime != null, "The actual game has an authoritative runtime");
+            var simulation = typeof(MatchModeRuntime).GetField("simulation", Any).GetValue(runtime);
+            typeof(ModeSimulation).GetMethod("Finish", Any).Invoke(simulation, new object[] { "Draw", -1 });
+            Note("INFO Staged the first round's authoritative finish; production Results and return run normally");
+
+            deadline = Time.realtimeSinceStartup + 70;
+            while (Phase != RoomGamePhase.Selected && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Require(Phase == RoomGamePhase.Selected && Play.PlayCountdown > 5,
+                "The next game is selected after the real Results interval");
+            yield return null;
+            var result = (CanvasGroup)typeof(MarinaScreen).GetField("runningResult", Any).GetValue(screen);
+            var preview = (CanvasGroup)typeof(MarinaScreen).GetField("runningPreview", Any).GetValue(screen);
+            var countdown = (UnityEngine.UI.Text)typeof(MarinaScreen).GetField("runningTime", Any).GetValue(screen);
+            Check(result.isActiveAndEnabled && result.alpha > .9f && countdown.text.StartsWith("Starts in", StringComparison.Ordinal),
+                "Last result and the next match countdown are visible together");
+            yield return Wait(4.5f);
+            var modePicture = (UnityEngine.UI.RawImage)typeof(MarinaScreen).GetField("runningModeArt", Any).GetValue(screen);
+            var mapPicture = (UnityEngine.UI.RawImage)typeof(MarinaScreen).GetField("runningMapArt", Any).GetValue(screen);
+            Check(result.alpha < .01f && preview.alpha > .99f && modePicture.enabled && modePicture.texture &&
+                mapPicture.enabled && mapPicture.texture && countdown.text.StartsWith("Starts in", StringComparison.Ordinal),
+                "The result fades to the actual next map and mode pictures while the same countdown continues");
+            yield return Press("play-stop", "Stop after the in-lobby handoff");
+        }
 
         static IEnumerator AutoCycle(PlayScope scope, string autoButton, string[] path, StopKind stop)
         {
