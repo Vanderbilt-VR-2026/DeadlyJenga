@@ -685,15 +685,12 @@ namespace DeadlyJenga.CandyPlayers
         }
 
         // Dimensions and normalized beats from the reviewed musket reload study.
-        const float RocketStickLength = 1.40f;
-        const float RocketStickFront = .046f;
-        const float RocketCandySeat = .027f;
-        const float RocketCandyDiameter = .475f;
+
         const float RocketFeedStart = 14f / 90;
         const float RocketStrokeStart = 20f / 90;
         const float RocketStrokeEnd = 68f / 90;
         const int RocketStrokes = 5;
-        const float RocketFirstTravel = RocketStickLength - RocketStickFront + .025f;
+        const float RocketFirstTravel = RocketCandy.StickLength - RocketCandy.StickFront + .025f;
         const float RocketStrokeTravel = (RocketFirstTravel - .12f) / RocketStrokes;
 
         void PresentRocketCandy(Transform weapon, EquipmentState state, bool reloading, float phase)
@@ -711,13 +708,13 @@ namespace DeadlyJenga.CandyPlayers
                     rocketStickMaterial.SetFloat("_Smoothness",.40f);
                 }
                 var head=Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
-                float center = RocketCandySeat + RocketCandyDiameter * .5f;
-                rocketCandyHead=MakeCandyPart(rocketCandy,"Round lollipop",head,rocketSugarMaterial,center,Vector3.one*RocketCandyDiameter);
+                float center = RocketCandy.HeadClearance + RocketCandy.HeadDiameter * .5f;
+                rocketCandyHead=MakeCandyPart(rocketCandy,"Round lollipop",head,rocketSugarMaterial,center,Vector3.one*RocketCandy.HeadDiameter);
                 var cylinder=Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
-                rocketCandySeam=MakeCandyPart(rocketCandy,"Molded candy seam",cylinder,rocketSugarMaterial,center,new Vector3(.495f,.038f,.495f));
+                rocketCandySeam=MakeCandyPart(rocketCandy,"Molded candy seam",cylinder,rocketSugarMaterial,center,new Vector3(RocketCandy.HeadDiameter + .02f,.038f,RocketCandy.HeadDiameter + .02f));
                 rocketCandySeam.transform.localRotation=Quaternion.Euler(90,0,0);
                 var stick=MakeCandyPart(rocketCandy,"White bore-fit stick",cylinder,rocketStickMaterial,
-                    RocketStickFront - RocketStickLength * .5f, new Vector3(.045f, RocketStickLength * .5f, .045f));
+                    RocketCandy.StickFront - RocketCandy.StickLength * .5f, new Vector3(.045f, RocketCandy.StickLength * .5f, .045f));
                 stick.transform.localRotation=Quaternion.Euler(90,0,0);
                 rocketCandyTint ??= new MaterialPropertyBlock();
                 shownCandyVariant=-1;
@@ -744,17 +741,19 @@ namespace DeadlyJenga.CandyPlayers
             float reach = Ease(.07f, RocketFeedStart, phase) * (1 - Ease(.79f, .93f, phase));
             float side = supportLeft ? -1 : 1;
             RocketStroke(phase, out int stroke, out float beat);
-            float depth = Mathf.Lerp(.23f, .06f + RocketStrokeTravel, Ease(RocketFeedStart, RocketStrokeStart, phase));
+            float pressDepth = RocketCandy.StickFront + .014f;
+            float depth = Mathf.Lerp(pressDepth + .17f, pressDepth + RocketStrokeTravel,
+                Ease(RocketFeedStart, RocketStrokeStart, phase));
             if (phase >= RocketStrokeStart)
             {
                 float pressing = Ease(0, .62f, beat);
                 float resetting = Ease(.66f, 1, beat);
-                depth = .06f + RocketStrokeTravel * (1 - pressing + resetting);
+                depth = pressDepth + RocketStrokeTravel * (1 - pressing + resetting);
                 if (stroke == RocketStrokes - 1)
-                    depth = Mathf.Lerp(depth, RocketCandySeat + RocketCandyDiameter + .02f +
+                    depth = Mathf.Lerp(depth, RocketCandy.HeadClearance + RocketCandy.HeadDiameter + .02f +
                         RocketCandyOffset(phase).z, Ease(0, .18f, beat));
             }
-            if (phase >= RocketStrokeEnd) depth = RocketCandySeat + RocketCandyDiameter + .02f;
+            if (phase >= RocketStrokeEnd) depth = RocketCandy.HeadClearance + RocketCandy.HeadDiameter + .02f;
             var contact = RocketMuzzle + new Vector3(side * .04f, -.025f, depth);
             var target = weapon.position + weapon.rotation * contact * ModelScale(EquipmentKind.RocketLauncher, scale);
             hand.position = Vector3.Lerp(hand.position, target, reach);

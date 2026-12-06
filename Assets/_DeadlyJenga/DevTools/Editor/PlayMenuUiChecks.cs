@@ -52,6 +52,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMatchCards() => Begin("match-cards", false);
         public static void RunVipHudAndResults() => Begin("vip-hud-results", false);
         public static void RunMatchReturn() => Begin("match-return", false);
+        public static void RunMapTravelPreview() => Begin("map-travel-preview", true);
         public static void RunScreens() => Begin("screens", false);
         public static void RunMainEntryReview() => Begin("main-entry-review", false);
         public static void RunAutoEverything() => Begin("auto-all", false);
@@ -193,6 +194,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "screens": yield return Screens(); break;
                 case "main-entry-review": yield return MainEntryReview(); break;
                 case "match-cards": yield return MatchCards(); break;
+                case "map-travel-preview": yield return MapTravelPreview(); break;
                 case "vip-hud-results":
                 case "match-return":
                     vipHudSounds.Clear();
@@ -583,6 +585,66 @@ namespace DeadlyJenga.DevTools.Editor
             string live = "play:" + MatchChoices.ModeId + "/" + MatchChoices.MapId;
             Check(live == expectedProfile, why + ": the live match is " + live);
             yield return Wait(2);
+        }
+
+        static IEnumerator MapTravelPreview()
+        {
+            const string mode = "survival", map = "mode-twin-caldera";
+            var selection = Play.PlayMaps(mode).FirstOrDefault(option => option.id == map);
+            Require(selection != null, "Ragnarok is an approved Disaster Survival selection");
+            float departed = -1;
+            void Depart(float _) => departed = Time.realtimeSinceStartup;
+            GameEvents.DepartureStarted += Depart;
+            if (PcSimulatedVR.Instance) PcSimulatedVR.Instance.enabled = false;
+            var originalHead = SimRig.head;
+            try
+            {
+                // The batch tracked-pose driver only sees the tracking state after it changes.
+                // Reacquire the emulated headset before turning; let its real driver pose the camera.
+                SimRig.headTracked = false;
+                yield return Wait(.15f);
+                SimRig.headTracked = true;
+                yield return Wait(.15f);
+                var previous = IslandRoomConnection.Instance.SceneTravel;
+                Play.StartPlay(mode, map);
+                float until = Time.realtimeSinceStartup + 35;
+                while (departed < 0 && Time.realtimeSinceStartup < until) yield return null;
+                Require(departed >= 0, "Normal lobby Play starts the Ragnarok departure");
+                while (Time.realtimeSinceStartup < departed + 2.8f) yield return null;
+                var card = GameObject.Find("Play map loading preview");
+                Require(card && card.GetComponent<CanvasGroup>().alpha > .9f, "Map and mode artwork fades in before load");
+                var art = card.GetComponentsInChildren<UnityEngine.UI.RawImage>();
+                Check(art.Length == 2 && art.All(image => image.texture)
+                    && art.Any(image => image.texture.name == map) && art.Any(image => image.texture.name == mode),
+                    "Both authored Ragnarok and Disaster Survival images are bound");
+                Check(card.GetComponentsInChildren<UnityEngine.UI.Text>().Any(label => label.text == "TOUCHING THE LAVA BELOW WILL KILL YOU"),
+                    "This map warns about its actual lava surface");
+                var eye = lobby.ActiveCamera;
+                Vector3 before = eye.transform.forward;
+                Quaternion trackedBefore = SimRig.seenHead.rotation;
+                SimRig.head.rotation = Quaternion.Euler(0, 90, 0);
+                yield return Wait(.45f);
+                Render(eye, Path.Combine(Folder, Stage + "-ragnarok-turned.png"));
+                float inputAngle = Quaternion.Angle(trackedBefore, SimRig.seenHead.rotation);
+                float cameraAngle = Vector3.Angle(before, eye.transform.forward);
+                float cardAngle = Vector3.Angle(eye.transform.forward, card.transform.position - eye.transform.position);
+                Check(inputAngle >= 60 && cameraAngle >= 60 && cardAngle <= 5,
+                    $"The preview stays centered through a simulated head turn (input {inputAngle:F1}°, camera {cameraAngle:F1}°, card offset {cardAngle:F1}°)");
+                while (Time.realtimeSinceStartup < departed + 7.8f) yield return null;
+                Check(IslandRoomConnection.Instance.SceneTravel == previous,
+                    "Travel does not start loading before the eight-second preview");
+                var cover = Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
+                    .FirstOrDefault(item => item.name == "Visual - player summoning beacon");
+                Check(cover && cover.FadeAmount >= .99f && !GameObject.Find("Play map loading preview"),
+                    "The 360 white cover returns before scene loading");
+                yield return PlayMatch("play:" + mode + "/" + map, "Ragnarok travel preview");
+            }
+            finally
+            {
+                SimRig.head = originalHead;
+                SimRig.headTracked = true;
+                GameEvents.DepartureStarted -= Depart;
+            }
         }
 
         static IEnumerator EndMatchToLobby(string why, bool expectRoundEnd)

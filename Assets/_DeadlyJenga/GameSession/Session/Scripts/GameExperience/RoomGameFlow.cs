@@ -119,7 +119,13 @@ namespace DeadlyJenga.CastlePrototype
         static bool ValidDelay(double value) => !double.IsNaN(value) && !double.IsInfinity(value) && value >= 1 && value <= 300;
 
         bool Owns(int term) => term == data.authorityTerm;
+        internal const float PlayMapPreviewSeconds = 8f;
+        internal static bool UsesPlayMapPreview(string profileId) =>
+            profileId != null && profileId.StartsWith("play:", StringComparison.Ordinal);
         bool Transitioning => data.pending == GameFlowEffect.LoadGame || data.pending == GameFlowEffect.ReturnLobby;
+        double SceneTimeout(GameFlowEffect effect) => effect == GameFlowEffect.LoadGame && UsesPlayMapPreview(data.profileId)
+            ? Math.Min(300, data.timings.sceneTimeout + PlayMapPreviewSeconds)
+            : data.timings.sceneTimeout;
         void Changed() { checked { data.revision++; } }
         void ClearOperation() { data.pending = GameFlowEffect.None; data.operationId = ""; data.attempts = 0; data.error = ""; }
         void ClearReady() { data.readyIds=Array.Empty<string>(); data.startRequested=false; }
@@ -238,7 +244,7 @@ namespace DeadlyJenga.CastlePrototype
                 data.phase = GameFlowPhase.WaitingReady;
             else if (data.phase == GameFlowPhase.WaitingReady && (everyoneReady || data.playerPlaylist && (data.round>0 ||
                 Array.TrueForAll(data.humanIds,id=>Array.IndexOf(data.playlistIds,id)>=0))) && eligible && humans > 0 && (data.automatic || data.startRequested))
-            { checked { data.round++; } data.launchIds=(string[])data.humanIds.Clone(); ClearReady(); Begin(GameFlowEffect.LoadGame, GameFlowPhase.LoadingGame, data.timings.sceneTimeout); }
+            { checked { data.round++; } data.launchIds=(string[])data.humanIds.Clone(); ClearReady(); Begin(GameFlowEffect.LoadGame, GameFlowPhase.LoadingGame, SceneTimeout(GameFlowEffect.LoadGame)); }
             else if (data.phase == GameFlowPhase.Results && data.automatic && data.remaining == 0)
                 Begin(GameFlowEffect.ReturnLobby, GameFlowPhase.LoadingLobby, data.timings.sceneTimeout);
             if (before == data.remaining && beforePhase == data.phase) return false;
@@ -261,7 +267,7 @@ namespace DeadlyJenga.CastlePrototype
             data.automatic = true;
             data.round++;
             data.launchIds = (string[])data.humanIds.Clone();
-            Begin(GameFlowEffect.LoadGame, GameFlowPhase.LoadingGame, data.timings.sceneTimeout);
+            Begin(GameFlowEffect.LoadGame, GameFlowPhase.LoadingGame, SceneTimeout(GameFlowEffect.LoadGame));
             Changed();
             return true;
         }
@@ -330,7 +336,7 @@ namespace DeadlyJenga.CastlePrototype
             if(cohort.Length==0)return false;
             checked{data.round++;}
             data.launchIds=cohort;ClearReady();
-            Begin(GameFlowEffect.LoadGame,GameFlowPhase.LoadingGame,data.timings.sceneTimeout);
+            Begin(GameFlowEffect.LoadGame,GameFlowPhase.LoadingGame,SceneTimeout(GameFlowEffect.LoadGame));
             Changed();return true;
         }
 
@@ -397,7 +403,7 @@ namespace DeadlyJenga.CastlePrototype
             if (!Owns(term) || data.phase != GameFlowPhase.Failed || data.pending==GameFlowEffect.None || data.attempts >= 3 ||
                 operation!=data.operationId || failedAttempt!=data.attempts) return false;
             data.attempts++; data.error = "";
-            data.remaining = data.pending==GameFlowEffect.ChooseProfile ? data.timings.profileTimeout : data.timings.sceneTimeout;
+            data.remaining = data.pending==GameFlowEffect.ChooseProfile ? data.timings.profileTimeout : SceneTimeout(data.pending);
             data.phase = data.pending == GameFlowEffect.LoadGame ? GameFlowPhase.LoadingGame : data.pending==GameFlowEffect.ReturnLobby ? GameFlowPhase.LoadingLobby : GameFlowPhase.Choosing;
             Changed(); return true;
         }
