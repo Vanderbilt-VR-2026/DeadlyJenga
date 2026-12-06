@@ -63,6 +63,19 @@
       "commitment": 2
     },
     {
+      "id": "find-a-perch",
+      "query": "midfield",
+      "skill": "Travel",
+      "tier": 0,
+      "maximum": 2,
+      "utility": 0.3,
+      "radius": 0.65,
+      "timeout": 12,
+      "retry": 5,
+      "commitment": 2,
+      "exclude": ["threat-near", "carrying"]
+    },
+    {
       "id": "collect-equipment",
       "query": "pickups",
       "skill": "Travel",
