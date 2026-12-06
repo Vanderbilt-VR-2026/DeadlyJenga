@@ -1094,11 +1094,13 @@ namespace DeadlyJenga.DevTools.Editor
                 Require(loadout.RequestPvpWeapon(true), mode + " draws the looted melee weapon");
                 Check(Active(EquipmentKind.BarbedBat, EquipmentKind.DualRifle),
                     mode + " keeps the looted gun while melee is active");
+                var beforeGunSwap = PickupIds();
                 Take(EquipmentKind.Blaster);
-                Check(Active(EquipmentKind.Blaster, EquipmentKind.BarbedBat) && Dropped(EquipmentKind.DualRifle) == 1,
+                Check(Active(EquipmentKind.Blaster, EquipmentKind.BarbedBat) && Dropped(EquipmentKind.DualRifle, beforeGunSwap),
                     mode + " drops the replaced rifle and keeps the bat");
+                var beforeMeleeSwap = PickupIds();
                 Take(EquipmentKind.FlamingMarshmallow);
-                Check(Active(EquipmentKind.FlamingMarshmallow, EquipmentKind.Blaster) && Dropped(EquipmentKind.BarbedBat) == 1,
+                Check(Active(EquipmentKind.FlamingMarshmallow, EquipmentKind.Blaster) && Dropped(EquipmentKind.BarbedBat, beforeMeleeSwap),
                     mode + " drops the replaced bat and keeps the blaster");
                 Check(runtime.Frame.pickups.All(item => item.kind != pistol && item.kind != EquipmentKind.Dagger),
                     mode + " starter kit never leaves a ground pickup on replacement");
@@ -1116,7 +1118,9 @@ namespace DeadlyJenga.DevTools.Editor
                 bool Active(EquipmentKind selected, EquipmentKind other) =>
                     runtime.EquipmentFor(actor).kind == selected &&
                     runtime.Frame.pvpStoredPrimaries.Any(item => item.actor == actor && item.kind == other && !item.drawn);
-                int Dropped(EquipmentKind kind) => runtime.Frame.pickups.Count(item => item.kind == kind);
+                HashSet<int> PickupIds() => new HashSet<int>(runtime.Frame.pickups.Select(item => item.id));
+                bool Dropped(EquipmentKind kind, HashSet<int> before) =>
+                    runtime.Frame.pickups.Count(item => item.kind == kind && !before.Contains(item.id) && item.availableIn > 0) == 1;
                 void Take(EquipmentKind kind)
                 {
                     int pickup = runtime.RegisterPickup(new PvpCheckPickup(kind, game.Player.transform.position + Vector3.up * .35f));
@@ -1127,8 +1131,17 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     var player = game.Player.gameObject.GetComponent<IDamageable>();
                     int deaths = runtime.Frame.players.Single(p => p.id == actor).deaths;
-                    Require(loadout.RequestPvpWeapon(true), "Team Elimination selects dagger before the eliminated life");
+                    Require(loadout.RequestPvpWeapon(true), "Team Elimination selects the looted melee weapon before death");
+                    var beforeDeath = PickupIds();
                     player.Eliminate(null);
+                    float dropDeadline = Time.realtimeSinceStartup + 2;
+                    while (Time.realtimeSinceStartup < dropDeadline &&
+                        !(Dropped(EquipmentKind.Blaster, beforeDeath) && Dropped(EquipmentKind.FlamingMarshmallow, beforeDeath)))
+                        yield return null;
+                    Check(Dropped(EquipmentKind.Blaster, beforeDeath) && Dropped(EquipmentKind.FlamingMarshmallow, beforeDeath),
+                        "Team Elimination drops both acquired weapons on death");
+                    Check(!runtime.Frame.pickups.Any(item => !beforeDeath.Contains(item.id) &&
+                        (item.kind == pistol || item.kind == EquipmentKind.Dagger)), "Death emits no starter pickups");
                     deadline = Time.realtimeSinceStartup + 18;
                     while (Time.realtimeSinceStartup < deadline &&
                         (!runtime.Frame.players.Any(p => p.id == actor && p.deaths > deaths && p.alive && !p.dying) ||
@@ -1137,8 +1150,6 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(life.deaths > deaths && life.alive && !life.dying && runtime.EquipmentFor(actor).kind == pistol &&
                         Active(pistol, EquipmentKind.Dagger),
                         "Team Elimination respawns with the pistol and original dagger");
-                    Check(Dropped(EquipmentKind.Blaster) == 1 && Dropped(EquipmentKind.FlamingMarshmallow) == 1,
-                        "Team Elimination drops both acquired weapons on death");
                     Check(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor).kind == EquipmentKind.Dagger,
                         "Team Elimination respawn also receives the built-in dagger");
                 }
