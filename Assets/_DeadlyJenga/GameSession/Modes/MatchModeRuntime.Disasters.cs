@@ -10,7 +10,8 @@ namespace DeadlyJenga.Modes
         readonly ModeDisasterClock disasters=new ModeDisasterClock();
         readonly System.Random disasterRandom=new System.Random();
         const float SurvivalDisasterDuration=60;
-        const float TeamDisasterDuration=18;
+        const float PublicPvpDisasterDuration=30;
+        const float CustomTeamDisasterDuration=18;
         readonly List<(IHazard hazard,float end)> timedDisasters=new List<(IHazard,float)>();
         readonly List<GameObject> disasterChoices=new List<GameObject>();
         readonly List<GameObject> freshDisasters=new List<GameObject>();
@@ -127,6 +128,7 @@ namespace DeadlyJenga.Modes
             foreach(var component in session.GetComponentsInChildren<MonoBehaviour>())
                 if(component is IHazard active&&active.Active&&active.Type==definition.Type)return false;
             bool play=InPlayPlaylist;
+            bool publicPvp=play&&(Rules.mode==GameModeKind.TeamTickets||Rules.mode==GameModeKind.Vip);
             bool structural=StructuralDisaster(prefab.name.ToLowerInvariant());
             var parameters=DemoDisasters.Parameters(prefab);var values=new float[parameters.Count];
             for(int i=0;i<values.Length;i++)
@@ -139,15 +141,16 @@ namespace DeadlyJenga.Modes
                     string parameter=parameters[i].id.ToLowerInvariant();
                     float scale=play&&structural&&!parameter.Contains("damage")?.85f:.55f;
                     if(parameter.Contains("force")||parameter.Contains("pull")||parameter.Contains("damage"))values[i]=parameters[i].Clamp(values[i]*scale);
-                    if(parameter=="duration")values[i]=parameters[i].Clamp(Mathf.Min(values[i],TeamDisasterDuration));
+                    if(parameter=="duration")
+                        values[i]=parameters[i].Clamp(publicPvp ? PublicPvpDisasterDuration : Mathf.Min(values[i],CustomTeamDisasterDuration));
                 }
             }
             MapDisasterProfile.ApplyForceScale(parameters,values);
             bool started=DemoDisasters.ExecuteForMode(session,id,values,out var hazard);
             if(started&&hazard!=null)
             {
-                if(play&&Rules.mode==GameModeKind.TeamTickets)
-                    timedDisasters.Add((hazard,simulation.Elapsed+TeamDisasterDuration));
+                if(publicPvp)
+                    timedDisasters.Add((hazard,simulation.Elapsed+PublicPvpDisasterDuration));
                 else if(Rules.mode==GameModeKind.Survival||prefab.GetComponent<IDemoHazard>()?.Toggle==true)
                     timedDisasters.Add((hazard,simulation.Elapsed+SurvivalDisasterDuration));
                 playedDisasters.Add(id);lastDisaster=id;

@@ -22,14 +22,16 @@ namespace DeadlyJenga.Modes
             next=now+first-(UsesLaunchCadence(rules)?WarningLead(rules):0);
         }
 
+        static bool IsPublicPvpMode(GameModeKind mode) => mode == GameModeKind.TeamTickets || mode == GameModeKind.Vip;
+
         static bool UsesLaunchCadence(ModeRules rules)=>rules.mode==GameModeKind.Survival||
-            (rules.mode==GameModeKind.TeamTickets&&rules.disasterMinInterval==rules.disasterMaxInterval&&
+            (IsPublicPvpMode(rules.mode)&&rules.disasterMinInterval==rules.disasterMaxInterval&&
              rules.disasterMaxInterval==rules.disasterLateInterval);
 
         static float WarningLead(ModeRules rules)
         {
             if(!UsesLaunchCadence(rules))return Mathf.Clamp(rules.disasterWarningSeconds,2,30);
-            if(rules.mode==GameModeKind.TeamTickets)
+            if(IsPublicPvpMode(rules.mode))
                 return Mathf.Clamp(rules.disasterWarningSeconds,2,Mathf.Min(30,Mathf.Max(10,rules.disasterMinInterval)));
             float shortest=Mathf.Max(10,Mathf.Min(rules.disasterMinInterval,rules.disasterLateInterval));
             return Mathf.Clamp(rules.disasterWarningSeconds,2,Mathf.Min(SurvivalFirstDisaster,shortest));

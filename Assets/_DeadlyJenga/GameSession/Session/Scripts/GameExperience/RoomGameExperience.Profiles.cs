@@ -105,6 +105,9 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     rules.teamCount=4;
                     rules.sameHumanTeam=false;
+                }
+                if (PlayMenuRules.Family(p.modeId)==PlayMenuRules.Pvp)
+                {
                     rules.automaticDisasters=true;
                     rules.disasterMinInterval=rules.disasterMaxInterval=rules.disasterLateInterval=30;
                     rules.maxConcurrentDisasters=1;

@@ -57,6 +57,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunScreens() => Begin("screens", false);
         public static void RunMainEntryReview() => Begin("main-entry-review", false);
         public static void RunPvpLoadout() => Begin("pvp-loadout", false);
+        public static void RunPvpDisasters() => Begin("pvp-disasters", false);
         public static void RunPvpLoadoutNetwork() => Begin("pvp-loadout-network", false);
         static bool testingLoadoutTransport;
         public static void RunAutoEverything() => Begin("auto-all", false);
@@ -209,6 +210,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "screens": yield return Screens(); break;
                 case "main-entry-review": yield return MainEntryReview(); break;
                 case "pvp-loadout": yield return PvpLoadout(); break;
+                case "pvp-disasters": yield return PvpDisasters(); break;
                 case "pvp-loadout-network": yield return PvpLoadout(); break;
                 case "match-cards": yield return MatchCards(); break;
                 case "map-travel-preview": yield return MapTravelPreview(); break;
@@ -951,6 +953,55 @@ namespace DeadlyJenga.DevTools.Editor
             yield return EndMatchToLobby("Custom PvP (VIP)", true);
             yield return ExpectPage("Start", "After the VIP game the lobby shows the start screen");
             Shot("07-start-after-match");
+        }
+
+        static IEnumerator PvpDisasters()
+        {
+            const string mapId = "castle";
+            foreach (string mode in new[] { "vip", "teamtickets" })
+            {
+                yield return Press("play-custom", "Open Custom Play");
+                yield return Press("play-pvp", "Open PvP");
+                int modeIndex = Enumerable.Range(0, Play.PlayPvpModes.Count).Single(i => Play.PlayPvpModes[i].id == mode);
+                yield return Press("play-pvp-mode-" + modeIndex, "Open " + mode);
+                int mapIndex = Enumerable.Range(0, Play.PlayMaps(mode).Count).Single(i => Play.PlayMaps(mode)[i].id == mapId);
+                yield return Press("play-pvp-map-" + mapIndex, "Start Cargo");
+                yield return PlayMatch("play:" + mode + "/" + mapId, mode);
+
+                var runtime = MatchRuntime.Current as MatchModeRuntime;
+                Require(runtime != null && runtime.Rules.automaticDisasters &&
+                        runtime.Rules.disasterMinInterval == 30 && runtime.Rules.disasterMaxInterval == 30 &&
+                        runtime.Rules.disasterLateInterval == 30 && runtime.Rules.maxConcurrentDisasters == 1,
+                    mode + " has one automatic disaster slot and a 30-second cadence");
+
+                var starts = new List<(HazardType type, float at)>();
+                var ends = new List<(HazardType type, float at)>();
+                void Started(HazardType type, Vector3 _) => starts.Add((type, runtime.Frame.elapsed));
+                void Ended(HazardType type, Vector3 _) => ends.Add((type, runtime.Frame.elapsed));
+                GameEvents.HazardStarted += Started;
+                GameEvents.HazardEnded += Ended;
+                try
+                {
+                    float deadline = Time.realtimeSinceStartup + 150;
+                    while (Time.realtimeSinceStartup < deadline && runtime.Frame.phase == RoundPhase.Playing &&
+                           (starts.Count < 2 || !ends.Any(item => item.type == starts[0].type)))
+                        yield return null;
+
+                    Require(starts.Count >= 2, mode + " launches two real map disasters");
+                    Check(Mathf.Abs(starts[0].at - 30) <= 1f && Mathf.Abs(starts[1].at - 60) <= 1f,
+                        $"{mode} launches at {starts[0].at:F2}s and {starts[1].at:F2}s");
+                    var firstEnd = ends.Find(item => item.type == starts[0].type);
+                    Check(firstEnd.type && Mathf.Abs(firstEnd.at - starts[0].at - 30) <= 1f,
+                        $"{mode} first disaster ends at {firstEnd.at:F2}s");
+                }
+                finally
+                {
+                    GameEvents.HazardStarted -= Started;
+                    GameEvents.HazardEnded -= Ended;
+                }
+                yield return EndMatchToLobby(mode, true);
+                yield return ExpectPage("Start", "Public PvP returns to the Play menu");
+            }
         }
 
         static IEnumerator PvpLoadout()
