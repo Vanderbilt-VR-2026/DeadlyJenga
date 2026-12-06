@@ -202,10 +202,18 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return Wait(.5f);
                 T Field<T>(string name) => (T)typeof(IslandLobbyView).GetField(name, Any).GetValue(view);
                 int eyeMask = eye ? eye.cullingMask : 0;
+                // The hidden editor needs the normal focus callback before the view can service
+                // the deferred grounding request, just as the headset gets focus before input.
+                view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
                 typeof(IslandLobbyView).GetMethod("OpenMarinaDetail", Any).Invoke(view, new object[] { "style" });
-                yield return Wait(1);
+                deadline = Time.realtimeSinceStartup + 6;
+                while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline) yield return null;
                 bool open = Field<bool>("wardrobeOpen");
-                Check(open, "Wardrobe opens in the headset from the style tablet");
+                var movement = player as IMovementState;
+                Check(open, $"Wardrobe opens in the headset from the style tablet (grounded={movement?.Grounded}, " +
+                    $"vertical speed={movement?.VerticalSpeed:F2}, waiting={Field<bool>("wardrobeWaitingForFloor")})");
+                if (!open) yield break;
+                yield return Wait(.3f);
                 // Q105: VR now uses the same third-person fitting view as PC, with the headset camera still valid.
                 var fitting = Field<Camera>("fittingCamera");
                 Check(fitting && fitting.isActiveAndEnabled && view.InThirdPersonFitting, "Headset switches to the third-person fitting camera");
@@ -229,9 +237,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var faceGroup = panel ? panel.GetComponent<CanvasGroup>() : null;
                 Check(faces && faces.ShowingFront && faceGroup && faceGroup.alpha > .5f,
                     $"Gallery panel shows its face to the third-person camera (alpha {(faceGroup ? faceGroup.alpha : -1):F2})");
-                // The hidden editor has no OS focus. Enable the same focus callback used by the headset.
-                view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
-                yield return Wait(.2f);
+
                 Capture(fitting, "q105-vr-wardrobe-third-person.png");
 
                 IEnumerator Tap(Vector2 stick)

@@ -111,6 +111,7 @@ namespace DeadlyJenga.DevTools.Editor
             avatar.ApplyAppearance(requested);
             string saved = PlayerPrefs.GetString(Style);
             lobby.SetMenu(false);
+            view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
             lobby.Player.Place(view.WardrobePosition, Quaternion.identity);
             bool inputWasSuspended = lobby.Player.InputSuspended;
             view.SetWardrobeOpen(true);
