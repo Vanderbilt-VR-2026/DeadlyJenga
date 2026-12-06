@@ -1113,10 +1113,28 @@ namespace DeadlyJenga.DevTools.Editor
                 GameEvents.HazardEnded += Ended;
                 try
                 {
-                    float deadline = Time.realtimeSinceStartup + cadence * 2 + 60;
-                    while (Time.realtimeSinceStartup < deadline && runtime.Frame.phase == RoundPhase.Playing &&
+                    // Match time can run slower than wall time under editor or build load.
+                    float wallStarted = Time.realtimeSinceStartup;
+                    float wallDeadline = wallStarted + cadence * 4 + 60;
+                    float progressDeadline = wallStarted + 30;
+                    float elapsed = runtime.Frame.elapsed;
+                    float matchDeadline = cadence * 2 + 5;
+                    while (Time.realtimeSinceStartup < wallDeadline && Time.realtimeSinceStartup < progressDeadline &&
+                           elapsed < matchDeadline && runtime.Frame.phase == RoundPhase.Playing &&
                            (starts.Count < 2 || !ends.Any(item => item.type == starts[0].type)))
+                    {
                         yield return null;
+                        float currentElapsed = runtime.Frame.elapsed;
+                        if (currentElapsed > elapsed) progressDeadline = Time.realtimeSinceStartup + 30;
+                        elapsed = currentElapsed;
+                    }
+
+                    string Events(IEnumerable<(HazardType type, float at)> events) =>
+                        string.Join(", ", events.Select(item => $"{(item.type ? item.type.name : "?")}@{item.at:F2}s"));
+                    var frame = runtime.Frame;
+                    Note($"INFO {mode} hazard observation: phase={frame.phase}, match={frame.elapsed:F2}s, " +
+                         $"wall={Time.realtimeSinceStartup - wallStarted:F2}s, starts=[{Events(starts)}], ends=[{Events(ends)}], " +
+                         $"warning={frame.disasterWarning} ({frame.disasterWarningRemaining:F2}s), next={frame.disasterNextIn:F2}s");
 
                     Require(starts.Count >= 2, mode + " launches two real map disasters");
                     Check(Mathf.Abs(starts[0].at - cadence) <= 1f && Mathf.Abs(starts[1].at - cadence * 2) <= 1f,
