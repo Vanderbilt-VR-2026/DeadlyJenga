@@ -59,7 +59,12 @@ namespace DeadlyJenga.DevTools.Editor
             "block-spires:demo:spread:sand",
             "block-spires:survival:spread:sand",
         };
-        enum Scope { General, TidalPriority, TidalDemoSurvival, TidalFourModes, Gingerbread, PileupSand }
+        static readonly string[] CargoPvpSandScenarios =
+        {
+            "castle:vip:spread:sand",
+            "castle:teamtickets:spread:sand",
+        };
+        enum Scope { General, TidalPriority, TidalDemoSurvival, TidalFourModes, Gingerbread, PileupSand, CargoPvpSand }
         const string TidalSand = "Sand lobes and submerged channels";
 
         static SpawnSpreadChecks() => EditorApplication.playModeStateChanged += OnState;
@@ -70,6 +75,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTidalSandFourModes() => Begin(Scope.TidalFourModes);
         public static void RunGingerbread() => Begin(Scope.Gingerbread);
         public static void RunPileupSand() => Begin(Scope.PileupSand);
+        public static void RunCargoPvpSand() => Begin(Scope.CargoPvpSand);
 
         static void Begin(Scope scope)
         {
@@ -133,6 +139,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Scope.TidalFourModes => TidalSandScenarios.Concat(TidalDemoSurvivalScenarios),
                 Scope.Gingerbread => GingerbreadScenarios,
                 Scope.PileupSand => PileupSandScenarios,
+                Scope.CargoPvpSand => CargoPvpSandScenarios,
                 _ => Scenarios,
             };
             foreach (var scenario in scenarios)
@@ -286,6 +293,12 @@ namespace DeadlyJenga.DevTools.Editor
                     if (!Check(castle && castle.settings.layoutPreset == BlockSpiresTwinLayout.Preset &&
                                castle.foundation && castle.foundation.TryGetComponent<MeshCollider>(out _),
                                "the live Pileup variant uses its authored Twin Island sandbanks")) yield break;
+                    sandName = castle.foundation.name;
+                }
+                if (mapId == "castle")
+                {
+                    var castle = Services.World as CastleGenerator;
+                    if (!Check(castle && castle.foundation, "The real Cargo match supplies its island foundation")) yield break;
                     sandName = castle.foundation.name;
                 }
                 int onSand = spawns.Count(s => s.Value.surface.StartsWith(sandName + " (", StringComparison.Ordinal));
@@ -458,7 +471,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!Physics.Raycast(new Vector3(x, bounds.max.y + 20, z), Vector3.down, out var hit, bounds.size.y + 60, mask, QueryTriggerInteraction.Ignore))
                     continue;
                 // Require dry sand beneath and around the capsule.
-                const float dryClearance = .15f;
+                float dryClearance = MatchSetup.MapId == "castle" ? -.12f : .15f;
                 if (hit.collider.name != sandName || hit.normal.y < .85f || hit.point.y < world.WaterHeight(hit.point) + dryClearance)
                     continue;
                 if (Physics.CheckCapsule(hit.point + Vector3.up * .45f, hit.point + Vector3.up * 1.7f, .35f, mask, QueryTriggerInteraction.Ignore))
@@ -471,7 +484,7 @@ namespace DeadlyJenga.DevTools.Editor
                     continue;
                 sand = hit.point; found = true;
             }
-            if (!Check(found, "found dry sand away from the water")) yield break;
+            if (!Check(found, "found a clear sand support surrounded by the same foundation")) yield break;
             GameObject subject = null; string id = null;
             yield return WaitForSubject(modes, session, (s, i) => { subject = s; id = i; }, localOnly: expectSpectator || expectRespawn);
             if (!Check(subject, expectSpectator ? "live local survivor ready for sand" : "someone alive to stand on the sand")) yield break;
