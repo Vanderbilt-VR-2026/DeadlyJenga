@@ -26,8 +26,13 @@ namespace DeadlyJenga.DevTools.Editor
         static GiftShopChecks() { EditorApplication.playModeStateChanged += State; }
 
         [MenuItem("Tools/Deadly Jenga/Lobby/Check gift shop dressing")]
-        public static void Run()
+        public static void Run() => Start(false);
+
+        public static void RunShopRepairs() => Start(true);
+
+        static void Start(bool repairsOnly)
         {
+            SessionState.SetBool(Key + "RepairsOnly", repairsOnly);
             Directory.CreateDirectory(Shots);
             File.WriteAllText(Report, "Gift shop dressing, real Lobby.unity Play Mode, desktop only. No headset or network claim.\n");
             SessionState.SetBool(Key + "Legacy", SessionState.GetBool(IslandLobby.LegacyLobbyPreference, false));
@@ -105,6 +110,11 @@ namespace DeadlyJenga.DevTools.Editor
                 yield break;
             }
             var visual = dressing.parent;
+            if (SessionState.GetBool(Key + "RepairsOnly", false))
+            {
+                CheckRepairs(lobby, marina, visual, dressing);
+                yield break;
+            }
 
             // ---------- Q64: glass in the rear cashier window ----------
             var window = new Bounds(MayhemMarina.CashierWindowCenter, MayhemMarina.CashierWindowSize + Vector3.one * .04f);
@@ -182,6 +192,72 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Capture(visual.TransformPoint(new Vector3(21f, 6.2f, 19f)), visual.TransformPoint(new Vector3(13.4f, 3.6f, 12.5f)), 58, "q70-annex-roof.png");
             Capture(visual.TransformPoint(new Vector3(13.4f, 3.4f, 20.5f)), visual.TransformPoint(new Vector3(13.4f, 3.4f, 12.5f)), 60, "q70-annex-side.png");
+        }
+
+        static void CheckRepairs(IslandLobby lobby, MayhemMarina marina, Transform visual, Transform dressing)
+        {
+            var collision = lobby.transform.Find("Island floor (sand shape)").GetComponent<MeshCollider>();
+            Vector3 World(float x, float y, float z) => visual.TransformPoint(new Vector3(x, y, z));
+
+            bool Hit(Vector3 from, Vector3 direction, float distance, out Vector3 local)
+            {
+                bool found = collision.Raycast(new Ray(visual.TransformPoint(from), visual.TransformDirection(direction)),
+                    out var hit, distance);
+                local = found ? visual.InverseTransformPoint(hit.point) : Vector3.zero;
+                return found;
+            }
+
+            Check(Hit(new Vector3(11, 8.6f, 4.1f), Vector3.down, 1, out var ridge) &&
+                Mathf.Abs(ridge.y - 7.94f) < .04f, $"Barrel roof ridge provides actual footing at {ridge.y:F2} m");
+            Check(Hit(new Vector3(11, 7.8f, 8.8f), Vector3.down, 1, out var slope) &&
+                Mathf.Abs(slope.y - 7.07f) < .08f, $"Barrel roof shoulder follows render height at {slope.y:F2} m");
+            Check(Hit(new Vector3(11, 7.5f, 4.1f), Vector3.up, .5f, out var ceiling) &&
+                Mathf.Abs(ceiling.y - 7.86f) < .05f, $"Barrel underside blocks upward penetration at {ceiling.y:F2} m");
+            Check(Hit(new Vector3(13.35f, 9.8f, 4.1f), Vector3.down, 1, out var cap) &&
+                cap.y > 9f, "Cupola remains solid above the roof");
+            foreach (float z in new[] { .0975f, 8.094f })
+                Check(Hit(new Vector3(16, 2.5f, z), Vector3.right, .62f, out var shelf) &&
+                    Mathf.Abs(shelf.x - 16.365f) < .05f, $"Legacy display shelf at {z:F2} m blocks approach before the back wall");
+            Check(!Hit(new Vector3(6.8f, 3f, 4.1f), Vector3.right, 2.8f, out _),
+                "Shop entrance stays open between the display windows");
+
+            var shop = visual.Find("Seaside Souvenirs (studio)");
+            Material Finish(string part) => shop.Find(part).GetComponent<Renderer>().sharedMaterial;
+            Check(Finish("SS Bulb").GetColor("_EmissionColor").maxColorComponent <= 4.01f &&
+                Finish("SS Warm LED").GetColor("_EmissionColor").maxColorComponent <= 2.01f &&
+                Finish("SS Mint glow").GetColor("_EmissionColor").maxColorComponent <= 1.51f,
+                "Original shop emissive materials retain limited glow");
+            Check(Finish("SS Gloss white").GetFloat("_Smoothness") <= .721f &&
+                Finish("SS Gloss white").GetFloat("_ClearCoatMask") <= .421f,
+                "Original coated white displays have softened highlights");
+            var spots = visual.GetComponentsInChildren<Light>().Where(l => l.name.Contains("Display spot")).ToArray();
+            Check(spots.Length == 4 && spots.All(l => l.isActiveAndEnabled && l.intensity > .8f && l.intensity < 1.4f),
+                "Four live display spotlights remain with lower intensity");
+
+            var annexRoof = dressing.Find("Hero annex tiki roof").GetComponent<Renderer>();
+            var annexCenter = visual.InverseTransformPoint(annexRoof.bounds.center);
+            Check(Hit(new Vector3(annexCenter.x, 5.8f, annexCenter.z), Vector3.down, 2, out _),
+                "Annex thatch remains a solid roof surface");
+            Check(!visual.Find("Carving inlay and tool marks") && marina.TikiPoses.Count == 3,
+                "All three live tikis remain and the incompatible world-space carving trim is gone");
+            Check(visual.GetComponentsInChildren<MeshRenderer>().Count(r =>
+                r.enabled && r.sharedMaterial && r.sharedMaterial.name.EndsWith("Paint") &&
+                r.sharedMaterial.GetTexture("_BaseMap")) == 6,
+                "All six original pigments still render on the live carved surfaces");
+
+            float interiorFov = Camera.HorizontalToVerticalFieldOfView(2 * Mathf.Atan(18f / 16) * Mathf.Rad2Deg, 1.6f);
+            Capture(World(8.35f, 3.46f, 4.1f), World(15.35f, 3.11f, 4.1f), interiorFov, "studio-interior.png");
+            Capture(World(12.6f, 2.7f, 3.2f), World(16.5f, 2.35f, -.6f), 62, "shop-original-display-bays.png");
+            for (int i = 0; i < marina.TikiPoses.Count; i++)
+            {
+                var pose = marina.TikiPoses[i];
+                var target = pose.position + Vector3.up * 1.45f;
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    var eye = target + pose.rotation * new Vector3(side * 2.7f, .15f, .95f);
+                    Capture(visual.TransformPoint(eye), visual.TransformPoint(target), 55, $"tiki-{i + 1}-{(side < 0 ? "left" : "right")}.png");
+                }
+            }
         }
 
         static void Capture(Vector3 eye, Vector3 target, float fov, string file, int w = 1440, int h = 900)

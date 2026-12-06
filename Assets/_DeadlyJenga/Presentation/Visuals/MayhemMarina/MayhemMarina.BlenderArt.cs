@@ -18,7 +18,8 @@ namespace DeadlyJenga.CandyArt.Marina
             if(!UseBlenderArt)return;
             BuildFinishBatches("Terminal cabinet finishes", "TerminalFinishes", "TerminalCabinets", CinemaTrim);
             BuildFinishBatches("Resort stonework and signage", "ResortFinishes", "ResortSurfaces", ClearBoardingStep);
-            BuildFinishBatches("Carving inlay and tool marks", "CarvingJoineryFinishes", "CarvingJoinery");
+            // Carving paint is built on each live tiki surface. The old baked world-space
+            // joinery predates the current grounding and facing of the figures.
             BuildGableGlow();
             var data=Resources.Load<TextAsset>("MayhemMarina/MarinaCanopy");
             var shader=Resources.Load<Shader>("MayhemMarina/MarinaSailcloth");
