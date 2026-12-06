@@ -30,14 +30,15 @@ namespace DeadlyJenga.DevTools.Editor
 
             // The first set starts about ten seconds into the lobby, then about every 40 seconds.
             AudioSource band = null;
+            bool IsTrack(AudioClip c) => c && (c.name is "MariachiSet" or "MariachiAlternate");
             float until = Time.realtimeSinceStartup + 110;
             while (Time.realtimeSinceStartup < until)
             {
                 band = trumpet.GetComponent<AudioSource>();
-                if (band && band.isPlaying && band.clip && band.clip.name == "MariachiSet") break;
+                if (band && band.isPlaying && IsTrack(band.clip)) break;
                 yield return Wait(.25f);
             }
-            Soft(band && band.isPlaying && band.clip && band.clip.name == "MariachiSet", "Mariachi set is playing");
+            Soft(band && band.isPlaying && IsTrack(band.clip), "One of the supplied Mariachi recordings is playing");
             if (!band || !band.clip) yield break;
             yield return Wait(.5f);
 
@@ -77,11 +78,36 @@ namespace DeadlyJenga.DevTools.Editor
                 var samples = new float[clip.samples * clip.channels];
                 if (clip.GetData(samples, 0)) foreach (var s in samples) peak = Mathf.Max(peak, Mathf.Abs(s));
             }
-            Soft(Normalized(importer) && peak > .85f, $"Mariachi recording is normalized (peak {peak:F2})");
+            bool suppliedAlternate = clip.name == "MariachiAlternate";
+            Soft(suppliedAlternate ? !Normalized(importer) && peak > .63f : Normalized(importer) && peak > .85f,
+                $"The active Mariachi recording preserves its intended sample level ({clip.name}, peak {peak:F2})");
 
             // Near the band the 2D lobby music steps back so the band leads the plaza.
             Note($"MARIACHI lobby music duck={CandyLobbyMusic.Duck:F2} (1 = no duck; depends on where the listener is)");
             yield return CheckAddedResidents(lobby, band);
+            var firstTrack = clip;
+            until = Time.realtimeSinceStartup + 100;
+            while (Time.realtimeSinceStartup < until && (!band.isPlaying || !IsTrack(band.clip) || band.clip == firstTrack))
+                yield return Wait(.25f);
+            Soft(band.isPlaying && IsTrack(band.clip) && band.clip != firstTrack,
+                $"The same spatial source plays both tracks on successive sets ({firstTrack.name} then {band.clip?.name})");
+            if (!band.isPlaying || band.clip == firstTrack || !IsTrack(band.clip)) yield break;
+            Soft(Mathf.Abs(band.volume - MarinaResidentAudio.BandVolume(CandyAudioEngine.Instance?.bank)) < .005f,
+                "Both recordings use the same existing band gain and user volume mix");
+            Soft(CandyLobbyMusic.Duck < 1 || Vector3.Distance(lobby.Player.transform.position, band.transform.position) >= 70,
+                $"The alternate also ducks lobby music in range ({CandyLobbyMusic.Duck:F2})");
+            var alternate = Resources.Load<AudioClip>("MarinaFoley/MariachiAlternate");
+            var original = Resources.Load<AudioClip>("MarinaFoley/MariachiSet");
+            float Rms(AudioClip music)
+            {
+                if (!music || music.loadState != AudioDataLoadState.Loaded) return 0;
+                var data = new float[music.samples * music.channels];
+                return music.GetData(data, 0) ? Mathf.Sqrt((float)data.Average(value => (double)value * value)) : 0;
+            }
+            float originalRms = Rms(original), alternateRms = Rms(alternate);
+            float importDifference = 20 * Mathf.Log10(Mathf.Max(1e-5f, alternateRms) / Mathf.Max(1e-5f, originalRms));
+            Soft(originalRms > .01f && alternateRms > .01f && Mathf.Abs(importDifference) < 4.0f,
+                $"Unity import preserves comparable RMS on both loaded tracks ({importDifference:F2} dB difference, offline reference is loudness matched)");
         }
 
         static IEnumerator CheckAddedResidents(IslandLobby lobby, AudioSource recording)

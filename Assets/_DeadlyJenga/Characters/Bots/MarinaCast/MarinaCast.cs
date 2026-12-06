@@ -312,7 +312,8 @@ namespace DeadlyJenga.Characters
                     if (TakesStage(Cast[i].Role))
                         performing &= actors[i]!=null && (actors[i].Body.position-actors[i].Home).sqrMagnitude<.002f;
             }
-            if(bar>=14.624f)performing=false;
+            // Leave room for the longer alternate recording and a short follow-through on the original.
+            if(bar>=15.2f)performing=false;
             for(int i=0;i<actors.Length;i++)
             {
                 var a=actors[i]; if(a==null)continue;
