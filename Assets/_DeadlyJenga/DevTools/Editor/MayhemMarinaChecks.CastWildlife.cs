@@ -21,6 +21,64 @@ namespace DeadlyJenga.DevTools.Editor
             RunLayout(false);
         }
 
+        public static void RunResidentReview()
+        {
+            SessionState.SetBool(Key + "ResidentReview", true);
+            RunLayout(false);
+        }
+
+        static IEnumerator CheckResidentReview(IslandLobby lobby)
+        {
+            var roles = new[] { "Cashier", "Drifter", "Worker", "Guitar", "Trumpet", "Violin" };
+            var residents = roles.Select(role => lobby.transform.Find("Marina resident " + role)).ToArray();
+            Soft(residents.All(r => r), "All six residents requested for the focused visual review are present");
+            if (residents.Any(r => !r)) yield break;
+            yield return CheckResidentBodies(lobby, residents);
+            CheckCashierContact(lobby, residents[0]);
+        }
+
+        static void CheckCashierContact(IslandLobby lobby, Transform cashier)
+        {
+            var player = lobby.Player;
+            var controller = player?.gameObject.GetComponent<CharacterController>();
+            var body = cashier.GetComponent<CapsuleCollider>();
+            Soft(body && !body.isTrigger && body.attachedRigidbody && body.attachedRigidbody.isKinematic,
+                "Cashier has a solid torso capsule and kinematic body");
+            Soft(controller, "The actual lobby survivor has its normal CharacterController");
+            if (!body || !controller) return;
+
+            var original = new Pose(player.transform.position, player.transform.rotation);
+            var counterPosition = cashier.position;
+            var seen = player.gameObject.AddComponent<MarinaCashierContactProbe>();
+            seen.Expected = body;
+            try
+            {
+                for (int angle = 0; angle < 360 && !seen.Touched; angle += 45)
+                {
+                    var towardPlayer = Quaternion.AngleAxis(angle, Vector3.up) * lobby.transform.forward;
+                    float reach = body.radius * body.transform.lossyScale.x + controller.radius + .28f;
+                    var start = body.bounds.center + towardPlayer * reach;
+                    if (!Physics.Raycast(start + Vector3.up, Vector3.down, out var floor, 2.1f,
+                        1 | (1 << Layers.Surface), QueryTriggerInteraction.Ignore) ||
+                        Mathf.Abs(floor.point.y - counterPosition.y) > .14f)
+                        continue;
+                    if (!Physics.Raycast(start, -towardPlayer, out var first, reach,
+                        ~(1 << controller.gameObject.layer), QueryTriggerInteraction.Ignore) || first.collider != body)
+                        continue;
+                    player.Place(floor.point + Vector3.up * .025f, Quaternion.LookRotation(-towardPlayer));
+                    Physics.SyncTransforms();
+                    controller.Move(-towardPlayer * reach);
+                }
+                Soft(seen.Touched && Vector3.Distance(counterPosition, cashier.position) < .005f,
+                    "The real CharacterController collides with the cashier's exact torso collider and leaves her in place");
+            }
+            finally
+            {
+                Object.Destroy(seen);
+                player.Place(original.position, original.rotation);
+            }
+        }
+
         // Writes a FAIL line and carries on, so one bad sample does not hide the remaining checks.
         static void Soft(bool value, string message)
         {
@@ -247,25 +305,38 @@ namespace DeadlyJenga.DevTools.Editor
                     Note("CAPTURE FILE " + Path.GetFullPath(path));
                 }
 
-                // Full-body shots of the standing residents, framed at player height.
-                var lineup = residents.Where(r => !r.name.EndsWith("Drifter")).ToArray();
-                if (lineup.Length > 0)
+                // Capture the Drifter and original band from both sides; take the
+                // others from the front to review player-relative proportions.
+                foreach (var r in residents)
                 {
-                    foreach (var r in lineup)
+                    string role = r.name.Replace("Marina resident ", "").ToLowerInvariant();
+                    bool twoSides = role is "drifter" or "guitar" or "trumpet" or "violin";
+                    var forward = Vector3.ProjectOnPlane(r.forward, Vector3.up).normalized;
+                    var center = r.position + Vector3.up * player * (role == "drifter" ? .42f : .52f);
+                    int[] viewpoints = role == "drifter" ? new[] { 1, -1, 2 } : twoSides ? new[] { 1, -1 } : new[] { 1 };
+                    foreach (int side in viewpoints)
                     {
-                        var eye = r.position + r.forward * 2.6f + Vector3.up * player * .6f;
-                        camera.fieldOfView = 45;
-                        camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(r.position + Vector3.up * player * .5f - eye));
+                        var direction = side == 2 ? Quaternion.Euler(0, 138, 0) * forward : forward * side;
+                        const int environment = 1 << Layers.Surface;
+                        float distance = 1.75f;
+                        if (Physics.Raycast(center, direction, out var wall, distance, environment,
+                            QueryTriggerInteraction.Ignore))
+                            distance = Mathf.Max(.36f, wall.distance - .14f);
+                        var eye = center + direction * distance + Vector3.up * .04f;
+                        camera.fieldOfView = distance < 1.0f ? 63f : 44f;
+                        camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(center - eye));
                         yield return null;
                         camera.Render();
                         RenderTexture.active = texture;
                         picture.ReadPixels(new Rect(0, 0, 900, 900), 0, 0);
                         picture.Apply();
                         RenderTexture.active = null;
-                        string name = "q87-body-" + r.name.Replace("Marina resident ", "").ToLowerInvariant();
+                        string facing = side == 2 ? "rear-quarter" : side > 0 ? "front" : "back";
+                        string name = $"q87-body-{role}-{facing}";
                         string path = output.PathFor(name + ".png");
                         File.WriteAllBytes(path, picture.EncodeToPNG());
                         output.Add(path, name, "image", 900, 900);
+                        Note($"CAST torso view {role}/{facing} camera distance={distance:F2} m");
                         Note("CAPTURE FILE " + Path.GetFullPath(path));
                     }
                 }
@@ -312,4 +383,15 @@ namespace DeadlyJenga.DevTools.Editor
             return b.size.y;
         }
     }
+    sealed class MarinaCashierContactProbe : MonoBehaviour
+    {
+        public Collider Expected { get; set; }
+        public bool Touched { get; private set; }
+
+        void OnControllerColliderHit(ControllerColliderHit hit)
+        {
+            if (hit.collider == Expected) Touched = true;
+        }
+    }
+
 }
