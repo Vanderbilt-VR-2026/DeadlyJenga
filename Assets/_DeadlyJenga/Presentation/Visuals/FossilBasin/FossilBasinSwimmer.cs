@@ -160,6 +160,17 @@ namespace DeadlyJenga.Presentation
                     startLifetime = WakeLifetime,
                     startColor = new Color(.88f, .87f, .94f, .83f)
                 }, 1);
+                var shoulder = mark + heading * (.83f * size) - side * (.10f * size);
+                shoulder.y = world.WaterHeight(shoulder);
+                if (CandyWaterSandEffects.OpenWater(shoulder, shoulder.y))
+                    sailWake.Emit(new ParticleSystem.EmitParams
+                    {
+                        position = shoulder + Vector3.up * .12f,
+                        velocity = side * (.52f * size) - heading * (.36f * size),
+                        startSize = 1.54f * size,
+                        startLifetime = WakeLifetime * .6f,
+                        startColor = new Color(.95f, .94f, 1f, .94f)
+                    }, 1);
                 if (!sailSpray) continue;
                 if (!sailSpray.isPlaying) sailSpray.Play();
                 sailSpray.Emit(new ParticleSystem.EmitParams

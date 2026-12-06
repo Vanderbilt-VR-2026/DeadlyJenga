@@ -254,8 +254,15 @@ namespace DeadlyJenga.CandyArt
             var shoulder = water + heading * (boat.length * .27f);
             // Bow shoulders widen and fade in world space, so the foam stays behind the hull.
             for (int side = -1; side <= 1; side += 2)
-                WakePatch(shoulder + right * (side * boat.length * (.16f + .01f * ripple)),
-                    right * (side * .83f) - heading * .16f, boat.length * .24f, 3.3f, .78f, time);
+            {
+                var lateral = right * side;
+                WakePatch(shoulder + lateral * (boat.length * (.16f + .01f * ripple)),
+                    lateral * .83f - heading * .16f, boat.length * .24f, 2.7f, .86f, time);
+                // Short foam joins the bow shoulders to the stern trail along the wet hull.
+                var waterline = water + lateral * (boat.length * .19f) - heading * (boat.length * .18f);
+                WakePatch(waterline + Vector3.up * .035f, lateral * .52f - heading * .28f,
+                    boat.length * .23f, 1.05f, .95f, time);
+            }
             WakePatch(water - heading * (boat.length * .52f) + right * (ripple * .26f),
                 -heading * .35f, boat.length * .31f, 4.25f, .88f, time);
         }
