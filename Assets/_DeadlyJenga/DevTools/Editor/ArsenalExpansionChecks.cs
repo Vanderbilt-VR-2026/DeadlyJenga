@@ -359,6 +359,19 @@ namespace DeadlyJenga.DevTools.Editor
                 block.SetActive(false);
                 yield return Shot("Stock Pistol miss", pistol, "stock-pistol", Vector3.up, false, false);
 
+                const EquipmentKind water = EquipmentKind.CompactSidearm;
+                Check(runtime.GiveEquipment(water), "Water Pistol equips in the authoritative game");
+                block.SetActive(true);
+                yield return Shot("Water Pistol block", water, "water-pistol", Vector3.forward, true, true, waterImpact: true);
+                block.SetActive(false);
+                target.Place(player.transform.position + Vector3.forward * 5, Quaternion.identity);
+                float waterTargetHealth = target.Health;
+                yield return Shot("Water Pistol player", water, "water-pistol", target.transform.position + Vector3.up * .5f - origin,
+                    true, true, waterImpact: true);
+                Check(target.Health < waterTargetHealth, "Water Pistol shot hit the player-shaped actor");
+                yield return Shot("Water Pistol miss", water, "water-pistol", Vector3.up, false, false, waterImpact: true);
+                target.Place(player.transform.position + Vector3.right * 8, Quaternion.identity);
+
                 Check(runtime.GiveEquipment(rifle), "Legacy Duplex rifle equips in the authoritative game");
                 block.SetActive(true);
                 yield return Shot("Duplex endpoint-only block hit", rifle, "duplex-rifle", Vector3.forward, false, true);
@@ -392,7 +405,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Object.Destroy(block);
             }
 
-            IEnumerator Shot(string label, EquipmentKind kind, string weapon, Vector3 direction, bool impactEvent, bool impactCue, bool alternate = false)
+            IEnumerator Shot(string label, EquipmentKind kind, string weapon, Vector3 direction, bool impactEvent, bool impactCue,
+                bool alternate = false, bool waterImpact = false)
             {
                 yield return new WaitForSeconds(EquipmentSpecifications.Get(kind).cooldown + .22f);
                 Physics.SyncTransforms();
@@ -408,8 +422,12 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(actions.Count(item => item.action == EquipmentAction.Shot && item.shotgun == alternate) == 1 &&
                     actions.Count(item => item.action == EquipmentAction.Impact) == (impactEvent ? 1 : 0),
                     label + " published the expected authoritative actions");
+                // Wait past the visual projectile's maximum lifetime so a duplicate cannot escape this assertion.
+                if (waterImpact) yield return new WaitForSeconds(.25f);
                 var fire = CandySignatureSounds.Id($"suite/{weapon}_fire");
-                var impact = CandySignatureSounds.Id($"suite/{weapon}_impact");
+                var impact = CandySignatureSounds.Id($"suite/{(waterImpact ? "sheriff" : weapon)}_impact");
+                Check(!waterImpact || !played.Contains(CandySignatureSounds.Id("suite/compact-sidearm_impact")),
+                    label + " did not layer a second sidearm impact");
                 var legacy = CandySignatureSounds.DescribeWeapon(new EquipmentActionFrame { kind = kind, action = EquipmentAction.Impact }).sound;
                 Check(played.Count(sound => sound == fire) == 1 && played.Count(sound => sound == impact) == (impactCue ? 1 : 0) &&
                     !played.Contains(legacy) && !played.Contains(CandySound.WeaponPlasmaImpact),

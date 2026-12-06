@@ -312,9 +312,7 @@ namespace DeadlyJenga.Presentation
                         Burst(end,(end-bullet.start).normalized,bullet.color,bullet.needle?13:bullet.shotgun?4:10,true,duplex,bullet.needle);
                         if(bullet.kind==EquipmentKind.SheriffHammer)CandyChipBurst(bullet.surface,end);
                         if(!impactView)impactView=GetComponent<CandyWeaponImpacts>();
-                        if (bullet.waterPistol)
-                            CandyWeaponSuite.PlayExtra("sheriff","impact",end,bullet.soundOwner);
-                        else if (bullet.kind==EquipmentKind.StockPistol)
+                        if (bullet.kind==EquipmentKind.StockPistol)
                             PinkCandyChips(bullet.surface,(end-bullet.start).normalized);
                         if(impactView && bullet.needle) impactView.NeedleChips(bullet.surface,(end-bullet.start).normalized);
                         if(impactView)impactView.Surface(bullet.surface,bullet.kind,bullet.waterPistol?new Color(.24f,.20f,.17f):(duplex||bullet.kind==EquipmentKind.CompactSidearm)?bullet.color:(Color?)null);

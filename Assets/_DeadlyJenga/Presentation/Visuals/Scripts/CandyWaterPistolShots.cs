@@ -81,7 +81,8 @@ namespace DeadlyJenga.Presentation
 
         internal static CandyWaterPistolShots Mounted(IMatchRuntime runtime, EquipmentActionFrame action)
         {
-            if (action.kind != EquipmentKind.CompactSidearm || (action.action != EquipmentAction.Shot && action.action != EquipmentAction.Reload) ||
+            if (action.kind != EquipmentKind.CompactSidearm ||
+                action.action is not (EquipmentAction.Shot or EquipmentAction.Reload or EquipmentAction.Impact) ||
                 string.IsNullOrEmpty(action.actor)) return null;
             return FindHeld(runtime?.FindParticipantRoot(action.actor));
         }

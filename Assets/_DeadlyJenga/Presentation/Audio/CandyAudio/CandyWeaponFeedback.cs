@@ -107,6 +107,8 @@ namespace DeadlyJenga.CandyAudio
             {
                 if (item.action == EquipmentAction.Shot)
                     waterPistol.PresentShot(trails, waterPistol.ShotOrigin(item.position), item.endpoints, item.actor.GetHashCode());
+                else if (item.action == EquipmentAction.Impact)
+                    CandyWeaponSuite.PlayExtra("sheriff", "impact", item.position, item.actor.GetHashCode());
                 return;
             }
             if(item.action==EquipmentAction.Bash)

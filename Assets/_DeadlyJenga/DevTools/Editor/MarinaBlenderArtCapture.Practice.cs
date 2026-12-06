@@ -285,7 +285,14 @@ namespace DeadlyJenga.DevTools.Editor
                 try
                 {
                     InputSystem.QueueStateEvent(mouse,new MouseState().WithButton(MouseButton.Right)); InputSystem.Update();
-                    for(int i=0;i<3;i++) Check(runtime.RequestEquipmentAttack(toward),"On-target practice hit "+(i+1));
+                    for (int i = 0; i < 3; i++)
+                    {
+                        int soundStart = sounds.Count;
+                        Check(runtime.RequestEquipmentAttack(toward), "On-target practice hit " + (i + 1));
+                        yield return new WaitForSecondsRealtime(.25f);
+                        Check(sounds.Skip(soundStart).Count(clip => clip.StartsWith("sheriff_impact_")) == 1,
+                            "Each practice hit plays exactly one impact cue");
+                    }
                     Check(combat.ScopedHits==3,"Desktop aim input counted on each accepted shot");
                 }
                 finally { InputSystem.RemoveDevice(mouse); previousMouse?.MakeCurrent(); }
@@ -303,9 +310,9 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally { InputSystem.RemoveDevice(keyboard); previousKeyboard?.MakeCurrent(); }
                 yield return new WaitForSecondsRealtime(.35f);
-                Check(sounds.Any(clip => clip.StartsWith("sheriff_impact_")) &&
+                Check(sounds.Count(clip => clip.StartsWith("sheriff_impact_")) == 3 &&
                     !sounds.Any(clip => clip.StartsWith("compact-sidearm_impact_")) &&
-                    sounds.Any(clip => clip.StartsWith("compact-sidearm_reload_")), "Water impact arrives once by the mounted route and Compact reload reaches the audio engine");
+                    sounds.Any(clip => clip.StartsWith("compact-sidearm_reload_")), "The confirmed Water Pistol impact plays once without a tracer duplicate, and Compact reload reaches the audio engine");
                 combat.End(); combat.End();
                 Check(!combat.PistolEquipped && controls.Equipment.kind!=EquipmentKind.BarbedBat && controls.Equipment.kind!=EquipmentKind.CompactSidearm,"Ending and repeated cleanup remove loaned equipment");
                 var originalPosition=player.FootPosition;

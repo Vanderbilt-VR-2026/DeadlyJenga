@@ -216,6 +216,7 @@ namespace DeadlyJenga.CandyAudio.Editor
             Add("water-pistol", "pour-loop", "Juice flows during the animated refill window.", "CandyWaterPistolShots.SampleReservoir");
             Add("water-pistol", "seat", "The stopper snaps back into its seat.", "CandyWaterPistolShots.SampleReservoir");
             Add("water-pistol", "pass", "A water pistol bullet passes within 1.5 metres of the listener.", "CandyBulletTrails.TryPassSound");
+            Add("sheriff", "impact", "Confirmed Sheriff or mounted Water Pistol impact, including Marina practice.", "CandyWeaponFeedback");
             Add("alien-blaster", "reload", "The Blaster starts its heat vent.", "CandyPlayerAudio");
             Add("duplex", "reload", "Audition only. Duplex has no magazine reload action.");
             foreach (var weapon in new[] { "duplex", "saw-shooter", "stock-pistol", "storm-axe" })
