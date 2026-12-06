@@ -865,6 +865,12 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckMariachiAudio(lobby);
                 yield break;
             }
+            if (SessionState.GetBool(Key + "ResidentReview", false))
+            {
+                SessionState.SetBool(Key + "ResidentReview", false);
+                yield return CheckResidentReview(lobby);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "CastWildlife", false))
             {
                 SessionState.SetBool(Key + "CastWildlife", false);
