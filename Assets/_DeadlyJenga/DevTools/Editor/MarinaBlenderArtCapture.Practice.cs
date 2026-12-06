@@ -65,11 +65,28 @@ namespace DeadlyJenga.DevTools.Editor
                 lobby.SendMessage("OnApplicationFocus", true);
                 player.SendMessage("OnApplicationFocus", true);
                 lobby.SetMenu(false);
-                yield return new WaitForSecondsRealtime(.55f);
-                Check(lobby.IsVR && player.IsVR && !lobby.MenuOpen && !player.InputSuspended && tracking &&
-                    HybridXRInput.ControllerTracked(false) && HybridXRInput.ControllerTracked(true),
-                    $"Tracked gameplay ready (paused={player.InputSuspended}, menu={lobby.MenuOpen})");
-                if (!player.IsVR || player.InputSuspended || !tracking) yield break;
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                bool Flag(string name) => typeof(IslandLobby).GetField(name, flags)?.GetValue(lobby) is true;
+                bool Ready() => lobby.IsVR && player.IsVR && !lobby.MenuOpen && !player.InputSuspended && tracking &&
+                    player.HasInputFocus && HybridXRInput.ControllerTracked(false) && HybridXRInput.ControllerTracked(true);
+                string Gates() =>
+                    $"playerVr={player.IsVR} lobbyVr={lobby.IsVR} tracked={HybridXRInput.ControllerTracked(true)}/{HybridXRInput.ControllerTracked(false)} " +
+                    $"paused={player.InputSuspended} menu={lobby.MenuOpen} motorFocus={player.HasInputFocus} lobbyFocus={Flag("focused")} " +
+                    $"arrivalPending={Flag("marinaArrivalPending")} arrivalPlaced={Flag("marinaArrivalPlaced")} " +
+                    $"departing={Flag("departing")} drowning={Flag("marinaDrowning")} feet={player.FootPosition:F3} hint={lobby.SetupHint}";
+                Log("Before input readiness: " + Gates());
+                deadline = Time.realtimeSinceStartup + 12f;
+                float nextFocus = Time.realtimeSinceStartup + .6f;
+                while (Time.realtimeSinceStartup < deadline && !Ready())
+                {
+                    yield return null;
+                    if (Time.realtimeSinceStartup < nextFocus || (Flag("focused") && player.HasInputFocus)) continue;
+                    nextFocus = Time.realtimeSinceStartup + .75f;
+                    lobby.SendMessage("OnApplicationFocus", true);
+                    player.SendMessage("OnApplicationFocus", true);
+                }
+                Check(Ready(), "Tracked gameplay ready " + Gates());
+                if (!Ready()) yield break;
 
                 targetObject = new GameObject("Practice input target") { layer = 2 };
                 targetObject.transform.SetParent(crate.transform, false);
