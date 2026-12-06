@@ -59,6 +59,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunAutoPvp() => Begin("auto-pvp", false);
         public static void RunAutoSurvival() => Begin("auto-survival", false);
         public static void RunTerminalAudio() => Begin("terminal-audio", false);
+        public static void RunMarinaVisitIsolation() => Begin("marina-visit-isolation", false);
         public static void RunLobbyTablet() => Begin("lobby-tablet", false);
         public static void RunXr() => Begin("xr", true);
 
@@ -191,6 +192,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 case "terminal-audio": yield return TerminalAudio(); break;
                 case "lobby-tablet": yield return LobbyTablet(); break;
+                case "marina-visit-isolation": yield return MarinaVisitIsolation(); break;
                 case "screens": yield return Screens(); break;
                 case "main-entry-review": yield return MainEntryReview(); break;
                 case "match-cards": yield return MatchCards(); break;
@@ -207,6 +209,68 @@ namespace DeadlyJenga.DevTools.Editor
                 case "auto-survival": yield return AutoCycle(PlayScope.Survival, "play-auto-survival", new[] { "play-custom", "play-survival" }, StopKind.Interval); break;
                 case "xr": yield return XrStart(); break;
             }
+        }
+
+        static IEnumerator MarinaVisitIsolation()
+        {
+            const string map = "mode-twin-caldera";
+            var localWater = lobby.GetComponentsInChildren<Renderer>(true).Single(renderer => renderer.name == "Marina ocean");
+            var localMaterial = localWater.sharedMaterial;
+            Play.StartPlay("survival",map);
+            yield return PlayMatch("play:survival/" + map, "Live lava match for retained Marina visit");
+            var session = Object.FindFirstObjectByType<CastlePlaySession>();
+            var world = Services.World as Component;
+            var lava = world ? world.GetComponentsInChildren<Renderer>()
+                .SingleOrDefault(renderer => renderer.name == "Lava ocean") : null;
+            Require(lava && !lava.forceRenderingOff, "The active Ragnarok lava renders normally in the match");
+            session.VisitLobby();
+            Require(session.VisitingLobby && lobby.ActiveCamera && ReferenceEquals(Services.World, world),
+                "Visiting the retained lobby preserves the live match world");
+
+            var lobbyCamera = lobby.ActiveCamera;
+            var canvases = lobby.GetComponentsInChildren<Canvas>(true);
+            Require(canvases.Length > 0 && canvases.All(canvas => !canvas.enabled),
+                "Lobby terminal canvases stay hidden behind the opaque visit cover");
+            bool lavaIsolated = false, waveIsolated = false;
+            void CheckCamera(UnityEngine.Rendering.ScriptableRenderContext _, Camera camera)
+            {
+                if (camera != lobbyCamera) return;
+                lavaIsolated = lava.forceRenderingOff;
+                waveIsolated = Mathf.Approximately(Shader.GetGlobalFloat("_DJWaveContactActive"),0);
+            }
+
+            const string waveContact = "_DJWaveContactActive";
+            float originalWave = Shader.GetGlobalFloat(waveContact);
+            Shader.SetGlobalFloat(waveContact, 1);
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += CheckCamera;
+            try
+            {
+                Render(lobbyCamera, Path.Combine(Folder, Stage + "-white.png"));
+                Check(lavaIsolated && waveIsolated && !lava.forceRenderingOff &&
+                    Mathf.Approximately(Shader.GetGlobalFloat(waveContact), 1),
+                    "The visitor camera isolates match lava and wave mask and restores them after render");
+            }
+            finally
+            {
+                UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= CheckCamera;
+                Shader.SetGlobalFloat(waveContact, originalWave);
+            }
+
+            float until = Time.realtimeSinceStartup + 5;
+            while (Time.realtimeSinceStartup < until && !canvases.Any(canvas=>canvas && canvas.enabled))
+            {
+                lobbyCamera.Render();
+                yield return Wait(.15f);
+            }
+            Check(canvases.Any(canvas=>canvas && canvas.enabled),
+                "The lobby canvases return as the white cover clears");
+            Check(localWater.gameObject.activeInHierarchy && localWater.sharedMaterial == localMaterial,
+                "Marina retains its own authored ocean material through visit and reveal");
+            Render(lobbyCamera, Path.Combine(Folder, Stage + "-restored.png"));
+            session.ReturnToMatch();
+            yield return null;
+            Check(!session.VisitingLobby && !lava.forceRenderingOff && ReferenceEquals(Services.World,world),
+                "Returning restores control and the original lava render");
         }
 
         static IEnumerator MainEntryReview()
