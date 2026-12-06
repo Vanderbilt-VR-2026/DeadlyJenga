@@ -7,7 +7,7 @@ namespace DeadlyJenga.Presentation
 {
     public sealed class FossilBasinSwimmer : MonoBehaviour
     {
-        const float Cycle = 32f, SailPatrolEnd = 6.4f, WakeInterval = .15f, WakeLifetime = .9f;
+        const float Cycle = 32f, SailPatrolEnd = 6.4f, WakeInterval = .12f, WakeLifetime = .96f;
         Transform map;
         Matrix4x4 mapMatrix;
         Bounds bounds;
@@ -26,8 +26,10 @@ namespace DeadlyJenga.Presentation
         public float PatrolSeconds => elapsed;
         public Vector3 PelvisPosition => pelvis.position;
         Transform pelvis, thorax;
-        ParticleSystem sailWake;
-        float nextWake;
+        ParticleSystem sailWake, sailSpray;
+        Material sailFoamPaint, sailSprayPaint;
+        Vector3 sailTipLocal;
+        float nextWake, lastWakeWater = float.NaN;
 
         internal void Initialize(GameObject model, Material material, AudioClip call)
         {
@@ -57,6 +59,10 @@ namespace DeadlyJenga.Presentation
             foreach (AnimationState state in animationPlayer) { patrol = state; break; }
             pelvis = Node("Pelvis");
             thorax = Node("Thorax");
+            // Rest-space crest vertex (-.88, 2.953) from the authored sail, weighted to the pelvis.
+            var axisOrigin = Node("AxisOrigin").position;
+            var tip = axisOrigin - (Node("AxisMuzzle").position - axisOrigin) * .88f + (Node("AxisDorsal").position - axisOrigin) * 2.953f;
+            sailTipLocal = pelvis.InverseTransformPoint(tip);
             string[] names = { "SnoutContact", "ChestContact", "RightRake", "LeftRake", "TailContact" };
             for (int i = 0; i < names.Length; ++i) contacts[i] = Node(names[i]);
             voice = contacts[0].gameObject.AddComponent<AudioSource>();
@@ -77,7 +83,27 @@ namespace DeadlyJenga.Presentation
             sampledAt = float.NaN;
             if (voice) voice.Stop();
             if (soundscape) soundscape.StopPatrol();
+            ClearSailWake();
+        }
+
+        void OnDestroy()
+        {
+            if (sailFoamPaint) Destroy(sailFoamPaint);
+            if (sailSprayPaint) Destroy(sailSprayPaint);
+        }
+
+        static Material OwnWakeMaterial(ParticleSystem pool)
+        {
+            var renderer = pool.GetComponent<ParticleSystemRenderer>();
+            var paint = new Material(renderer.sharedMaterial) { hideFlags = HideFlags.DontSave };
+            renderer.sharedMaterial = paint;
+            return paint;
+        }
+
+        void ClearSailWake()
+        {
             if (sailWake) sailWake.Clear();
+            if (sailSpray) sailSpray.Clear();
         }
 
         void SampleSailWake(float seconds, float phase, bool continuous, Vector3 tangent)
@@ -85,33 +111,64 @@ namespace DeadlyJenga.Presentation
             if (!continuous)
             {
                 nextWake = seconds;
-                if (sailWake) sailWake.Clear();
+                ClearSailWake();
                 return;
             }
             if (!thorax || phase >= SailPatrolEnd || seconds < nextWake) return;
             nextWake = seconds + WakeInterval;
 
-            // The authored sail is skinned to the pelvis and thorax. Track their midpoint horizontally,
-            // and draw each strand just over the queried surface while the torso remains submerged.
-            var centre = (pelvis.position + thorax.position) * .5f;
-            if (centre.y >= world.WaterHeight(centre)) return;
-            var side = Vector3.Cross(Vector3.up, tangent.normalized) * (.32f * map.lossyScale.x);
+            var torso = (pelvis.position + thorax.position) * .5f;
+            var tip = pelvis.TransformPoint(sailTipLocal);
+            float depth = world.WaterHeight(torso) - torso.y;
+            float exposed = tip.y - world.WaterHeight(tip);
+            if (depth <= .08f || exposed <= .12f) return;
+
+            // The wake starts where the moving sail intersects the surface and opens aft.
+            var cut = Vector3.Lerp(torso, tip, depth / (depth + exposed));
+            float waterline = world.WaterHeight(cut);
+            if (!CandyWaterSandEffects.OpenWater(new Vector3(cut.x, waterline, cut.z), waterline)) return;
+            if (!sailWake)
+            {
+                sailWake = SeaLifeSplash.MakeSailWake(transform);
+                if (!sailWake) return;
+                sailFoamPaint = OwnWakeMaterial(sailWake);
+                sailSpray = SeaLifeSplash.MakeSailSpray(transform);
+                if (sailSpray) sailSprayPaint = OwnWakeMaterial(sailSpray);
+            }
+            if (!Mathf.Approximately(lastWakeWater, waterline))
+            {
+                lastWakeWater = waterline;
+                SeaLifeSplash.ConfigureSailClip(sailFoamPaint, waterline);
+                if (sailSprayPaint) SeaLifeSplash.ConfigureSailClip(sailSprayPaint, waterline);
+            }
+
+            var heading = tangent.normalized;
+            var lateral = Vector3.Cross(Vector3.up, heading);
             float size = Mathf.Clamp(map.lossyScale.x, .35f, 2f);
             for (int strand = -1; strand <= 1; strand += 2)
             {
-                var mark = centre + side * strand;
+                var side = lateral * strand;
+                var mark = cut - heading * (.30f * size) + side * (.47f * size);
                 mark.y = world.WaterHeight(mark);
                 if (!CandyWaterSandEffects.OpenWater(mark, mark.y)) continue;
-                if (!sailWake) sailWake = SeaLifeSplash.MakeSailWake(transform);
-                if (!sailWake) return;
                 if (!sailWake.isPlaying) sailWake.Play();
                 sailWake.Emit(new ParticleSystem.EmitParams
                 {
                     position = mark + Vector3.up * .09f,
-                    velocity = side * (.62f * strand),
-                    startSize = 1.05f * size,
+                    velocity = side * (.44f * size) - heading * (.24f * size),
+                    startSize = 2.18f * size,
                     startLifetime = WakeLifetime,
-                    startColor = new Color(.86f, .96f, .96f, .96f)
+                    startColor = new Color(.88f, .87f, .94f, .83f)
+                }, 1);
+                if (!sailSpray) continue;
+                if (!sailSpray.isPlaying) sailSpray.Play();
+                sailSpray.Emit(new ParticleSystem.EmitParams
+                {
+                    position = mark + Vector3.up * .17f,
+                    velocity = side * (.85f * size) - heading * (.68f * size) + Vector3.up * (1.19f * size),
+                    startSize = .27f * size,
+                    startLifetime = .30f,
+                    startColor = new Color(.95f, .91f, .97f, .75f)
                 }, 1);
             }
         }

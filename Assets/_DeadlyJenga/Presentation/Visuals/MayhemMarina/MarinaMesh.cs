@@ -276,7 +276,10 @@ namespace DeadlyJenga.CandyArt.Marina
             }
         }
         public void WalkStrip(Vector3 from,Vector3 to,Vector3 halfWidth)
-        {Quad(collision,from-halfWidth,to-halfWidth,from+halfWidth,to+halfWidth,Vector3.up);}
+        {WalkQuad(from-halfWidth,to-halfWidth,from+halfWidth,to+halfWidth);}
+
+        public void WalkQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+        {Quad(collision, a, b, c, d, Vector3.up);}
 
         public void Disk(Vector3 center,float radius,float height,MarinaFinish finish,bool solid=true,int sides=48)
         {ArcSlab(center,Vector2.zero,Vector2.one*radius,height,0,360,finish,solid,sides);}
@@ -408,7 +411,7 @@ namespace DeadlyJenga.CandyArt.Marina
                         entry.Value.uv[i] = uv * scale;
                     }
                 }
-                string objectName = "Marina Ãƒâ€š� "+entry.Key;
+                string objectName = "Marina Ãƒâ€š� "+entry.Key;
                 var mesh = MayhemMarina.UseBlenderArt && entry.Key is (MarinaFinish.Rock or MarinaFinish.Sand)
                     ? MayhemMarina.LoadShoreRelief(entry.Key) : null;
                 if (!mesh)

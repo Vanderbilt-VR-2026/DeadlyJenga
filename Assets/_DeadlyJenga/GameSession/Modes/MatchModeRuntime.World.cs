@@ -8,6 +8,15 @@ namespace DeadlyJenga.Modes
     public sealed partial class MatchModeRuntime
     {
         readonly RaycastHit[] supportHits=new RaycastHit[16];
+        bool UsesSinkingSand => DeadlyJenga.CastlePrototype.MatchSetup.UsesSinkingSand(MatchChoices.MapId,Rules.mode);
+        static bool IsExposedIsland(Collider support) =>
+            support && support.gameObject.layer!=Layers.Block &&
+            (!support.attachedRigidbody || support.attachedRigidbody.gameObject.layer!=Layers.Block) &&
+            !Climbables.TryGet(support,out _);
+
+        static bool OnExposedIsland(Vector3 feet) =>
+            Physics.Raycast(feet+Vector3.up*.2f,Vector3.down,out var hit,.65f,SpawnSupportMask,QueryTriggerInteraction.Ignore)
+            && hit.normal.y>.4f && IsExposedIsland(hit.collider);
         Vector3 HighestSupport()
         {
             var world=Services.World;if(world==null)return Vector3.zero;
@@ -50,7 +59,7 @@ namespace DeadlyJenga.Modes
             if(TryLayoutSpawn(team,ordinal,role,actorId,out var authored))return authored;
 
             var preferred=PreferredSpawn(world,team,ordinal,role);
-            if(SpawnClear(preferred,actorId))return preferred;
+            if((!UsesSinkingSand||role=="infected"||!OnExposedIsland(preferred))&&SpawnClear(preferred,actorId))return preferred;
             bool requireBlock=AuthoredLayout() is { sinkingGround:true } || Rules.spawn==SpawnRule.Top&&Rules.island!=IslandRule.Walkable&&role!="infected";
             int supportMask=requireBlock?1<<Layers.Block:SpawnSupportMask;
             // Sample nearby supports closest to the intended height first. This preserves
@@ -100,7 +109,7 @@ namespace DeadlyJenga.Modes
                 var candidate=hit.point+Vector3.up*.045f;
                 float distance=Mathf.Abs(probe.y-candidate.y);
                 if(hit.normal.y<.65f||distance>=closest||candidate.y<=Services.World.WaterHeight(candidate)+.02f||
-                    !SpawnClear(candidate,actorId))continue;
+                    (UsesSinkingSand&&IsExposedIsland(hit.collider))||!SpawnClear(candidate,actorId))continue;
                 point=candidate;closest=distance;
             }
             return closest<float.PositiveInfinity;
@@ -162,7 +171,9 @@ namespace DeadlyJenga.Modes
             float radius=Mathf.Max(.55f,SpawnRimFraction-.04f*(spread/8));
             // When the structure covers the arena (a circuit, not a central tower), rim spawns
             // stand on the block closest to the rim point instead of the ground around it.
-            if(StructureSpansArena(world)&&TryStructureFooting(world,world.Center+direction*radius,out var footing))return footing;
+            if((UsesSinkingSand||StructureSpansArena(world))&&
+                TryStructureFooting(world,world.Center+direction*radius,out var footing))return footing;
+            if(UsesSinkingSand)return world.SafeSpawnPoint();
             for(int attempt=0;attempt<8;attempt++)
             {
                 Vector3 point=world.Center+direction*radius;
@@ -286,11 +297,14 @@ namespace DeadlyJenga.Modes
                 if(view.y<=world.WaterHeight(view)+.25f){EliminateActor(actor,MatchSoundCue.DrowningDeath);continue;}
                 Vector3 feet=actor.transform.position;
                 RaycastHit hit=default;
-                bool onIsland=actor.Grounded&&!actor.StandingBody&&Physics.Raycast(feet+Vector3.up*.2f,Vector3.down,out hit,.65f,(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore)&&hit.normal.y>.4f;
+                bool forcedSand=UsesSinkingSand;
+                int groundMask=forcedSand?SpawnSupportMask:(1<<Layers.Surface)|1;
+                bool onIsland=actor.Grounded&&!actor.StandingBody&&Physics.Raycast(feet+Vector3.up*.2f,Vector3.down,out hit,.65f,groundMask,QueryTriggerInteraction.Ignore)&&
+                    hit.normal.y>.4f&&(!forcedSand||IsExposedIsland(hit.collider));
                 if(!onIsland){sinkStarted.Remove(pair.Key);continue;}
                 var rules=RulesFor(actor.gameObject);
                 if(rules.island==IslandRule.Walkable){sinkStarted.Remove(pair.Key);continue;}
-                if(rules.island==IslandRule.Lethal||hit.collider.TryGetComponent<ILethalGround>(out _)){EliminateActor(actor,MatchSoundCue.IslandDeath);continue;}
+                if(rules.island==IslandRule.Lethal||!forcedSand&&hit.collider.TryGetComponent<ILethalGround>(out _)){EliminateActor(actor,MatchSoundCue.IslandDeath);continue;}
                 if(!sinkStarted.ContainsKey(pair.Key))sinkStarted[pair.Key]=Time.time;
                 p.frame.sinking=true;p.frame.sinkProgress=Mathf.Clamp01((Time.time-sinkStarted[pair.Key])/Mathf.Max(.2f,rules.sinkGraceSeconds));
                 if(Time.time-sinkStarted[pair.Key]>=rules.sinkGraceSeconds)EliminateActor(actor,MatchSoundCue.IslandDeath);

@@ -111,6 +111,8 @@ namespace DeadlyJenga.CastlePrototype
         void ApplySetup(LobbySetup value)
         {
             setup=JsonUtility.FromJson<LobbySetup>(JsonUtility.ToJson(value));setup.rules.mode=MatchModeRuntime.ParseMode(Catalog.modes[ModeIndex].id);
+            if(ModeIndex>=0&&ModeIndex<Catalog.modes.Length&&MapIndex>=0&&MapIndex<Catalog.maps.Length)
+                MatchSetup.ApplyIslandTerrainRules(setup.rules,Catalog.maps[MapIndex]?.id);
             MatchSetup.BotTarget=setup.population;MatchSetup.HandCount=setup.hands;MatchSetup.SurvivorPreset=setup.survivorPreset;MatchSetup.HandPreset=setup.handPreset;MatchChoices.SameHumanTeam=setup.sameHumanTeam;
             JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(setup.movement),MatchChoices.Rules);
         }

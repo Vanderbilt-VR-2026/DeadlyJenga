@@ -235,12 +235,21 @@ namespace DeadlyJenga.CandyArt.Marina
                 Band(thatch, o0 + .04f, y0, o0, y0, k * .31f, 1f, .78f, .99f, 0, true, i => .1f + .07f * ((i * 7 + seed * 3) % 3) / 2f);
                 if (k == 0) Band(thatch, o0, y0, 0, eaveY + .02f, 0, 1f, .2f, .45f, -2);
             }
+            // Use the same eave and upper outline for the lobby-owned roof surface.
             var cap = Outline(topOff);
+            var eave = Outline(eaveOff);
+            for (int i = 0; i + 1 < cap.Count; i++)
+                mesh.WalkQuad(A(eave[i].p, eaveY), A(eave[i+1].p, eaveY),
+                    A(cap[i].p, topY), A(cap[i+1].p, topY));
             for (int i = 0; i + 1 < cap.Count / 2; i++)
             {
                 int j = cap.Count - 1 - i;
-                thatch.Quad(A(cap[i].p, topY), A(cap[i + 1].p, topY), A(cap[j - 1].p, topY), A(cap[j].p, topY),
-                    cap[i].p, cap[i + 1].p, cap[j - 1].p, cap[j].p, Vector3.up);
+                var a = A(cap[i].p, topY);
+                var b = A(cap[i + 1].p, topY);
+                var c = A(cap[j - 1].p, topY);
+                var d = A(cap[j].p, topY);
+                thatch.Quad(a, b, c, d, cap[i].p, cap[i + 1].p, cap[j - 1].p, cap[j].p, Vector3.up);
+                mesh.WalkQuad(a, b, d, c);
             }
             // Ridge roll: a fat straw bundle round the cap's edge.
             var ridge = Outline(topOff - .02f);

@@ -619,6 +619,8 @@ namespace DeadlyJenga.Modes
             if(f.role=="infected"){rules.island=IslandRule.Walkable;rules.punchEnabled=true;rules.punchDamage=enemy?.IsEnemy==true?enemy.HitDamage:100;if(enemy?.ArchetypeId!="gum-brute")rules.punchDistance=2;}
             if(Rules.mode==GameModeKind.MurderMystery&&(Authority?mystery?.IsDowned(id)==true:Array.IndexOf(frame.mystery.downed,id)>=0)){rules.downed=true;rules.punchEnabled=false;rules.canJump=rules.canClimb=rules.canVault=false;rules.moveScale=.18f;if(rules.island!=IslandRule.Walkable)rules.island=IslandRule.Lethal;}
             if(f.dying||f.role=="spectator"||transitionUntil.ContainsKey(id)){rules.punchEnabled=false;rules.canJump=rules.canClimb=rules.canVault=false;rules.moveScale=0;}
+            if(enemy?.IsEnemy!=true&&f.role!="infected")
+                DeadlyJenga.CastlePrototype.MatchSetup.ApplyIslandTerrainRules(rules,MatchChoices.MapId);
             if(f.sinking&&rules.island==IslandRule.Sink){rules.sinking=true;rules.sinkProgress=f.sinkProgress;rules.canJump=false;rules.moveScale=rules.sinkMoveScale;}
             var phase=Authority?simulation.Phase:frame.phase;
             if(phase!=RoundPhase.Playing){rules.punchEnabled=false;rules.canJump=rules.canClimb=rules.canVault=false;rules.moveScale=0;rules.deathEnabled=false;rules.fallDamage=false;rules.sinking=false;}

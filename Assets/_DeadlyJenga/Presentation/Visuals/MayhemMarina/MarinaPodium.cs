@@ -25,14 +25,12 @@ namespace DeadlyJenga.CandyArt.Marina
         {
             if (shared.TryGetValue(finish, out var cached) && cached) return cached;
             var m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Marina " + finish, enableInstancing = true };
-            // Q88: fully metallic steps only show reflections, and the Quest lobby has no reflection
-            // probe, so they rendered black. These are candy metals instead: bright non-metallic
-            // colour with a glossy highlight from the sun, which looks the same on PC and Quest.
+            // Keep enough diffuse colour for the lobby's mobile lighting as well as the brushed metal highlight.
             (Color color, float metal, float gloss) look = finish switch
             {
-                F.PodiumGold => (new Color(1f, .74f, .26f), 0f, .66f),
-                F.PodiumSilver => (new Color(.80f, .83f, .88f), 0f, .72f),
-                F.PodiumBronze => (new Color(.82f, .45f, .26f), 0f, .62f),
+                F.PodiumGold => (new Color(1f, .72f, .23f), .22f, .72f),
+                F.PodiumSilver => (new Color(.82f, .86f, .91f), .20f, .76f),
+                F.PodiumBronze => (new Color(.79f, .42f, .23f), .24f, .67f),
                 _ => (new Color(.13f, .10f, .085f), 0f, .34f),
             };
             m.SetColor("_BaseColor", look.color);
@@ -41,7 +39,7 @@ namespace DeadlyJenga.CandyArt.Marina
             if (finish != F.PodiumEngraving)
             {
                 m.SetTexture("_BumpMap", Brushed());
-                m.SetFloat("_BumpScale", .32f);
+                m.SetFloat("_BumpScale", .52f);
                 m.SetTextureScale("_BaseMap", new Vector2(6, 6));
                 m.EnableKeyword("_NORMALMAP");
             }

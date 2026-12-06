@@ -62,9 +62,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(m.shader.name == "Universal Render Pipeline/Lit" && m.enableInstancing,
                     $"{metal}: stereo-safe URP Lit with instancing");
                 // Q88: on Quest (no reflection probe) full metal renders black, so the metals are
-                // non-metallic candy colours with a glossy sun highlight and the brushed normal map.
-                Check(m.GetFloat("_Metallic") <= .05f && m.GetFloat("_Smoothness") is >= .5f and <= .8f && m.GetTexture("_BumpMap") && m.IsKeywordEnabled("_NORMALMAP"),
-                    $"{metal}: Quest-safe candy metal, no reflection needed (metallic {m.GetFloat("_Metallic"):F2}, smoothness {m.GetFloat("_Smoothness"):F2})");
+                // tinted diffuse colour to avoid black results on mobile and a brushed normal map.
+                Check(m.GetFloat("_Metallic") is >= .15f and <= .30f && m.GetFloat("_Smoothness") is >= .5f and <= .8f && m.GetTexture("_BumpMap") && m.IsKeywordEnabled("_NORMALMAP"),
+                    $"{metal}: tinted low-metallic brushed finish (metallic {m.GetFloat("_Metallic"):F2}, smoothness {m.GetFloat("_Smoothness"):F2})");
                 Color.RGBToHSV(m.GetColor("_BaseColor"), out float h, out float s, out float v);
                 Check(v >= .6f, $"{metal}: albedo is bright, not near black (value {v:F2})");
                 hues.Add(new Vector3(h * 360, s, v));

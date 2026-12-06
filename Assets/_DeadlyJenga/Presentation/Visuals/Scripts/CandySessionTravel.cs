@@ -38,6 +38,25 @@ namespace DeadlyJenga.Presentation
         CandyEnvironment visitEnvironment;
         DeadlyJenga.CandyArt.Marina.MayhemMarina visitMarina;
         bool coverLobbyVisit;
+        readonly List<Canvas> coveredVisitCanvases=new();
+
+        void HideVisitCanvases()
+        {
+            if(!visitLobby)return;
+            foreach(var canvas in visitLobby.GetComponentsInChildren<Canvas>(true))
+                if(canvas.enabled)
+                {
+                    canvas.enabled=false;
+                    coveredVisitCanvases.Add(canvas);
+                }
+        }
+
+        void RestoreVisitCanvases()
+        {
+            foreach(var canvas in coveredVisitCanvases)
+                if(canvas)canvas.enabled=true;
+            coveredVisitCanvases.Clear();
+        }
         float revealRequestedAt, arrivalReadyAt;
         int readyRenderFrame = -1, readyFrames;
         bool awaitingDepartureReveal, arrivalSettled;
@@ -96,6 +115,7 @@ namespace DeadlyJenga.Presentation
             current = go.AddComponent<CandySessionTravel>();
             current.coverLobbyVisit = true;
             current.visitLobby = world;
+            current.HideVisitCanvases();
             current.visitEnvironment = who.GetComponent<DeadlyJenga.CastlePrototype.IslandLobbyView>()?.Environment;
             current.visitMarina = who.GetComponent<DeadlyJenga.CandyArt.Marina.MayhemMarina>();
             current.started = Time.unscaledTime;
@@ -125,7 +145,7 @@ namespace DeadlyJenga.Presentation
         void ForCamera(ScriptableRenderContext context,Camera camera)
         {
             if(!curtain)return;
-            bool active=fade>.001f&&(HeadsetView||playMapTravel)&&ViewCamera==camera;
+            bool active=fade>.001f&&(HeadsetView||coverLobbyVisit||playMapTravel)&&ViewCamera==camera;
             curtain.forceRenderingOff=!active;
             if(!active)return;
 
@@ -430,6 +450,7 @@ namespace DeadlyJenga.Presentation
                 int queue=previewMix>0?4900:4999;
                 if(curtainMaterial.renderQueue!=queue)curtainMaterial.renderQueue=queue;
             }
+            if(coverLobbyVisit&&fade<.98f&&coveredVisitCanvases.Count>0)RestoreVisitCanvases();
             // The opaque compositor layer remains directional coverage while Unity is between renders.
             // Regular stereo rendering handles the ramp in and out.
             bool solidWhite=fade>=.999f&&previewMix<=0;
@@ -438,7 +459,7 @@ namespace DeadlyJenga.Presentation
         }
         void OnGUI()
         {
-            if(HeadsetView||fade<=0||playMapTravel&&curtain)return;
+            if(HeadsetView||fade<=0||(playMapTravel||coverLobbyVisit)&&curtain)return;
             GUI.depth=-10000;if(Event.current.type!=EventType.Repaint)return;
             var matrix=GUI.matrix;var color=GUI.color;
             try{GUI.matrix=Matrix4x4.identity;GUI.color=new Color(.985f,.99f,1,fade);GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);}
@@ -453,6 +474,7 @@ namespace DeadlyJenga.Presentation
             if(curtainMaterial)Destroy(curtainMaterial);if(curtainMesh)Destroy(curtainMesh);
             if(panoramaTexture)Destroy(panoramaTexture);
             mapPreview?.Dispose();
+            RestoreVisitCanvases();
             if(current==this)
             {
                 current=null;

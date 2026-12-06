@@ -9,6 +9,35 @@ namespace DeadlyJenga.World.Hazards
         readonly List<DisasterPoint> meteors=new List<DisasterPoint>();
         readonly RaycastHit[] rayHits=new RaycastHit[64];
         float meteorClock;int meteorId;bool launched;
+        List<Rigidbody>[] basinMeteorSites;
+        bool IsExtinction => MatchChoices.MapId=="fossil-basin";
+
+        bool TryExtinctionMeteorSite(out Vector3 target)
+        {
+            target=default;
+            if(!IsExtinction||meteorId%4==3)return false;
+            if(basinMeteorSites==null)
+            {
+                basinMeteorSites=new[] { new List<Rigidbody>(),new List<Rigidbody>(),new List<Rigidbody>() };
+                foreach(var body in world.Blocks)
+                {
+                    if(!body||!area.Contains(body.position)||body.position.y<=world.WaterHeight(body.position)+1)continue;
+                    float fraction=(body.position.x-area.min.x)/area.size.x;
+                    basinMeteorSites[Mathf.Clamp((int)(fraction*3),0,2)].Add(body);
+                }
+            }
+            int sector=(meteorId-meteorId/4)%3;
+            var sites=basinMeteorSites[sector];
+            for(int attempt=0;attempt<8&&sites.Count>0;attempt++)
+            {
+                var body=sites[Random.Range(0,sites.Count)];
+                if(!body||!body.gameObject.activeInHierarchy)continue;
+                var point=body.worldCenterOfMass;
+                if(!area.Contains(point)||point.y<=world.WaterHeight(point)+1)continue;
+                target=point;return true;
+            }
+            return false;
+        }
         void TickMeteors(float dt)
         {
             meteorClock-=dt;
@@ -52,7 +81,11 @@ namespace DeadlyJenga.World.Hazards
             float diameter=planet?V("size"):Mathf.Clamp(V("size")+normal*V("deviation"),.3f,25);
             Vector3 target=area.center+new Vector3(Random.Range(-area.extents.x,area.extents.x),Random.Range(-area.extents.y,area.extents.y),Random.Range(-area.extents.z,area.extents.z));
             if(planet)target=area.center;
-            var from=Quaternion.Euler(0,Random.Range(0f,360f),0)*new Vector3(1,Random.Range(.8f,2.5f),0).normalized;
+            Vector3 occupied=default;
+            bool structureTarget=!planet&&!FallingOrnaments&&TryExtinctionMeteorSite(out occupied);
+            if(structureTarget)target=occupied;
+            var from=Quaternion.Euler(0,Random.Range(0f,360f),0)*
+                new Vector3(1,structureTarget?Random.Range(3.5f,6f):Random.Range(.8f,2.5f),0).normalized;
             float distance=area.size.magnitude+diameter*2+45;
             var start=target+from*distance;
             if(FallingOrnaments)

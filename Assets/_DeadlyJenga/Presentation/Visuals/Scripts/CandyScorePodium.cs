@@ -130,6 +130,9 @@ namespace DeadlyJenga.Presentation
             }
         }
 
+        internal bool HasWorldStatue(int index) => worldPodium && index >= 0 && index < leaders.Length &&
+            leaders[index].model && leaders[index].model.gameObject.activeSelf;
+
         // Turns a world statue around its feet, on top of its usual facing (for the lobby's pivoting pistons).
         public void SetWorldTurn(int index, float degrees)
         {

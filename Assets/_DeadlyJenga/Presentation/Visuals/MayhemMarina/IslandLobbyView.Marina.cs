@@ -672,23 +672,6 @@ namespace DeadlyJenga.CastlePrototype
                 case "MarinaBoardingStep":
                     BuildBoardingStep(root);
                     break;
-                case "MarinaKnifeRack":
-                    Box(root, "Practice knife rack", Vector3.down * .12f, new Vector3(1.16f, .24f, .62f), CandyInk);
-                    for (int i = -1; i <= 1; i += 2)
-                        Box(root, "Knife rack leg", new Vector3(i * .47f, -.54f, 0), new Vector3(.11f, .77f, .43f), CandyInk);
-                    for (int i = 0; i < 3; i++) BuildMarinaKnife(root, new Vector3((i - 1) * .29f, .04f, 0));
-                    var canvas = new GameObject("Knife range directions", typeof(RectTransform), typeof(Canvas));
-                    canvas.transform.SetParent(root, false);
-                    canvas.transform.localPosition = new Vector3(0, .19f, -.35f);
-                    canvas.transform.localScale = Vector3.one * .0018f;
-                    canvas.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
-                    Label(canvas.GetComponent<RectTransform>(), "PRACTICE KNIVES", 65, 38, 680, 58);
-                    Label(canvas.GetComponent<RectTransform>(), "E / TRIGGER TO EQUIP", 8, 29, 680, 48);
-                    Label(canvas.GetComponent<RectTransform>(), "CLICK / TRIGGER TO THROW", -38, 27, 680, 42);
-                    break;
-                case "MarinaThrownKnife":
-                    BuildMarinaKnife(root, Vector3.zero);
-                    break;
             }
         }
         // The dock's boarding step in the dock's own wood, with the dark trim and brass strips of its edge.
@@ -709,12 +692,6 @@ namespace DeadlyJenga.CastlePrototype
                 boardingStep.Box(new Vector3(0, top + .015f, z - .07f), new Vector3(.6f, .01f, .08f), MarinaFinish.Brass, .004f);
             }
             boardingStep.Flush(visual, 0);
-        }
-        void BuildMarinaKnife(Transform root, Vector3 offset)
-        {
-            Box(root, "Knife grip", offset + Vector3.back * .10f, new Vector3(.055f, .05f, .19f), CandyInk);
-            Box(root, "Knife guard", offset, new Vector3(.12f, .035f, .032f), new Color(.80f, .57f, .22f));
-            Ellipsoid(root, "Knife blade", offset + Vector3.forward * .12f, new Vector3(.075f, .025f, .27f), new Color(.79f, .88f, .95f));
         }
         partial void DisposeMayhemMarina()
         {dockBoat?.Dispose();boardingStep?.Dispose();DisposeMarinaRoomScreens();GameEvents.Emoted -= MarinaActivityArt;if(marinaScreen)Destroy(marinaScreen);if(marina)Destroy(marina);if(marinaBack)Destroy(marinaBack.gameObject);if(marinaStylePrompt)Destroy(marinaStylePrompt.gameObject);if(marinaMirror)Destroy(marinaMirror.gameObject);if(marinaMaskSprite)Destroy(marinaMaskSprite);if(marinaMaskTexture)Destroy(marinaMaskTexture);}
