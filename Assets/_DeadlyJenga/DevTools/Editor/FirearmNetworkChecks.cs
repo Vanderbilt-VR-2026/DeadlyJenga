@@ -19,13 +19,33 @@ namespace DeadlyJenga.DevTools.Editor
         // Two real transport peers exercise the production compressed snapshot channel.
         public static IEnumerator Run(MatchFrame baseline,MatchFrame accepted,Action<bool,string> check)
         {
+            Require(baseline.equipment.Any(e=>e.kind==EquipmentKind.SheriffHammer&&!e.shotgun)&&accepted.equipment.Any(e=>e.kind==EquipmentKind.SheriffHammer&&e.shotgun),"Transport fixture captures actual pistol and shotgun revolver state",check);
+            yield return Transport(baseline, accepted,
+                (frame, alternate) => frame.equipment.Any(e => e.kind == EquipmentKind.SheriffHammer && e.shotgun == alternate),
+                "revolver fire mode", check);
+        }
+
+        public static IEnumerator RunPvpSnapshot(MatchFrame pistol, MatchFrame dagger, string actor, int rounds, Action<bool,string> check)
+        {
+            bool Matches(MatchFrame frame, bool alternate) => alternate
+                ? frame.pvpStoredPrimaries.Any(e => e.actor == actor && e.kind == EquipmentKind.CompactSidearm &&
+                    e.rounds == rounds && !e.drawn)
+                : frame.pvpStoredPrimaries.All(e => e.actor != actor) &&
+                    frame.equipment.Any(e => e.actor == actor && e.kind == EquipmentKind.CompactSidearm && e.rounds == rounds);
+            yield return Transport(pistol, dagger, Matches, "PvP pistol ammo and stored-primary slot", check);
+        }
+
+        static IEnumerator Transport(MatchFrame baseline, MatchFrame accepted, Func<MatchFrame,bool,bool> matches,
+            string witness, Action<bool,string> check)
+        {
             baseline=Copy(baseline);accepted=Copy(accepted);
             int blockCount=Services.World?.Blocks?.Count??0;
-            Require(ModeFrameValidation.Frame(baseline,blockCount)&&ModeFrameValidation.Frame(accepted,blockCount),"Actual pistol and shotgun revolver frames pass production validation",check);
-            Require(baseline.equipment.Any(e=>e.kind==EquipmentKind.SheriffHammer&&!e.shotgun)&&accepted.equipment.Any(e=>e.kind==EquipmentKind.SheriffHammer&&e.shotgun),"Transport fixture captures actual pistol and shotgun revolver state",check);
+            Require(ModeFrameValidation.Frame(baseline,blockCount)&&ModeFrameValidation.Frame(accepted,blockCount),
+                "Both live weapon frames pass production validation",check);
+            Require(matches(baseline,false)&&matches(accepted,true),"Live snapshots contain the expected "+witness,check);
             var config=NetworkProjectConfig.Global;var originalMode=config.PeerMode;var originalPhysics=Physics.simulationMode;
             NetworkRunner host=null,client=null;
-            bool receivedShotgun=false;int received=-1;string failure=null;
+            bool receivedExpected=false;int received=-1;string failure=null;
             try
             {
                 config.PeerMode=NetworkProjectConfig.PeerModes.Multiple;
@@ -46,7 +66,7 @@ namespace DeadlyJenga.DevTools.Editor
                         var bytes=CastleFusionWire.Decompress(data.ToArray());
                         var frame=JsonUtility.FromJson<MatchFrame>(Encoding.UTF8.GetString(bytes));
                         if(!ModeFrameValidation.Frame(frame,blockCount))throw new Exception("Production validator rejected transported match frame");
-                        receivedShotgun=frame.equipment.Any(e=>e.kind==EquipmentKind.SheriffHammer&&e.shotgun);
+                        receivedExpected=matches(frame,sequence!=0);
                     }
                     catch(Exception e){failure=e.ToString();}
                     received=sequence;
@@ -65,7 +85,7 @@ namespace DeadlyJenga.DevTools.Editor
                     int sequence=i;
                     yield return Until(()=>received==sequence,"Firearm state packet "+i+" crosses real Photon channel 12",20,check);
                     Require(failure==null,"Transported action packet passes production decompression and validation: "+i+(failure==null?"":" "+failure),check);
-                    Require(receivedShotgun==(i!=0),i==0?"Remote peer receives precision revolver mode":i==1?"Remote peer receives rapid shotgun revolver mode":"Duplicate snapshot preserves shotgun mode",check);
+                    Require(receivedExpected, "Remote snapshot "+i+" preserves "+witness,check);
                 }
                 var shutdown=client.Shutdown();yield return Until(()=>shutdown.IsCompleted,"Photon firearm guest shuts down",15,check);if(client)Object.Destroy(client.gameObject);client=null;
                 shutdown=host.Shutdown();yield return Until(()=>shutdown.IsCompleted,"Photon firearm host shuts down",15,check);if(host)Object.Destroy(host.gameObject);host=null;
