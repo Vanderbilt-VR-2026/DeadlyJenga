@@ -17,7 +17,7 @@ namespace DeadlyJenga.DevTools.Editor
     // participant's feet are once the round is Playing. Fails when a spawn misses the
     // structure on a map whose structure is the footing, or when spawns stack up.
     [InitializeOnLoad]
-    public static class SpawnSpreadChecks
+    public static partial class SpawnSpreadChecks
     {
         const string Key = "SpawnSpreadChecks";
         const int Population = 8;
@@ -64,7 +64,7 @@ namespace DeadlyJenga.DevTools.Editor
             "castle:vip:spread:sand",
             "castle:teamtickets:spread:sand",
         };
-        enum Scope { General, TidalPriority, TidalDemoSurvival, TidalFourModes, Gingerbread, PileupSand, CargoPvpSand }
+        enum Scope { General, TidalPriority, TidalDemoSurvival, TidalFourModes, Gingerbread, PileupSand, CargoPvpSand, RagnarokPlay }
         const string TidalSand = "Sand lobes and submerged channels";
 
         static SpawnSpreadChecks() => EditorApplication.playModeStateChanged += OnState;
@@ -76,6 +76,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunGingerbread() => Begin(Scope.Gingerbread);
         public static void RunPileupSand() => Begin(Scope.PileupSand);
         public static void RunCargoPvpSand() => Begin(Scope.CargoPvpSand);
+        public static void RunRagnarokPlaySurvival() => Begin(Scope.RagnarokPlay);
 
         static void Begin(Scope scope)
         {
@@ -85,7 +86,7 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Report, $"Desktop Play Mode. Normal lobby launch, population {Population}, spawn footing and spread.\n");
             SessionState.SetInt(Key + "Exit", 1);
             SessionState.SetBool(Key, true);
-            EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
+            EditorSceneManager.OpenScene(ProjectPath.Find(scope == Scope.RagnarokPlay ? "Home.unity" : "Lobby.unity"));
             EditorApplication.EnterPlaymode();
         }
 
@@ -132,8 +133,10 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator RunAll()
         {
             Application.runInBackground = true;
-            IEnumerable<string> scenarios = (Scope)SessionState.GetInt(Key + "Scope", (int)Scope.General) switch
+            var scope = (Scope)SessionState.GetInt(Key + "Scope", (int)Scope.General);
+            IEnumerable<string> scenarios = scope switch
             {
+                Scope.RagnarokPlay => new[] { "mode-twin-caldera:survival:public" },
                 Scope.TidalPriority => TidalSandScenarios,
                 Scope.TidalDemoSurvival => TidalDemoSurvivalScenarios,
                 Scope.TidalFourModes => TidalSandScenarios.Concat(TidalDemoSurvivalScenarios),
@@ -147,7 +150,8 @@ namespace DeadlyJenga.DevTools.Editor
                 context = scenario;
                 var parts = scenario.Split(':');
                 var steps = new Stack<IEnumerator>();
-                steps.Push(Match(parts[0], parts[1], parts[2] == "structure", parts.Length > 3 && parts[3] == "sand"));
+                steps.Push(scope == Scope.RagnarokPlay ? RagnarokPlaySurvival() :
+                    Match(parts[0], parts[1], parts[2] == "structure", parts.Length > 3 && parts[3] == "sand"));
                 while (steps.Count > 0)
                 {
                     object step;
