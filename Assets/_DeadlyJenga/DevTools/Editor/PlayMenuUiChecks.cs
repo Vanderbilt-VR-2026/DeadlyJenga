@@ -347,7 +347,16 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return Wait(.6f);
                     Check(cover && cover.FadeAmount >= .99f, "Curtain stays closed while Marina materials are deliberately held unready");
                     visual.SetActive(true);
-                    until = Time.realtimeSinceStartup + 14;
+                    var visitCamera = game.ActiveCamera;
+                    Require(visitCamera && visitCamera == retained.ActiveCamera && visitCamera.isActiveAndEnabled,
+                        "The active spectator camera is the retained lobby player's enabled camera");
+                    // The checked editor can have no visible Game View. Render through the real visit camera.
+                    Render(visitCamera, Path.Combine(Folder, Stage + "-05-visit-eye-first.png"));
+                    yield return null;
+                    Render(visitCamera, Path.Combine(Folder, Stage + "-06-visit-eye-ready.png"));
+                    int rendered = (int)typeof(CandySessionTravel).GetField("readyFrames", Any).GetValue(cover);
+                    Check(rendered >= 2, "The cover observed two distinct renders from the real lobby camera");
+                    until = Time.realtimeSinceStartup + 7;
                     while (cover && Time.realtimeSinceStartup < until) yield return null;
                     Check(!cover && game && game.VisitingLobby, "Ready rendered Marina reveals and the spectator visit remains active");
                 }
