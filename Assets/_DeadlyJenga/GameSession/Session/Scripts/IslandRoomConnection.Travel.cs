@@ -31,11 +31,13 @@ namespace DeadlyJenga.CastlePrototype
             try
             {
                 if (TraceLaunchEnabled) TraceLaunch($"departure begin destination={destination} index={scene} networked={networked} immediate={immediate}");
-                ReceiveDeparture(DepartureSeconds,animate:!immediate,returningToMarina:destination=="lobby");
+                bool preview=destination=="map"&&IsPlayMapDeparture;
+                immediate &= !preview;
+                ReceiveDeparture(DepartureSeconds,animate:!immediate,returningToMarina:destination=="lobby",preview:preview);
                 if(networked)foreach(var player in Runner.ActivePlayers)
                     if(player!=Runner.LocalPlayer)Runner.SendReliableDataToPlayer(player,ReliableKey.FromInts(DepartureChannel,1,departureSequence,generation),BitConverter.GetBytes(DepartureSeconds));
                 TraceLaunch("departure animation and reliable notices requested");
-                StartCoroutine(LoadAfterDeparture(scene,networked,destination,generation,departureSequence,failed,stillCurrent,immediate));
+                StartCoroutine(LoadAfterDeparture(scene,networked,destination,generation,departureSequence,failed,stillCurrent,immediate,preview));
                 return true;
             }
             catch(Exception error)
@@ -44,7 +46,11 @@ namespace DeadlyJenga.CastlePrototype
                 CancelDeparture();failed?.Invoke();return false;
             }
         }
-        void ReceiveDeparture(float seconds,bool animate=true,bool returningToMarina=false)
+        static bool IsPlayMapDeparture => RoomGameExperience.Current is { } experience &&
+            experience.GamePhase==RoomGamePhase.LoadingGame &&
+            RoomGameFlow.UsesPlayMapPreview(experience.ProfileId);
+
+        void ReceiveDeparture(float seconds,bool animate=true,bool returningToMarina=false,bool preview=false)
         {
             if(Departing)return;
             departureSequence++;Departing=true;LaunchPending=true;
@@ -54,6 +60,8 @@ namespace DeadlyJenga.CastlePrototype
             IslandLobby.Current?.PrepareMarinaArrivalCue();
             IslandLobby.Current?.BeginDeparture(seconds);
             GameEvents.RaiseDepartureStarted(seconds);
+            if(preview&&IslandLobby.Current is { } lobby)
+                GameEvents.RaiseEmoted(lobby.gameObject,"PlayMapTravelPreview");
         }
         void ReceiveDeparturePacket(int kind,int sequence,int hostGeneration,ReadOnlySpan<byte> data)
         {
@@ -90,13 +98,13 @@ namespace DeadlyJenga.CastlePrototype
             }
             else if(remoteDepartureKnown&&(hostGeneration<remoteDepartureGeneration||
                 hostGeneration==remoteDepartureGeneration&&sequence<=remoteDepartureSequence))return;
-            ReceiveDeparture(seconds);
+            ReceiveDeparture(seconds,preview:IsPlayMapDeparture);
             remoteDepartureKnown=remoteDepartureActive=true;
             remoteDepartureSequence=sequence;remoteDepartureGeneration=hostGeneration;
         }
-        IEnumerator LoadAfterDeparture(int scene,bool networked,string destination,int connectionGeneration,int sequence,Action failed,Func<bool> stillCurrent,bool immediate)
+        IEnumerator LoadAfterDeparture(int scene,bool networked,string destination,int connectionGeneration,int sequence,Action failed,Func<bool> stillCurrent,bool immediate,bool preview)
         {
-            if(!immediate)yield return new WaitForSecondsRealtime(DepartureSeconds);
+            if(!immediate)yield return new WaitForSecondsRealtime(preview?RoomGameFlow.PlayMapPreviewSeconds:DepartureSeconds);
             if (TraceLaunchEnabled) TraceLaunch($"departure coroutine resumed destination={destination} index={scene}");
             if(sequence!=departureSequence)
             {

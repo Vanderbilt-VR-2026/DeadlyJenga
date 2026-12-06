@@ -52,6 +52,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMatchCards() => Begin("match-cards", false);
         public static void RunVipHudAndResults() => Begin("vip-hud-results", false);
         public static void RunMatchReturn() => Begin("match-return", false);
+        public static void RunMapTravelPreview() => Begin("map-travel-preview", true);
         public static void RunScreens() => Begin("screens", false);
         public static void RunAutoEverything() => Begin("auto-all", false);
         public static void RunAutoPvp() => Begin("auto-pvp", false);
@@ -191,6 +192,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "lobby-tablet": yield return LobbyTablet(); break;
                 case "screens": yield return Screens(); break;
                 case "match-cards": yield return MatchCards(); break;
+                case "map-travel-preview": yield return MapTravelPreview(); break;
                 case "vip-hud-results":
                 case "match-return":
                     vipHudSounds.Clear();
@@ -542,6 +544,50 @@ namespace DeadlyJenga.DevTools.Editor
             string live = "play:" + MatchChoices.ModeId + "/" + MatchChoices.MapId;
             Check(live == expectedProfile, why + ": the live match is " + live);
             yield return Wait(2);
+        }
+
+        static IEnumerator MapTravelPreview()
+        {
+            const string mode = "survival", map = "mode-twin-caldera";
+            var selection = Play.PlayMaps(mode).FirstOrDefault(option => option.id == map);
+            Require(selection != null, "Ragnarok is an approved Disaster Survival selection");
+            float departed = -1;
+            void Depart(float _) => departed = Time.realtimeSinceStartup;
+            GameEvents.DepartureStarted += Depart;
+            try
+            {
+                var previous = IslandRoomConnection.Instance.SceneTravel;
+                Play.StartPlay(mode, map);
+                float until = Time.realtimeSinceStartup + 35;
+                while (departed < 0 && Time.realtimeSinceStartup < until) yield return null;
+                Require(departed >= 0, "Normal lobby Play starts the Ragnarok departure");
+                while (Time.realtimeSinceStartup < departed + 2.8f) yield return null;
+                var card = GameObject.Find("Play map loading preview");
+                Require(card && card.GetComponent<CanvasGroup>().alpha > .9f, "Map and mode artwork fades in before load");
+                var art = card.GetComponentsInChildren<UnityEngine.UI.RawImage>();
+                Check(art.Length == 2 && art.All(image => image.texture)
+                    && art.Any(image => image.texture.name == map) && art.Any(image => image.texture.name == mode),
+                    "Both authored Ragnarok and Disaster Survival images are bound");
+                Check(card.GetComponentsInChildren<UnityEngine.UI.Text>().Any(label => label.text == "TOUCHING THE LAVA BELOW WILL KILL YOU"),
+                    "This map warns about its actual lava surface");
+                var eye = lobby.ActiveCamera;
+                Vector3 before = eye.transform.forward;
+                SimRig.head = new Pose(new Vector3(0, 1.6f, 0), Quaternion.Euler(0, 90, 0));
+                yield return Wait(.35f);
+                Check(Vector3.Angle(before, eye.transform.forward) >= 60 &&
+                      Vector3.Dot(eye.transform.forward, (card.transform.position - eye.transform.position).normalized) > .98f,
+                    "The preview stays centered through a real simulated head turn");
+                Render(eye, Path.Combine(Folder, Stage + "-ragnarok-turned.png"));
+                while (Time.realtimeSinceStartup < departed + 7.8f) yield return null;
+                Check(IslandRoomConnection.Instance.SceneTravel == previous,
+                    "Travel does not start loading before the eight-second preview");
+                var cover = Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
+                    .FirstOrDefault(item => item.name == "Visual - player summoning beacon");
+                Check(cover && cover.FadeAmount >= .99f && !GameObject.Find("Play map loading preview"),
+                    "The 360 white cover returns before scene loading");
+                yield return PlayMatch("play:" + mode + "/" + map, "Ragnarok travel preview");
+            }
+            finally { GameEvents.DepartureStarted -= Depart; }
         }
 
         static IEnumerator EndMatchToLobby(string why, bool expectRoundEnd)

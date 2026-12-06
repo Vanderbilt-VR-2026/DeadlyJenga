@@ -23,8 +23,11 @@ namespace DeadlyJenga.Presentation
         Material columnMaterial, curtainMaterial;
         static readonly int CurtainColor=Shader.PropertyToID("_BaseColor");
         static readonly int CurtainFullscreen=Shader.PropertyToID("_Fullscreen");
+        static readonly int CurtainPreview=Shader.PropertyToID("_PreviewTex");
+        static readonly int CurtainPreviewMix=Shader.PropertyToID("_PreviewMix");
         static readonly Color TravelWhite = new(.985f,.99f,1,1);
         CompositionLayer panorama;
+        CandyMapTravelPreview mapPreview;
         Texture panoramaTexture;
         float started,duration,finishedAt,finishFrom,fade,arrivalFade;
         Camera revealCamera;
@@ -119,7 +122,7 @@ namespace DeadlyJenga.Presentation
         void ForCamera(ScriptableRenderContext context,Camera camera)
         {
             if(!curtain)return;
-            bool active=fade>.001f&&HeadsetView&&ViewCamera==camera;
+            bool active=fade>.001f&&(HeadsetView||mapPreview?.Showing==true)&&ViewCamera==camera;
             curtain.forceRenderingOff=!active;
             if(!active)return;
 
@@ -165,6 +168,13 @@ namespace DeadlyJenga.Presentation
 
         void Emoted(GameObject who,string emote)
         {
+            if(emote=="PlayMapTravelPreview"&&who&&mapPreview==null)
+            {
+                mapPreview=CandyMapTravelPreview.Create(transform,who);
+                if(mapPreview!=null&&curtainMaterial)
+                    curtainMaterial.SetTexture(CurtainPreview,mapPreview.Backdrop);
+                return;
+            }
             if(emote=="LobbyResumed"&&!arrival&&!finishing&&fade>.001f)
             {
                 // A travel home holds the white until the returned lobby draws, then fades it out.
@@ -365,7 +375,8 @@ namespace DeadlyJenga.Presentation
             }
             if(visualArrival&&arrival&&!finishing&&arrivalTime>=duration)Finish(false);
             // Safety net if travel never arrives; long Quest loads stay covered.
-            if(!finishing&&!awaitingDepartureReveal&&Time.unscaledTime-started>duration+(arrival?8:20))Finish(false);
+            float rescueWait=arrival?8:mapPreview!=null?36:20;
+            if(!finishing&&!awaitingDepartureReveal&&Time.unscaledTime-started>duration+rescueWait)Finish(false);
             Render();if(finishing&&Time.unscaledTime-finishedAt>.65f){replayQueuedArrival=true;Destroy(gameObject);}
         }
         void Render()
@@ -376,6 +387,15 @@ namespace DeadlyJenga.Presentation
             else if(arrival)fade=arrivalFade*(1-Mathf.SmoothStep(0,1,arrivalReadyAt<0?0:(Time.unscaledTime-arrivalReadyAt)/.5f));
             else if(awaitingDepartureReveal)fade=1;
             else fade=Mathf.SmoothStep(0,1,Mathf.InverseLerp(Mathf.Max(0,duration-.36f),duration-.11f,elapsed));
+            float previewMix=0;
+            if(mapPreview!=null)
+            {
+                previewMix=!arrival&&!finishing&&!awaitingDepartureReveal
+                    ? Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.2f,2.2f,elapsed)) *
+                      (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(6.8f,7.7f,elapsed)))
+                    : 0;
+                mapPreview.Render(ViewCamera,previewMix,elapsed);
+            }
             float strength=finishing?1-Mathf.SmoothStep(0,1,Mathf.Clamp01((Time.unscaledTime-finishedAt)/.35f)):arrival?1:Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.12f,p));
             var session = Services.Session;
             var rider = session?.Player;
@@ -391,15 +411,19 @@ namespace DeadlyJenga.Presentation
                 var color=TravelWhite;
                 color.a=fade;
                 curtainMaterial.SetColor(CurtainColor,color);
+                curtainMaterial.SetFloat(CurtainPreviewMix,previewMix);
+                int queue=previewMix>0?4900:4999;
+                if(curtainMaterial.renderQueue!=queue)curtainMaterial.renderQueue=queue;
             }
             // The opaque compositor layer remains directional coverage while Unity is between renders.
             // Regular stereo rendering handles the ramp in and out.
-            if (panorama && panorama.gameObject.activeSelf != (fade >= .999f))
-                panorama.gameObject.SetActive(fade >= .999f);
+            bool solidWhite=fade>=.999f&&previewMix<=0;
+            if (panorama && panorama.gameObject.activeSelf != solidWhite)
+                panorama.gameObject.SetActive(solidWhite);
         }
         void OnGUI()
         {
-            if(HeadsetView||fade<=0)return;
+            if(HeadsetView||fade<=0||mapPreview?.Showing==true)return;
             GUI.depth=-10000;if(Event.current.type!=EventType.Repaint)return;
             var matrix=GUI.matrix;var color=GUI.color;
             try{GUI.matrix=Matrix4x4.identity;GUI.color=new Color(.985f,.99f,1,fade);GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);}
@@ -413,6 +437,7 @@ namespace DeadlyJenga.Presentation
             if(columnMaterial)Destroy(columnMaterial);ReleaseColumnMesh();
             if(curtainMaterial)Destroy(curtainMaterial);if(curtainMesh)Destroy(curtainMesh);
             if(panoramaTexture)Destroy(panoramaTexture);
+            mapPreview?.Dispose();
             if(current==this)
             {
                 current=null;
