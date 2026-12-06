@@ -43,7 +43,9 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (!PlayApprovedMaps.Contains(mapId) || IsPaused(mapId)) return false;
             if (modeId == Survival) return Array.IndexOf(survivalMaps, mapId) >= 0;
-            return Family(modeId) == Pvp && mapId != "block-spires" && mapId != "mode-needlefrost-keep";
+            return Family(modeId) == Pvp &&
+                !string.Equals(mapId, "block-spires", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(mapId, "mode-needlefrost-keep", StringComparison.OrdinalIgnoreCase);
         }
 
         // Whether Play offers this catalog pair: allowed above, the mode is on, and the map can load in this build.
