@@ -16,6 +16,17 @@ namespace DeadlyJenga.CastlePrototype
         [Serializable] sealed class ExpansionJoint { public string a, b; public Vector3 at; public float breakForce; }
         [Serializable] sealed class ExpansionLayout { public ExpansionMember[] members; public ExpansionJoint[] joints; }
 
+        void IncludeExpansionBox(Vector3 center,Quaternion rotation,Vector3 size)
+        {
+            var half=size*.5f;
+            for(int corner=0;corner<8;corner++)
+            {
+                var offset=new Vector3((corner&1)==0?-half.x:half.x,
+                    (corner&2)==0?-half.y:half.y,(corner&4)==0?-half.z:half.z);
+                playableLocal.Encapsulate(center+rotation*offset);
+            }
+        }
+
         void BuildExpansion()
         {
             var layoutAsset = Resources.Load<TextAsset>("FossilBasinExpansion");
@@ -50,6 +61,7 @@ namespace DeadlyJenga.CastlePrototype
                             ? Quaternion.LookRotation(box.forward, box.up)
                             : Quaternion.identity;
                         c.Proxy(box.p, rot, box.size);
+                        IncludeExpansionBox(box.p,rot,box.size);
                         if (spec.kind == "deck" && box.size.z > .3f) AddExpansionLanterns(c, box, rot);
                     }
                 });

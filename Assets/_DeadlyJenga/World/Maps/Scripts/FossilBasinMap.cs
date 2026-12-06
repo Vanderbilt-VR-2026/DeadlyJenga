@@ -22,6 +22,8 @@ namespace DeadlyJenga.CastlePrototype
         int cleanup, spawnIndex;
         float nextSweep,settleUntil;
         bool settled;
+        static readonly Bounds MainBasinBounds = new(new Vector3(0,15,0),new Vector3(82,32,52));
+        Bounds playableLocal = MainBasinBounds;
         sealed class Link { public Rigidbody a,b; public Vector3 anchor,connectedAnchor; public float force,torque; public FixedJoint joint; public bool broken; }
         public int Revision { get; private set; }
         public IReadOnlyList<Rigidbody> Blocks => bodies;
@@ -35,8 +37,10 @@ namespace DeadlyJenga.CastlePrototype
             get
             {
                 var result=new Bounds(Center,Vector3.zero);
-                foreach(int x in new[]{-1,1}) foreach(int z in new[]{-1,1}) foreach(int y in new[]{-1,31})
-                    result.Encapsulate(transform.TransformPoint(new Vector3(41*x,y,26*z)));
+                var min=playableLocal.min;var max=playableLocal.max;
+                for(int corner=0;corner<8;corner++)
+                    result.Encapsulate(transform.TransformPoint(new Vector3(
+                        (corner&1)==0?min.x:max.x,(corner&2)==0?min.y:max.y,(corner&4)==0?min.z:max.z)));
                 return result;
             }
         }
@@ -56,6 +60,7 @@ namespace DeadlyJenga.CastlePrototype
             bodies.Clear(); links.Clear(); decks.Clear(); socketsInContact.Clear();contactCursor=0; cleanup=spawnIndex=0;
             structure=new GameObject("Excavation").transform; structure.SetParent(transform,false);
             settleUntil=Time.time+1.5f;settled=false;
+            playableLocal=MainBasinBounds;
             BuildFaceoff();
             BuildExpansion();
             var tar=new GameObject("Lethal tar contact"); tar.transform.SetParent(structure,false);

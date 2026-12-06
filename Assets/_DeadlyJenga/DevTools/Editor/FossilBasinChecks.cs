@@ -31,6 +31,9 @@ namespace DeadlyJenga.DevTools.Editor
         static Camera camera;
         static int breachFrame, initialWaterImpacts;
         static float nextBreachFrame;
+        static MeteorShowerHazard coverageMeteor;
+        static int brontoImpactCount, eastImpactCount;
+        static float coverageStarted;
         static FossilBasinSwimmer sailSwimmer;
         static ParticleSystem wakeFoam;
         static readonly ParticleSystem.Particle[] wakeSamples = new ParticleSystem.Particle[24];
@@ -103,11 +106,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunScenery()=>Begin(true);
         public static void RunSailWake()=>Begin(false, sailWake: true);
         public static void RunMatchedReference()=>Begin(false, referenceOnly: true);
+        public static void RunMeteorCoverage()=>Begin(false, meteorCoverage: true);
         public static void RunBrontoRepair()=>Begin(false, brontoRepair: true);
         public static void RunWestLobby()=>Begin(false, brontoRepair: true, westLobby: true);
         public static void RunFullLobby() => Begin(false, brontoRepair: true, westLobby: true, fullLobby: true);
         static void Begin(bool sceneryOnly, bool faceoff = false, bool referenceOnly = false, bool brontoRepair = false,
-            bool westLobby = false, bool fullLobby = false, bool sailWake = false)
+            bool westLobby = false, bool fullLobby = false, bool sailWake = false, bool meteorCoverage = false)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Start in Edit Mode");
             if (fullLobby && !EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup"))
@@ -121,6 +125,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+".westLobby",westLobby);
             SessionState.SetBool(Key+".fullLobby",fullLobby);
             SessionState.SetBool(Key+".sailWake",sailWake);
+            SessionState.SetBool(Key+".meteorCoverage",meteorCoverage);
             SessionState.SetBool(Key+".savedFromLobby",MatchSetup.FromLobby);
             SessionState.SetString(Key+".savedMap",MatchSetup.MapId);
             SessionState.SetString(Key+".savedMode",MatchSetup.ModeId);
@@ -174,6 +179,9 @@ namespace DeadlyJenga.DevTools.Editor
         static void End()
         {
             GameEvents.Pushed -= ObserveBridgeHit;
+            GameEvents.Pushed -= ObserveCoverageImpulse;
+            if(coverageMeteor){coverageMeteor.End();UnityEngine.Object.Destroy(coverageMeteor.gameObject);}
+            coverageMeteor=null;
             GameEvents.Eliminated -= ObserveTarFall;
             if (ViaLobby && walker) walker.externallyDriven = false;
             fullQuakeSamples = null;
@@ -206,6 +214,47 @@ namespace DeadlyJenga.DevTools.Editor
             Shot("24-expansion-tower-east",new Vector3(72,20,-34),new Vector3(48,14,-4),56);
             Shot("25-expansion-bronto-west",new Vector3(-28,22,-26),new Vector3(-53,10,7),56);
         }
+        static void ObserveCoverageImpulse(GameObject body,Vector3 force)
+        {
+            if(!coverageMeteor||!coverageMeteor.Active||!body||force.sqrMagnitude<.01f)return;
+            var member=body.GetComponent<FossilMember>();
+            if(!member)return;
+            if(body.name.StartsWith("Brontosaurus ",StringComparison.Ordinal))brontoImpactCount++;
+            if(map.transform.InverseTransformPoint(body.transform.position).x>41)eastImpactCount++;
+        }
+
+        static void StepMeteorCoverage(float dt)
+        {
+            if(phase==1)
+            {
+                if(dt<3)return;
+                var bounds=map.PlayableBounds;
+                bounds.Expand(.10f);
+                var bronto=map.Blocks.Where(body=>body&&body.name.StartsWith("Brontosaurus ",StringComparison.Ordinal)).ToArray();
+                Check(bronto.Length==18&&bronto.SelectMany(body=>body.GetComponentsInChildren<BoxCollider>())
+                    .All(box=>bounds.Contains(box.bounds.min)&&bounds.Contains(box.bounds.max)),
+                    "All Brontosaurus collider extents are inside the actual match disaster area");
+                Check(bounds.min.x<-85&&bounds.max.x>69&&bounds.max.y>54,"Bounds include western tail, eastern tower and upper pterosaurs");
+                var prefab=DemoDisasters.Prefabs.FirstOrDefault(candidate=>candidate&&candidate.GetComponent<MeteorShowerHazard>());
+                Check(prefab,"The live Meteor Shower prefab is available");
+                if(!prefab){End();return;}
+                coverageMeteor=UnityEngine.Object.Instantiate(prefab).GetComponent<MeteorShowerHazard>();
+                coverageMeteor.Configure(coverageMeteor.Parameters.Select(parameter=>parameter.initial).ToArray());
+                brontoImpactCount=eastImpactCount=0;
+                GameEvents.Pushed+=ObserveCoverageImpulse;
+                coverageMeteor.Begin();
+                coverageStarted=Time.fixedTime;
+                Check(coverageMeteor.Active,"Production meteor simulation starts against the real Extinction world");
+                phase++;return;
+            }
+            if((brontoImpactCount==0||eastImpactCount==0)&&coverageMeteor.Active&&Time.fixedTime-coverageStarted<30)return;
+            Check(brontoImpactCount>0,"Actual meteor impact applied force to "+brontoImpactCount+" Brontosaurus members");
+            Check(eastImpactCount>0,"Same meteor run also applied force to "+eastImpactCount+" far-east members");
+            BlenderShot("Meteor-Bronto-area",new Vector3(-55,31,-24),new Vector3(-55,10,7),57);
+            Debug.Log("CAPTURE FILE "+Path.GetFullPath(Folder+"/Meteor-Bronto-area.png"));
+            End();
+        }
+
         static void StepSailWake()
         {
             if (phase == 1)
@@ -457,6 +506,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SessionState.GetBool(Key+".brontoRepair",false)){StepBrontoRepair(dt);return;}
                 if(SessionState.GetBool(Key+".reference",false)){StepMatchedReference(dt);return;}
                 if(SessionState.GetBool(Key+".faceoff",false)){StepFaceoff(dt);return;}
+                if(SessionState.GetBool(Key+".meteorCoverage",false)){StepMeteorCoverage(dt);return;}
                 if(SessionState.GetBool(Key+".sailWake",false)){StepSailWake();return;}
                 if (phase == 3 && SessionState.GetBool(Key+".scenery", false))
                 {
