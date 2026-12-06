@@ -155,8 +155,12 @@ namespace DeadlyJenga.CandyArt
         {
             body.GetComponentsInChildren(true, renderers);
             var wet = new List<WetSurface>();
+            bool hasRiverSurface = renderers.Exists(renderer => renderer.name == "River water");
             foreach (var renderer in renderers)
             {
+                // The river deck also uses the wet palette for decorative bands.
+                // Only its dedicated water mesh lowers and disappears when the pump stops.
+                if (hasRiverSurface && renderer.name != "River water") continue;
                 var mesh = renderer.GetComponent<MeshFilter>()?.sharedMesh;
                 if (!mesh || !mesh.isReadable) continue;
                 renderer.GetSharedMaterials(materials);

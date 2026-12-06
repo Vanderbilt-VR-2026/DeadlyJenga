@@ -64,7 +64,7 @@ namespace DeadlyJenga.DevTools.Editor
             MatchSetup.StartLocalSession = false;
             MatchSetup.ModeId = "demo";
             MatchSetup.MapId = "mode-tycoon";
-            MatchSetup.BotTarget = 1;
+            MatchSetup.BotTarget = SessionState.GetBool(Key + "PlayerWake", false) ? 0 : 1;
             MatchSetup.HandCount = 0;
         }
 
@@ -221,6 +221,9 @@ namespace DeadlyJenga.DevTools.Editor
                 camera.cullingMask &= ~(1 << LayerMask.NameToLayer("UI"));
                 var focus = player.transform.position + Vector3.up * .45f;
                 var eye = focus - flat * 3 + Vector3.Cross(Vector3.up, flat) * 1.8f + Vector3.up * 2.8f;
+                var tablets = Object.FindObjectsByType<CastleWorldMenu>(FindObjectsSortMode.None)
+                    .Where(tablet => tablet.gameObject.activeSelf).ToArray();
+                foreach (var tablet in tablets) tablet.gameObject.SetActive(false);
                 try
                 {
                     camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(focus - eye));
@@ -239,7 +242,12 @@ namespace DeadlyJenga.DevTools.Editor
                     Object.Destroy(after);
                     Object.Destroy(control);
                 }
-                finally { particleRenderer.enabled = true; ReleaseCamera(camera); }
+                finally
+                {
+                    particleRenderer.enabled = true;
+                    foreach (var tablet in tablets) if (tablet) tablet.gameObject.SetActive(true);
+                    ReleaseCamera(camera);
+                }
 
                 wait = Time.time + 1.12f;
                 deadline = Time.realtimeSinceStartup + 5;
@@ -263,8 +271,9 @@ namespace DeadlyJenga.DevTools.Editor
                     WalkFrame(end);
                     yield return null;
                 }
-                Require(Vector3.Distance(player.transform.position, start) > .55f && !falseWake,
-                    "The same movement in the drained river emits no wake");
+                float dryTravel = Vector3.Distance(player.transform.position, start);
+                Require(dryTravel > .55f && !falseWake,
+                    $"The same movement in the drained river emits no wake ({dryTravel:F2} m, unexpected foam {falseWake})");
             }
             finally
             {
