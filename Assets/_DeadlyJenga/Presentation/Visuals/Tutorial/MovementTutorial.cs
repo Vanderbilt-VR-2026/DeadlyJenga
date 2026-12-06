@@ -123,17 +123,20 @@ namespace DeadlyJenga.CastlePrototype
                 inviting = true;
                 Show(0);
             }
-            if (layoutCamera != session.ActiveCamera || layoutVR != vr)
+            if (!canvas.enabled)
+            {
+                revealedAt = Time.unscaledTime;
+                cardReveal.alpha = 0;
+                canvas.enabled = true;
+                layoutCamera = null;
+            }
+            var expectedMode = vr ? RenderMode.WorldSpace : RenderMode.ScreenSpaceOverlay;
+            if (layoutCamera != session.ActiveCamera || layoutVR != vr || canvas.renderMode != expectedMode)
             {
                 layoutCamera = session.ActiveCamera; layoutVR = vr;
                 CandyHudLayout.Configure(canvas, transform, layoutCamera, vr);
                 if (vr) FloatInWorld(); else PinToScreen();
                 canvas.overrideSorting = vr; canvas.sortingOrder = vr ? 350 : 30;
-            }
-            if (!canvas.enabled)
-            {
-                revealedAt = Time.unscaledTime;
-                canvas.enabled = true;
             }
             cardReveal.alpha = Mathf.SmoothStep(0, 1, (Time.unscaledTime - revealedAt) / .24f);
             if (vr) FollowHead(session.ActiveCamera.transform);
