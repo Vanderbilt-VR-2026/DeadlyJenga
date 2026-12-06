@@ -443,7 +443,11 @@ namespace DeadlyJenga.DevTools.Editor
                             Vector3 shoulder=firstPalm+outward*(motor.Capsule.radius+.085f);
                             bool reachedFace=false;
                             int pulls=0;
-                            for(int i=0;i<150&&Showing(titles[step]);i++)
+                            float approachUntil=Time.realtimeSinceStartup+12;
+                            float climbUntil=0;
+                            while(Showing(titles[step])&&(reachedFace
+                                ? pulls<90&&Time.realtimeSinceStartup<climbUntil
+                                : Time.realtimeSinceStartup<approachUntil))
                             {
                                 Vector3 feet=motor.FootPosition;
                                 Vector3 approach=Vector3.ProjectOnPlane(shoulder-feet,Vector3.up);
@@ -455,7 +459,11 @@ namespace DeadlyJenga.DevTools.Editor
                                     yield return null;
                                     continue;
                                 }
-                                reachedFace=true;
+                                if(!reachedFace)
+                                {
+                                    reachedFace=true;
+                                    climbUntil=Time.realtimeSinceStartup+24;
+                                }
                                 Drive(Vector2.zero,false);
                                 float y=Mathf.Clamp(goal.InverseTransformPoint(feet+Vector3.up*.9f).y,-.49f,.49f);
                                 Vector3 palm=goal.TransformPoint(new Vector3(face.x,y,face.z))+outward*.015f;
@@ -493,7 +501,9 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
                         yield return Wait(.82f);
                     }
-                    Check(Showing("Grip burnout") && PlayerPrefs.GetInt(Seen)!=1,"Climb leads to grip burnout");
+                    if(!Showing("Grip burnout") || PlayerPrefs.GetInt(Seen)==1)
+                        throw new InvalidOperationException($"The real climb did not unlock Grip burnout. Feet {motor.FootPosition}, grip {motor.Stamina:F3}, motor {motor.ActionStatus}.");
+                    Check(true,"Climb leads to grip burnout");
                     Check(TutorialSounds(1)>=4,$"Each finished step plays the step-complete cue ({TutorialSounds(1)} so far)");
                     Frame("05-burnout");
                     yield return Live("05-burnout");
