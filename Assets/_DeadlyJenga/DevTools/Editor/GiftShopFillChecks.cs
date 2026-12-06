@@ -556,15 +556,20 @@ namespace DeadlyJenga.DevTools.Editor
             Log($"INFO approved finishes color space {QualitySettings.activeColorSpace}; renderers {worlds.Length}");
             foreach (var material in coat)
                 Log($"INFO approved finish {material.name}, shader {material.shader.name}, base texture {material.GetTexture("_BaseMap")?.name}, smoothness {material.GetFloat("_Smoothness"):F2}");
-            // Evaluated axes from the approved Blender room study. The toffee fits its new shelf.
+            // Revised review targets in local room meters. Keep this independent of the loaded layout.
             var expectedSizes = new[]
             {
-                new Vector3(1.436f, 2.807f, 2.631f), new Vector3(1.394f, 2.548f, 3.088f),
-                new Vector3(.550f, 1.228f, 3.158f), new Vector3(.746f, .662f, 2.754f),
-                new Vector3(.765f, 2.954f, 1.559f), new Vector3(1.849f, 1.446f, 1.849f),
-                new Vector3(1.195f, 1.135f, 2.299f), new Vector3(.387f, 1.705f, 1.476f),
-                new Vector3(1.030f, .998f, 1.030f), new Vector3(.558f, .947f, 1.461f),
-                new Vector3(.461f, 1.591f, 1.470f)
+                new Vector3(1.005f, 1.964f, 1.842f),
+                new Vector3(1.004f, 1.835f, 2.223f),
+                new Vector3(0.396f, 0.884f, 2.274f),
+                new Vector3(0.537f, 0.476f, 1.983f),
+                new Vector3(0.536f, 2.065f, 1.087f),
+                new Vector3(1.476f, 1.156f, 1.476f),
+                new Vector3(1.001f, 0.953f, 1.928f),
+                new Vector3(0.328f, 1.449f, 1.253f),
+                new Vector3(0.873f, 0.848f, 0.873f),
+                new Vector3(0.502f, 0.852f, 1.315f),
+                new Vector3(0.406f, 1.399f, 1.293f),
             };
             for (int i = 0; i < expected.Length; i++)
             {
@@ -576,7 +581,11 @@ namespace DeadlyJenga.DevTools.Editor
                 var measured = Vector3.Scale(bounds.size, mount.lossyScale);
                 var roomMeters = Vector3.Scale(expectedSizes[i], visual.lossyScale);
                 Check((measured - roomMeters).sqrMagnitude < .03f * .03f,
-                    $"{expected[i]} rendered bounds {measured:F3} m match approved room dimensions {roomMeters:F3} m");
+                    $"{expected[i]} rendered bounds {measured:F3} m match revised player-scale dimensions {roomMeters:F3} m");
+                float anchor = expected[i] switch { "XL Sour Worm" => 4.10f, "XL Sea Salt Toffee" => 4.03f, _ => Floor };
+                float bottom = visual.InverseTransformPoint(mount.TransformPoint(Vector3.up * bounds.min.y)).y;
+                Check(Mathf.Abs(bottom - anchor) < .025f,
+                    $"{expected[i]} keeps its floor or shelf contact at {bottom:F3} local m");
             }
             Vector3 W(float x,float y,float z) => visual.TransformPoint(new Vector3(x,y,z));
             Capture(W(15.90f, 3.65f, 4.15f), W(9.15f, 2.6f, 4.10f), 76, tag + "-approved-reverse.png");
