@@ -10,7 +10,9 @@ namespace DeadlyJenga.CastlePrototype
         public static IslandLobby Persistent {get;private set;}
         public bool MatchResident {get;private set;}
         public bool Retained {get;private set;}
-        bool duplicate;
+        bool duplicate, preserveVisitOnReturn;
+        internal bool PlayerAlreadyInMarina => NetworkActors.Alive(Player) && Player.gameObject.activeInHierarchy &&
+            (VisitOwner || preserveVisitOnReturn || ReferenceEquals(Services.Session,this));
         readonly Dictionary<string,GameObject> visitingBots=new();
         readonly HashSet<string> seenVisitingBots=new();
         readonly List<string> departedVisitingBots=new();
@@ -112,6 +114,7 @@ namespace DeadlyJenga.CastlePrototype
             if(duplicate)return;
             RetainRoots();
             if(MatchResident&&!VisitOwner)return;
+            preserveVisitOnReturn=false;
             CancelDeparture();MatchResident=true;VisitOwner=null;
             if(Current==this)Current=null;
             if(lobbyBots!=null){lobbyBots.AutoFill=false;lobbyBots.Running=false;lobbyBots.Clear();}
@@ -156,14 +159,22 @@ namespace DeadlyJenga.CastlePrototype
             GameEvents.RaiseEmoted(gameObject,"LobbyVisitOpened");
             SetMenu(false);return true;
         }
-        internal void EndMatchVisit(CastlePlaySession owner)
+        internal void EndMatchVisit(CastlePlaySession owner, bool returningWithRoom = false)
         {
             if(VisitOwner!=owner)return;
-            VisitOwner=null;if(!roundBotsReturned)ClearVisitingBots();SetPlayerPresent(false);
-            GameEvents.RaiseEmoted(gameObject,"LobbyParked");
+            preserveVisitOnReturn=returningWithRoom&&PlayerAlreadyInMarina;
+            VisitOwner=null;
+            if(!roundBotsReturned)ClearVisitingBots();
+            if(!preserveVisitOnReturn)
+            {
+                SetPlayerPresent(false);
+                GameEvents.RaiseEmoted(gameObject,"LobbyParked");
+            }
         }
         internal void ResumeAfterMatch()
         {
+            bool retainPlayer=PlayerAlreadyInMarina;
+            preserveVisitOnReturn=false;
             MatchResident=false;VisitOwner=null;roundBotsReturned=false;ClearVisitingBots();departing=false;
             Current=this;Services.Session=this;Services.World=this;
             Room.CompleteDeparture();Room.ResumeLobbyConnection();
@@ -171,7 +182,17 @@ namespace DeadlyJenga.CastlePrototype
             if(lobbyBots==null)CreateLobbyPopulation();
             if(Voice)Voice.enabled=true;
             else if(DeadlyJenga.CastleSocial.SocialWorld.AiVoicesEnabled){Voice=gameObject.AddComponent<DeadlyJenga.CastleSocial.SocialWorld>();Voice.Initialize(this);}
-            PlaceLocalLobbyArrival(returning:true);
+            if (retainPlayer)
+            {
+                foreach (var component in Player.gameObject.GetComponentsInChildren<MonoBehaviour>())
+                {
+                    if (!component.isActiveAndEnabled) continue;
+                    if (component is INetworkActor actor && !NetworkActors.Local.Contains(actor)) NetworkActors.Local.Add(actor);
+                    if (component is IMovementState mover && !Tracked.Movers.Contains(mover)) Tracked.Movers.Add(mover);
+                }
+                KeepCurrentMarinaArrival();
+            }
+            else PlaceLocalLobbyArrival(returning:true);
             refreshInputOnReturn=true;
             PopulateLobbyWildlife();
             GameEvents.RaiseEmoted(gameObject,"LobbyResumed");

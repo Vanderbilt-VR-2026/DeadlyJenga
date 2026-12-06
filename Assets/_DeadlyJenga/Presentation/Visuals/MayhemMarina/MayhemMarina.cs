@@ -64,8 +64,11 @@ namespace DeadlyJenga.CandyArt.Marina
         readonly Dictionary<string,Transform> anchors=new();
         const float OceanLevel = -.12f;
         const float SeabedDepth = 1.55f;
+        const string CoastalSpectrum = "CandyScenery/CatwalksWaterSpectrum";
         Renderer ocean;
         MaterialPropertyBlock oceanProperties;
+        [SerializeField, HideInInspector] Texture2D coastalWaterSpectrum;
+        bool waitingForCoastalWater;
         Material poolWater, signMaterial;
         Vector3 waterOrigin = new(float.PositiveInfinity, 0, 0);
         ReflectionProbe reflection;
@@ -211,7 +214,7 @@ namespace DeadlyJenga.CandyArt.Marina
             if (environment.sandRenderer) environment.sandRenderer.gameObject.SetActive(false);
             if (environment.waterRenderer) environment.waterRenderer.gameObject.SetActive(false);
         }
-        internal bool ReadyForArrival => Built && isActiveAndEnabled && visual && visual.gameObject.activeInHierarchy;
+        internal bool ReadyForArrival => Built && isActiveAndEnabled && visual && visual.gameObject.activeInHierarchy && !waitingForCoastalWater;
 
         VolumeProfile volumeProfile;
         public Transform Anchor(string id)=>anchors.TryGetValue(id,out var point)?point:null;
@@ -344,27 +347,52 @@ namespace DeadlyJenga.CandyArt.Marina
                 oceanProperties.SetFloat("_WaveSpeed", profile ? profile.waveSpeed : .55f);
                 oceanProperties.SetFloat("_WaveChop", profile ? profile.waveChop : .25f);
                 oceanProperties.SetColor("_Horizon", RenderSettings.fogColor);
-                // Reuse the castle's water shading without its offshore geometry or render cameras.
-                var spectrum=Resources.Load<Texture2D>("CandyScenery/CatwalksWaterSpectrum");
-                var panorama=Resources.Load<Texture2D>("CandyScenery/CatwalksDayPanorama");
-                var caustics=Resources.Load<Texture2D>("CandyScenery/CatwalksRefractedLight");
-                if(spectrum)
-                {
-                    oceanProperties.SetFloat("_CatwalksCoast",1);
-                    oceanProperties.SetFloat("_CoastDayWater",1);
-                    oceanProperties.SetTexture("_CoastSpectrum",spectrum);
-                    oceanProperties.SetVector("_CoastSun",CandyCatwalksCoast.SunDirection);
-                    oceanProperties.SetFloat("_CoastHasPanorama",panorama?1:0);
-                    if(panorama)oceanProperties.SetTexture("_CoastPanorama",panorama);
-                    if(caustics)oceanProperties.SetTexture("_CoastCaustics",caustics);
-                    oceanProperties.SetFloat("_CoastReflectionReady",0);
-                    var absent=new Vector4(-100000,-100000,1,1);
-                    foreach(var region in new[]{"_ReefA","_ReefB","_ReefC","_ReefD","_CoastIslet","_CoastIsletB","_CoastIsletC"})
-                        oceanProperties.SetVector(region,absent);
-                }
+                coastalWaterSpectrum = Resources.Load<Texture2D>(CoastalSpectrum);
+                if (coastalWaterSpectrum) SetCoastalWater(coastalWaterSpectrum);
                 ApplyShallows();
+                StartCoroutine(FinishCoastalWater());
             }
             LateUpdate();
+        }
+
+        IEnumerator FinishCoastalWater()
+        {
+            // Rebind the original profile when the new lobby camera is available after scene activation.
+            waitingForCoastalWater = true;
+            var session = controls as ISessionInfo;
+            float deadline = Time.unscaledTime + 2f;
+            while (session != null && !session.ActiveCamera && Time.unscaledTime < deadline) yield return null;
+            yield return null;
+            if (!coastalWaterSpectrum)
+            {
+                var request = Resources.LoadAsync<Texture2D>(CoastalSpectrum);
+                yield return request;
+                coastalWaterSpectrum = request.asset as Texture2D;
+            }
+            if (ocean && coastalWaterSpectrum)
+            {
+                SetCoastalWater(coastalWaterSpectrum);
+                ocean.SetPropertyBlock(oceanProperties);
+            }
+            waitingForCoastalWater = false;
+        }
+
+        void SetCoastalWater(Texture2D spectrum)
+        {
+            // Reuse the castle's water shading without its offshore geometry or render cameras.
+            var panorama = Resources.Load<Texture2D>("CandyScenery/CatwalksDayPanorama");
+            var caustics = Resources.Load<Texture2D>("CandyScenery/CatwalksRefractedLight");
+            oceanProperties.SetFloat("_CatwalksCoast", 1);
+            oceanProperties.SetFloat("_CoastDayWater", 1);
+            oceanProperties.SetTexture("_CoastSpectrum", spectrum);
+            oceanProperties.SetVector("_CoastSun", CandyCatwalksCoast.SunDirection);
+            oceanProperties.SetFloat("_CoastHasPanorama", panorama ? 1 : 0);
+            if (panorama) oceanProperties.SetTexture("_CoastPanorama", panorama);
+            if (caustics) oceanProperties.SetTexture("_CoastCaustics", caustics);
+            oceanProperties.SetFloat("_CoastReflectionReady", 0);
+            var absent = new Vector4(-100000, -100000, 1, 1);
+            foreach (var region in new[] { "_ReefA", "_ReefB", "_ReefC", "_ReefD", "_CoastIslet", "_CoastIsletB", "_CoastIsletC" })
+                oceanProperties.SetVector(region, absent);
         }
         Renderer WaterSurface(string label, Vector3 position, Mesh surface, Material material)
         {

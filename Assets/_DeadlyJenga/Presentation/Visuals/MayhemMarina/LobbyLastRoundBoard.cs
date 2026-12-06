@@ -45,6 +45,8 @@ namespace DeadlyJenga.Presentation
         }
 
         static Result latest;
+        internal static int LatestResultRevision { get; private set; }
+        internal static string LatestResultHeadline => latest?.headline ?? "";
         static IMatchRuntime observed;
         static RoundPhase observedPhase;
         Result displayed;
@@ -59,6 +61,7 @@ namespace DeadlyJenga.Presentation
             latest?.Dispose();
             latest = null;
             observed = null;
+            LatestResultRevision = 0;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -94,6 +97,7 @@ namespace DeadlyJenga.Presentation
 
                 if (latest == null || !ReferenceEquals(match, observed))
                 {
+                    LatestResultRevision++;
                     latest?.Dispose();
                     var statues = new GameObject("Hall of Fame avatars");
                     DontDestroyOnLoad(statues);
