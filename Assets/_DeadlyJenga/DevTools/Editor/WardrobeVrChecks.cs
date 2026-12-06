@@ -144,6 +144,16 @@ namespace DeadlyJenga.DevTools.Editor
                 var image = new Texture2D(1600, 900, TextureFormat.RGB24, false);
                 image.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0);
                 image.Apply();
+                Color backdrop = image.GetPixel(1450, 770);
+                int visibleGalleryPixels = 0;
+                for (int y = 300; y < 630; y += 8)
+                    for (int x = 960; x < 1490; x += 8)
+                    {
+                        Color sample = image.GetPixel(x, y);
+                        if (Mathf.Abs(sample.r - backdrop.r) + Mathf.Abs(sample.g - backdrop.g) +
+                            Mathf.Abs(sample.b - backdrop.b) > .15f) visibleGalleryPixels++;
+                    }
+                Check(visibleGalleryPixels > 35, $"Fitting camera renders the gallery pixels in {file}");
                 var path = Path.Combine(Output, file);
                 File.WriteAllBytes(path, image.EncodeToPNG());
                 Object.Destroy(image);

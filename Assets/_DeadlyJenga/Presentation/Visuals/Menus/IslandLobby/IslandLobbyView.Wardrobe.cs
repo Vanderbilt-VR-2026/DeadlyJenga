@@ -94,12 +94,12 @@ namespace DeadlyJenga.CastlePrototype
         int originalEyeMask;
         CameraClearFlags originalEyeClear;
         Color originalEyeBackground;
-        Camera originalPanelViewer;
+        Camera originalPanelViewer, originalPanelCamera;
         public bool InThirdPersonFitting => fittingCamera;
         GameObject fittingSign;
         const int FittingLayer = 31;
         readonly System.Collections.Generic.List<Renderer> fittingRenderers = new();
-        readonly System.Collections.Generic.List<Transform> fittingGalleryNodes = new();
+        readonly System.Collections.Generic.List<(GameObject node, int layer)> fittingGalleryLayers = new();
         readonly System.Collections.Generic.List<(GameObject node, int layer)> fittingLayers = new();
         GameObject fittingStage;
         Mesh fittingPlatformMesh;
@@ -119,7 +119,7 @@ namespace DeadlyJenga.CastlePrototype
             fittingTrackingBasis = Quaternion.Inverse(Quaternion.LookRotation(gaze.sqrMagnitude > .001f ? gaze : outward));
             fittingLift = 0;
             fittingStickHeld = false;
-            wardrobeOrbit.Reset(Quaternion.LookRotation(-outward).eulerAngles.y, 2.8f);
+            wardrobeOrbit.Reset(Quaternion.LookRotation(outward).eulerAngles.y, 2.65f);
             wardrobeOrbit.Pitch = 5;
             if (fittingVr) fittingStick.Enable();
             var go = new GameObject("Wardrobe third-person scene camera");
@@ -154,7 +154,15 @@ namespace DeadlyJenga.CastlePrototype
                 panelLocalPosition = wardrobePanel.localPosition;
                 panelLocalRotation = wardrobePanel.localRotation;
                 panelLocalScale = wardrobePanel.localScale;
-                wardrobePanel.localScale = Vector3.one * .00082f;
+                wardrobePanel.localScale = Vector3.one * .00077f;
+                var galleryCanvas = wardrobePanel.GetComponent<Canvas>();
+                originalPanelCamera = galleryCanvas.worldCamera;
+                galleryCanvas.worldCamera = fittingCamera;
+                foreach (var node in wardrobePanel.GetComponentsInChildren<Transform>(true))
+                {
+                    fittingGalleryLayers.Add((node.gameObject, node.gameObject.layer));
+                    node.gameObject.layer = FittingLayer;
+                }
                 PlaceFittingGallery();
                 // Q105: the panel shows its face to the camera that draws it. Judged from the eye (which
                 // stands behind the panel here) the face turned itself invisible.
@@ -208,13 +216,13 @@ namespace DeadlyJenga.CastlePrototype
 
         void UpdateFittingOrbit()
         {
-            var target = wardrobePlayer.transform.position + Vector3.up * (1.05f + fittingLift);
+            var target = wardrobePlayer.transform.position + Vector3.up * (.66f + fittingLift);
             // Headset orbit is stepped, while physical head tracking remains continuous.
             Quaternion aim;
             if (fittingVr)
             {
                 aim = Quaternion.Euler(5, wardrobeOrbit.Yaw, 0);
-                fittingOrigin = target - aim * Vector3.forward * 2.8f;
+                fittingOrigin = target - aim * Vector3.forward * 2.65f;
             }
             else
             {
@@ -233,7 +241,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             // The gallery follows the orbit frame. It is parallel to the view and lies to the
             // right of the avatar's centerline at a separate viewing depth.
-            var offset = new Vector3(.54f, .02f, 1.43f);
+            var offset = new Vector3(.51f, .02f, 1.43f);
             wardrobePanel.SetPositionAndRotation(fittingOrigin + fittingGalleryFacing * offset, fittingGalleryFacing);
         }
 
@@ -257,7 +265,7 @@ namespace DeadlyJenga.CastlePrototype
         static Mesh BuildPlatformMesh()
         {
             const int segments = 64, rings = 5;
-            float[] radius = { .001f, .85f, .93f, .96f, .96f };
+            float[] radius = { .001f, .65f, .73f, .76f, .76f };
             float[] heights = { 0, 0, -.018f, -.068f, -.16f };
             var points = new Vector3[segments * rings];
             var indices = new int[segments * (rings - 1) * 6];
@@ -294,9 +302,6 @@ namespace DeadlyJenga.CastlePrototype
                 foreach (var renderer in fittingRenderers) MoveToFittingLayer(renderer.gameObject);
             }
             if (!fittingVr) return;
-            fittingGalleryNodes.Clear();
-            wardrobePanel.GetComponentsInChildren(false, fittingGalleryNodes);
-            foreach (var node in fittingGalleryNodes) MoveToFittingLayer(node.gameObject);
             if (lobbyAimBeam) MoveToFittingLayer(lobbyAimBeam.gameObject);
             if (lobbyAimDot) MoveToFittingLayer(lobbyAimDot.gameObject);
         }
@@ -340,9 +345,13 @@ namespace DeadlyJenga.CastlePrototype
             {
                 wardrobePanel.SetLocalPositionAndRotation(panelLocalPosition, panelLocalRotation);
                 wardrobePanel.localScale = panelLocalScale;
+                wardrobePanel.GetComponent<Canvas>().worldCamera = originalPanelCamera;
+                foreach (var saved in fittingGalleryLayers)
+                    if (saved.node) saved.node.layer = saved.layer;
                 var faces = wardrobePanel.GetComponent<LobbyTerminalFaces>();
                 if (faces) faces.Viewer = originalPanelViewer ? originalPanelViewer : fittingEye;
             }
+            fittingGalleryLayers.Clear();
             if (fittingSign) fittingSign.SetActive(true);
             fittingCamera.enabled=false;
             Destroy(fittingCamera.gameObject);

@@ -785,12 +785,14 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var own = match.Frame.players.First(row => row.id == match.LocalActorId);
             var rival = match.Frame.players.First(row => row.team != own.team && row.isVip);
-            var deadline = Time.realtimeSinceStartup + 3;
+            var deadline = Time.realtimeSinceStartup + 7;
             UnityEngine.UI.Text[] labels = Array.Empty<UnityEngine.UI.Text>();
             while (Time.realtimeSinceStartup < deadline)
             {
+                own = match.Frame.players.First(row => row.id == match.LocalActorId);
                 labels = hud.GetComponentsInChildren<UnityEngine.UI.Text>();
-                if (labels.Any(label => label.name == "Rival VIP blip")) break;
+                if (labels.Any(label => label.name == "Rival VIP blip") &&
+                    labels.Any(label => own.isVip ? label.text == "YOU ARE THE VIP" : label.name == "Friendly VIP blip")) break;
                 yield return null;
             }
             var strip = hud.Find("VIP score strip");
