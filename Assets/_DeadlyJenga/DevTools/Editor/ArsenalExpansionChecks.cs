@@ -671,9 +671,13 @@ namespace DeadlyJenga.DevTools.Editor
             if (!loaded) yield break;
             var candy=loaded.transform.Find("Round lollipop").GetComponent<MeshRenderer>();
             var paper = loaded.transform.Find("White bore-fit stick");
-            Check(paper && Mathf.Abs(paper.localScale.y * 2 - 1.40f) < .01f &&
-                Mathf.Abs(candy.transform.localScale.x - .475f) < .01f,
-                "The held round matches the long stick and larger candy from Blender");
+            float authoredGap = candy.transform.localPosition.z - candy.transform.localScale.z * .5f;
+            float scale = Mathf.Abs(loaded.transform.lossyScale.z);
+            float worldGap = authoredGap * scale;
+            Check(paper && Mathf.Abs(paper.localScale.y * 2 - RocketCandy.StickLength) < .01f &&
+                Mathf.Abs(candy.transform.localScale.x - .375f) < .01f &&
+                Mathf.Abs(authoredGap - .20f) < .01f && worldGap > .05f && worldGap < .11f,
+                $"Smaller held candy sits clear of the muzzle with {worldGap*100:F1} cm of visible stick");
             candy.GetPropertyBlock(tint);
             Check(tint.GetColor("_BaseColor")==RocketCandy.ColorFor(start.rocketCandyVariant),
                 "The equipped avatar shows the authoritative loaded color");
@@ -704,6 +708,12 @@ namespace DeadlyJenga.DevTools.Editor
             Check(exhaust&&Mathf.Abs(exhaust.startColor.b-RocketCandy.ColorFor(start.rocketCandyVariant).b)<.005f&&
                 Mathf.Abs(exhaust.startColor.r-RocketCandy.ColorFor(start.rocketCandyVariant).r)<.005f,
                 "Visible propulsion starts at the lollipop stick in the fired color");
+            var flyingCandy = exhaust ? exhaust.transform.parent.Find("Round candy projectile") : null;
+            Check(flyingCandy && paper && Mathf.Abs(flyingCandy.lossyScale.z - candy.transform.lossyScale.z) < .003f &&
+                Mathf.Abs(flyingCandy.localPosition.z - candy.transform.localPosition.z) < .003f &&
+                Mathf.Abs(exhaust.transform.localPosition.z -
+                    (paper.localPosition.z - paper.localScale.y)) < .003f,
+                "Fired candy matches the held shape, scale and rear exhaust tip");
             float impactUntil=Time.time+.9f;
             EquipmentActionFrame impact=null;
             while(impact==null&&Time.time<impactUntil)

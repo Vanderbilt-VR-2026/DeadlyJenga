@@ -72,6 +72,13 @@ namespace DeadlyJenga.Presentation
                 seen.Add(shot.id);if(!shots.TryGetValue(shot.id,out var model))
                 {
                     model=TakeProjectile(shot.kind,shot.position,shot.rocketCandyVariant);shots[shot.id]=model;
+                    if (shot.kind == EquipmentKind.RocketLauncher)
+                    {
+                        var owner = match.FindParticipantRoot(shot.owner);
+                        var held = owner ? owner.Find("Visual - RocketLauncher") : null;
+                        float scale = held ? Mathf.Abs(held.lossyScale.z) : .33f;
+                        model.localScale = Vector3.one * Mathf.Max(.066f, scale);
+                    }
                     if (shot.kind == EquipmentKind.DualUzi)
                         TintSpikerProjectile(model, SpikerShotTint(shot.owner, shot.spikerCrystal));
                 }
@@ -85,7 +92,9 @@ namespace DeadlyJenga.Presentation
                 {
                     model.Rotate(0,0,(Time.time*190+shot.id*39)%360,Space.Self);
                     var plume=model.GetChild(3).GetChild(0);
-                    plume.localScale=new Vector3(.105f,.105f,.34f*(.91f+.10f*Mathf.Sin(Time.time*39+shot.id)));
+                    float inverseScale = 1f / model.localScale.z;
+                    plume.localPosition = Vector3.back * (.151f * inverseScale);
+                    plume.localScale = new Vector3(.105f,.105f,.34f*(.91f+.10f*Mathf.Sin(Time.time*39+shot.id))) * inverseScale;
                     DeadlyJenga.CandyAudio.CandyWeaponSuite.Loop("rpg","flight",model,.85f);
                 }
             }

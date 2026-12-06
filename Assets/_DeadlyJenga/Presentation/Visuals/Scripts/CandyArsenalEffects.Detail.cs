@@ -170,18 +170,18 @@ namespace DeadlyJenga.Presentation
             }
             rocketCandyTint ??= new MaterialPropertyBlock();
             // Match the held lollipop so the flash follows the same stick after release.
-            const float scale=.66f, candyDiameter=.475f, candySeat=.027f, stickLength=1.40f, stickFront=.046f;
-            float candyCenter = candySeat + candyDiameter * .5f;
+            float candyDiameter = RocketCandy.HeadDiameter;
+            float candyCenter = RocketCandy.HeadClearance + candyDiameter * .5f;
             var sphere=Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
-            ModelPiece(root,"Round candy projectile",sphere,rocketCandyMaterial,Vector3.forward*(candyCenter*scale),Vector3.one*(candyDiameter*scale));
+            ModelPiece(root,"Round candy projectile",sphere,rocketCandyMaterial,Vector3.forward*candyCenter,Vector3.one*candyDiameter);
             var cylinder=Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
-            var seam=ModelPiece(root,"Candy seam",cylinder,rocketCandyMaterial,Vector3.forward*(candyCenter*scale),new Vector3(.495f,.038f,.495f)*scale);
+            var seam=ModelPiece(root,"Candy seam",cylinder,rocketCandyMaterial,Vector3.forward*candyCenter,new Vector3(candyDiameter+.02f,.038f,candyDiameter+.02f));
             seam.localRotation=Quaternion.Euler(90,0,0);
-            var stick=ModelPiece(root,"Paper stick",cylinder,rocketPaperMaterial,Vector3.forward*((stickFront-stickLength*.5f)*scale),new Vector3(.045f,stickLength*.5f,.045f)*scale);
+            var stick=ModelPiece(root,"Paper stick",cylinder,rocketPaperMaterial,Vector3.forward*(RocketCandy.StickFront-RocketCandy.StickLength*.5f),new Vector3(.045f,RocketCandy.StickLength*.5f,.045f));
             stick.localRotation=Quaternion.Euler(90,0,0);
             var exhaust=new GameObject("Lollipop stick-tip exhaust").transform;
             exhaust.SetParent(root,false);
-            exhaust.localPosition=Vector3.forward*((stickFront-stickLength)*scale);
+            exhaust.localPosition=Vector3.forward*(RocketCandy.StickFront-RocketCandy.StickLength);
             ModelPiece(exhaust,"Pulsing candy thrust",sphere,ordnanceHot,Vector3.back*.151f,new Vector3(.105f,.105f,.34f));
         }
 
