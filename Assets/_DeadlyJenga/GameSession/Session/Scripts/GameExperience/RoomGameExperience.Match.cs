@@ -10,6 +10,7 @@ namespace DeadlyJenga.CastlePrototype
     {
         CastlePlaySession match;
         readonly List<(string name, Color color, AvatarAppearance? appearance)> returningBots = new();
+        internal int ReturningBotCount => returningBots.Count;
         internal void ApplyReturningBot(GameObject bot, int index)
         {
             if(index>=returningBots.Count)return;
@@ -27,7 +28,7 @@ namespace DeadlyJenga.CastlePrototype
             if(members==null)return;
             foreach(var bot in members)
             {
-                if(!bot||returningBots.Count==9||bot.GetComponent<IEnemyActor>()?.IsEnemy==true)continue;
+                if(!bot||bot.GetComponent<IEnemyActor>()?.IsEnemy==true)continue;
                 var actor=bot.GetComponent<IModeActor>();
                 if(actor==null||!actor.IsBot)continue;
                 returningBots.Add((actor.DisplayName,actor.Color,bot.GetComponent<IAvatarAppearance>()?.Appearance));

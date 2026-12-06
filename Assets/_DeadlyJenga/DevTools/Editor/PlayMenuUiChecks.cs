@@ -47,6 +47,7 @@ namespace DeadlyJenga.DevTools.Editor
         static PlayMenuUiChecks() => EditorApplication.playModeStateChanged += State;
 
         public static void RunMatchCards() => Begin("match-cards", false);
+        public static void RunVipHudAndResults() => Begin("vip-hud-results", false);
         public static void RunScreens() => Begin("screens", false);
         public static void RunAutoEverything() => Begin("auto-all", false);
         public static void RunAutoPvp() => Begin("auto-pvp", false);
@@ -182,6 +183,7 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 case "screens": yield return Screens(); break;
                 case "match-cards": yield return MatchCards(); break;
+                case "vip-hud-results": yield return MatchCards(true); break;
                 case "auto-all": yield return AutoCycle(PlayScope.Everything, "play-auto", null, StopKind.Interval); break;
                 case "auto-pvp": yield return AutoCycle(PlayScope.Pvp, "play-auto-pvp", new[] { "play-custom", "play-pvp" }, StopKind.Tablet); break;
                 case "auto-survival": yield return AutoCycle(PlayScope.Survival, "play-auto-survival", new[] { "play-custom", "play-survival" }, StopKind.Interval); break;
@@ -472,7 +474,7 @@ namespace DeadlyJenga.DevTools.Editor
             Shot("07-start-after-match");
         }
 
-        static IEnumerator MatchCards()
+        static IEnumerator MatchCards(bool resultsReview = false)
         {
             var hudAssembly = typeof(CandyMatchHud).Assembly;
             var modeArtwork = hudAssembly.GetType("DeadlyJenga.Presentation.CandyModeArtwork");
@@ -481,7 +483,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(introArt.Invoke(null, new object[] { mode }) is Texture2D picture && picture,
                     "Mode has a loadable intro image: " + mode);
 
-            foreach (var mode in new[] { "vip", "teamtickets", "survival" })
+            foreach (var mode in resultsReview ? new[] { "vip", "teamtickets" } : new[] { "vip", "teamtickets", "survival" })
             {
                 yield return Press("play-custom", "CUSTOM PLAY for " + mode);
                 string mapButton;
@@ -568,10 +570,105 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return Wait(.25f);
                     EyeShot(game.ActiveCamera, "03-team-slayer");
                 }
+                string[] returningBotNames = null;
+                if (resultsReview && mode == "teamtickets")
+                    yield return CheckTeamLostLife(game, match, intro.transform.parent);
+                if (resultsReview && mode == "vip")
+                {
+                    yield return CheckVipHudAndResults(game, match, intro.transform.parent);
+                    returningBotNames = match.Frame.players.Where(row => row.bot).Select(row => row.name).ToArray();
+                }
                 PlayerPrefs.SetInt(Mode, XRSimulationManager.Desktop);
                 yield return EndMatchToLobby(mode, false);
+                if (returningBotNames != null)
+                {
+                    float returnedBy = Time.realtimeSinceStartup + 28;
+                    bool Restored() => IslandLobby.Current && IslandLobby.Current.SurvivorBots != null &&
+                        returningBotNames.All(name => IslandLobby.Current.SurvivorBots.Members.Any(bot =>
+                            bot && bot.GetComponent<IModeActor>()?.DisplayName == name));
+                    while (!Restored() && Time.realtimeSinceStartup < returnedBy) yield return null;
+                    Check(Restored(), "All " + returningBotNames.Length + " match bot names remain in Marina after the human returns");
+                }
                 yield return ExpectPage("Start", "Round returns to the normal Play picker");
             }
+        }
+
+        static IEnumerator CheckTeamLostLife(CastlePlaySession game, IMatchRuntime match, Transform hud)
+        {
+            var victim = match.Frame.players.First(row => row.bot && row.alive && row.team >= 0);
+            var team = match.Frame.teams.First(row => row.id == victim.team);
+            int priorTickets = team.tickets;
+            var actor = match.FindActor(victim.id);
+            var damage = actor?.gameObject.GetComponent<IDamageable>();
+            Require(damage != null, "Team Slayer victim is a damageable live bot");
+            damage.Eliminate(game.Player.gameObject);
+            float cutoff = Time.realtimeSinceStartup + 12;
+            UnityEngine.UI.Text arrow = null;
+            while (Time.realtimeSinceStartup < cutoff)
+            {
+                arrow = hud.GetComponentsInChildren<UnityEngine.UI.Text>().FirstOrDefault(label =>
+                    label.transform.parent.name == "Team life lost" &&
+                    label.color == Color.Lerp(new Color(team.color.r, team.color.g, team.color.b, 1), Color.white, .24f));
+                if (arrow && match.Frame.teams.Any(row => row.id == victim.team && row.tickets < priorTickets)) break;
+                yield return null;
+            }
+            Require(arrow && match.Frame.teams.Any(row => row.id == victim.team && row.tickets < priorTickets),
+                "Live team ticket loss shows a down arrow colored for the victim's team");
+            var feed = arrow.transform.parent.parent;
+            Canvas.ForceUpdateCanvases();
+            Check(arrow.cachedTextGenerator.characterCountVisible > 0 &&
+                feed.GetComponentsInChildren<UnityEngine.UI.RawImage>().Any(picture => picture.rectTransform.rect.width >= 56),
+                "The feed renders the down arrow and uses the enlarged portrait slots");
+            EyeShot(game.ActiveCamera, "05-team-ticket-feed");
+        }
+
+        static IEnumerator CheckVipHudAndResults(CastlePlaySession game, IMatchRuntime match, Transform hud)
+        {
+            var own = match.Frame.players.First(row => row.id == match.LocalActorId);
+            var rival = match.Frame.players.First(row => row.team != own.team && row.isVip);
+            var deadline = Time.realtimeSinceStartup + 3;
+            UnityEngine.UI.Text[] labels = Array.Empty<UnityEngine.UI.Text>();
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                labels = hud.GetComponentsInChildren<UnityEngine.UI.Text>();
+                if (labels.Any(label => label.name == "Rival VIP blip")) break;
+                yield return null;
+            }
+            Check(labels.Count(label => label.name == "VIP health") == match.Frame.teams.Length &&
+                labels.Any(label => label.text.StartsWith("YOUR VIP · ")) &&
+                labels.Any(label => label.text.StartsWith("RIVAL VIP · ")),
+                "VIP strip identifies both teams and shows separate live VIP health totals");
+            Check(labels.Any(label => label.name == "Rival VIP blip" && label.text.Contains("TARGET RIVAL VIP")) &&
+                (own.isVip ? labels.Any(label => label.text == "YOU ARE THE VIP") :
+                    labels.Any(label => label.name == "Friendly VIP blip" && label.text.Contains("PROTECT OUR VIP"))),
+                "The rival target and friendly VIP designation use distinct instructions");
+            EyeShot(game.ActiveCamera, "04-vip-score-and-markers");
+
+            var bots = match.Frame.players.Where(row => row.bot).Select(row => row.id).ToArray();
+            var target = match.FindActor(rival.id)?.gameObject.GetComponent<IDamageable>();
+            Require(target != null && bots.Length > 8, "Real rival VIP and a bot cohort larger than the former eight-bot limit");
+            target.Eliminate(game.Player.gameObject);
+
+            deadline = Time.realtimeSinceStartup + 35;
+            Canvas results = null;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                results = game.ActiveCamera?.GetComponentsInChildren<Canvas>()
+                    .FirstOrDefault(item => item.name == "Visual - round results");
+                if (match.Frame.phase == RoundPhase.Results && results && results.isActiveAndEnabled) break;
+                yield return null;
+            }
+            Require(results && results.isActiveAndEnabled && match.Frame.phase == RoundPhase.Results,
+                "Actual VIP elimination opens the post-game scoreboard");
+            EyeShot(game.ActiveCamera, "06-vip-post-game-scoreboard");
+
+            deadline = Time.realtimeSinceStartup + 24;
+            bool Returned() => IslandLobby.Persistent && IslandLobby.Persistent.SurvivorBots != null &&
+                bots.All(id => IslandLobby.Persistent.SurvivorBots.Members.Any(bot =>
+                    bot && bot.GetComponent<IModeActor>()?.ActorId == "lobby-bot-" + id));
+            while (!Returned() && Time.realtimeSinceStartup < deadline) yield return null;
+            Check(Returned() && ReferenceEquals(Services.Session, game) && match.Frame.phase == RoundPhase.Results,
+                "Every match bot is in retained Marina while the human is still at Results");
         }
 
         // Keep the spawned player's position. Frame the HUD facing the clearest view from that spot.

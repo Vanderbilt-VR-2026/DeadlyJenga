@@ -8,12 +8,13 @@ namespace DeadlyJenga.Presentation
     internal sealed class CandyEliminationFeed
     {
         const int Capacity = 4;
-        const int PortraitSize = 44;
+        const int PortraitSize = 58;
         const float Lifetime = 5, Fade = 1.2f;
         struct Notice
         {
             public MatchPlayerFrame victim, killer;
             public float expires;
+            public Color? lostLife;
         }
 
         sealed class Row
@@ -22,6 +23,8 @@ namespace DeadlyJenga.Presentation
             public MatchPlayerFrame shownVictim, shownKiller;
             public Text message, action, victimName, victimInitial, killerInitial;
             public RawImage victimPortrait, killerPortrait;
+            public Image lifeBadge;
+            public Text lifeArrow;
         }
 
         readonly Dictionary<string, MatchPlayerFrame> roster = new Dictionary<string, MatchPlayerFrame>();
@@ -39,8 +42,8 @@ namespace DeadlyJenga.Presentation
             this.portraits = portraits;
             for (int i = 0; i < Capacity; i++)
             {
-                var text = CandyHudCards.Create(parent, "Elimination feed", new Vector2(-414, -65 - i * 86),
-                    new Vector2(412, 82), 22, TextAnchor.MiddleLeft);
+                var text = CandyHudCards.Create(parent, "Elimination feed", new Vector2(-421, -56 - i * 99),
+                    new Vector2(434, 94), 24, TextAnchor.MiddleLeft);
                 var panel = text.transform.parent.gameObject;
                 var group = panel.AddComponent<CanvasGroup>();
                 group.blocksRaycasts = group.interactable = false;
@@ -49,16 +52,22 @@ namespace DeadlyJenga.Presentation
                 text.supportRichText = false;
                 text.font=Resources.Load<Font>("Fonts/Fredoka-Bold") ?? text.font;text.fontStyle=FontStyle.Normal;
                 text.lineSpacing=.9f;
-                var action=CandyResultsHud.Label("Elimination action",panel.transform,new Vector2(282,18),new Vector2(53,0),13);
+                var action=CandyResultsHud.Label("Elimination action",panel.transform,new Vector2(210,20),new Vector2(42,0),13);
                 action.alignment=TextAnchor.MiddleLeft;action.color=CandyHudCards.Accent;
-                var victimName=CandyResultsHud.Label("Elimination victim",panel.transform,new Vector2(282,26),new Vector2(53,-24),22);
+                var victimName=CandyResultsHud.Label("Elimination victim",panel.transform,new Vector2(210,28),new Vector2(42,-26),24);
                 victimName.alignment=TextAnchor.MiddleLeft;victimName.color=text.color;
-                var victim = Portrait(panel.transform, text.font, -170, out var victimInitial);
-                var killer = Portrait(panel.transform, text.font, -170, out var killerInitial);
+                var badge = CandyDisasterWarningCard.Panel((RectTransform)panel.transform, "Team life lost",
+                    new Color32(31, 24, 47, 255), new Vector2(44, 57), new Vector2(183, 0), 1.6f);
+                var arrow = CandyDisasterWarningCard.Label(badge.rectTransform, "↓", Color.white, 36,
+                    new Vector2(42, 55), Vector2.zero);
+                arrow.alignment = TextAnchor.MiddleCenter;
+                arrow.verticalOverflow = VerticalWrapMode.Overflow;
+                var victim = Portrait(panel.transform, text.font, -175, out var victimInitial);
+                var killer = Portrait(panel.transform, text.font, -175, out var killerInitial);
                 rows[i] = new Row
                 {
                     group = group, message = text, action=action, victimName=victimName, victimPortrait = victim, victimInitial = victimInitial,
-                    killerPortrait = killer, killerInitial = killerInitial
+                    killerPortrait = killer, killerInitial = killerInitial, lifeBadge = badge, lifeArrow = arrow
                 };
                 panel.SetActive(false);
             }
@@ -79,7 +88,7 @@ namespace DeadlyJenga.Presentation
             initial.fontStyle = FontStyle.Normal;
             initial.alignment = TextAnchor.MiddleCenter;
             initial.color = Color.white;
-            initial.fontSize = 34;
+            initial.fontSize = 40;
             initial.raycastTarget = false;
             initial.rectTransform.sizeDelta = Vector2.one * PortraitSize;
             return portrait;
@@ -139,10 +148,16 @@ namespace DeadlyJenga.Presentation
                 var notice = notices[notices.Count - 1 - i];
                 bool paired = notice.killer != null;
                 row.group.alpha = Mathf.Clamp01((notice.expires - now) / Fade);
-                row.victimPortrait.rectTransform.anchoredPosition = new Vector2(paired ? -120 : -170, 0);
-                row.message.rectTransform.offsetMin = new Vector2(paired ? 118 : 68, paired ? 48 : 5);
-                row.message.rectTransform.offsetMax = new Vector2(-12, paired ? -8 : -5);
+                row.victimPortrait.rectTransform.anchoredPosition = new Vector2(paired ? -112 : -175, 0);
+                row.message.rectTransform.offsetMin = new Vector2(paired ? 151 : 80, paired ? 52 : 5);
+                row.message.rectTransform.offsetMax = new Vector2(notice.lostLife.HasValue ? -63 : -12, paired ? -8 : -5);
                 row.victimName.gameObject.SetActive(paired);
+                row.lifeBadge.gameObject.SetActive(notice.lostLife.HasValue);
+                if (notice.lostLife is Color teamColor)
+                {
+                    teamColor.a = 1;
+                    row.lifeArrow.color = Color.Lerp(teamColor, Color.white, .24f);
+                }
                 if (row.shownVictim != notice.victim || row.shownKiller != notice.killer)
                 {
                     row.shownVictim = notice.victim;
@@ -182,7 +197,15 @@ namespace DeadlyJenga.Presentation
                 var victim = Find(match, frame, entry.victim, "Player");
                 var killer = string.IsNullOrEmpty(entry.killer) ? null : Find(match, frame, entry.killer, "Attacker");
                 if (notices.Count == Capacity) notices.RemoveAt(0);
-                notices.Add(new Notice { victim = victim, killer = killer, expires = Time.unscaledTime + Lifetime });
+                var team = victim.team < 0 ? null : System.Array.Find(frame.teams, row => row.id == victim.team);
+                bool lostLife = mode == GameModeKind.TeamTickets ||
+                    mode == GameModeKind.Vip && (victim.isVip ||
+                        roster.TryGetValue(victim.id, out var prior) && prior.isVip);
+                notices.Add(new Notice
+                {
+                    victim = victim, killer = killer, expires = Time.unscaledTime + Lifetime,
+                    lostLife = lostLife && team != null ? team.color : (Color?)null
+                });
             }
         }
 

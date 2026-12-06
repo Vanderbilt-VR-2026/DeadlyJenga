@@ -161,7 +161,7 @@ namespace DeadlyJenga.CastlePrototype
                 if (!Player.IsVR && !MenuOpen && Cursor.lockState != CursorLockMode.Locked && !Application.isBatchMode)
                     SetMenu(true);
             }
-            if(VisitOwner){RefreshVisitingBots();return;}
+            if(VisitOwner){if(!roundBotsReturned)RefreshVisitingBots(VisitOwner);return;}
             HomeSession.ConsumeLobbyEntry(this);
             TickMarinaLocalArrival();
             foreach(var peer in peers.Values)peer.Render(Time.unscaledDeltaTime);
@@ -179,6 +179,8 @@ namespace DeadlyJenga.CastlePrototype
                     int humans=Room.Connected?Mathf.Max(1,Room.HumanCount):1;
                     lobbyBots.SetHumanPlayerCount(humans);
                     int target=Room!=null&&Room.Setup.population>0?Mathf.Clamp(Room.Setup.population,1,10):10;
+                    if (ExperienceProvider.IsRotatingLobby)
+                        target = Mathf.Max(target, humans + ExperienceProvider.ReturningBotCount);
                     lobbyBots.TargetPopulation=target;
                     lobbyBots.FillToTarget();
                     if(ExperienceProvider.IsRotatingLobby)

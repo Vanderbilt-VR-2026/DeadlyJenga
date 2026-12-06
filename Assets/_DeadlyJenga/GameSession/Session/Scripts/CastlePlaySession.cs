@@ -260,6 +260,8 @@ namespace DeadlyJenga.CastlePrototype
         void Update()
         {
             if (!Ready) return;
+            if (IslandLobby.Persistent)
+                IslandLobby.Persistent.RefreshRoundReturnBots(this);
             if (!VisitingLobby) TickEliminationVisit();
             if (VisitingLobby) return;
             if(arrivalPending&&(!Network||!Network.WaitingForWorld))

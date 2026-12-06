@@ -275,10 +275,10 @@ namespace DeadlyJenga.Presentation
                 menuHint.text=left?"Y  ·  OPEN MENU":right?"GRIP + B  ·  OPEN MENU":"LEFT THUMB + MIDDLE  ·  MENU";
             }
             UpdateSinkFeedback(match, audioPlayer, session, watching);
-            eliminationFeed.Update(match, canvas.enabled&&!watching&&!Expanded);
             if(watching)
             {
                 UpdateRoundIntro(match,false);
+                eliminationFeed.Update(match, false);
                 podium?.Hide();
                 board.text=teams.text=claim.text="";claimFill.enabled=false;
                 status.text=vr?"WATCHING "+spectator.WatchedName(0)+"\nRight stick switches players":"";
@@ -290,11 +290,13 @@ namespace DeadlyJenga.Presentation
             if (!Expanded || !canvas.enabled) podium?.Hide();
             else podium?.Draw();
             UpdateRoundIntro(match,canvas.enabled&&!Expanded);
+            eliminationFeed.Update(match, canvas.enabled && !Expanded && !introCard.Visible);
             if(Time.unscaledTime<sampleAt)return;sampleAt=Time.unscaledTime+.2f;
             var f=match.Frame;MatchPlayerFrame own=null;foreach(var p in f.players)if(p.id==match.LocalActorId){own=p;break;}
             if(Expanded)UpdateBoard(f,own);else if(board.text.Length>0)board.text="";
             bool teamSlayer = f.rules.mode == GameModeKind.TeamTickets;
-            if (teamSlayer && !Expanded && canvas.enabled && f.phase is (RoundPhase.Countdown or RoundPhase.Playing))
+            bool compactTeams = teamSlayer || f.rules.mode == GameModeKind.Vip;
+            if (compactTeams && !Expanded && canvas.enabled && f.phase is (RoundPhase.Countdown or RoundPhase.Playing))
                 teamScoreStrip.Show(f, own);
             else
                 teamScoreStrip.Hide();
@@ -310,7 +312,7 @@ namespace DeadlyJenga.Presentation
             {
                 disasterLabels.Clear();
                 var next = IncomingDisaster(f, out float seconds, disasterLabels);
-                warning.Show(next, seconds, teamSlayer ? -64 : 0);
+                warning.Show(next, seconds, compactTeams ? -64 : 0);
                 activeDisasters.Show(disasterLabels);
             }
             else
@@ -319,7 +321,7 @@ namespace DeadlyJenga.Presentation
                 activeDisasters.Hide();
             }
             CandyHudCards.Visible(board, Expanded);
-            CandyHudCards.Visible(teams, !Expanded && !teamSlayer && f.teams.Length > 0);
+            CandyHudCards.Visible(teams, !Expanded && !compactTeams && f.teams.Length > 0);
             bool idleSandbox = f.rules.mode == GameModeKind.Demo && f.phase == RoundPhase.Playing &&
                 f.remaining < 0 && string.IsNullOrEmpty(own?.spectating);
             CandyHudCards.Visible(status, !Expanded && !idleSandbox);
@@ -561,7 +563,7 @@ namespace DeadlyJenga.Presentation
             bool competitive=!teamMode&&f.rules.mode!=GameModeKind.Demo&&f.rules.punchEnabled;
             foreach(var p in f.players)
             {
-                if(p.id==local||!p.alive||shown>=40)continue;
+                if(p.id==local||!p.alive||shown>=40||f.rules.mode==GameModeKind.Vip&&p.isVip)continue;
                 var root=MatchRuntime.Current.FindParticipantRoot(p.id);
                 IFlyingState flyer = null;
                 if (root) root.TryGetComponent(out flyer);
@@ -608,6 +610,17 @@ namespace DeadlyJenga.Presentation
                     if(f.rules.mode==GameModeKind.CaptureFlag&&flag.carrier!=own.id)Marker(flag.position+Vector3.up*.8f,TeamColor(f,flag.team),CandyHudContent.FlagTask(f,flag,own));
                     if(flag.carrier==own.id){var home=f.flags.FirstOrDefault(x=>x.team==own.team);if(home!=null)Marker(home.home,TeamColor(f,own.team),home.atHome?"DELIVER HERE":"FLAG NOT HOME");}
                     if(near&&flag.team!=own.team&&Time.unscaledTime>flagPulseAt){DeadlyJenga.CandyAudio.CandyFeedback.Pulse(.13f);flagPulseAt=Time.unscaledTime+.6f;}
+                }
+                if (f.rules.mode == GameModeKind.Vip)
+                {
+                    foreach (var vip in f.players)
+                    {
+                        if (!vip.isVip || !vip.alive || vip.dying || vip.id == own.id) continue;
+                        bool friendly = vip.team == own.team;
+                        waypoints.Show(camera, vip.viewPosition + Vector3.up * .5f,
+                            (friendly ? "PROTECT OUR VIP" : "TARGET RIVAL VIP") + " · " + CandyHudContent.Safe(vip.name, 16),
+                            TeamColor(f, vip.team), friendly ? "Friendly VIP blip" : "Rival VIP blip");
+                    }
                 }
                 if(f.rules.mode==GameModeKind.Infection)foreach(var p in f.players)
                     if(p.id!=own.id&&p.alive&&(own.role!="infected"&&p.role=="infected"||own.role=="infected"&&f.survivorsLeft<=2&&p.role!="infected"))Marker(p.viewPosition,p.color,"◉ "+p.name);

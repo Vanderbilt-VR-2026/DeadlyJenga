@@ -15,36 +15,59 @@ namespace DeadlyJenga.CastlePrototype
         readonly HashSet<string> seenVisitingBots=new();
         readonly List<string> departedVisitingBots=new();
         float nextVisitingBotRefresh;
-        void RefreshVisitingBots()
+        bool roundBotsReturned;
+
+        internal void RefreshRoundReturnBots(CastlePlaySession owner)
+        {
+            if (!MatchResident || !owner || owner.Modes?.Frame == null) return;
+            if (owner.Modes.Frame.phase == RoundPhase.Results)
+            {
+                if (!roundBotsReturned) nextVisitingBotRefresh = 0;
+                roundBotsReturned = true;
+                RefreshVisitingBots(owner, true);
+            }
+            else if (roundBotsReturned)
+            {
+                roundBotsReturned = false;
+                ClearVisitingBots();
+            }
+        }
+
+        void RefreshVisitingBots(CastlePlaySession owner, bool results = false)
         {
             if(Time.unscaledTime<nextVisitingBotRefresh)return;
-            nextVisitingBotRefresh=Time.unscaledTime+1;
-            var frame=VisitOwner?.Modes?.Frame;
+            nextVisitingBotRefresh=Time.unscaledTime+(results ? .2f : 1f);
+            var frame=owner?.Modes?.Frame;
             if(frame==null)return;
             if(lobbyBots==null)CreateLobbyPopulation();
             if(lobbyBots==null)return;
             lobbyBots.Running=true;
             seenVisitingBots.Clear();
+            int newBots = 0;
             foreach(var row in frame.players)
             {
-                if(!row.bot||row.alive||row.dying||row.role!="spectator"||!seenVisitingBots.Add(row.id))continue;
-                if(!visitingBots.ContainsKey(row.id))
+                if (!row.bot || !results && (row.alive || row.dying || row.role != "spectator")) continue;
+                var source = owner.Modes.FindActor(row.id)?.gameObject;
+                if (source && source.GetComponent<IEnemyActor>()?.IsEnemy == true) continue;
+                if (!seenVisitingBots.Add(row.id)) continue;
+                if ((!visitingBots.TryGetValue(row.id, out var existing) || !existing) && (!results || newBots < 4))
                 {
                     var root=lobbyBots.SpawnOne();
                     if(!root)continue;
+                    newBots++;
                     root.name=row.name;
-                    if(VisitOwner.Modes.FindActor(row.id)?.gameObject.GetComponent<IAvatarAppearance>() is { } source&&
+                    if(source && source.GetComponent<IAvatarAppearance>() is { } actorAppearance &&
                         root.GetComponent<IAvatarAppearance>() is { } appearance)
-                        appearance.ApplyAppearance(source.Appearance);
+                        appearance.ApplyAppearance(actorAppearance.Appearance);
                     foreach(var component in root.GetComponentsInChildren<MonoBehaviour>(true))
                     {
                         if(component is INetworkActor actor)NetworkActors.Local.Remove(actor);
                         if(component is IMovementState mover)Tracked.Movers.Remove(mover);
                     }
                     root.GetComponent<IModeActor>()?.SetIdentity("lobby-bot-"+row.id,row.name,-1,row.color);
-                    visitingBots.Add(row.id,root);
+                    visitingBots[row.id]=root;
                 }
-                if(seenVisitingBots.Count>=8)break;
+                if(!results && seenVisitingBots.Count>=8)break;
             }
             departedVisitingBots.Clear();
             foreach(var pair in visitingBots)
@@ -57,6 +80,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         void ClearVisitingBots()
         {
+            nextVisitingBotRefresh=0;
             if(visitingBots.Count==0)return;
             if(lobbyBots!=null){lobbyBots.Running=false;lobbyBots.Clear();}
             visitingBots.Clear();
@@ -135,12 +159,12 @@ namespace DeadlyJenga.CastlePrototype
         internal void EndMatchVisit(CastlePlaySession owner)
         {
             if(VisitOwner!=owner)return;
-            VisitOwner=null;ClearVisitingBots();SetPlayerPresent(false);
+            VisitOwner=null;if(!roundBotsReturned)ClearVisitingBots();SetPlayerPresent(false);
             GameEvents.RaiseEmoted(gameObject,"LobbyParked");
         }
         internal void ResumeAfterMatch()
         {
-            MatchResident=false;VisitOwner=null;ClearVisitingBots();departing=false;
+            MatchResident=false;VisitOwner=null;roundBotsReturned=false;ClearVisitingBots();departing=false;
             Current=this;Services.Session=this;Services.World=this;
             Room.CompleteDeparture();Room.ResumeLobbyConnection();
             SetPlayerPresent(true);

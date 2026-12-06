@@ -21,7 +21,7 @@ namespace DeadlyJenga.Presentation
             if(mystery){occupied.Add(new Rect(-172,147,344,72));occupied.Add(new Rect(-630,-200,420,550));occupied.Add(new Rect(-235,-70,470,110));if(choices)occupied.Add(new Rect(-235,40,470,120));}
         }
         public void End(){for(int i=used;i<labels.Count;i++)CandyHudCards.Visible(labels[i],false);}
-        public bool Show(Camera eye,Vector3 world,string title,Color accent)
+        public bool Show(Camera eye,Vector3 world,string title,Color accent,string vipRole=null)
         {
             if(!eye||used>=8)return false;
             var p=eye.WorldToViewportPoint(world);var delta=eye.transform.InverseTransformPoint(world);
@@ -44,6 +44,9 @@ namespace DeadlyJenga.Presentation
             }
             if(!found)return false;
             Text label;if(used==labels.Count){label=CandyHudCards.Create(root,"Objective waypoint",Vector2.zero,size,16,TextAnchor.MiddleCenter);CandyHudCards.Emblem(label,"gem",Color.white,true);labels.Add(label);}else label=labels[used];used++;
+            label.name = vipRole ?? "Objective waypoint";
+            var panel = label.transform.parent.GetComponent<Image>();
+            panel.color = vipRole == null ? Color.clear : Color.Lerp(new Color(.08f,.06f,.14f,.96f),accent,.28f);
             CandyHudCards.Place(label,placed.center,size);label.text=title+"\n<color=#F4DCFF><size=14>"+CandyHudContent.Direction(eye,world)+"</size></color>";
             label.transform.parent.GetChild(1).GetComponent<Image>().color=Color.Lerp(Color.white,accent,.42f);
             CandyHudCards.Visible(label,true);occupied.Add(placed);return true;
