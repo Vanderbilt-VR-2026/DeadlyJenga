@@ -82,7 +82,7 @@ namespace DeadlyJenga.CastlePrototype
         RectTransform wardrobePanel,wardrobeDesktop;
         Image wardrobePadCursor;
 
-        Camera wardrobeCamera, fittingCamera, fittingEye;
+        Camera wardrobeCamera, fittingCamera, fittingEye, fittingCameraCache;
         Quaternion originalFacing, fittingRotation, fittingTrackingBasis, fittingVisualRotation;
         Transform fittingVisual;
         readonly InputAction fittingStick = new InputAction("Wardrobe orbit", binding: "<XRController>{RightHand}/primary2DAxis");
@@ -123,10 +123,15 @@ namespace DeadlyJenga.CastlePrototype
             wardrobeOrbit.Reset(fittingHomeYaw, 2.65f);
             wardrobeOrbit.Pitch = 5;
             if (fittingVr) fittingStick.Enable();
-            var go = new GameObject("Wardrobe third-person scene camera");
-            go.transform.SetParent(transform, false);
-            fittingCamera = go.AddComponent<Camera>();
+            if (!fittingCameraCache)
+            {
+                var go = new GameObject("Wardrobe third-person scene camera");
+                go.transform.SetParent(transform, false);
+                fittingCameraCache = go.AddComponent<Camera>();
+            }
+            fittingCamera = fittingCameraCache;
             fittingCamera.CopyFrom(fittingEye);
+            fittingCamera.enabled = true;
             fittingCamera.targetTexture = null;
             fittingCamera.cullingMask = fittingEye.cullingMask | (1 << FittingLayer);
             fittingCamera.nearClipPlane = Mathf.Max(.035f, fittingEye.nearClipPlane);
@@ -322,7 +327,7 @@ namespace DeadlyJenga.CastlePrototype
             fittingGalleryLayers.Clear();
             if (fittingSign) fittingSign.SetActive(true);
             fittingCamera.enabled=false;
-            Destroy(fittingCamera.gameObject);
+            fittingEye = null;
             fittingCamera=null;
         }
         readonly System.Collections.Generic.List<Renderer> wardrobeRenderers=new System.Collections.Generic.List<Renderer>();
@@ -995,13 +1000,13 @@ namespace DeadlyJenga.CastlePrototype
 
             var visual=wardrobePlayer.gameObject.GetComponent<IModeActor>()?.Visual;if(!visual)return;
             wardrobeRenderers.Clear();wardrobeLayers.Clear();visual.GetComponentsInChildren(false,wardrobeRenderers);
-            if(wardrobeGeometryDirty)
+            if (wardrobeGeometryDirty && Time.frameCount >= wardrobeFramingReadyAt)
             {
-                if(Time.frameCount<wardrobeFramingReadyAt)return;
                 wardrobeGeometry.Refresh(wardrobeRenderers);
                 wardrobeGeometryDirty=false;
             }
-            bool fitted=wardrobeGeometry.TryBounds(wardrobeRenderers,out var bounds,out _);
+            Bounds bounds = default;
+            bool fitted = !wardrobeGeometryDirty && wardrobeGeometry.TryBounds(wardrobeRenderers, out bounds, out _);
             if(fitted)
             {
                 // Some skinned meshes can bake to only part of the visible avatar. Always fit
@@ -1062,7 +1067,7 @@ namespace DeadlyJenga.CastlePrototype
 
         {
 
-            SetWardrobeOpen(false);fittingStick.Dispose();wardrobeGeometry.Dispose();if(wardrobeCamera)Destroy(wardrobeCamera.gameObject);if(wardrobeTexture){wardrobeTexture.Release();Destroy(wardrobeTexture);}if(wardrobeMaterial)Destroy(wardrobeMaterial);
+            SetWardrobeOpen(false);fittingStick.Dispose();wardrobeGeometry.Dispose();if(fittingCameraCache)Destroy(fittingCameraCache.gameObject);if(wardrobeCamera)Destroy(wardrobeCamera.gameObject);if(wardrobeTexture){wardrobeTexture.Release();Destroy(wardrobeTexture);}if(wardrobeMaterial)Destroy(wardrobeMaterial);
 
         }
 
