@@ -13,7 +13,10 @@ namespace DeadlyJenga.CastlePrototype
         Quaternion followYaw;
         Vector3 followEye;
         bool following;
-        RectTransform edgeArrow;
+        GameObject edgeArrow;
+        RectTransform edgeArrowRect, edgeChevron;
+        Text edgeDistance;
+        int lastEdgeDistance = -1;
 
         // Distance of the hologram from the eyes, how far below eye level it floats, and its size
         // (0.0007 per canvas unit at the HUD's 1.1 m, scaled up so it looks the same size further out).
@@ -21,7 +24,7 @@ namespace DeadlyJenga.CastlePrototype
         Material overlay;
         Vector3 holoPosition;
         Quaternion holoRotation;
-        float overlayCheck;
+        const float CatchUpAngle = 18f;
 
         // Called after CandyHudLayout parents the VR canvas to the camera: keep the canvas in the
         // world instead, and move it ourselves.
@@ -35,8 +38,7 @@ namespace DeadlyJenga.CastlePrototype
             if (filter) filter.Unbind();
             canvas.transform.localScale = Vector3.one * (WorldUnit / Mathf.Max(.0001f, transform.lossyScale.x));
             following = false;
-            panel.anchoredPosition = new Vector2(-170, -60);
-            // Q91: twice the earlier 1.42 so the small lines read at 1.6 m in the headset.
+            panel.anchoredPosition = new Vector2(-225, -60);
             panel.localScale = Vector3.one * 2.84f;
             Overlay(true);
         }
@@ -66,57 +68,84 @@ namespace DeadlyJenga.CastlePrototype
             if (!vr || !canvas || !canvas.enabled || !following) return;
             // Nothing else may move the hologram after FollowHead this frame.
             canvas.transform.SetPositionAndRotation(holoPosition, holoRotation);
-            if (Time.unscaledTime > overlayCheck) { overlayCheck = Time.unscaledTime + .5f; Overlay(true); }
+            if (edgeArrow.activeSelf) PositionDirectionArrow(layoutCamera);
         }
 
-        // Inside 20 degrees the panel drifts slowly after your gaze; beyond it, it catches up quickly.
-        // It stays level (no roll) and bobs very slightly.
+        // Keep small glances loose. Follow sustained turns while holding a level, stable depth.
         void FollowHead(Transform head)
         {
             var flat = Vector3.ProjectOnPlane(head.forward, Vector3.up);
             if (flat.sqrMagnitude < .0001f) flat = Vector3.ProjectOnPlane(head.up, Vector3.up);
             var yaw = Quaternion.LookRotation(flat.normalized, Vector3.up);
-            if (!following) { followYaw = yaw; followEye = head.position; following = true; }
-            float dt = Time.unscaledDeltaTime;
-            float rate = Quaternion.Angle(followYaw, yaw) > 20 ? 5f : .5f;
+            if (!following || (head.position-followEye).sqrMagnitude > 2.25f)
+            {
+                followYaw = yaw;
+                followEye = head.position;
+                following = true;
+            }
+            float dt = Mathf.Min(.1f, Time.unscaledDeltaTime);
+            float rate = Quaternion.Angle(followYaw, yaw) > CatchUpAngle ? 5f : .62f;
             followYaw = Quaternion.Slerp(followYaw, yaw, 1 - Mathf.Exp(-rate * dt));
-            followEye = Vector3.Lerp(followEye, head.position, 1 - Mathf.Exp(-8 * dt));
-            float bob = .006f * Mathf.Sin(Time.unscaledTime * 1.3f);
-            holoPosition = followEye + followYaw * new Vector3(0, bob - BelowEyes, FollowDistance);
+            followEye = Vector3.Lerp(followEye, head.position, 1 - Mathf.Exp(-12 * dt));
+            holoPosition = followEye + followYaw * new Vector3(0, -BelowEyes, FollowDistance);
             holoRotation = followYaw * Quaternion.Euler(6, 0, 0);
             canvas.transform.SetPositionAndRotation(holoPosition, holoRotation);
         }
 
-        // A pulsing chevron on the edge of the view that points toward the course pin.
+        void BuildDirectionArrow()
+        {
+            edgeArrowRect = Box(canvas.transform, new Vector2(106, 70), Vector2.zero, new Color(.055f,.10f,.20f,.95f), true);
+            edgeArrow = edgeArrowRect.gameObject;
+            edgeArrow.name = "Pin direction arrow";
+            edgeChevron = Box(edgeArrowRect, new Vector2(49, 38), new Vector2(0, 11), Color.clear, false);
+            var a = Box(edgeChevron, new Vector2(8, 27), new Vector2(0, 7), Seafoam, true);
+            a.localRotation = Quaternion.Euler(0, 0, 45);
+            var b = Box(edgeChevron, new Vector2(8, 27), new Vector2(0, -7), Seafoam, true);
+            b.localRotation = Quaternion.Euler(0, 0, -45);
+            edgeDistance = Label(edgeArrowRect, "", new Vector2(96, 26), new Vector2(0, -19), 18, TextAnchor.MiddleCenter);
+            edgeDistance.fontStyle = FontStyle.Bold;
+            edgeArrow.SetActive(false);
+        }
+
         void UpdateEdgeArrow(Camera view)
         {
-            if (!edgeArrow)
+            if (!view || !pin.gameObject.activeSelf)
             {
-                edgeArrow = Box(canvas.transform, new Vector2(46, 46), Vector2.zero, Color.clear, false);
-                edgeArrow.name = "Pin direction arrow";
-                var a = Box(edgeArrow, new Vector2(9, 32), new Vector2(-4, 10), new Color(1, .42f, .78f), true);
-                a.localRotation = Quaternion.Euler(0, 0, 45);
-                var b = Box(edgeArrow, new Vector2(9, 32), new Vector2(-4, -10), new Color(1, .42f, .78f), true);
-                b.localRotation = Quaternion.Euler(0, 0, -45);
+                edgeArrow.SetActive(false);
+                return;
             }
-            bool show = pin && pin.gameObject.activeSelf && view;
-            if (show)
+            var point = view.WorldToViewportPoint(pin.position);
+            bool offScreen = point.z <= 0f || point.x < .08f || point.x > .92f || point.y < .08f || point.y > .92f;
+            edgeArrow.SetActive(offScreen);
+            if (!offScreen) return;
+            if (lastEdgeDistance != lastGemDistance)
             {
-                var viewport = view.WorldToViewportPoint(pin.position);
-                show = viewport.z < 0 || viewport.x < .08f || viewport.x > .92f || viewport.y < .08f || viewport.y > .92f;
+                lastEdgeDistance = lastGemDistance;
+                edgeDistance.text = lastGemDistance + " m";
             }
-            edgeArrow.gameObject.SetActive(show);
-            if (!show) return;
-            var local = canvas.transform.InverseTransformPoint(pin.position);
-            var direction = new Vector2(local.x, local.y);
-            if (local.z < 0) direction.x = Mathf.Sign(local.x == 0 ? 1 : local.x) * Mathf.Max(Mathf.Abs(direction.x), Mathf.Abs(direction.y) + 1);
+            PositionDirectionArrow(view);
+        }
+
+        void PositionDirectionArrow(Camera view)
+        {
+            var local = view.transform.InverseTransformPoint(pin.position);
+            var direction = new Vector2(local.x, local.z > 0 ? local.y : 0);
             if (direction.sqrMagnitude < .0001f) direction = Vector2.right;
             direction.Normalize();
-            var edge = vr ? new Vector2(300, 210) : new Vector2(560, 330);
-            float push = 6 * Mathf.Sin(Time.unscaledTime * 6);
-            edgeArrow.anchoredPosition = new Vector2(direction.x * (edge.x + push), direction.y * (edge.y + push));
-            edgeArrow.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
-            edgeArrow.localScale = Vector3.one * (1 + .12f * Mathf.Sin(Time.unscaledTime * 6));
+            float reach = Mathf.Max(Mathf.Abs(direction.x)/.39f, Mathf.Abs(direction.y)/.32f);
+            var point = direction/reach;
+            if (vr)
+            {
+                edgeArrowRect.position = view.ViewportToWorldPoint(new Vector3(.5f+point.x, .5f+point.y, FollowDistance));
+                edgeArrowRect.rotation = view.transform.rotation;
+            }
+            else
+            {
+                var rect = (RectTransform)canvas.transform;
+                edgeArrowRect.anchoredPosition = Vector2.Scale(point,rect.rect.size);
+            }
+            edgeChevron.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(direction.y, direction.x)*Mathf.Rad2Deg);
+            edgeChevron.localScale = Vector3.one*(1f+.065f*Mathf.Sin(Time.unscaledTime*5f));
         }
 
         // Q13 tutorial cues from the audio lane. The counts let the editor check confirm each moment fired.

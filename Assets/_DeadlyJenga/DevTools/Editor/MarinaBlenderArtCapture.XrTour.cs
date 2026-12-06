@@ -24,7 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach(var key in new[]{Seen,Mode})
             {
                 if(prepare) SessionState.SetInt(Key+key,PlayerPrefs.GetInt(key,-1));
-                int value=prepare ? (key==Seen ? -1 : 2) : SessionState.GetInt(Key+key,-1);
+                int value=prepare ? (key==Seen ? -1 : DeadlyJenga.Presentation.XRSimulationManager.VRHeadset) : SessionState.GetInt(Key+key,-1);
                 if(value<0) PlayerPrefs.DeleteKey(key); else PlayerPrefs.SetInt(key,value);
             }
             if(!prepare) PlayerPrefs.Save();
@@ -176,7 +176,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var texts=c.GetComponentsInChildren<Text>().Where(t=>t.isActiveAndEnabled && !string.IsNullOrWhiteSpace(t.text)).ToArray();
                 var group=c.GetComponent<CanvasGroup>();
                 var graphics=c.GetComponentsInChildren<Graphic>();
-                bool onTop=graphics.Length>0 && graphics.All(g=>g.material && g.material.shader.name=="UI/Default" &&
+                bool onTop=graphics.Length>0 && graphics.All(g=>g.material && g.material!=g.defaultMaterial && g.material.shader.name=="UI/Default" &&
                     g.material.GetInt("unity_GUIZTestMode")==(int)UnityEngine.Rendering.CompareFunction.Always);
                 Log($"Live {name}: viewport {vp:F3} distance {distance:F2} m, {below:F2} m below the eyes, corners x {corner.Min(p=>p.x):F2}-{corner.Max(p=>p.x):F2} y {corner.Min(p=>p.y):F2}-{corner.Max(p=>p.y):F2}, alpha {(group?group.alpha:1):F2}, {texts.Length} texts, first '{texts.FirstOrDefault()?.text}'");
                 Check(vp.z>0 && distance<=3 && vp.x is > .05f and < .95f && vp.y is > .05f and < .95f,
@@ -240,6 +240,10 @@ namespace DeadlyJenga.DevTools.Editor
                 bool Showing(string title) => Card() && Card().GetComponentsInChildren<Text>().Any(t=>t.text==title);
                 while(!Showing("Try the crate course?") && Time.realtimeSinceStartup<deadline) yield return null;
                 if(!Showing("Try the crate course?")) throw new InvalidOperationException("Missing opt-in");
+                yield return Wait(.26f);
+                Log($"Invitation mode: lobby XR {lobby.IsVR}, session XR {Services.Session.IsVR}, control preference {PlayerPrefs.GetInt(Mode)}; canvas {Card()?.renderMode}.");
+                if(!lobby.IsVR || !Services.Session.IsVR || !Card() || Card().renderMode != RenderMode.WorldSpace)
+                    throw new InvalidOperationException("The invitation did not settle in the expected XR player and render mode");
                 Frame("00-invitation");
                 yield return Live("00-invitation");
                 yield return null;
@@ -280,6 +284,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(layout.UsesController(originalLeft) && layout.UsesController(!originalLeft),"Both controller owners reacquired");
                 Frame("01-waypoint");
                 yield return Live("01-waypoint");
+                var firstTrail = GameObject.Find("Local course ribbons")?.GetComponent<MeshFilter>();
+                Check(firstTrail && firstTrail.sharedMesh && firstTrail.sharedMesh.vertexCount > 0,
+                    "Authored Marina arrival shows grounded first-gem breadcrumbs");
                 // Q12: a lazily head-following hologram, and an edge arrow when the pin is out of view.
                 {
                     var card=Card().transform;
@@ -330,6 +337,8 @@ namespace DeadlyJenga.DevTools.Editor
                     motor.InputSuspended=false;
                     float started=Time.realtimeSinceStartup;
                     bool clicked=false;
+                    bool sawGemReward=false;
+                    int beforeFirstGem = TutorialSounds(1);
                     for(int i=0;Time.realtimeSinceStartup-started<25 && !Showing("Jump");i++)
                     {
                         bool near=Vector3.ProjectOnPlane(motor.FootPosition-entrance.position,Vector3.up).magnitude<.65f;
@@ -353,9 +362,18 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                         var right=Vector3.Cross(Vector3.up,forward);
                         Drive(near?Vector2.zero:new Vector2(Vector3.Dot(heading,right),Vector3.Dot(heading,forward))*(clicked?1f:.5f),false);
+                        var burst = GameObject.Find("Local gem collection")?.GetComponent<MeshFilter>();
+                        if (!sawGemReward && burst && burst.sharedMesh && burst.sharedMesh.vertexCount > 0
+                            && Showing("GEM 1 COLLECTED"))
+                        {
+                            sawGemReward = true;
+                            yield return Live("01b-gem-collected");
+                        }
                         yield return null;
                     }
                     if(!Showing("Jump")) throw new InvalidOperationException($"Course entrance incomplete. Feet {motor.FootPosition}, pin {entrance.position}, focused {motor.HasInputFocus}, suspended {motor.InputSuspended}, panel {string.Join(" / ",Card().GetComponentsInChildren<Text>().Select(t=>t.text))}");
+                    Check(sawGemReward && TutorialSounds(1) == beforeFirstGem + 1,
+                        "Motor reached first gem with a rendered reward and one completion cue");
                     for(int step=0;step<3;step++)
                     {
                         if(step==0)
