@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,6 +10,7 @@ using DeadlyJenga.Core;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -35,6 +37,12 @@ namespace DeadlyJenga.DevTools.Editor
 
         static WaterparkWaterChecks() { EditorApplication.playModeStateChanged += PlayStateChanged; }
 
+        public static void RunPlayerWake()
+        {
+            SessionState.SetBool(Key + "PlayerWake", true);
+            Run();
+        }
+
         public static void Run()
         {
             Directory.CreateDirectory(Pictures);
@@ -56,7 +64,7 @@ namespace DeadlyJenga.DevTools.Editor
             MatchSetup.StartLocalSession = false;
             MatchSetup.ModeId = "demo";
             MatchSetup.MapId = "mode-tycoon";
-            MatchSetup.BotTarget = 1;
+            MatchSetup.BotTarget = SessionState.GetBool(Key + "PlayerWake", false) ? 0 : 1;
             MatchSetup.HandCount = 0;
         }
 
@@ -76,6 +84,7 @@ namespace DeadlyJenga.DevTools.Editor
             else if (state == PlayModeStateChange.EnteredEditMode)
             {
                 SessionState.SetBool(Key, false);
+                SessionState.SetBool(Key + "PlayerWake", false);
                 Time.timeScale = 1;
                 Application.logMessageReceived -= OnLog;
                 EditorApplication.UnlockReloadAssemblies();
@@ -107,6 +116,12 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if (!world || !water) { Fail($"Tycoon started (world={world}, water={water})"); EditorApplication.ExitPlaymode(); return; }
                 Pass($"Tycoon started: bodies={world.Bodies.Count}; water nodes={water.NodeCount}; Unity={Application.unityVersion}");
+                if (SessionState.GetBool(Key + "PlayerWake", false))
+                {
+                    var driver = new GameObject("Waterpark player wake check").AddComponent<MayhemMarinaChecksDriver>();
+                    driver.StartCoroutine(PlayerWakeCheck(world, water));
+                    return;
+                }
                 StaticChecks(world, water);
                 Stills(world);
                 StartMotionCheck(world);
@@ -118,6 +133,160 @@ namespace DeadlyJenga.DevTools.Editor
                 EditorApplication.ExitPlaymode();
             }
         }
+
+        static IEnumerator PlayerWakeCheck(CastleGenerator world, TycoonWater water)
+        {
+            var player = Services.Session?.Player as CastleSurvivor;
+            if (!player) { Fail("The local Waterpark survivor is present"); EditorApplication.ExitPlaymode(); yield break; }
+            Time.timeScale = 1;
+            var river = water.RiverBodies
+                .Where(index => index != water.RiverPumpBody)
+                .Select(index => world.Bodies[index].GetComponentsInChildren<Renderer>()
+                    .FirstOrDefault(r => r.name == TycoonDeckVisual.RiverWaterName))
+                .Where(r => r)
+                .OrderByDescending(r => r.bounds.size.sqrMagnitude)
+                .FirstOrDefault();
+            if (!river) { Fail("The actual Waterpark lazy river is visibly fed"); EditorApplication.ExitPlaymode(); yield break; }
+            Pass("The actual Waterpark lazy river is visibly fed");
+            var quad = river.GetComponent<MeshFilter>().sharedMesh.vertices;
+            // The leading four vertices are the actual wet trough, without wall or pump geometry.
+            var near = river.transform.TransformPoint((quad[0] + quad[3]) * .5f);
+            var far = river.transform.TransformPoint((quad[1] + quad[2]) * .5f);
+            var center = (near + far) * .5f;
+            var flat = Vector3.ProjectOnPlane(far - near, Vector3.up).normalized;
+            var shore = river.GetComponentInParent<Rigidbody>();
+            const int mask = 1 | (1 << Layers.Block) | (1 << Layers.Surface);
+            Vector3 start = default;
+            bool Ground(Vector3 at, out Vector3 floor)
+            {
+                floor = default;
+                if (!Physics.Raycast(at - Vector3.up * .015f, Vector3.down, out var hit, .8f, mask, QueryTriggerInteraction.Ignore)
+                    || !Climbables.TryGet(hit.collider, out var block) || block.Body != shore) return false;
+                floor = hit.point + Vector3.up * .035f;
+                return true;
+            }
+            if (!Ground(Vector3.Lerp(near, far, .2f), out start) || !Ground(Vector3.Lerp(near, far, .8f), out var end))
+            { Fail("A dry-rim-free walking span exists on the live river bed"); EditorApplication.ExitPlaymode(); yield break; }
+            var oldDriver = player.InputDriver;
+            bool oldExternal = player.externallyDriven, oldSuspended = player.InputSuspended;
+            // An unfocused batch window cannot retain the game cursor. Use controlled input on
+            // the same survivor motor and collisions, without the device-input or menu gate.
+            void WalkFrame(Vector3 target)
+            {
+                var delta = Vector3.ProjectOnPlane(target - player.transform.position, Vector3.up);
+                if (delta.sqrMagnitude < .12f * .12f) return;
+                var direction = delta.normalized;
+                var forward = player.MovementForward;
+                var right = Vector3.Cross(Vector3.up, forward);
+                player.Simulate(new Vector2(Vector3.Dot(direction, right), Vector3.Dot(direction, forward)),
+                    false, Mathf.Min(Time.deltaTime, .04f));
+            }
+            try
+            {
+                player.externallyDriven = true;
+                player.InputDriver = null;
+                player.Place(start, Quaternion.LookRotation(flat));
+                float wait = Time.realtimeSinceStartup + .9f;
+                while (Time.realtimeSinceStartup < wait) yield return null;
+                Require(player.Grounded && ((IModeActor)player).StandingBody == shore,
+                    "The live player stands on the wet river's support module");
+                ParticleSystem Pool() => GameObject.Find("Waterpark player wakes")?.GetComponent<ParticleSystem>();
+                var pool = Pool();
+                Require(!pool || pool.particleCount == 0, "Standing still emits no wake");
+
+                float deadline = Time.realtimeSinceStartup + 12;
+                while (Time.realtimeSinceStartup < deadline)
+                {
+                    pool = Pool();
+                    if (pool && pool.particleCount >= 6 && Vector3.Distance(player.transform.position, start) > .55f) break;
+                    WalkFrame(end);
+                    yield return null;
+                }
+                float travel = Vector3.Distance(player.transform.position, start);
+                Line($"CONTROLLED MOTOR start={start:F3} goal={end:F3} feet={player.transform.position:F3} travelled={travel:F3}m " +
+                    $"grounded={player.Grounded} suspended={player.InputSuspended} map={MatchChoices.MapId}");
+                Require(pool && pool.particleCount >= 6 && travel > .55f,
+                    $"The real survivor motor wades through the mapped river and leaves foam (particles {(pool ? pool.particleCount : 0)})");
+                if (!pool) yield break;
+                var particleRenderer = pool.GetComponent<ParticleSystemRenderer>();
+                Require(pool.main.maxParticles == 96 && !pool.GetComponent<Collider>(),
+                    "One bounded world-space visual particle pool adds no collision");
+                var particles = new ParticleSystem.Particle[pool.main.maxParticles];
+                int count = pool.GetParticles(particles);
+                Require(count >= 6 && particles.Take(count).All(p => Mathf.Abs(p.position.y - center.y) < .15f),
+                    "All sampled wake particles stay on the live river waterline");
+
+                var camera = MakeCamera(1440, 810);
+                camera.GetUniversalAdditionalCameraData().allowXRRendering = false;
+                camera.cullingMask &= ~(1 << LayerMask.NameToLayer("UI"));
+                var focus = player.transform.position + Vector3.up * .45f;
+                var eye = focus - flat * 3 + Vector3.Cross(Vector3.up, flat) * 1.8f + Vector3.up * 2.8f;
+                var tablets = Object.FindObjectsByType<CastleWorldMenu>(FindObjectsSortMode.None)
+                    .Where(tablet => tablet.gameObject.activeSelf).ToArray();
+                foreach (var tablet in tablets) tablet.gameObject.SetActive(false);
+                try
+                {
+                    camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(focus - eye));
+                    var after = Grab(camera);
+                    particleRenderer.enabled = false;
+                    var control = Grab(camera);
+                    var visible = after.GetPixels32();
+                    var hidden = control.GetPixels32();
+                    int changed = 0;
+                    for (int i = 0; i < visible.Length; i++)
+                        if (Mathf.Abs(visible[i].r - hidden[i].r) + Mathf.Abs(visible[i].g - hidden[i].g) +
+                            Mathf.Abs(visible[i].b - hidden[i].b) > 18) changed++;
+                    Require(changed > 30, $"Matched actual images show the surface wake ({changed} pixels over threshold)");
+                    File.WriteAllBytes(Path.Combine(Pictures, "Waterpark-Player-Wake.png"), after.EncodeToPNG());
+                    File.WriteAllBytes(Path.Combine(Pictures, "Waterpark-Player-Wake-Control.png"), control.EncodeToPNG());
+                    Object.Destroy(after);
+                    Object.Destroy(control);
+                }
+                finally
+                {
+                    particleRenderer.enabled = true;
+                    foreach (var tablet in tablets) if (tablet) tablet.gameObject.SetActive(true);
+                    ReleaseCamera(camera);
+                }
+
+                wait = Time.time + 1.12f;
+                deadline = Time.realtimeSinceStartup + 5;
+                while (Time.time < wait && Time.realtimeSinceStartup < deadline) yield return null;
+                Require(pool.particleCount == 0, "An idle survivor stops emitting and the wake fades");
+
+                var pump = world.Bodies[water.RiverPumpBody];
+                pump.isKinematic = true;
+                pump.position += Vector3.up * 5;
+                Physics.SyncTransforms();
+                deadline = Time.realtimeSinceStartup + 25;
+                while (river.gameObject.activeInHierarchy && Time.realtimeSinceStartup < deadline) yield return null;
+                Require(!river.gameObject.activeInHierarchy, "Displacing the pump drains and hides this real surface");
+                player.Place(start, Quaternion.LookRotation(flat));
+                bool falseWake = false;
+                wait = Time.time + 1.4f;
+                deadline = Time.realtimeSinceStartup + 8;
+                while (Time.time < wait && Time.realtimeSinceStartup < deadline)
+                {
+                    falseWake |= pool.particleCount > 0;
+                    WalkFrame(end);
+                    yield return null;
+                }
+                float dryTravel = Vector3.Distance(player.transform.position, start);
+                Require(dryTravel > .55f && !falseWake,
+                    $"The same movement in the drained river emits no wake ({dryTravel:F2} m, unexpected foam {falseWake})");
+            }
+            finally
+            {
+                if (player)
+                {
+                    player.InputDriver = oldDriver;
+                    player.externallyDriven = oldExternal;
+                    player.InputSuspended = oldSuspended;
+                }
+                EditorApplication.ExitPlaymode();
+            }
+        }
+
 
         static void StaticChecks(CastleGenerator world, TycoonWater water)
         {
