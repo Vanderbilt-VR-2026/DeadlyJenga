@@ -20,14 +20,13 @@ namespace DeadlyJenga.Presentation
         Camera deathView;
         string actorId, deathRole, deathSpectating;
         int initialDeaths, confirmedDeaths;
-        bool sawDeadFrame, sawAliveAfterDeath, localEventSeen, menuAtDeath, dimmed;
+        bool sawDeadFrame, sawAliveAfterDeath, localEventSeen, menuAtDeath;
         float began, wipeAt = -1, gameOverAt = -1;
         Canvas bannerCanvas;
         Image bannerDim;
-        Text bannerText;
+        CanvasGroup bannerGroup;
         RectTransform bannerRect;
-        Outline bannerOutline;
-        Shadow bannerShadow;
+        bool lobbyArrival;
         Color tint;
         int environment;
         Canvas canvas;
@@ -41,6 +40,19 @@ namespace DeadlyJenga.Presentation
         {
             var camera = session?.ActiveCamera;
             if (!camera || GameOverActive) return;
+            ShowBanner(session, camera, false);
+        }
+
+        internal static bool ShowLobbyArrival(ISessionInfo session)
+        {
+            var camera = session?.ActiveCamera;
+            if (!camera || active) return false;
+            ShowBanner(session, camera, true);
+            return true;
+        }
+
+        static void ShowBanner(ISessionInfo session, Camera camera, bool arriving)
+        {
             if (!active)
             {
                 var root = new GameObject("Candy death overlay", typeof(RectTransform), typeof(Canvas));
@@ -48,7 +60,7 @@ namespace DeadlyJenga.Presentation
                 active = root.AddComponent<CandyDeathOverlay>();
                 active.Begin(Color.clear);
             }
-            active.StartGameOver(session, camera);
+            active.StartGameOver(session, camera, arriving);
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -289,10 +301,11 @@ namespace DeadlyJenga.Presentation
         }
 
         // GAME OVER plays as soon as the round ends (Victory), before the winner and results.
-        void StartGameOver(ISessionInfo session, Camera camera)
+        void StartGameOver(ISessionInfo session, Camera camera, bool arriving = false)
         {
             gameOverAt = Time.unscaledTime;
             paint.enabled = false;
+            lobbyArrival = arriving;
             var go = new GameObject("Candy game over", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
             DontDestroyOnLoad(go);
             bannerCanvas = go.GetComponent<Canvas>();
@@ -302,8 +315,7 @@ namespace DeadlyJenga.Presentation
             CandyHudLayout.Configure(bannerCanvas, null, camera, vr);
             // The desktop dim covers the whole screen. In VR the canvas is a small plane, so a dim
             // there looked like a dark square behind the words (Q83); VR has no backing.
-            dimmed = !vr;
-            if (dimmed)
+            if (!vr)
             {
                 var dimObject = new GameObject("Dim", typeof(RectTransform), typeof(Image));
                 dimObject.transform.SetParent(go.transform, false);
@@ -315,50 +327,39 @@ namespace DeadlyJenga.Presentation
                 dimRect.anchorMax = Vector2.one;
                 dimRect.offsetMin = dimRect.offsetMax = Vector2.zero;
             }
-            var label = new GameObject("GAME OVER", typeof(RectTransform), typeof(Text));
-            label.transform.SetParent(go.transform, false);
-            bannerRect = (RectTransform)label.transform;
-            bannerRect.sizeDelta = new Vector2(1200, 300);
-            bannerText = label.GetComponent<Text>();
-            bannerText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            bannerText.fontStyle = FontStyle.Bold;
-            bannerText.fontSize = 190;
-            bannerText.alignment = TextAnchor.MiddleCenter;
-            bannerText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            bannerText.verticalOverflow = VerticalWrapMode.Overflow;
-            bannerText.raycastTarget = false;
-            bannerText.text = "GAME OVER";
-            bannerText.color = new Color(1f, .96f, .62f);
-            bannerOutline = label.AddComponent<Outline>();
-            bannerOutline.effectDistance = new Vector2(9, -9);
-            bannerShadow = label.AddComponent<Shadow>();
-            bannerShadow.effectDistance = new Vector2(0, -22);
+            Color accent = arriving ? new Color(.58f, 1f, .83f) : new Color(1f, .81f, .43f);
+            var plate = CandyResultsHud.Panel(arriving ? "Lobby arrival" : "Game over title", go.transform,
+                new Vector2(730, 162), Vector2.zero, new Color(.09f, .061f, .19f, .98f));
+            bannerRect = plate.rectTransform;
+            bannerGroup = plate.gameObject.AddComponent<CanvasGroup>();
+            bannerGroup.blocksRaycasts = bannerGroup.interactable = false;
+            CandyResultsHud.Panel("Transition highlight", plate.transform, new Vector2(104, 5), new Vector2(0, 62), accent);
+            var title = CandyResultsHud.Label("Transition title", plate.transform, new Vector2(680, 61), new Vector2(0, 13), 49);
+            title.color = accent;
+            title.text = arriving ? "BACK AT THE MARINA" : "GAME OVER";
+            var detail = CandyResultsHud.Label("Transition detail", plate.transform, new Vector2(684, 35), new Vector2(0, -41), 22);
+            string winner = MatchRuntime.Current?.Frame?.winner;
+            detail.text = arriving ? "Last match results in the Hall of Fame"
+                : string.IsNullOrEmpty(winner) ? "Final standings" : winner == "Draw" ? "Draw" : CandyHudContent.Safe(winner) + " wins";
             TickGameOver(gameOverAt);
         }
 
         void TickGameOver(float now)
         {
             float t = now - gameOverAt;
-            if (t >= GameOverSeconds || !bannerCanvas || !bannerRect || !bannerText ||
-                !bannerOutline || !bannerShadow || dimmed && !bannerDim)
+            float duration = lobbyArrival ? 2.2f : GameOverSeconds;
+            if (t >= duration || !bannerCanvas || !bannerRect || !bannerGroup ||
+                lobbyArrival && !ReferenceEquals(Services.Session, deathSession))
             {
                 Destroy(gameObject);
                 return;
             }
             canvas.enabled = false;
-            // Punch in with a small overshoot, hold, then fade out.
-            float pop = Mathf.Clamp01(t / .2f);
-            float overshoot = 1 + 2.7f * Mathf.Pow(pop - 1, 3) + 1.7f * Mathf.Pow(pop - 1, 2);
-            float scale = Mathf.Lerp(2.4f, 1, overshoot);
-            float fade = 1 - Mathf.SmoothStep(0, 1, (t - (GameOverSeconds - .35f)) / .35f);
-            float shake = Mathf.Max(0, 1 - t / .35f) * 14;
-            bannerRect.localScale = Vector3.one * scale;
-            bannerRect.localRotation = Quaternion.Euler(0, 0, -4 + Mathf.Sin(t * 60) * shake * .25f);
-            bannerRect.anchoredPosition = new Vector2(Mathf.Sin(t * 83) * shake, 20 + Mathf.Cos(t * 71) * shake);
-            bannerText.color = new Color(1f, .96f, .62f, Mathf.Clamp01(pop * 2) * fade);
-            bannerOutline.effectColor = new Color(1f, .22f, .62f, fade);
-            bannerShadow.effectColor = new Color(.25f, .08f, .5f, .8f * fade);
-            if (dimmed) bannerDim.color = new Color(.09f, .03f, .2f, .5f * Mathf.Clamp01(t / .15f) * fade);
+            float reveal = Mathf.SmoothStep(0, 1, t / .22f);
+            float fade = 1 - Mathf.SmoothStep(0, 1, (t - duration + .32f) / .32f);
+            bannerGroup.alpha = reveal * fade;
+            bannerRect.anchoredPosition = new Vector2(0, (lobbyArrival ? -183 : 18) - (1 - reveal) * 7);
+            if (bannerDim) bannerDim.color = new Color(.09f, .03f, .2f, (lobbyArrival ? .15f : .44f) * reveal * fade);
         }
 
         void OnDestroy()

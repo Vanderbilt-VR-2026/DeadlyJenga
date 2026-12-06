@@ -24,6 +24,7 @@ namespace DeadlyJenga.Presentation
         sealed class Result
         {
             public string headline, mode;
+            public bool arrivalAnnounced;
             public Standing[] standings, infections;
             public GameObject statues;
             public CandyScorePodium podium;
@@ -91,7 +92,7 @@ namespace DeadlyJenga.Presentation
                     text = $"{rank + 1}.  {CandyHudContent.Safe(player.name)}   \u00B7   {CandyResultsHud.RankStats(player, mode, infections)}"
                 }).ToArray();
 
-                if (!ReferenceEquals(match, observed))
+                if (latest == null || !ReferenceEquals(match, observed))
                 {
                     latest?.Dispose();
                     var statues = new GameObject("Hall of Fame avatars");
@@ -165,7 +166,9 @@ namespace DeadlyJenga.Presentation
                 return new Row { text = text, stats=stats, portrait = image, initial = initial };
             }
 
-            Label("Last match", 205, 25).text = "LAST MATCH";
+            CandyResultsHud.Panel("Hall of Fame header", panel, new Vector2(888, 134),
+                new Vector2(0, 158), new Color(.12f, .18f, .27f));
+            Label("Last match", 205, 25).text = "HALL OF FAME  ·  LAST MATCH";
             title = Label("Winner", 160, 30);
             title.color = Mint;
             details = Label("Mode", 121, 20);
@@ -227,6 +230,13 @@ namespace DeadlyJenga.Presentation
         void Update()
         {
             if (!title) return;
+            var session = Services.Session;
+            var phase = MatchRuntime.Current?.Frame?.phase;
+            bool inLobby = ReferenceEquals(GetComponent<ISessionInfo>(), session) ||
+                (session as ILobbyMatchVisitControls)?.VisitingLobby == true;
+            if (latest != null && !latest.arrivalAnnounced && inLobby && session?.Player?.InputSuspended == false &&
+                (phase == null || phase == RoundPhase.Results || phase == RoundPhase.Victory))
+                latest.arrivalAnnounced = CandyDeathOverlay.ShowLobbyArrival(session);
             if (displayed != latest) { page = 0; Draw(); }
             else if (latest != null && Time.unscaledTime >= nextPage)
             {

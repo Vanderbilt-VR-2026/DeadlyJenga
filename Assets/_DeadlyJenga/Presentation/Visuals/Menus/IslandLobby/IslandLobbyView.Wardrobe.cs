@@ -83,7 +83,10 @@ namespace DeadlyJenga.CastlePrototype
         Image wardrobePadCursor;
 
         Camera wardrobeCamera, fittingCamera, fittingEye;
-        Quaternion originalFacing, fittingRotation;
+        Quaternion originalFacing, fittingRotation, fittingTrackingBasis;
+        readonly InputAction fittingStick = new InputAction("Wardrobe orbit", binding: "<XRController>{RightHand}/primary2DAxis");
+        bool fittingStickHeld;
+        float fittingLift;
         Vector3 fittingOrigin, trackingOrigin;
         Vector3 panelLocalPosition, panelLocalScale;
         Quaternion panelLocalRotation;
@@ -109,10 +112,12 @@ namespace DeadlyJenga.CastlePrototype
             actor.rotation = Quaternion.LookRotation(outward, Vector3.up);
             trackingOrigin = fittingEye.transform.position;
             var gaze = Vector3.ProjectOnPlane(fittingEye.transform.forward, Vector3.up);
-            var towardShop = Quaternion.LookRotation(-outward, Vector3.up);
-            fittingRotation = towardShop * Quaternion.Inverse(Quaternion.LookRotation(gaze.sqrMagnitude > .001f ? gaze : outward));
-            fittingOrigin = actor.position + outward * 2.8f + Vector3.up * 1.27f;
-            if (!fittingVr) fittingOrigin += towardShop * Vector3.right * .68f;
+            fittingTrackingBasis = Quaternion.Inverse(Quaternion.LookRotation(gaze.sqrMagnitude > .001f ? gaze : outward));
+            fittingLift = 0;
+            fittingStickHeld = false;
+            wardrobeOrbit.Reset((-outward).sqrMagnitude > .001f ? Quaternion.LookRotation(-outward).eulerAngles.y : 0, 3.4f);
+            wardrobeOrbit.Pitch = 5;
+            if (fittingVr) fittingStick.Enable();
             var go = new GameObject("Wardrobe third-person scene camera");
             go.transform.SetParent(transform, false);
             fittingCamera = go.AddComponent<Camera>();
@@ -134,15 +139,15 @@ namespace DeadlyJenga.CastlePrototype
                 fittingCamera.depth = fittingEye.depth + 1;
             }
             else fittingEye.enabled = false;
+            UpdateFittingOrbit();
             UpdateFittingCamera();
             if (fittingVr)
             {
                 panelLocalPosition = wardrobePanel.localPosition;
                 panelLocalRotation = wardrobePanel.localRotation;
                 panelLocalScale = wardrobePanel.localScale;
-                var at = fittingOrigin + towardShop * new Vector3(.70f,-.06f,1.35f);
-                wardrobePanel.SetPositionAndRotation(at,Quaternion.LookRotation(at-fittingOrigin));
-                wardrobePanel.localScale = Vector3.one * .00085f;
+                wardrobePanel.localScale = Vector3.one * .00072f;
+                PlaceFittingGallery();
                 // Q105: the panel shows its face to the camera that draws it. Judged from the eye (which
                 // stands behind the panel here) the face turned itself invisible.
                 var faces = wardrobePanel.GetComponent<LobbyTerminalFaces>();
@@ -161,7 +166,68 @@ namespace DeadlyJenga.CastlePrototype
             if (fittingVr)
                 fittingCamera.transform.SetPositionAndRotation(fittingOrigin + fittingRotation * (fittingEye.transform.position - trackingOrigin),
                     fittingRotation * fittingEye.transform.rotation);
-            else fittingCamera.transform.SetPositionAndRotation(fittingOrigin,Quaternion.LookRotation(transform.right));
+            else fittingCamera.transform.SetPositionAndRotation(fittingOrigin, fittingRotation);
+        }
+
+        void UpdateWardrobeOrbit()
+        {
+            if (!fittingCamera || !inputFocused) return;
+            if (fittingVr)
+            {
+                Vector2 stick = fittingStick.ReadValue<Vector2>();
+                if (stick.magnitude < .33f) fittingStickHeld = false;
+                if (!fittingStickHeld && stick.magnitude > .67f)
+                {
+                    fittingStickHeld = true;
+                    if (Mathf.Abs(stick.x) >= Mathf.Abs(stick.y)) wardrobeOrbit.Yaw += Mathf.Sign(stick.x) * 30;
+                    else fittingLift = Mathf.Clamp(fittingLift + Mathf.Sign(stick.y) * .14f, -.28f, .42f);
+                }
+            }
+            else
+            {
+                var mouse = Mouse.current;
+                bool previewSide = mouse != null && mouse.position.ReadValue().x < Screen.width * .5f &&
+                    !wardrobeButtons.Any(button => button.Item1.gameObject.activeInHierarchy &&
+                        RectTransformUtility.RectangleContainsScreenPoint(button.Item1, mouse.position.ReadValue()));
+                wardrobeOrbit.ReadDesktop(previewSide);
+                if (MenuGamepad.Current is Gamepad pad && !MenuGamepad.UsingPointer)
+                    wardrobeOrbit.ApplyStick(pad.rightStick.ReadValue());
+            }
+
+            UpdateFittingOrbit();
+            UpdateFittingCamera();
+            if (fittingVr) PlaceFittingGallery();
+        }
+
+        void UpdateFittingOrbit()
+        {
+            var target = wardrobePlayer.transform.position + Vector3.up * (1.05f + fittingLift);
+            // Headset orbit is stepped, while physical head tracking remains continuous.
+            Quaternion aim;
+            if (fittingVr)
+            {
+                aim = Quaternion.Euler(5, wardrobeOrbit.Yaw, 0);
+                fittingOrigin = target - aim * Vector3.forward * 3.4f;
+            }
+            else
+            {
+                wardrobeOrbit.Distance = Mathf.Clamp(wardrobeOrbit.Distance, 2.8f, 4.2f);
+                wardrobeOrbit.Pitch = Mathf.Clamp(wardrobeOrbit.Pitch, -10, 30);
+                fittingOrigin = wardrobeOrbit.Position(target, 1, out aim);
+            }
+            fittingOrigin += aim * Vector3.right * .52f;
+            fittingGalleryFacing = aim;
+            fittingRotation = fittingVr ? aim * fittingTrackingBasis : aim;
+        }
+
+        Quaternion fittingGalleryFacing;
+
+        void PlaceFittingGallery()
+        {
+            // The gallery follows the orbit frame. It is parallel to the view and lies to the
+            // right of the avatar's centerline at a separate viewing depth.
+            var offset = new Vector3(.55f, .02f, 1.65f);
+            wardrobePanel.SetPositionAndRotation(fittingOrigin + fittingGalleryFacing * offset, fittingGalleryFacing);
         }
 
         void HideOtherFittings(ScriptableRenderContext context, Camera cam)
@@ -194,6 +260,7 @@ namespace DeadlyJenga.CastlePrototype
         void EndFittingView()
         {
             if (!fittingCamera) return;
+            fittingStick.Disable();
             Application.onBeforeRender -= UpdateFittingCamera;
             RenderPipelineManager.beginCameraRendering -= HideOtherFittings;
             RenderPipelineManager.endCameraRendering -= RestoreFittingRenderers;
@@ -722,6 +789,7 @@ namespace DeadlyJenga.CastlePrototype
 
             if(!ReferenceEquals(Player,wardrobePlayer)||distance>WardrobeExitRadius||(fittingCamera&&Player.IsVR!=fittingVr)){SetWardrobeOpen(false);return false;}
 
+            UpdateWardrobeOrbit();
             RefreshWardrobeLabels();
             if(Player.IsVR){PresentWardrobe();return false;}
             if(Keyboard.current?.fKey.wasPressedThisFrame==true){SetWardrobeOpen(false);return true;}
@@ -915,7 +983,7 @@ namespace DeadlyJenga.CastlePrototype
 
         {
 
-            SetWardrobeOpen(false);wardrobeGeometry.Dispose();if(wardrobeCamera)Destroy(wardrobeCamera.gameObject);if(wardrobeTexture){wardrobeTexture.Release();Destroy(wardrobeTexture);}if(wardrobeMaterial)Destroy(wardrobeMaterial);
+            SetWardrobeOpen(false);fittingStick.Dispose();wardrobeGeometry.Dispose();if(wardrobeCamera)Destroy(wardrobeCamera.gameObject);if(wardrobeTexture){wardrobeTexture.Release();Destroy(wardrobeTexture);}if(wardrobeMaterial)Destroy(wardrobeMaterial);
 
         }
 

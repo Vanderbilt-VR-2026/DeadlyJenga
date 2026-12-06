@@ -11,11 +11,13 @@ namespace DeadlyJenga.Presentation
     public sealed class CandyResultsHud : MonoBehaviour
     {
         const int FullPage = 5, SplitPage = 5, PortraitSize = 74;
-        static readonly Color Ink = new Color(.065f, .032f, .135f, .98f);
+        static readonly Color Ink = new Color(.075f, .049f, .17f, .99f);
+        static readonly Color Gold = new Color(1f, .81f, .43f);
+        static readonly Color Lavender = new Color(.69f, .62f, .91f);
         static readonly Color Mint = new Color(.58f, 1f, .83f);
         sealed class Row
         {
-            public Image background;
+            public Image background, accent, rankPlate;
             public Text rank, name, stats, initial;
             public RawImage portrait;
         }
@@ -26,6 +28,11 @@ namespace DeadlyJenga.Presentation
         readonly BoxCollider[] targets = new BoxCollider[4];
         MatchPlayerFrame[] sorted = Array.Empty<MatchPlayerFrame>(), infectors = Array.Empty<MatchPlayerFrame>();
         Canvas canvas;
+        RectTransform resultsPanel;
+        CanvasGroup resultsReveal;
+        RawImage modeArt;
+        float revealAt;
+        GameModeKind? shownMode;
         Text title, summary, roomCode, primaryHeading, secondaryHeading, paging;
         CandyScorePortraits portraits;
         CandyScorePodium podium;
@@ -97,6 +104,7 @@ namespace DeadlyJenga.Presentation
             if (opening)
             {
                 owner = match;
+                revealAt = Time.unscaledTime;
                 page = infectionPage = 0;
                 rankedFrame = null;
                 releaseResultsSelect=true;
@@ -143,6 +151,9 @@ namespace DeadlyJenga.Presentation
                 infectionPage = Mathf.Min(infectionPage, Pages(infectors.Length, SplitPage) - 1);
             }
 
+            float reveal = Mathf.SmoothStep(0, 1, (Time.unscaledTime - revealAt) / .32f);
+            resultsReveal.alpha = reveal;
+            resultsPanel.anchoredPosition = Vector2.down * (wasVr ? 0 : 15 * (1 - reveal));
             Draw(match, frame);
             if (canvas.enabled) podium.Draw();
             labels[1].text = MultiplayerPanel.LobbyAction(session.Multiplayer).ToUpperInvariant();
@@ -191,9 +202,9 @@ namespace DeadlyJenga.Presentation
                 bool hovered = enabled && (wasVr
                     ? tracked && targets[i].Raycast(ray, out hit, 4)
                     : (pad||mouse!=null) && RectTransformUtility.RectangleContainsScreenPoint(buttons[i].rectTransform, screen));
-                buttons[i].color = !enabled ? new Color(.17f, .12f, .24f) : hovered ? new Color(.23f, .39f, .46f)
-                    : i < 2 ? new Color(.19f, .25f, .36f) : new Color(.20f, .13f, .33f);
-                labels[i].color = enabled ? (i == 0 ? Mint : Color.white) : new Color(.69f, .65f, .76f);
+                buttons[i].color = !enabled ? new Color(.16f, .13f, .25f) : i == 1 ?
+                    (hovered ? Color.white : Mint) : hovered ? new Color(.35f, .26f, .55f) : new Color(.23f, .17f, .38f);
+                labels[i].color = enabled ? (i == 1 ? Ink : Color.white) : Lavender;
                 if(hovered&&wasVr)
                 {
                     PresentResultsPointer(ray,tracked,true);
@@ -258,6 +269,12 @@ namespace DeadlyJenga.Presentation
 
         void Draw(IMatchRuntime match, MatchFrame frame)
         {
+            if (shownMode != frame.rules.mode)
+            {
+                shownMode = frame.rules.mode;
+                modeArt.texture = CandyModeArtwork.Intro(frame.rules.mode);
+                modeArt.enabled = modeArt.texture;
+            }
             title.text = string.IsNullOrEmpty(frame.winner) ? "ROUND COMPLETE"
                 : CandyHudContent.Safe(frame.winner).ToUpperInvariant() + (frame.winner == "Draw" ? "" : " WINS");
             int own = Array.FindIndex(sorted, player => player.id == match.LocalActorId);
@@ -302,7 +319,12 @@ namespace DeadlyJenga.Presentation
                 var rect = row.background.rectTransform;
                 rect.sizeDelta = new Vector2(width, 74);
                 rect.anchoredPosition = new Vector2(x, 140 - i * 78);
-                row.background.color = own ? new Color(.12f, .31f, .32f) : new Color(.145f, .09f, .24f);
+                Color placement = rank == 0 ? Gold : rank == 1 ? Lavender : rank == 2 ? new Color(.96f, .59f, .45f) : new Color(.46f, .37f, .65f);
+                row.background.color = own ? new Color(.12f, .29f, .32f) :
+                    i % 2 == 0 ? new Color(.16f, .111f, .29f) : new Color(.13f, .093f, .24f);
+                row.accent.color = own ? Mint : placement;
+                row.rankPlate.color = rank < 3 ? placement : new Color(.25f, .19f, .39f);
+                row.rank.color = rank < 3 ? Ink : Color.white;
                 row.rank.text = (rank + 1).ToString();
 
                 row.name.color = own ? Mint : Color.white;
@@ -330,13 +352,26 @@ namespace DeadlyJenga.Presentation
             canvas = root.GetComponent<Canvas>();
             canvas.sortingOrder = 80;
             portraits = CandyScorePortraits.For(gameObject);
-            var panel = Panel("Results panel", root.transform, new Vector2(1220, 680), Vector2.zero, Ink).transform;
+            resultsPanel = Panel("Results frame", root.transform, new Vector2(1228, 688), Vector2.zero, new Color(.43f, .34f, .63f)).rectTransform;
+            resultsReveal = resultsPanel.gameObject.AddComponent<CanvasGroup>();
+            resultsReveal.blocksRaycasts = false;
+            var panel = Panel("Results panel", resultsPanel, new Vector2(1220, 680), Vector2.zero, Ink).transform;
+            Panel("Winner banner", panel, new Vector2(1190, 102), new Vector2(0, 275), new Color(.22f, .15f, .37f));
+            Panel("Winner accent", panel, new Vector2(160, 4), new Vector2(0, 319), Gold);
+            modeArt = new GameObject("Mode artwork", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+            modeArt.transform.SetParent(panel, false);
+            modeArt.gameObject.layer = 5;
+            modeArt.raycastTarget = false;
+            modeArt.rectTransform.sizeDelta = new Vector2(128, 72);
+            modeArt.rectTransform.anchoredPosition = new Vector2(-503, 275);
             podium = new CandyScorePodium(transform, panel, new Vector2(405, -5));
-            title = Label("Winner", panel, new Vector2(1120, 48), new Vector2(0, 300), 34);
-            title.resizeTextForBestFit=true;title.resizeTextMinSize=24;title.resizeTextMaxSize=34;
-            summary = Label("Mode and local rank", panel, new Vector2(982, 26), new Vector2(0, 260), 19);
-            summary.color = Mint;
-            roomCode = Label("Join code", panel, new Vector2(780, 26), new Vector2(-202, 232), 20);
+            title = Label("Winner", panel, new Vector2(846, 57), new Vector2(34, 286), 47);
+            title.resizeTextForBestFit=true;title.resizeTextMinSize=27;title.resizeTextMaxSize=47;
+            title.color = Gold;
+            summary = Label("Mode and local rank", panel, new Vector2(846, 29), new Vector2(34, 246), 21);
+            summary.color = Color.white;
+            Panel("Results footer", panel, new Vector2(1184, 84), new Vector2(0, -290), new Color(.12f, .082f, .23f));
+            roomCode = Label("Join code", panel, new Vector2(780, 26), new Vector2(-202, 224), 18);
             roomCode.color = Mint;
             primaryHeading = Label("Standings heading", panel, new Vector2(380, 28), new Vector2(0, 196), 19);
             secondaryHeading = Label("Infection heading", panel, new Vector2(380, 28), new Vector2(200, 196), 19);
@@ -363,8 +398,11 @@ namespace DeadlyJenga.Presentation
         {
             var background = Panel("Score row", parent, new Vector2(780, 80), Vector2.zero, Ink);
             var row = background.transform;
-            var rank = Label("Rank", row, new Vector2(40, 48), new Vector2(22, 0), 21);
-            Anchor(rank.rectTransform, 0);
+            var accent = Panel("Row accent", row, new Vector2(5, 48), new Vector2(6, 0), Mint);
+            Anchor(accent.rectTransform, 0);
+            var rankPlate = Panel("Rank badge", row, new Vector2(34, 34), new Vector2(28, 0), Lavender);
+            Anchor(rankPlate.rectTransform, 0);
+            var rank = Label("Rank", rankPlate.transform, new Vector2(34, 34), Vector2.zero, 21);
             var portraitObject = new GameObject("Avatar portrait", typeof(RectTransform), typeof(RawImage));
             portraitObject.transform.SetParent(row, false);
             portraitObject.layer = 5;
@@ -381,7 +419,8 @@ namespace DeadlyJenga.Presentation
             var stats = Label("Mode stats", row, new Vector2(410, 26), new Vector2(-219, 0), 20);
             Anchor(stats.rectTransform, 1);
             stats.alignment = TextAnchor.MiddleRight;
-            return new Row { background = background, rank = rank, name = name, stats = stats, portrait = portrait, initial = initial };
+            stats.color = Lavender;
+            return new Row { background = background, accent = accent, rankPlate = rankPlate, rank = rank, name = name, stats = stats, portrait = portrait, initial = initial };
         }
 
         static void Anchor(RectTransform rect, float x) => rect.anchorMin = rect.anchorMax = new Vector2(x, .5f);

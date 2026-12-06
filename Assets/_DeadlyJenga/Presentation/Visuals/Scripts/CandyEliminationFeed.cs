@@ -23,7 +23,7 @@ namespace DeadlyJenga.Presentation
             public MatchPlayerFrame shownVictim, shownKiller;
             public Text message, action, victimName, victimInitial, killerInitial;
             public RawImage victimPortrait, killerPortrait;
-            public Image lifeBadge;
+            public Image lifeBadge, rim, stripe;
             public Text lifeArrow;
         }
 
@@ -45,6 +45,12 @@ namespace DeadlyJenga.Presentation
                 var text = CandyHudCards.Create(parent, "Elimination feed", new Vector2(-421, -56 - i * 99),
                     new Vector2(434, 94), 24, TextAnchor.MiddleLeft);
                 var panel = text.transform.parent.gameObject;
+                var background = panel.GetComponent<Image>();
+                background.color = new Color(.105f, .071f, .21f, .98f);
+                var rim = CandyResultsHud.Panel("Feed inset", panel.transform, new Vector2(426, 86), Vector2.zero, Color.white);
+                rim.transform.SetAsFirstSibling();
+                var stripe = CandyResultsHud.Panel("Event accent", panel.transform, new Vector2(5, 68), new Vector2(-210, 0), Color.white);
+                stripe.transform.SetSiblingIndex(1);
                 var group = panel.AddComponent<CanvasGroup>();
                 group.blocksRaycasts = group.interactable = false;
                 text.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -55,8 +61,9 @@ namespace DeadlyJenga.Presentation
                 text.supportRichText = false;
                 text.font=Resources.Load<Font>("Fonts/Fredoka-Bold") ?? text.font;text.fontStyle=FontStyle.Normal;
                 text.lineSpacing=.9f;
+                text.color=Color.white;
                 var action=CandyResultsHud.Label("Elimination action",panel.transform,new Vector2(210,20),new Vector2(42,0),13);
-                action.alignment=TextAnchor.MiddleLeft;action.color=CandyHudCards.Accent;
+                action.alignment=TextAnchor.MiddleLeft;action.color=new Color(.83f,.72f,1f);
                 var victimName=CandyResultsHud.Label("Elimination victim",panel.transform,new Vector2(210,32),new Vector2(42,-26),24);
                 victimName.alignment=TextAnchor.MiddleLeft;victimName.color=text.color;
                 victimName.resizeTextForBestFit = true;
@@ -74,7 +81,7 @@ namespace DeadlyJenga.Presentation
                 rows[i] = new Row
                 {
                     group = group, message = text, action=action, victimName=victimName, victimPortrait = victim, victimInitial = victimInitial,
-                    killerPortrait = killer, killerInitial = killerInitial, lifeBadge = badge, lifeArrow = arrow
+                    killerPortrait = killer, killerInitial = killerInitial, lifeBadge = badge, lifeArrow = arrow, rim = rim, stripe = stripe
                 };
                 panel.SetActive(false);
             }
@@ -154,7 +161,9 @@ namespace DeadlyJenga.Presentation
                 if (!show) continue;
                 var notice = notices[notices.Count - 1 - i];
                 bool paired = notice.killer != null;
-                row.group.alpha = Mathf.Clamp01((notice.expires - now) / Fade);
+                float entered = Mathf.SmoothStep(0, 1, (now - notice.expires + Lifetime) / .22f);
+                row.group.alpha = entered * Mathf.Clamp01((notice.expires - now) / Fade);
+                ((RectTransform)row.group.transform).anchoredPosition = new Vector2(-421 - (1 - entered) * 28, -56 - i * 99);
                 row.victimPortrait.rectTransform.anchoredPosition = new Vector2(paired ? -112 : -175, 0);
                 row.message.rectTransform.offsetMin = new Vector2(paired ? 151 : 80, paired ? 52 : 5);
                 row.message.rectTransform.offsetMax = new Vector2(notice.lostLife.HasValue ? -63 : -12, paired ? -8 : -5);
@@ -163,7 +172,8 @@ namespace DeadlyJenga.Presentation
                 if (notice.lostLife is Color teamColor)
                 {
                     teamColor.a = 1;
-                    row.lifeArrow.color = Color.Lerp(teamColor, Color.white, .24f);
+                    row.lifeArrow.color = Color.Lerp(teamColor, Color.white, .35f);
+                    row.lifeBadge.color = Color.Lerp(new Color(.12f, .07f, .22f), teamColor, .25f);
                 }
                 if (row.shownVictim != notice.victim || row.shownKiller != notice.killer)
                 {
@@ -177,7 +187,11 @@ namespace DeadlyJenga.Presentation
                     }
                     else row.message.text = first + "\nwas eliminated";
                     row.action.text=paired?"ELIMINATED":"";
-                    row.group.GetComponent<Image>().color=notice.victim.id==match.LocalActorId?new Color(1,.82f,.81f,.97f):paired&&notice.killer.id==match.LocalActorId?new Color(.72f,1,.87f,.97f):new Color(.96f,.92f,1,.97f);
+                    Color accent = notice.victim.id == match.LocalActorId ? new Color(1f, .52f, .58f) :
+                        paired && notice.killer.id == match.LocalActorId ? new Color(.56f, 1f, .83f) : new Color(.72f, .63f, .95f);
+                    row.stripe.color = accent;
+                    row.rim.color = Color.Lerp(new Color(.15f, .10f, .27f), accent, .13f);
+                    row.action.color = accent;
                 }
                 row.killerPortrait.gameObject.SetActive(paired);
                 if (paired)

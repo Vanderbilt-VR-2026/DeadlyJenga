@@ -671,6 +671,11 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return EndMatchToLobby(mode, false);
                 if (returningBotNames != null)
                 {
+                    float arrivalDeadline = Time.realtimeSinceStartup + 5;
+                    bool ArrivalVisible() => Object.FindObjectsByType<CanvasGroup>(FindObjectsSortMode.None)
+                        .Any(group => group.name == "Lobby arrival" && group.alpha > .7f);
+                    while (!ArrivalVisible() && Time.realtimeSinceStartup < arrivalDeadline) yield return null;
+                    Check(ArrivalVisible(), "The return card appears after the actual Marina arrival");
                     float returnedBy = Time.realtimeSinceStartup + 28;
                     bool Restored() => IslandLobby.Current && IslandLobby.Current.SurvivorBots != null &&
                         returningBotNames.All(name => IslandLobby.Current.SurvivorBots.Members.Any(bot =>
@@ -817,6 +822,16 @@ namespace DeadlyJenga.DevTools.Editor
             Require(FlashShown() && vipHudSounds.Skip(before).Contains(CandySound.VipTeamEliminatedRival),
                 "Actual rival VIP elimination flashes +1 and -1 and plays the team kill cue");
             EyeShot(game.ActiveCamera, "04b-vip-team-flash");
+            CanvasGroup finish = null;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                finish = Object.FindObjectsByType<CanvasGroup>(FindObjectsSortMode.None)
+                    .FirstOrDefault(group => group.name == "Game over title" && group.alpha > .8f);
+                if (finish) break;
+                yield return null;
+            }
+            Check(finish, "Actual round end plays the new Game Over card");
+            if (finish) EyeShot(game.ActiveCamera, "05-vip-game-over");
 
             deadline = Time.realtimeSinceStartup + 35;
             Canvas results = null;
@@ -829,6 +844,11 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Require(results && results.isActiveAndEnabled && match.Frame.phase == RoundPhase.Results,
                 $"Actual VIP elimination opens the post-game scoreboard (phase={match.Frame.phase}, canvas={results != null}, visit={game.VisitingLobby})");
+            yield return Wait(.4f);
+            var art = results.GetComponentsInChildren<UnityEngine.UI.RawImage>()
+                .FirstOrDefault(image => image.name == "Mode artwork");
+            Check(art && art.texture && results.GetComponentsInChildren<UnityEngine.UI.Image>()
+                .Any(image => image.name == "Rank badge"), "Results shows mode art and ranked portrait rows");
             EyeShot(game.ActiveCamera, "06-vip-post-game-scoreboard");
 
             deadline = Time.realtimeSinceStartup + 24;

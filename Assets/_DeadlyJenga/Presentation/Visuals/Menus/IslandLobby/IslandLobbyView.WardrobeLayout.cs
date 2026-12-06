@@ -20,8 +20,7 @@ namespace DeadlyJenga.CastlePrototype
                 PlaceWardrobeRect(wardrobePreview, -370, 32, 440, 440);
                 var rotate = wardrobePreview.Find("Mirror rotation") as RectTransform;
                 if (rotate) rotate.gameObject.SetActive(false);
-                WardrobeCaption(root, "Preview hint", "Drag your character to rotate", -370, -218, 450, 38, 20);
-                DesktopButton(root, "Reset view", -268, -370, 210, 44, ResetWardrobeView, "Reset view");
+                WardrobeCaption(root, "Preview hint", "Drag beside the gallery to orbit", -370, -218, 450, 38, 20);
                 DesktopButton(root, "Player name", -328, -370, 420, 54, () =>
                 {
                     SetWardrobeOpen(false);
@@ -33,7 +32,12 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var text in panel.Cast<Transform>().Select(t => t.GetComponent<Text>()).Where(t => t))
             {
                 if (text.text == "Wardrobe")
-                    PlaceWardrobeRect(text.rectTransform, 0, desktop ? 338 : 380, desktop ? 700 : 1030, 65);
+                {
+                    text.text = "WARDROBE";
+                    text.color = CandyHudVisuals.Mint;
+                    text.fontStyle = FontStyle.Bold;
+                    PlaceWardrobeRect(text.rectTransform, 0, desktop ? 338 : 381, desktop ? 700 : 1030, 65);
+                }
                 else if (text.rectTransform.rect.height >= 60)
                     PlaceWardrobeRect(text.rectTransform, desktop ? 75 : 0, desktop ? -252 : -310,
                         desktop ? 520 : 1020, 76);
@@ -75,6 +79,8 @@ namespace DeadlyJenga.CastlePrototype
                 reset.title = WardrobeResetTitle;
             }
 
+            if (!desktop)
+                WardrobeCaption(panel, "Orbit controls", "RIGHT STICK   ·   ORBIT / HEIGHT", 0, 333, 950, 28, 21);
             WardrobeCaption(panel, "Wardrobe section", "CHOOSE YOUR LOOK", desktop ? 75 : 95,
                 desktop ? 270 : 300, desktop ? 520 : 800, 42, desktop ? 27 : 34);
             // Optional shade controls are supplied by the wardrobe feature, not this layout.
@@ -99,7 +105,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             foreach (var text in root.GetComponentsInChildren<Text>(true))
             {
-                text.fontStyle = FontStyle.Normal;
+                if (text.text != "WARDROBE") text.fontStyle = FontStyle.Normal;
                 text.resizeTextMinSize = Mathf.Min(text.fontSize, desktop ? 18 : 24);
                 text.resizeTextMaxSize = text.fontSize;
                 text.color = text.color == Color.white ? CandyCream : text.color;
