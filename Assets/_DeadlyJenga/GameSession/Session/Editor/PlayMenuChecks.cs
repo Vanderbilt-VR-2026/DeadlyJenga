@@ -47,6 +47,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                 CheckRandomPickupDefaults();
                 CheckExtinctionSchedule();
                 CheckDisasterTiers();
+                CheckAcidRainMapRoster();
                 CheckAutoPlay(pairs);
                 CheckFlow(pairs);
             }
@@ -58,6 +59,24 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
         static void Check(bool ok, string what) { report.AppendLine((ok ? "PASS " : "FAIL ") + what); if (!ok) failures++; }
         static void Fail(string what) => Check(false, what);
+
+        static void CheckAcidRainMapRoster()
+        {
+            string previousMap = MatchChoices.MapId;
+            try
+            {
+                foreach (var map in new[] { "castle", "tidal-circuit", "block-spires", "castle" })
+                {
+                    MatchChoices.MapId = map;
+                    var options = DemoDisasters.Prefabs;
+                    Check(options.Any(prefab => prefab.name == "AcidRain") == (map == "castle"),
+                        $"{map} loads the expected Acid Rain eligibility");
+                    Check(options.Any(prefab => prefab.name == "Earthquake"),
+                        $"{map} keeps other general disasters");
+                }
+            }
+            finally { MatchChoices.MapId = previousMap; }
+        }
 
         static void CheckDisasterTiers()
         {
