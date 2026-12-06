@@ -1978,8 +1978,12 @@ namespace DeadlyJenga.DevTools.Editor
             wall.transform.position = new Vector3(150,14,171);
             wall.transform.localScale = new Vector3(13,8,.6f);
             var effects = session.GetComponent<DeadlyJenga.Presentation.CandyArsenalEffects>();
+            bool originalGodMode = player.GodModeEnabled;
             try
             {
+                // Keep the off-map firing range out of the weapon acceptance checks.
+                player.SetGodMode(true);
+                Check(player.GodModeEnabled, "The local Demo firing range isolates weapon handling from map deaths");
                 Check(effects, "Production weapon effects are attached to the scene");
                 foreach (var weapon in new[] { EquipmentKind.GrenadeLauncher, EquipmentKind.DualUzi })
                 {
@@ -2019,18 +2023,7 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(!effects.transform.Find(impactName), "The Spiker crystal breaks after its brief contact hold");
                     }
                 }
-                // The off-map firing range must not interrupt a magazine test with a map death.
-                bool originalGodMode = player.GodModeEnabled;
-                try
-                {
-                    player.SetGodMode(true);
-                    Check(player.GodModeEnabled, "The local Demo firing range isolates magazine handling from map deaths");
-                    yield return CheckSpikerHands(runtime, player, wall);
-                }
-                finally
-                {
-                    player.SetGodMode(originalGodMode);
-                }
+                yield return CheckSpikerHands(runtime, player, wall);
                 player.Place(new Vector3(150,10.05f,149), Quaternion.identity);
                 wall.transform.position = new Vector3(150,14,157);
                 Physics.SyncTransforms();
@@ -2158,6 +2151,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
+                player.SetGodMode(originalGodMode);
                 Object.Destroy(wall);
                 Object.Destroy(floor);
             }
