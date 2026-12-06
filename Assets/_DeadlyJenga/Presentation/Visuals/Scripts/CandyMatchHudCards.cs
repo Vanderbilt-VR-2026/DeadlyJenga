@@ -217,9 +217,9 @@ namespace DeadlyJenga.Presentation
                 lives.verticalOverflow = VerticalWrapMode.Overflow;
                 var breakdown = Label(body.rectTransform, "", Ivory, 15, new Vector2(146, 20), new Vector2(0, -24));
                 breakdown.alignment = TextAnchor.MiddleCenter;
-                var tab = Panel(frame.rectTransform, "Your team tab", Color.white, new Vector2(99, 21),
-                    new Vector2(0, -45), 1.7f);
-                var tabLabel = Label(tab.rectTransform, "YOUR TEAM", Ink, 13, new Vector2(95, 21), Vector2.zero);
+                var tab = Panel(frame.rectTransform, "Your team tab", Color.white, new Vector2(139, 24),
+                    new Vector2(0, -47), 1.7f);
+                var tabLabel = Label(tab.rectTransform, "YOUR TEAM", Ink, 15, new Vector2(130, 24), Vector2.zero);
                 tabLabel.alignment = TextAnchor.MiddleCenter;
                 cards[i] = new ScoreCard
                 {
@@ -258,12 +258,12 @@ namespace DeadlyJenga.Presentation
                 }
                 int lives = alive + team.tickets;
                 int hp = Mathf.RoundToInt(Mathf.Clamp(team.points, 0, 100));
-                var color = Color.Lerp(team.color, Color.white, vipMode ? .18f : local ? .43f : .2f);
+                var color = Color.Lerp(team.color, Color.white, local ? .43f : .18f);
                 int flash = vipMode ? feedback.FlashFor(team.id) : 0;
                 color.a = (vipMode ? hp : lives) > 0 || flash != 0 ? 1 : .65f;
                 card.border.color = color;
                 var onColor = (.2126f * color.r + .7152f * color.g + .0722f * color.b) > .54f ? Ink : Ivory;
-                card.body.color = flash == 0 ? Ink : color;
+                card.body.color = flash != 0 ? color : vipMode && local ? Color.Lerp(Ink, team.color, .24f) : Ink;
                 card.localTab.gameObject.SetActive(vipMode && local);
                 card.localTab.color = color;
                 card.localTabLabel.color = onColor;

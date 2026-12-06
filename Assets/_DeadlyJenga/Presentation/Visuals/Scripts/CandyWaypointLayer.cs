@@ -14,7 +14,8 @@ namespace DeadlyJenga.Presentation
         readonly List<Image> vipUnderlines = new List<Image>();
         readonly List<Rect> occupied=new List<Rect>();
         readonly Vector2 size=new Vector2(238,68);
-        static readonly Vector2 VipSize = new(260, 90);
+        static readonly Vector2 VipSize = new(206, 80);
+        static readonly Vector2 AnchoredVipSize = new(130, 68);
         int used;
         public CandyWaypointLayer(RectTransform root){this.root=root;}
         public void Begin(bool mystery,bool choices=false)
@@ -29,14 +30,20 @@ namespace DeadlyJenga.Presentation
         {
             if(!eye||used>=8)return false;
             bool vip = vipRole != null;
-            var cardSize = vip ? VipSize : size;
             var p=eye.WorldToViewportPoint(world);var delta=eye.transform.InverseTransformPoint(world);
-            Vector2 projected;
             var canvas=root.GetComponent<Canvas>();
-            if(p.z>0&&RectTransformUtility.ScreenPointToLocalPointInRectangle(root,eye.WorldToScreenPoint(world),canvas.renderMode==RenderMode.ScreenSpaceOverlay?null:eye,out var local))projected=local;
-            else projected=new Vector2(delta.x>=0?580:-580,-105);
-            var bounds=new Rect(-600,-145,1200,325);Rect placed=default;bool found=false;
-            for(int attempt=0;attempt<11;attempt++)
+            Vector2 local = default;
+            bool projectedFromWorld = p.z > 0 && RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                root,eye.WorldToScreenPoint(world),canvas.renderMode==RenderMode.ScreenSpaceOverlay?null:eye,out local);
+            bool anchoredVip = vip && projectedFromWorld && p.x > .025f && p.x < .975f && p.y > .025f && p.y < .975f;
+            var cardSize = anchoredVip ? AnchoredVipSize : vip ? VipSize : size;
+            Vector2 projected = projectedFromWorld ? local : new Vector2(delta.x>=0?580:-580,-105);
+            var bounds=new Rect(-600,-145,1200,325);
+            // The emblem is 14 units down from the card's top edge. Place it on the actual projection.
+            Vector2 anchoredCenter = projected - Vector2.up * (cardSize.y * .5f - 14);
+            Rect placed = anchoredVip ? new Rect(anchoredCenter - cardSize * .5f, cardSize) : default;
+            bool found = anchoredVip;
+            for(int attempt=0;!found&&attempt<11;attempt++)
             {
                 float nudge = cardSize.y + 6;
                 var point=projected+new Vector2(0,attempt==0?0:((attempt+1)/2)*(attempt%2==1?nudge:-nudge));
@@ -56,6 +63,9 @@ namespace DeadlyJenga.Presentation
                 label = CandyHudCards.Create(root, "Objective waypoint", Vector2.zero, size, 16, TextAnchor.MiddleCenter);
                 CandyHudCards.Emblem(label, "gem", Color.white, true);
                 labels.Add(label);
+                var gemOutline = label.transform.parent.GetChild(1).gameObject.AddComponent<Outline>();
+                gemOutline.effectColor = new Color(.09f,.04f,.16f,.95f);
+                gemOutline.effectDistance = new Vector2(2,-2);
                 var parent = (RectTransform)label.transform.parent;
                 var line = CandyDisasterWarningCard.Child<Image>(parent, "Friendly VIP underline",
                     new Vector2(92, 3), new Vector2(0, -10));
@@ -79,19 +89,23 @@ namespace DeadlyJenga.Presentation
             label.name = vipRole ?? "Objective waypoint";
             label.fontSize = vip ? 26 : 16;
             label.verticalOverflow = vip ? VerticalWrapMode.Overflow : VerticalWrapMode.Truncate;
-            label.rectTransform.offsetMin = new Vector2(12, vip ? 38 : 3);
-            label.rectTransform.offsetMax = new Vector2(-12, vip ? -28 : -19);
+            label.rectTransform.offsetMin = new Vector2(5, anchoredVip ? 6 : vip ? 29 : 3);
+            label.rectTransform.offsetMax = new Vector2(-5, vip ? -33 : -19);
             CandyHudCards.Place(label, placed.center, cardSize);
             label.text = vip ? title : title + "\n<color=#F4DCFF><size=14>" + CandyHudContent.Direction(eye, world) + "</size></color>";
             var emblem = label.transform.parent.GetChild(1).GetComponent<Image>();
-            var markerColor = Color.Lerp(accent, Color.white, .21f);
+            bool friendly = vipRole == "Friendly VIP blip";
+            var markerColor = Color.Lerp(accent, Color.white, friendly ? .35f : .17f);
             markerColor.a = 1;
             emblem.color = vip ? markerColor : Color.Lerp(Color.white, accent, .42f);
-            emblem.rectTransform.sizeDelta = Vector2.one * (vip ? 38 : 20);
+            emblem.rectTransform.anchoredPosition = new Vector2(0, vip ? -14 : -9);
+            emblem.rectTransform.sizeDelta = Vector2.one * (vip ? friendly ? 45 : 39 : 20);
+            label.color = friendly ? markerColor : Color.white;
             underline.color = markerColor;
-            underline.gameObject.SetActive(vipRole == "Friendly VIP blip");
-            readout.gameObject.SetActive(vip);
-            if (vip)
+            underline.rectTransform.anchoredPosition = new Vector2(0, anchoredVip ? -20 : -10);
+            underline.gameObject.SetActive(friendly);
+            readout.gameObject.SetActive(vip && !anchoredVip);
+            if (vip && !anchoredVip)
             {
                 var difference = world - eye.transform.position;
                 float angle = Vector3.SignedAngle(Vector3.ProjectOnPlane(eye.transform.forward, Vector3.up),

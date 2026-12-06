@@ -635,7 +635,7 @@ namespace DeadlyJenga.Presentation
                             ? actor.ViewPose.position : vip.viewPosition;
                         if (!float.IsFinite(position.sqrMagnitude)) continue;
                         // Designation stays authoritative. The rendered actor supplies the latest visible pose.
-                        waypoints.Show(camera, position + Vector3.up * .55f, friendly ? "PROTECT" : "KILL",
+                        waypoints.Show(camera, position, friendly ? "PROTECT" : "KILL",
                             TeamColor(frame, vip.team), friendly ? "Friendly VIP blip" : "Rival VIP blip");
                     }
                 }
