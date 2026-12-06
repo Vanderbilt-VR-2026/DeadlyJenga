@@ -12,7 +12,11 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Vector3> ribbon=new List<Vector3>(360);
         readonly List<Color> blush=new List<Color>(360);
         readonly List<int> triangles=new List<int>(1024);
-        void HideArrows() { if(arrows) arrows.SetActive(false); }
+        void HideArrows()
+        {
+            if(arrows) arrows.SetActive(false);
+            nextTrailAt = 0;
+        }
         static Vector3 Top(Transform crate) => crate.TransformPoint(Vector3.up*.5f);
         static Vector3 Edge(Transform crate,Vector3 toward)
         {
@@ -23,7 +27,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         void UpdateArrows(IMovementState motor)
         {
-            if(confirmed!=0 || index<1 || index>(int)Motion.Burnout){HideArrows();return;}
+            if(confirmed!=0 || index<0 || index>(int)Motion.Burnout){HideArrows();return;}
             if(!arrows)
             {
                 arrows=new GameObject("Local course ribbons",typeof(MeshFilter),typeof(MeshRenderer));
@@ -32,6 +36,11 @@ namespace DeadlyJenga.CastlePrototype
                 arrows.GetComponent<MeshFilter>().sharedMesh=arrowMesh;
                 var renderer=arrows.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial=pinMaterial;renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.receiveShadows=false;
+            }
+            if (index == (int)Motion.Walk)
+            {
+                UpdateFirstTrail(motor);
+                return;
             }
             arrows.SetActive(true); ribbon.Clear(); blush.Clear(); triangles.Clear();
             var red=crates[0];var green=crates[1];var purple=crates[2];var up=Vector3.up;
