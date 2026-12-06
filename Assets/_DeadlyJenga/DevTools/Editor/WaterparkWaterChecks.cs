@@ -169,14 +169,22 @@ namespace DeadlyJenga.DevTools.Editor
             { Fail("A dry-rim-free walking span exists on the live river bed"); EditorApplication.ExitPlaymode(); yield break; }
             var oldDriver = player.InputDriver;
             bool oldExternal = player.externallyDriven, oldSuspended = player.InputSuspended;
-            var drive = new MarinaWalkDriver { target = start };
+            // An unfocused batch window cannot retain the game cursor. Use controlled input on
+            // the same survivor motor and collisions, without the device-input or menu gate.
+            void WalkFrame(Vector3 target)
+            {
+                var delta = Vector3.ProjectOnPlane(target - player.transform.position, Vector3.up);
+                if (delta.sqrMagnitude < .12f * .12f) return;
+                var direction = delta.normalized;
+                var forward = player.MovementForward;
+                var right = Vector3.Cross(Vector3.up, forward);
+                player.Simulate(new Vector2(Vector3.Dot(direction, right), Vector3.Dot(direction, forward)),
+                    false, Mathf.Min(Time.deltaTime, .04f));
+            }
             try
             {
-                var game = Services.Session as CastlePlaySession;
-                game.SendMessage("OnApplicationFocus", true);
-                game.SetMenu(false);
                 player.externallyDriven = true;
-                player.InputDriver = drive;
+                player.InputDriver = null;
                 player.Place(start, Quaternion.LookRotation(flat));
                 float wait = Time.realtimeSinceStartup + .9f;
                 while (Time.realtimeSinceStartup < wait) yield return null;
@@ -186,18 +194,16 @@ namespace DeadlyJenga.DevTools.Editor
                 var pool = Pool();
                 Require(!pool || pool.particleCount == 0, "Standing still emits no wake");
 
-                game.SetMenu(false);
-                player.InputSuspended = false;
-                drive.target = end;
                 float deadline = Time.realtimeSinceStartup + 12;
                 while (Time.realtimeSinceStartup < deadline)
                 {
                     pool = Pool();
                     if (pool && pool.particleCount >= 6 && Vector3.Distance(player.transform.position, start) > .55f) break;
+                    WalkFrame(end);
                     yield return null;
                 }
                 float travel = Vector3.Distance(player.transform.position, start);
-                Line($"MOTION start={start:F3} goal={end:F3} feet={player.transform.position:F3} travelled={travel:F3}m " +
+                Line($"CONTROLLED MOTOR start={start:F3} goal={end:F3} feet={player.transform.position:F3} travelled={travel:F3}m " +
                     $"grounded={player.Grounded} suspended={player.InputSuspended} map={MatchChoices.MapId}");
                 Require(pool && pool.particleCount >= 6 && travel > .55f,
                     $"The real survivor motor wades through the mapped river and leaves foam (particles {(pool ? pool.particleCount : 0)})");
@@ -235,7 +241,6 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally { particleRenderer.enabled = true; ReleaseCamera(camera); }
 
-                drive.target = player.transform.position;
                 wait = Time.time + 1.12f;
                 deadline = Time.realtimeSinceStartup + 5;
                 while (Time.time < wait && Time.realtimeSinceStartup < deadline) yield return null;
@@ -249,13 +254,13 @@ namespace DeadlyJenga.DevTools.Editor
                 while (river.gameObject.activeInHierarchy && Time.realtimeSinceStartup < deadline) yield return null;
                 Require(!river.gameObject.activeInHierarchy, "Displacing the pump drains and hides this real surface");
                 player.Place(start, Quaternion.LookRotation(flat));
-                drive.target = end;
                 bool falseWake = false;
                 wait = Time.time + 1.4f;
                 deadline = Time.realtimeSinceStartup + 8;
                 while (Time.time < wait && Time.realtimeSinceStartup < deadline)
                 {
                     falseWake |= pool.particleCount > 0;
+                    WalkFrame(end);
                     yield return null;
                 }
                 Require(Vector3.Distance(player.transform.position, start) > .55f && !falseWake,
