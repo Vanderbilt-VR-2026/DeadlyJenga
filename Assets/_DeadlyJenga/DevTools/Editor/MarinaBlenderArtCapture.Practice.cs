@@ -284,9 +284,11 @@ namespace DeadlyJenga.DevTools.Editor
                 var mouse=InputSystem.AddDevice<Mouse>();
                 try
                 {
-                    InputSystem.QueueStateEvent(mouse,new MouseState().WithButton(MouseButton.Right)); InputSystem.Update();
                     for (int i = 0; i < 3; i++)
                     {
+                        mouse.MakeCurrent();
+                        InputSystem.QueueStateEvent(mouse, new MouseState().WithButton(MouseButton.Right));
+                        InputSystem.Update();
                         int soundStart = sounds.Count;
                         Check(runtime.RequestEquipmentAttack(toward), "On-target practice hit " + (i + 1));
                         yield return new WaitForSecondsRealtime(.25f);
