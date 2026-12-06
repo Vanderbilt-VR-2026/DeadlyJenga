@@ -147,13 +147,14 @@ namespace DeadlyJenga.CastlePrototype
                 angle=Mathf.Sign(axis)*Mathf.InverseLerp(.2f,1,Mathf.Abs(axis))*Mathf.Clamp(vrSmoothDegreesPerSecond,15,360)*Mathf.Max(0,dt);
             if(angle!=0)transform.RotateAround(viewCamera.transform.position,Vector3.up,angle);
         }
+        bool StickPitchEnabled => PlayerPrefs.GetInt("SurvivorVR.SeatedDualPitch",0)!=0;
         public void ApplyVRLook(Vector2 stick,float dt,bool dualController=false)
         {
             if (PlayerPrefs.GetInt("SurvivorVR.InvertLookX") != 0) stick.x = -stick.x;
             if (PlayerPrefs.GetInt("SurvivorVR.InvertLookY") != 0) stick.y = -stick.y;
             ApplyVRTurn(stick.x,dt);
             if(!IsVR||externallyDriven||InputSuspended||trackingRebase||!viewCamera||Climbing||Vaulting||vrTurn==SurvivorVRTurn.PhysicalOnly)return;
-            if (dualController && vrPlayStyle==SurvivorVRPlayStyle.Seated && PlayerPrefs.GetInt("SurvivorVR.SeatedDualPitch",0)==0)
+            if (!StickPitchEnabled)
             {
                 if (vrLookPitch!=0) ResetVRLook();
                 return;

@@ -52,13 +52,13 @@ namespace DeadlyJenga.CastlePrototype
             useArClimb = ArClimbSaved;
         }
 
-        // VR climb & vault mode (Q09). "AR Climb" = grab walls with the grip (the default, today's motor).
-        // "Simple Jump" = the historic route: hold Jump to climb, jump at a ledge to vault.
+        // VR climb & vault mode (Q09). "AR Climb" = grab walls with the grip.
+        // "Simple Jump" = the historic route: hold Jump to climb, jump at a ledge to vault (first-run default).
         // Menus read UseArClimb / ArClimbPreference and call SetUseArClimb (e.g. via SendMessage).
         public const string ArClimbPreference = ClimbPreferencePrefix + "UseArClimb";
-        public static bool ArClimbSaved => PlayerPrefs.GetInt(ArClimbPreference, 1) != 0;
+        public static bool ArClimbSaved => PlayerPrefs.GetInt(ArClimbPreference, 0) != 0;
         public static bool UsesGripClimb(bool arClimb, bool vr, bool externallyDriven) => arClimb && vr && !externallyDriven;
-        bool useArClimb = true;
+        bool useArClimb;
         public bool UseArClimb => useArClimb;
         public void SetUseArClimb(bool value)
         {

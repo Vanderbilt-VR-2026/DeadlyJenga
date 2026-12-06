@@ -59,11 +59,13 @@ namespace DeadlyJenga.CastlePrototype
             bodyText.text=fullLap?"Hold until grip runs out":$"Circle purple · {Mathf.Min(99,(int)(Mathf.Abs(arc)/3.6f))}%";
             return fullLap && motor.Stamina<=0;
         }
-        void Reward()
+        void Reward(bool genericSound = true)
         {
             var engine=CandyAudioEngine.Instance;
-            if(engine && engine.Listener) engine.Play(CandySound.UiClick,engine.Listener.position,.8f,GetInstanceID(),1.12f+.06f*index,true);
-            if(vr && (left || right)) CandyFeedback.MenuPress(Single?left:dominantLeft);
+            if(genericSound && engine && engine.Listener)
+                engine.Play(CandySound.UiClick,engine.Listener.position,.8f,GetInstanceID(),1.12f+.06f*index,true);
+            if(vr && (left || right))
+                CandyFeedback.Hand(Single?left:dominantLeft,.40f,.059f);
         }
         void ReleasePractice()
         {

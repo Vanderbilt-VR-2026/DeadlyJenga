@@ -51,7 +51,7 @@ namespace DeadlyJenga.CastlePrototype
             hands = vr && Session.Player.HasHandTracking;
             standing = Standing;
             dominantLeft = DominantLeft;
-            ar = vr;
+            ar = vr && PlayerPrefs.GetInt("SurvivorVR.Climb.UseArClimb", 0) != 0;
             assist = (Session.Player as IVrClimbTuning)?.GripVaultAssist == true;
             fist = Settings?.JumpGestureLabel == "Fist";
             physical = Settings?.TurnLabel == "PhysicalOnly";
@@ -167,7 +167,7 @@ namespace DeadlyJenga.CastlePrototype
                 if(vr) MenuAim.PulsePress(pressingDevice);
                 if(confirmationUntil==0) { confirmationUntil=Time.unscaledTime+4; UpdateNavigationLabel(); }
                 else if(accept) { inviting=false; TutorialSound(CandyTutorialSounds.Cue.Start); if(combat) StartCombat(); else Show(0); }
-                else if (!combat) Show(index-1);
+                else if (!combat) Show(index == (int)Motion.Settings && vr && !ar ? (int)Motion.Climb : index - 1);
                 else { ReleasePractice(); OfferCombat(); }
             }
             return true;

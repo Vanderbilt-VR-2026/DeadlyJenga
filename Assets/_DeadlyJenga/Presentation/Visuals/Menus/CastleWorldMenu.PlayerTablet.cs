@@ -301,7 +301,7 @@ namespace DeadlyJenga.CastlePrototype
             tabletRefreshAt = 0;
         }
 
-        // Vertical look on the stick while seated with two controllers (read by the survivor).
+        // Optional stick pitch, independent of physical headset tracking.
         bool VerticalLook => PlayerPrefs.GetInt("SurvivorVR.SeatedDualPitch", 0) != 0;
         void SetTabletVerticalLook(bool enabled)
         {
@@ -310,9 +310,9 @@ namespace DeadlyJenga.CastlePrototype
             tabletRefreshAt = 0;
         }
 
-        // VR climb & vault: AR Climb (grip walls, default) or Simple Jump (hold Jump to climb, jump to vault).
+        // VR climb & vault: Simple Jump by default, or AR Climb with a grip.
         // The survivor owns the rule; the menu only passes on the choice.
-        bool ArClimb => PlayerPrefs.GetInt("SurvivorVR.Climb.UseArClimb", 1) != 0;
+        bool ArClimb => PlayerPrefs.GetInt("SurvivorVR.Climb.UseArClimb", 0) != 0;
         void SetTabletArClimb(bool arClimb)
         {
             if (session.Player != null)
