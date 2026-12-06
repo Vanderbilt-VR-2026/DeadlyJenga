@@ -132,7 +132,7 @@ namespace DeadlyJenga.Modes
                             activeCarriers.Add(carrier.frame);
                     }
                 if (owner.Rules.mode == GameModeKind.Vip)
-                    for (int team = 0; team < 2; team++)
+                    for (int team = 0; team < owner.Rules.teamCount; team++)
                     {
                         var vip = Sim.VipForTeam(team);
                         if (vip != null && vip.alive && !vip.dying) activeCarriers.Add(vip);

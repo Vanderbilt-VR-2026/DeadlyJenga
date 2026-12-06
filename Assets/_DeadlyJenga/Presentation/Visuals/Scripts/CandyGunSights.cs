@@ -78,36 +78,27 @@ namespace DeadlyJenga.Presentation
                         state,player.gameObject.GetComponent<IMovementState>()?.Scale??1);
                 return;
             }
-            if(owner!=player.transform||lastKind!=state.kind||lastShotgun!=state.shotgun||!optic)
+            if(owner!=player.transform||lastKind!=state.kind||lastShotgun!=state.shotgun||!optic||!aperture||!optic.gameObject.activeInHierarchy)
             {
                 if(lens)lens.SetActive(false);if(Time.unscaledTime<findAfter)return;findAfter=Time.unscaledTime+.2f;
                 owner=player.transform;lastKind=state.kind;lastShotgun=state.shotgun;optic=aperture=null;
                 string name=state.kind==EquipmentKind.Blaster?"Blaster optic":state.kind==EquipmentKind.SheriffHammer?"Revolver optic":state.shotgun?"Shotgun optic":"Rifle optic";
-                foreach(var t in owner.GetComponentsInChildren<Transform>())if(t.name==name){optic=t;break;}
+                foreach(var t in owner.GetComponentsInChildren<Transform>())if(t.name==name&&t.gameObject.activeInHierarchy){optic=t;break;}
                 if(optic)aperture=optic.Find("Optic lens");
                 ReleaseLens();scopeHidden=owner.GetComponentsInChildren<Renderer>(true);scopeWasHidden=new bool[scopeHidden.Length];
             }
             if(!optic||!aperture)return;
             float scale=Mathf.Abs(optic.lossyScale.z);
-            aiming=EyeBoxContains(eye.transform.position,eye.transform.forward,optic.position,optic.forward,scale);
+            Vector3 sightEye = ClosestSightEye();
+            aiming=EyeBoxContains(sightEye,eye.transform.forward,optic.position,optic.forward,scale);
             if(state.kind==EquipmentKind.DualRifle&&state.shotgun){if(lens)lens.SetActive(false);return;}
             if(!aiming){if(lens)lens.SetActive(false);return;}
-            // These mounts mark the center of the existing model opening, not its size.
+            // The aperture mount defines the lens plane. Measure eye relief from the same
+            // tracked eye used to align and aim the scope.
             float radius=state.kind==EquipmentKind.DualRifle?.027f:state.kind==EquipmentKind.Blaster?.021f:.018f;
             float halfWidth=radius*Mathf.Abs(aperture.lossyScale.x),halfHeight=radius*Mathf.Abs(aperture.lossyScale.y);
-            // Q11: the player sights with one eye, about 3.2 cm beside the centre eye the camera reports,
-            // so in a headset measure from whichever eye is nearer the aperture axis.
-            var eyeOffset=eye.transform.position-aperture.position;
-            if(vr)
-            {
-                var side=eye.transform.right*.032f;
-                Vector3 left=eyeOffset-side,right=eyeOffset+side;
-                eyeOffset=Vector3.ProjectOnPlane(left,aperture.forward).sqrMagnitude<Vector3.ProjectOnPlane(right,aperture.forward).sqrMagnitude?left:right;
-            }
-            float relief=-Vector3.Dot(eyeOffset,aperture.forward);
-            if(halfWidth<.001f||halfHeight<.001f||relief<=eye.nearClipPlane||
-                Mathf.Abs(Vector3.Dot(eyeOffset,aperture.right))>Mathf.Max(.025f,halfWidth)||
-                Mathf.Abs(Vector3.Dot(eyeOffset,aperture.up))>Mathf.Max(.025f,halfHeight))
+            float relief=Vector3.Dot(aperture.position-sightEye,aperture.forward);
+            if(halfWidth<.001f||halfHeight<.001f||relief<=eye.nearClipPlane)
             {aiming=false;if(lens)lens.SetActive(false);return;}
             EnsureLens();
             if(!lens)return;
@@ -122,8 +113,8 @@ namespace DeadlyJenga.Presentation
                 var weapon=player.gameObject.GetComponent<IWeaponAim>();
                 var muzzle=weapon!=null?weapon.WeaponAim:new Pose(optic.position,optic.rotation);
                 var target=muzzle.position+muzzle.rotation*Vector3.forward*120;
-                scopeCamera.transform.SetPositionAndRotation(eye.transform.position,
-                    Quaternion.LookRotation(target-eye.transform.position,eye.transform.up));
+                scopeCamera.transform.SetPositionAndRotation(sightEye,
+                    Quaternion.LookRotation(target-sightEye,eye.transform.up));
                 scopeCamera.aspect=halfWidth/Mathf.Max(.0001f,halfHeight);
                 scopeCamera.fieldOfView=ApertureFov(halfHeight,relief,Magnification);scopeCamera.cullingMask=eye.cullingMask&~(1<<2);
                 try
@@ -137,6 +128,15 @@ namespace DeadlyJenga.Presentation
                     for(int i=0;i<scopeHidden.Length;i++)if(scopeHidden[i])scopeHidden[i].forceRenderingOff=scopeWasHidden[i];
                 }
             }
+        }
+        Vector3 ClosestSightEye()
+        {
+            if (!eye.stereoEnabled) return eye.transform.position;
+            Vector3 left = eye.GetStereoViewMatrix(Camera.StereoscopicEye.Left).inverse.MultiplyPoint3x4(Vector3.zero);
+            Vector3 right = eye.GetStereoViewMatrix(Camera.StereoscopicEye.Right).inverse.MultiplyPoint3x4(Vector3.zero);
+            float leftOffset = Vector3.ProjectOnPlane(left - aperture.position, aperture.forward).sqrMagnitude;
+            float rightOffset = Vector3.ProjectOnPlane(right - aperture.position, aperture.forward).sqrMagnitude;
+            return leftOffset <= rightOffset ? left : right;
         }
         public static bool OpenSightAligned(Vector3 eye,Vector3 view,Pose muzzle)
         {
@@ -187,7 +187,7 @@ namespace DeadlyJenga.Presentation
                 scopeCamera.stereoTargetEye=StereoTargetEyeMask.None;scopeCamera.GetUniversalAdditionalCameraData().allowXRRendering=false;scopeCamera.aspect=1;scopeCamera.nearClipPlane=.06f;scopeCamera.farClipPlane=500;
                 scopeCamera.allowHDR=false;scopeCamera.allowMSAA=false;
                 texture=new RenderTexture(384,384,16){name="Local scope view",wrapMode=TextureWrapMode.Clamp};texture.Create();scopeCamera.targetTexture=texture;
-                lensMaterial=new Material(shader);lensMaterial.SetTexture("_BaseMap",texture);
+                lensMaterial=new Material(shader){enableInstancing=true};lensMaterial.SetTexture("_BaseMap",texture);
             }
             if(lens||!lensMaterial)return;
             lens=new GameObject("Local magnifying lens",typeof(MeshFilter),typeof(MeshRenderer));lens.layer=2;

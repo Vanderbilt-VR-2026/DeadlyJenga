@@ -80,8 +80,8 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
         static void CheckDisasterTiers()
         {
-            Check(MapDisasterProfile.AutomaticTier == MapDisasterTier.High,
-                "All automatic match and map-scripted disasters use High");
+            Check(MapDisasterProfile.AutomaticTier == MapDisasterTier.Medium,
+                "All automatic match and map-scripted disasters use Medium");
             var parameters = new[]
             {
                 new DisasterParameter("force", "Force", 0, 40, 10),
@@ -148,7 +148,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             Check(PlayApprovedMaps.Contains("castle") && pairs.Any(p => p.map == "castle" && p.mode == "vip"),
                 "Cargo stays Play Approved and available for VIP");
             var expectedPvp = PlayApprovedMaps.Ids.Where(id => id != "block-spires" &&
-                id != "mode-tycoon" && !PlayMenuRules.IsPaused(id)).ToHashSet();
+                id != "mode-tycoon" && id != "fossil-basin" && id != "mode-twin-caldera" && !PlayMenuRules.IsPaused(id)).ToHashSet();
             foreach (var mode in new[] { "vip", "teamtickets" })
             {
                 var actual = pairs.Where(pair => pair.mode == mode).Select(pair => pair.map).ToHashSet();

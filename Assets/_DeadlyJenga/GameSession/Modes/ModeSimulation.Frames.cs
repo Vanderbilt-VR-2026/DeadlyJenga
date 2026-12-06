@@ -64,7 +64,7 @@ namespace DeadlyJenga.Modes
         {
             get
             {
-                if (Rules.mode == GameModeKind.Vip) return "VIP health";
+                if (Rules.mode == GameModeKind.Vip) return RotatingVip ? "VIP points" : "VIP health";
                 switch(Rules.metric){case ScoreMetric.AverageHeight:return "Average height";case ScoreMetric.CurrentHeight:return "Height";case ScoreMetric.HillTime:return "Hill time";case ScoreMetric.BlocksOwned:return "Blocks owned";case ScoreMetric.TeamPoints:return Rules.mode==GameModeKind.CaptureFlag?"Team captures":Rules.mode==GameModeKind.TeamTickets?"Team lives remaining":"Team points";case ScoreMetric.InfectedKills:return "Infections";case ScoreMetric.Eliminations:return "Eliminations";case ScoreMetric.FlagCaptures:return "Captures";case ScoreMetric.BlocksClaimed:return "Blocks claimed";case ScoreMetric.AliveStatus:return "Status";case ScoreMetric.LanternPoints:return "Lantern points";default:return "Time alive";}
             }
         }

@@ -30,7 +30,7 @@ namespace DeadlyJenga.Modes
             if(rules==null||!Enum.IsDefined(typeof(GameModeKind),rules.mode)||!Enum.IsDefined(typeof(IslandRule),rules.island)||!Enum.IsDefined(typeof(SpawnRule),rules.spawn)||!Enum.IsDefined(typeof(ScoreMetric),rules.metric))return false;
             int minimumTeams = rules.mode == GameModeKind.Demo ? 1 : 2;
             if (rules.teamCount < minimumTeams || rules.teamCount > 8) return false;
-            if (rules.mode == GameModeKind.Vip && (rules.teamCount != 2 || rules.metric != ScoreMetric.TeamPoints || !rules.healthEnabled || !rules.deathEnabled)) return false;
+            if (rules.mode == GameModeKind.Vip && (rules.teamCount is not (2 or 4) || rules.metric != ScoreMetric.TeamPoints || !rules.healthEnabled || !rules.deathEnabled)) return false;
             foreach(var field in typeof(ModeRules).GetFields())if(field.FieldType==typeof(float)&&!Number((float)field.GetValue(rules)))return false;
             return Text(rules.environmentSkin,40,true)&&MatchModeRuntime.ValidMysterySettings(rules.mystery);
         }
@@ -158,7 +158,7 @@ namespace DeadlyJenga.Modes
             }
             if(frame.players==null||frame.players.Length>256||frame.topTen==null||frame.topTen.Length>10||frame.secondaryLeaders==null||frame.secondaryLeaders.Length>5||frame.teams==null||frame.teams.Length>8||frame.flags==null||frame.flags.Length>8||frame.claims==null||frame.claims.Length>Mathf.Max(0,blockCount))return false;
             bool vipMode = frame.rules.mode == GameModeKind.Vip;
-            if (vipMode && frame.teams.Length != 2) return false;
+            if (vipMode && frame.teams.Length != frame.rules.teamCount) return false;
             int vipTeams = 0;
             var ids=new HashSet<string>();
             foreach(var p in frame.players)

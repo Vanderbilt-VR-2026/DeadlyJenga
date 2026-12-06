@@ -160,7 +160,7 @@ namespace DeadlyJenga.CastlePrototype
                 illustratedLeft=index==1 || index==3 ? (Single?left:!dominantLeft) : (Single?left:dominantLeft);
                 pictureImage.texture=vr?(illustratedLeft?questLeft:questRight):gamepad?padArt:index==0 || index==2?mouse:keyboardArt;
                 caption.text=index==0?(vr?"Swing":gamepad?"RT":"Click"):index==1?(vr?"Grab":gamepad?"X":"E"):
-                    index==2?(vr?"Sight + fire":gamepad?"LT + RT":"Aim + fire"):(vr?(handInput?"Pinch":"Primary"):gamepad?"X":"R");
+                    index==2?(vr?"Fire":gamepad?"RT":"Click"):(vr?(handInput?"Pinch":"Primary"):gamepad?"X":"R");
                 cue=handInput?Cue.Gesture:Cue.Face; cap.gameObject.SetActive(!handInput);highlight.gameObject.SetActive(!handInput);
             }
             if(!inviting) titleText.text = index switch
@@ -236,21 +236,26 @@ namespace DeadlyJenga.CastlePrototype
             if(index==1 && pickup!=null) pin.position=pickup.Position;
             if(index==0) { bodyText.text=vr?"Swing the bat at the purple climbing crate":gamepad?"Right trigger · hit the purple climbing crate":"Left click · hit the purple climbing crate"; if(practice.BatHit)next=1; }
             if(index==1) {bodyText.text=vr?"The pistol spawned on top of the crate. Climb up and grab it.":gamepad?"The pistol spawned on top of the crate. Climb up and press X to pick it up.":"The pistol spawned on top of the crate. Climb up and press E to pick it up."; if(practice.PistolEquipped)next=2;}
-            if(index==2)
+            string slotButton = vr ? (Single ? "Tap the controller's upper face button without holding grip" :
+                dominantLeft ? "Tap Y on the left controller" : "Tap B on the right controller") :
+                gamepad ? "Tap the top face button (Y / Triangle)" : "Press V";
+            if (index == 2)
             {
-                bodyText.text=$"Hits {Mathf.Min(practice.Hits,3)}/3 · sighted {Mathf.Min(practice.ScopedHits,1)}/1";
-                if(practice.Hits>=3 && practice.ScopedHits>0 || practice.Rounds==0) next=3;
+                bodyText.text = practice.PistolEquipped
+                    ? $"Hit the purple crate {Mathf.Min(practice.Hits, 3)}/3 times."
+                    : slotButton + " to draw the pistol.";
+                if (practice.Hits >= 3) next = 3;
             }
-            if(index==3)
+            if (index == 3)
             {
-                bodyText.text=vr?(Single?"Press controller primary to reload":left || right?"Off-hand primary · reload":"Off-hand pinch · reload"):gamepad?"X · reload pistol":"R · reload pistol";
-                if(practice.ManualReloads>reloadBaseline) next=practice.Hits>=3 && practice.ScopedHits>0?SelectBatStep:2;
+                bodyText.text = !practice.PistolEquipped ? slotButton + " to draw the pistol." :
+                    vr ? (Single ? "Press controller primary to reload" : left || right ? "Off-hand primary · reload" :
+                        "Off-hand pinch · reload") : gamepad ? "X · reload pistol" : "R · reload pistol";
+                if (practice.PistolEquipped && practice.ManualReloads > 0) next = SelectBatStep;
             }
             if (index is SelectBatStep or SelectGunStep)
             {
-                string button = vr ? (Single ? "Tap the controller's upper face button without holding grip" :
-                    dominantLeft ? "Tap Y on the left controller" : "Tap B on the right controller") :
-                    gamepad ? "Tap the top face button (Y / Triangle)" : "Press V";
+                string button = slotButton;
                 bodyText.text = button + (index == SelectBatStep ? " to draw the bat." : " to draw the pistol.");
                 routeReadout.text = "ONE MELEE WEAPON + ONE GUN";
                 if (index == SelectBatStep && !practice.PistolEquipped) next = SelectGunStep;
@@ -259,11 +264,9 @@ namespace DeadlyJenga.CastlePrototype
             if(index!=next)
             {
                 Reward(); actionPulse=Time.unscaledTime; index=next; stageSince=Time.unscaledTime;
-                if(index==3)reloadBaseline=practice.ManualReloads;
                 if(index==PracticeCompleteStep) practice.End();
                 RefreshPanel();
             }
         }
-        int reloadBaseline;
     }
 }

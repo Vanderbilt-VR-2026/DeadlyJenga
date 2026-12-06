@@ -32,14 +32,63 @@ namespace DeadlyJenga.CastlePrototype.Editor
         public static void RunVip()
         {
             results.Clear();
-            try { Vip(); }
+            try { Vip(); RotatingVip(); }
             catch (Exception error) { results.Add("FAIL " + error); throw; }
             finally
             {
                 Directory.CreateDirectory("Logs/Validation");
                 File.WriteAllLines("Logs/Validation/VipRound.txt", results);
+                if (!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", "")))
+                {
+                    Directory.CreateDirectory("Logs/Warm");
+                    File.WriteAllText("Logs/Warm/exit.txt", results.Exists(line => line.StartsWith("FAIL ")) ? "2" : "0");
+                }
             }
         }
+        static void RotatingVip()
+        {
+            var rules = ModeSimulation.Defaults(GameModeKind.Vip);
+            rules.teamCount = 4;
+            rules.sameHumanTeam = false;
+            rules.countdownSeconds = 0;
+            var sim = new ModeSimulation(rules, 131);
+            for (int i = 0; i < 12; i++) sim.Register("rotating" + i, Color.white, i > 0, i == 0);
+            sim.StartRound();
+            Step(sim, .1f);
+            var initial = sim.Snapshot();
+            Check(initial.remaining == 240 && initial.teams.Length == 4 &&
+                Array.FindAll(initial.players, player => player.isVip).Length == 4 &&
+                ModeFrameValidation.Frame(initial, 0), "Four teams get one VIP apiece and a validated four-minute match");
+            var victim = Array.Find(initial.players, player => player.team == 0 && player.isVip);
+            var killer = Array.Find(initial.players, player => player.team == 1 && player.isVip);
+            Check(sim.Kill(victim.id, killer.id) == EliminationOutcome.Respawn && sim.Phase == RoundPhase.Playing &&
+                sim.ScoreForTeam(0) == -1 && sim.ScoreForTeam(1) == 1 &&
+                !Array.Exists(sim.Snapshot().players, player => player.team == 0 && player.isVip),
+                "A VIP loss awards opposing points, permits respawn and keeps the match going");
+            var validated = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(sim.Snapshot()));
+            Check(ModeFrameValidation.Frame(validated, 0), "The wire accepts negative VIP points and a vacant designation");
+            for (int minute = 1; minute < 4; minute++)
+            {
+                var prior = Array.Find(sim.Snapshot().players, player => player.team == 1 && player.isVip).id;
+                Step(sim, minute * 60 - sim.Elapsed - .2f);
+                Check(sim.Find(prior).frame.isVip, "VIP stays assigned until minute " + minute);
+                Step(sim, .4f);
+                Check(!sim.Find(prior).frame.isVip &&
+                    Array.Exists(sim.Snapshot().players, player => player.team == 0 && player.isVip) &&
+                    sim.Phase == RoundPhase.Playing, "Active teams rotate VIPs at minute " + minute);
+            }
+            var wire = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(sim.Snapshot()));
+            var restored = new ModeSimulation(wire.rules);
+            restored.Restore(wire);
+            var current = Array.Find(wire.players, player => player.team == 1 && player.isVip);
+            Check(restored.ScoreForTeam(0) == -1 && restored.ScoreForTeam(1) == 1 &&
+                restored.Find(current.id).frame.isVip,
+                "Authority restore preserves rotating VIP, the round clock and accumulated scores");
+            Step(restored, 240 - restored.Elapsed + .2f);
+            Check(restored.Phase == RoundPhase.Victory && restored.WinnerTeam == 1,
+                "The four-minute timeout declares the points leader");
+        }
+
         static void Vip()
         {
             var sim = Populate(GameModeKind.Vip, 8);

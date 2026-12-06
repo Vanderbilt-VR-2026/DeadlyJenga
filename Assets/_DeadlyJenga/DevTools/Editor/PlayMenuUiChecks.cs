@@ -1520,7 +1520,7 @@ namespace DeadlyJenga.DevTools.Editor
             var strip = hud.Find("VIP score strip");
             Require(strip, "Live VIP strip exists");
             var firstTeam = strip.GetChild(0);
-            Check(labels.Count(label => label.name == "VIP health") == match.Frame.teams.Length &&
+            Check(labels.Count(label => label.name == "VIP points") == match.Frame.teams.Length &&
                 firstTeam.GetComponentsInChildren<UnityEngine.UI.Text>().Any(label => label.text == "YOUR TEAM") &&
                 firstTeam.GetComponentsInChildren<UnityEngine.UI.Text>().Any(label =>
                     label.text == "VIP · " + match.Frame.teams.First(team => team.id == own.team).name.ToUpperInvariant()),
@@ -1550,6 +1550,15 @@ namespace DeadlyJenga.DevTools.Editor
             Require(FlashShown() && vipHudSounds.Skip(before).Contains(CandySound.VipTeamEliminatedRival),
                 "Actual rival VIP elimination flashes +1 and -1 and plays the team kill cue");
             EyeShot(game.ActiveCamera, "04b-vip-team-flash");
+            Require(match.Frame.phase == RoundPhase.Playing && match.Frame.teams.Length == 4 &&
+                match.Frame.teams.First(team => team.id == own.team).points == 1 &&
+                match.Frame.teams.First(team => team.id == rival.team).points == -1,
+                "Real VIP elimination changes points and keeps the four-team match running");
+            var simulationField = typeof(MatchModeRuntime).GetField("simulation", BindingFlags.Instance | BindingFlags.NonPublic);
+            var clock = simulationField?.GetValue(match) as ModeSimulation;
+            Require(clock != null && match.Frame.rules.roundSeconds == 240, "Public VIP has a real four-minute clock");
+            typeof(ModeSimulation).GetProperty(nameof(ModeSimulation.Elapsed)).SetValue(clock, 239.99f);
+            deadline = Time.realtimeSinceStartup + 12;
             CanvasGroup finish = null;
             while (Time.realtimeSinceStartup < deadline)
             {
@@ -1579,7 +1588,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return null;
             }
             Require(results && results.isActiveAndEnabled && match.Frame.phase == RoundPhase.Results,
-                $"Actual VIP elimination opens the post-game scoreboard (phase={match.Frame.phase}, canvas={results != null}, visit={game.VisitingLobby})");
+                $"The timed VIP round opens the post-game scoreboard (phase={match.Frame.phase}, canvas={results != null}, visit={game.VisitingLobby})");
             yield return Wait(.4f);
             var art = results.GetComponentsInChildren<UnityEngine.UI.RawImage>()
                 .FirstOrDefault(image => image.name == "Mode artwork");

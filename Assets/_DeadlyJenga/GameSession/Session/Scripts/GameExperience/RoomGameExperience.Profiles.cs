@@ -15,6 +15,7 @@ namespace DeadlyJenga.CastlePrototype
     public sealed partial class RoomGameExperience
     {
         const int TeamEliminationTeams = 4;
+        const int VipTeams = 4;
         const int TeamEliminationPlayersPerTeam = 6;
 
         [Serializable] sealed class ProfileList { public CuratedGameProfile[] profiles; }
@@ -33,7 +34,7 @@ namespace DeadlyJenga.CastlePrototype
             var playable = from mode in catalog.modes
                            from map in catalog.maps
                            where PlayMenuRules.Offers(map,mode)
-                           let population = mode.id == "survival" ? 25 : mode.id == "vip" ? 12 :
+                           let population = mode.id == "survival" ? 25 : mode.id == "vip" ? VipTeams * 3 :
                                TeamEliminationTeams * TeamEliminationPlayersPerTeam
                            select new CuratedGameProfile
                            {
@@ -109,6 +110,12 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     rules.teamCount=TeamEliminationTeams;
                     rules.sameHumanTeam=false;
+                }
+                if (p.modeId == "vip")
+                {
+                    rules.teamCount = VipTeams;
+                    rules.sameHumanTeam = false;
+                    rules.roundSeconds = 240;
                 }
                 if (PlayMenuRules.Family(p.modeId)==PlayMenuRules.Pvp)
                 {

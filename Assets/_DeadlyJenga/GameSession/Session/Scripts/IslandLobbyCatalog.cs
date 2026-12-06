@@ -100,7 +100,7 @@ namespace DeadlyJenga.CastlePrototype
             AddMode(list,"blockcontrol","Color Control","Claim blocks for your team and hold territory to earn points.");
             AddMode(list,"ctf","Capture the Flag","Steal an enemy flag and bring it home while defending yours.");
             AddMode(list,"infection","Infection","Survive the infected; eliminated survivors join the hunt.");
-            AddMode(list,"vip","VIP","Protect your VIP and eliminate the opposing VIP.");
+            AddMode(list,"vip","VIP","Protect your VIP and score by eliminating rival VIPs. In Play, four teams rotate VIPs every minute.");
             AddMode(list,"teamtickets","Last Team Standing","Spend team respawns wisely. Be the last team left.");
             AddMode(list,"mystery","Murder Mystery","Find the hidden murderer, protect survivors and trust the sheriff.");
             AddMode(list,"ninja","Shadow Lantern","Grab the spirit lantern and keep moving. Hits knock it loose. The gong doubles carrier points.");
@@ -116,7 +116,7 @@ namespace DeadlyJenga.CastlePrototype
                 content.Append("|ack-anchored-lossless-world-xor-v1");
                 content.Append("|lateupdate-lossless-hotpath-bundle-v1|play-entry-rotation-v1");
                 content.Append("|compact-sidearm-1|rocket-candy-1|pvp-two-slot-equipment-1");
-                content.Append("|play-menu-1");
+                content.Append("|play-menu-1|rotating-vip-1");
                 foreach(var map in maps)content.Append("|map:").Append(map.id).Append(":").Append(string.Join(",",map.supportedModes??Array.Empty<string>()));
                 foreach(var mode in modes)content.Append("|mode:").Append(mode.id).Append(':').Append(mode.available);
                 using(var hash=System.Security.Cryptography.SHA256.Create())

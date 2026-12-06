@@ -233,6 +233,7 @@ namespace DeadlyJenga.Presentation
         internal void Show(MatchFrame frame, MatchPlayerFrame own, CandyVipHudFeedback feedback)
         {
             bool vipMode = frame.rules.mode == GameModeKind.Vip;
+            bool rotatingVip = vipMode && frame.rules.teamCount == 4;
             root.name = vipMode ? "VIP score strip" : "Team Slayer score strip";
             int count = Mathf.Min(frame.teams.Length, cards.Length);
             root.gameObject.SetActive(count > 0);
@@ -257,7 +258,7 @@ namespace DeadlyJenga.Presentation
                     if (player.isVip) vip = player;
                 }
                 int lives = alive + team.tickets;
-                int hp = Mathf.RoundToInt(Mathf.Clamp(team.points, 0, 100));
+                int hp = Mathf.RoundToInt(Mathf.Clamp(rotatingVip ? (vip?.health ?? 0) * 100 : team.points, 0, 100));
                 var color = Color.Lerp(team.color, Color.white, local ? .43f : .18f);
                 int flash = vipMode ? feedback.FlashFor(team.id) : 0;
                 color.a = (vipMode ? hp : lives) > 0 || flash != 0 ? 1 : .65f;
@@ -273,9 +274,9 @@ namespace DeadlyJenga.Presentation
                 card.name.text = vipMode ? "VIP · " + teamName : (local ? "YOU · " : "") + teamName;
                 card.name.color = flash == 0 ? color : onColor;
                 card.lives.color = card.breakdown.color = flash == 0 ? Ivory : onColor;
-                card.lives.name = vipMode ? "VIP health" : "Lives total";
+                card.lives.name = rotatingVip ? "VIP points" : vipMode ? "VIP health" : "Lives total";
                 card.lives.text = flash != 0 ? flash > 0 ? "+1" : "-1"
-                    : vipMode ? vip == null ? "—" : hp + "% HP"
+                    : rotatingVip ? team.points.ToString("0") + " PTS" : vipMode ? vip == null ? "—" : hp + "% HP"
                     : lives > 0 ? lives + (lives == 1 ? " LIFE" : " LIVES") : "OUT";
                 card.breakdown.text = vipMode
                     ? vip == null ? "Awaiting assignment" : vip.id == own?.id ? "YOU ARE THE VIP" : CandyHudContent.Safe(vip.name, 18)

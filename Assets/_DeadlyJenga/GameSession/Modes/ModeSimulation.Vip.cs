@@ -4,7 +4,9 @@ namespace DeadlyJenga.Modes
 {
     public sealed partial class ModeSimulation
     {
-        readonly Participant[] vipByTeam = new Participant[2];
+        readonly Participant[] vipByTeam = new Participant[4];
+        const float VipRotationSeconds = 60;
+        bool RotatingVip => Rules.mode == GameModeKind.Vip && Rules.teamCount == 4;
 
         internal MatchPlayerFrame VipForTeam(int team)
             => team >= 0 && team < vipByTeam.Length ? vipByTeam[team]?.frame : null;
@@ -22,16 +24,25 @@ namespace DeadlyJenga.Modes
         void BeginVipRound()
         {
             if (Rules.mode != GameModeKind.Vip) return;
-            string previousBlue = vipByTeam[0]?.frame.id;
-            string previousRed = vipByTeam[1]?.frame.id;
-            ClearVipDesignations();
-            SelectVip(0, previousBlue);
-            SelectVip(1, previousRed);
+            for (int team = 0; team < Rules.teamCount; team++)
+            {
+                var previous = vipByTeam[team];
+                if (previous != null) previous.frame.isVip = false;
+                vipByTeam[team] = null;
+                SelectVip(team, previous?.frame.id);
+            }
+        }
+
+        void TickVipRotation(float previousElapsed)
+        {
+            if (!RotatingVip || Rules.roundSeconds > 0 && Elapsed >= Rules.roundSeconds) return;
+            if ((int)(Elapsed / VipRotationSeconds) > (int)(previousElapsed / VipRotationSeconds))
+                BeginVipRound();
         }
 
         void SelectVip(int team, string successorTo = null)
         {
-            if (team < 0 || team >= vipByTeam.Length || vipByTeam[team] != null) return;
+            if (team < 0 || team >= Rules.teamCount || vipByTeam[team] != null) return;
 
             Participant first = null, successor = null;
             foreach (var player in players.Values)
@@ -64,7 +75,7 @@ namespace DeadlyJenga.Modes
             if (Phase is not (RoundPhase.Countdown or RoundPhase.Playing)) return;
 
             SelectVip(team, participant.frame.id);
-            if (Phase == RoundPhase.Playing && vipByTeam[team] == null && CanBeVip(vipByTeam[1 - team]))
+            if (!RotatingVip && Phase == RoundPhase.Playing && vipByTeam[team] == null && CanBeVip(vipByTeam[1 - team]))
                 Finish(teams[1 - team].name, 1 - team);
         }
 
@@ -82,10 +93,20 @@ namespace DeadlyJenga.Modes
             }
         }
 
-        void FinishVipElimination(Participant victim)
+        void ResolveVipElimination(Participant victim, Participant killer)
         {
             int team = victim.frame.team;
-            if (team < 0 || team >= vipByTeam.Length) return;
+            if (team < 0 || team >= Rules.teamCount) return;
+            if (RotatingVip)
+            {
+                teams[team].points--;
+                if (killer != null && killer.frame.team >= 0 && killer.frame.team < Rules.teamCount &&
+                    killer.frame.team != team)
+                    teams[killer.frame.team].points++;
+                victim.frame.isVip = false;
+                vipByTeam[team] = null;
+                return;
+            }
             if (CanBeVip(vipByTeam[1 - team])) Finish(teams[1 - team].name, 1 - team);
             else Finish("Draw", -1);
         }

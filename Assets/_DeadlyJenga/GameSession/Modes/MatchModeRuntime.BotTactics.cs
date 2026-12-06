@@ -296,7 +296,7 @@ namespace DeadlyJenga.Modes
             void ScoutForVip(BotDirectorActor actor,List<BotDirectorTarget> results)
             {
                 var world=Services.World;
-                if (owner.Rules.mode!=GameModeKind.Vip || world==null || actor.team is <0 or >1 ||
+                if (owner.Rules.mode!=GameModeKind.Vip || world==null || (actor.team < 0 || actor.team >= owner.Rules.teamCount) ||
                     !PunchEnabled(actor)) return;
                 Known(actor);
                 foreach (var hostile in knownHostiles)

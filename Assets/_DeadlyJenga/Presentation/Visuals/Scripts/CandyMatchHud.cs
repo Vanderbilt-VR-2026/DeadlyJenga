@@ -309,7 +309,7 @@ namespace DeadlyJenga.Presentation
                 teamScoreStrip.Hide();
 
             text.Clear();
-            foreach(var t in f.teams.OrderBy(t=>t.id==own?.team?0:1).Take(2)){if(text.Length>0)text.Append("   |   ");text.Append(CandyHudContent.Safe(t.name,f.teams.Length>2?6:14)).Append(t.id==own?.team?" (YOU) ":" ").Append(f.rules.mode==GameModeKind.CaptureFlag?t.captures+(f.teams.Length>2?"":" captures"):f.rules.mode==GameModeKind.TeamTickets?t.tickets+(f.teams.Length>2?"":" respawns"):t.points.ToString("0")+(f.rules.mode==GameModeKind.Vip?"% VIP":" pts"));}
+            foreach(var t in f.teams.OrderBy(t=>t.id==own?.team?0:1).Take(2)){if(text.Length>0)text.Append("   |   ");text.Append(CandyHudContent.Safe(t.name,f.teams.Length>2?6:14)).Append(t.id==own?.team?" (YOU) ":" ").Append(f.rules.mode==GameModeKind.CaptureFlag?t.captures+(f.teams.Length>2?"":" captures"):f.rules.mode==GameModeKind.TeamTickets?t.tickets+(f.teams.Length>2?"":" respawns"):t.points.ToString("0")+(f.rules.mode==GameModeKind.Vip&&f.rules.teamCount==2?"% VIP":" pts"));}
             if(f.teams.Length>2)text.Append(" · +").Append(f.teams.Length-2).Append(" teams");
             teams.text=text.ToString();
             status.text=f.phase==RoundPhase.Playing&&f.rules.mode is (GameModeKind.Survival or GameModeKind.Infection)
