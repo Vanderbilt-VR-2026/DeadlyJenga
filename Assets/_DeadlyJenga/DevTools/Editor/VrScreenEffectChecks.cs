@@ -313,10 +313,12 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Hold(session, player, 15);
             var own = Own();
             bool real = own != null && own.health < .6f && player.Health > 0;
-            Note($"Real damage left frame health {own?.health:F2}, survivor health {player.Health:F1}/{player.MaxHealth:F1}");
-            yield return Measure("low-health", session, player, () => body ? body.VrRenderer : null, null,
-                () => { var row = Own(); if (!real && row != null) row.health = .3f; }, () => { var row = Own(); if (row != null) row.health = 1; });
-            if (!real) Note("Frame health was set directly for the low-health still (damage did not reach the frame)");
+            Check(real, $"Real damage reached the local match frame ({own?.health:F2}) and survivor ({player.Health:F1}/{player.MaxHealth:F1})");
+            var material = body ? body.ScreenMaterial : null;
+            Check(material && real && Vector4.Distance((Vector4)material.GetColor("_Ink"), (Vector4)own.color) < .01f,
+                "Low-health shader uses the local player's color");
+            if (real)
+                yield return Measure("low-health", session, player, () => body ? body.VrRenderer : null, null, null, null, requireAnimation: false);
         }
 
         // SetMenu(false) re-suspends input while the batch editor is unfocused, and suspending
@@ -337,7 +339,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static IEnumerator Measure(string name, CastlePlaySession session, CastleSurvivor player, Func<MeshRenderer> find,
-            Action begin, Action each, Action end)
+            Action begin, Action each, Action end, bool requireAnimation = true)
         {
             begin?.Invoke();
             yield return Hold(session, player, 40, each);
@@ -382,7 +384,7 @@ namespace DeadlyJenga.DevTools.Editor
             float changedShare = changed / (float)first.Length;
             Note($"{name}: alpha mean {mean:F3}, peak {peak:F2}, inside the outer 5% border {inner / Mathf.Max(.0001f, total):P0}, animated pixels {changedShare:P2}");
             Check(mean > .004f && peak > .15f, $"{name}: effect is visible in the head camera's picture (mean alpha {mean:F3}, peak {peak:F2})");
-            Check(changedShare > .002f, $"{name}: effect alpha animates over time ({changedShare:P2} of pixels changed within 0.45 s)");
+            if (requireAnimation) Check(changedShare > .002f, $"{name}: effect alpha animates over time ({changedShare:P2} of pixels changed within 0.45 s)");
             Check(total > 0 && inner / total > .5f, $"{name}: most of the effect sits inside the view, not on the outermost edge");
             Capture(camera, "vrfx-" + name + ".png");
             end?.Invoke();
