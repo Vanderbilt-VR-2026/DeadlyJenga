@@ -370,6 +370,13 @@ namespace DeadlyJenga.DevTools.Editor
             int oldSetting = PlayerPrefs.GetInt(setting);
             bool passed = false;
             InputDevice device = null;
+            var savedInput = InputSystem.settings;
+            var flags = savedInput.hideFlags;
+            savedInput.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            var syntheticInput = Object.Instantiate(savedInput);
+            syntheticInput.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            syntheticInput.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.settings = syntheticInput;
             try
             {
                 PlayerPrefs.SetInt(setting, 0);
@@ -380,10 +387,13 @@ namespace DeadlyJenga.DevTools.Editor
                     InputSystem.SetDeviceUsage(device, left ? CommonUsages.LeftHand : CommonUsages.RightHand);
                     Input(device, "isTracked", 1);
                     InputSystem.Update();
+                    InputSystem.QueueDeltaStateEvent(device.GetChildControl<Vector2Control>("primary2DAxis"), Vector2.up * .8f);
+                    InputSystem.Update();
                     foreach (bool preferredLeft in new[] { true, false })
                     {
                         var movement = HybridXRInput.MovementController(preferredLeft);
-                        Check(movement == device, "The only controller drives movement for either saved preference");
+                        Check(movement == device, $"Sole {(left ? "left" : "right")} movement controller with " +
+                            $"saved left={preferredLeft} (picked {movement?.name ?? "none"}, enabled={device.enabled}, tracked={((XRController)device).isTracked.isPressed})");
                         ToggleFromController(preferredLeft, movement, 0);
                         ToggleFromController(preferredLeft, movement, 1);
                         Check(survivor.SprintRequested, "Movement stick click activates sprint on " + (left ? "left" : "right"));
@@ -400,6 +410,9 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if (device != null) InputSystem.RemoveDevice(device);
                 InputSystem.RemoveLayout("HybridSprintController");
+                InputSystem.settings = savedInput;
+                savedInput.hideFlags = flags;
+                Object.Destroy(syntheticInput);
                 if (hadSetting) PlayerPrefs.SetInt(setting, oldSetting);
                 else PlayerPrefs.DeleteKey(setting);
                 File.AppendAllText(Report, $"COMPLETE checks={checks} errors={errors} passed={passed}\n");
