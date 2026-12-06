@@ -237,9 +237,15 @@ namespace DeadlyJenga.DevTools.Editor
             var provider = RoomGameExperience.Current;
             var flowField = typeof(RoomGameExperience).GetField("flow", Any);
             var snapshot = ((RoomGameFlow)flowField.GetValue(provider)).State;
-            snapshot.timings.selection = 3; snapshot.timings.results = 3;
-            flowField.SetValue(provider, new RoomGameFlow(snapshot));
-            Note("INFO lobby interval shortened to 3 s and results to 3 s for this test (game default 30 s / 12 s)");
+            if (Stage == "match-return")
+                Require(snapshot.timings.results == 10, "Curated Play retains the production ten-second Results interval");
+            else
+            {
+                snapshot.timings.selection = 3;
+                snapshot.timings.results = 3;
+                flowField.SetValue(provider, new RoomGameFlow(snapshot));
+                Note("INFO lobby interval and results shortened to 3 s for this test");
+            }
 
             lobby.SetMenu(false);
             lobby.SurvivorBots?.Clear();
@@ -1005,7 +1011,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(game.IsVR && results.renderMode == RenderMode.WorldSpace && distance is > 1.2f and < 1.45f &&
                     (!filter || !filter.enabled), $"XR mirror Results stays in player space at {distance:F2} m through LateUpdate");
                 var resultsLabels = results.GetComponentsInChildren<UnityEngine.UI.Text>();
-                Check(flow?.GamePhase == RoomGamePhase.Results && flow.CountdownSeconds is > 0 and <= 10 &&
+                Check(flow?.GamePhase == RoomGamePhase.Results && flow.CountdownSeconds is > 8 and <= 10 &&
                     resultsLabels.Any(label => label.text.StartsWith("RETURN TO MARINA · ", StringComparison.Ordinal)) &&
                     !resultsLabels.Any(label => label.text.Contains("NEXT ROUND", StringComparison.Ordinal)),
                     $"Curated Results shows the return button with its live countdown ({flow?.CountdownSeconds:F2} s)");
