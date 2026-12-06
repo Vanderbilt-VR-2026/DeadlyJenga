@@ -53,6 +53,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunVipHudAndResults() => Begin("vip-hud-results", false);
         public static void RunMatchReturn() => Begin("match-return", false);
         public static void RunScreens() => Begin("screens", false);
+        public static void RunMainEntryReview() => Begin("main-entry-review", false);
         public static void RunAutoEverything() => Begin("auto-all", false);
         public static void RunAutoPvp() => Begin("auto-pvp", false);
         public static void RunAutoSurvival() => Begin("auto-survival", false);
@@ -190,6 +191,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "terminal-audio": yield return TerminalAudio(); break;
                 case "lobby-tablet": yield return LobbyTablet(); break;
                 case "screens": yield return Screens(); break;
+                case "main-entry-review": yield return MainEntryReview(); break;
                 case "match-cards": yield return MatchCards(); break;
                 case "vip-hud-results":
                 case "match-return":
@@ -203,6 +205,45 @@ namespace DeadlyJenga.DevTools.Editor
                 case "auto-survival": yield return AutoCycle(PlayScope.Survival, "play-auto-survival", new[] { "play-custom", "play-survival" }, StopKind.Interval); break;
                 case "xr": yield return XrStart(); break;
             }
+        }
+
+        static IEnumerator MainEntryReview()
+        {
+            Require(Shown("play-auto") && Shown("play-custom"), "The main terminal offers random Play and Custom Play");
+            var labels = Face("play-auto").GetComponentsInChildren<UnityEngine.UI.Text>()
+                .Select(text => text.text).ToArray();
+            Check(labels.Contains("PLAY") && labels.Contains("RANDOM MAP & GAME MODE"),
+                "The actual lobby terminal has the new Play title and subtitle");
+            Shot("main-terminal-play");
+
+            var player = lobby.Player;
+            var motor = player as IMovementState;
+            var body = player.gameObject.transform;
+            var position = body.position;
+            var rotation = body.rotation;
+            var engine = CandyAudioEngine.Instance;
+            Require(motor != null && engine && body.GetComponent<CandyPlayerAudio>(), "The live local survivor owns its movement audio");
+            float maxSpeed = 0, maxGain = 0;
+            try
+            {
+                player.Place(position + Vector3.up * 18, rotation);
+                float deadline = Time.realtimeSinceStartup + 4;
+                while (Time.realtimeSinceStartup < deadline && maxGain < .30f)
+                {
+                    maxSpeed = Mathf.Max(maxSpeed, -motor.VerticalSpeed);
+                    foreach (var source in engine.GetComponentsInChildren<AudioSource>())
+                    {
+                        if (source.isPlaying && source.clip &&
+                            source.clip.name.StartsWith("move_fall-wind-loop_", StringComparison.Ordinal) &&
+                            source.spatialBlend < .01f)
+                            maxGain = Mathf.Max(maxGain, source.volume);
+                    }
+                    yield return null;
+                }
+                Check(maxSpeed >= 8 && maxGain >= .30f,
+                    $"Actual unassisted local fall reaches {maxSpeed:F1} m/s and plays the wind loop at gain {maxGain:F2}");
+            }
+            finally { player.Place(position, rotation); }
         }
 
         static IEnumerator EnterPlayLobby(bool xr)
