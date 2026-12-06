@@ -12,8 +12,7 @@ using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
 {
-    // Q31 horizon cleanup (no near 3D islands; a soft painted island chain all the way round), Q63
-    // (strips far out) and the Q30 note (cruise ships further from the lobby), in the actual Marina lobby.
+    // Open-water bearings, separated painted island depths and the cruise ship lanes in the actual Marina lobby.
     // Batch entry: MayhemMarinaChecks.RunLobbyHorizon. Captures come first, so the same check also
     // records "before" pictures on older source (where its assertions are expected to fail).
     public static partial class MayhemMarinaChecks
@@ -78,17 +77,6 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var s in stripStats)
                 File.AppendAllText(Report, $"INFO strip {s.owner}: bearing {s.range.center:0}±{s.range.half:0.0}, radius {s.radius:0} m\n");
 
-            // Largest bearing gap the painted chain leaves uncovered.
-            var covered = stripStats.Where(s => s.owner == "Marina distant island backdrop")
-                .Select(s => (from: Mathf.Repeat(s.range.center - s.range.half, 360), to: s.range.half * 2)).OrderBy(s => s.from).ToArray();
-            float gap = 360;
-            if (covered.Length > 0)
-            {
-                gap = 0; float reach = covered[0].from + covered[0].to;
-                foreach (var c in covered.Skip(1)) { gap = Mathf.Max(gap, c.from - reach); reach = Mathf.Max(reach, c.from + c.to); }
-                gap = Mathf.Max(gap, covered[0].from + 360 - reach);
-            }
-
             var horizon = stripRenderers.Concat(oldIslands ? new Renderer[] { oldIslands } : new Renderer[0]).ToArray();
             var materials = horizon.SelectMany(r => r.sharedMaterials).Where(m => m).Distinct().ToArray();
             int draws = horizon.Sum(r => r.GetComponent<MeshFilter>().sharedMesh.subMeshCount);
@@ -97,17 +85,20 @@ namespace DeadlyJenga.DevTools.Editor
             var fleet = lobby.GetComponentInChildren<MarinaCruiseShips>(true);
             var lanes = fleet ? fleet.transform.Cast<Transform>().Select(t => new Vector2(t.localPosition.x, t.localPosition.z).magnitude).OrderBy(d => d).ToArray() : new float[0];
             float nearest = stripStats.Length > 0 ? stripStats.Min(s => s.radius) : 0;
-            File.AppendAllText(Report, $"INFO {stage}: strips={strips.Count} nearestStrip={nearest:0} chainGap={gap:0.0} renderers={horizon.Length} drawCalls={draws} " +
+            File.AppendAllText(Report, $"INFO {stage}: strips={strips.Count} nearestStrip={nearest:0} renderers={horizon.Length} drawCalls={draws} " +
                 $"materials={materials.Length} stripTris={stripTriangles} farthest={farthest:0} far={far:0} lobbyRadius={lobby.Radius:0} ships=[{string.Join(", ", lanes.Select(d => d.ToString("0")))}]\n");
 
-            // Q31: no near 3D islands or candy towers; one soft painted chain all the way round.
             Check(!oldIslands, "Near 3D outer islands and candy towers are gone");
             Check(chain && resortsRenderer, "Painted chain and resort strips are built");
             foreach (var r in stripRenderers)
                 Check(r.sharedMaterial && r.sharedMaterial.shader.name == "Candy Tropical/Far Horizon Strip" && r.sharedMaterial.GetTexture("_MainTex")
                     && r.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.Off && !r.GetComponentInChildren<Collider>(),
                     r.name + " uses the soft far-horizon strip shader with its artwork, no shadows or colliders");
-            Check(gap < 6, $"Painted chain wraps the whole horizon (largest gap {gap:0.0}°)");
+            CheckOpenWater(strips.Select(s => s.points));
+            foreach (int flank in new[] { 13, 55, 139, 179, 230, 270 })
+                Check(stripStats.Any(s => s.radius >= 605 && Mathf.Abs(Mathf.DeltaAngle(flank, s.range.center)) <= s.range.half),
+                    $"Farther painted islands frame the water at {flank}°");
+            Check(stripStats.Any(s => s.radius >= 580 && s.radius < 600), "Nearer painted silhouettes sit in front of the farther chain");
             Check(nearest >= 560, $"Every painted strip sits at least 560 m out (nearest {nearest:0} m)");
 
             // Far clip, fog and sky.
@@ -122,12 +113,28 @@ namespace DeadlyJenga.DevTools.Editor
             Check(lanes.Length == 3 && lanes[2] + 25 < nearest, "Outer cruise lane passes inside the painted strips");
         }
 
+        static readonly int[] OpenWaterBearings = { 34, 159, 250 };
+
+        static void CheckOpenWater(IEnumerable<Vector3[]> strips)
+        {
+            // Check the lobby center and a player outside each side of the main arrival area.
+            foreach (var eye in new[] { Vector3.zero, Vector3.left * 25, Vector3.right * 25 })
+            {
+                var ranges = strips.Select(points => BearingRange(points.Select(p => p - eye))).ToArray();
+                foreach (int bearing in OpenWaterBearings)
+                    Check(!ranges.Any(range => Mathf.Abs(Mathf.DeltaAngle(bearing, range.center)) <= range.half + 7),
+                        $"At {eye.x:0} m from center, all painted layers leave at least 14° of open water around {bearing}°");
+            }
+        }
+
         static IEnumerator CaptureHorizon(Transform visual, float far, string stage)
         {
             yield return null;
             var shots = new List<(string name, Vector3 eye, Vector3 look)>();
             foreach (int bearing in new[] { 0, 60, 120, 180, 240, 300 })
                 shots.Add(("bearing-" + bearing.ToString("000"), new Vector3(0, 16, 3), Quaternion.Euler(0, bearing, 0) * Vector3.forward));
+            foreach (int bearing in OpenWaterBearings)
+                shots.Add(("open-water-" + bearing.ToString("000"), new Vector3(0, 3.1f, 3), Quaternion.Euler(0, bearing, 0) * Vector3.forward));
             shots.Add(("arrival", new Vector3(-11, 3.1f, -8.9f), Quaternion.Euler(0, 200, 0) * Vector3.forward));
             foreach (var shot in shots)
             {

@@ -4,19 +4,57 @@ using UnityEngine.Rendering;
 namespace DeadlyJenga.CandyArt.Marina
 {
     // The Marina's horizon, in layers from near to far:
-    //   cruise ship lanes (290-390 m), painted resort strips (ResortHorizon) and the soft painted
-    //   island chain, which wraps all the way round in two layers (ChainNear with gaps, ChainFar closed).
+    //   cruise ship lanes (290-390 m), painted resort strips and two loose bands of painted islands.
+    //   The open sectors in both bands let the ocean reach the sky between the islands.
     // Q31: the 3D outer islands and their candy towers were removed; they read as flat cut-outs.
     // Everything is unlit, alpha-blended and edge-faded, and stays inside the player camera's 700 m far clip.
     public sealed partial class MayhemMarina
     {
-        const float ResortHorizon = 575, ChainNear = 590, ChainFar = 622, ChainHeight = 56;
+        const float ResortHorizon = 575;
 
-        // Far layer: the approved painted island chain, all the way round.
         void PaintedHorizon()
         {
-            paintedHorizon = CandyFarHorizon.BuildChain(visual, "Marina distant island backdrop", Vector3.up * OceanLevel, 0,
-                ChainNear, ChainFar, ChainHeight, 0, extraMeshes, extraMaterials);
+            var art = Resources.Load<Texture2D>(CandyFarHorizon.ChainArt);
+            var material = CandyFarHorizon.Material(art, "Marina painted island backdrop");
+            if (material)
+            {
+                var arcs = new CandyFarHorizon.Arcs();
+                // The CatwalksHorizon painting's island band, above the waterline.
+                void Island(float from, float to, float radius, float height, float uFrom, float uTo, float haze)
+                {
+                    arcs.Add(from, to, radius, -height * .03f, height, uFrom, uTo, .236f, .52f, haze);
+                }
+
+                // Far silhouettes draw first, with the higher ridges at the sides of the open water.
+                Island(350, 377, 618, 47, .19f, .83f, .52f);
+                Island( 51,  78, 623, 42, .80f, .14f, .58f);
+                Island( 73,  99, 612, 29, .11f, .72f, .59f);
+                Island( 94, 120, 620, 37, .85f, .22f, .54f);
+                Island(119, 145, 624, 48, .04f, .77f, .52f);
+                Island(173, 200, 622, 42, .75f, .16f, .55f);
+                Island(195, 220, 610, 33, .22f, .81f, .59f);
+                Island(214, 236, 616, 40, .76f, .18f, .53f);
+                Island(265, 289, 623, 44, .09f, .71f, .53f);
+                Island(284, 313, 612, 32, .81f, .19f, .58f);
+                Island(308, 334, 620, 38, .06f, .73f, .56f);
+                Island(329, 354, 615, 30, .75f, .19f, .59f);
+
+                // Near islands overlap in a few views, so the deeper chain reads between them.
+                Island(353, 374, 585, 41, .13f, .71f, .28f);
+                Island( 56,  80, 595, 55, .82f, .12f, .26f);
+                Island( 98, 126, 591, 46, .02f, .78f, .34f);
+                Island(124, 144, 589, 32, .81f, .28f, .31f);
+                Island(174, 193, 586, 38, .09f, .69f, .28f);
+                Island(209, 234, 598, 51, .82f, .14f, .32f);
+                Island(267, 293, 583, 52, .06f, .75f, .27f);
+                Island(314, 343, 594, 39, .78f, .15f, .34f);
+
+                var mesh = arcs.Build("Marina distant island backdrop");
+                extraMeshes.Add(mesh);
+                extraMaterials.Add(material);
+                paintedHorizon = CandyFarHorizon.Draw(visual, "Marina distant island backdrop",
+                    Vector3.up * OceanLevel, mesh, material);
+            }
             PaintedResorts();
         }
 

@@ -138,7 +138,7 @@ namespace DeadlyJenga.DevTools.Editor
             Expect(!renderers.Any(r => r.name == "Marina outer islands"), "Lobby 3D outer islands and candy towers removed");
             var chain = renderers.FirstOrDefault(r => r.name == "Marina distant island backdrop");
             var resorts = renderers.FirstOrDefault(r => r.name == "Painted candy resort islands");
-            Expect(SoftStrip(chain) && Wraps(chain, marina.transform.position), "Lobby far chain is soft, alpha-blended and wraps 360 degrees");
+            Expect(SoftStrip(chain), "Lobby near and far silhouettes use the soft edge-faded shader");
             Expect(SoftStrip(resorts), "Lobby resort strips use the soft edge-faded shader");
             if (chain) Note("lobby chain", chain, eye);
         }
