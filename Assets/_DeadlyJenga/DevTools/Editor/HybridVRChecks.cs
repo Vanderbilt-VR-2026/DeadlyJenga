@@ -37,7 +37,12 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 Check(OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android).GetFeature<HybridHandsFeature>()?.enabled==true,"Android simultaneous tracking is enabled in the source snapshot");
-                MatchSetup.MapId="castle";MatchSetup.ModeId="demo";MatchSetup.FromLobby=true;MatchSetup.BotTarget=1;MatchSetup.HandCount=0;
+                MatchSetup.MapId = "castle";
+                MatchSetup.ModeId = "demo";
+                MatchSetup.FromLobby = false;
+                MatchSetup.StartLocalSession = false;
+                MatchSetup.BotTarget = 1;
+                MatchSetup.HandCount = 0;
                 EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));SessionState.SetBool(Key,true);EditorApplication.EnterPlaymode();
             }
             catch(Exception e){File.AppendAllText(Report,"FAIL setup "+e);EditorApplication.Exit(2);}
