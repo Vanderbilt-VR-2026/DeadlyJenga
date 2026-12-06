@@ -91,6 +91,26 @@ namespace DeadlyJenga.Modes
             return true;
         }
 
+        static bool ValidEquipmentState(EquipmentState item) =>
+            item != null && Text(item.actor, 128) &&
+            item.kind >= EquipmentKind.Speed && item.kind <= EquipmentKind.CompactSidearm &&
+            Number(item.charge) && item.charge >= 0 && item.charge <= 1 &&
+            ValidRocketCandy(item.kind, item.rocketCandyVariant) && ValidSpikerMagazine(item) &&
+            item.rounds >= 0 && item.rounds <= 150 &&
+            Number(item.reloadRemaining) && item.reloadRemaining >= 0 && item.reloadRemaining <= 10 &&
+            Number(item.embedRemaining) && item.embedRemaining >= 0 && item.embedRemaining <= 5 &&
+            Text(item.embeddedVictim, 128, true) && Position(item.embeddedPoint) &&
+            (item.activePower == EquipmentKind.None ||
+                (item.activePower is EquipmentKind.Speed or EquipmentKind.Jump) &&
+                item.kind is not (EquipmentKind.Speed or EquipmentKind.Jump)) &&
+            Number(item.powerRemaining) && item.powerRemaining >= 0 && item.powerRemaining <= 20 &&
+            (!item.builtIn || item.kind == EquipmentKind.Dagger) &&
+            Number(item.remaining) && item.remaining >= 0 && item.remaining <= 20 &&
+            (!item.drawn || item.kind >= EquipmentKind.Blaster) &&
+            (!item.roleIssued || item.drawn) &&
+            (!item.shotgun || EquipmentSpecifications.Get(item.kind).modeSwitch) &&
+            (!item.thrust || item.kind == EquipmentKind.PoweredArmor && item.drawn);
+
         public static bool Frame(MatchFrame frame,int blockCount)
         {
             if(frame==null||!Rules(frame.rules)||!Enum.IsDefined(typeof(RoundPhase),frame.phase)||frame.revision<1||!Number(frame.elapsed)||frame.elapsed<0||!Number(frame.remaining)||!Position(frame.hill)||!Text(frame.winner,128,true)||!Text(frame.metricLabel,64))return false;
@@ -103,7 +123,21 @@ namespace DeadlyJenga.Modes
             int randomCount=0;foreach(var pickup in frame.pickups)if(pickup!=null&&pickup.randomSpawn)randomCount++;
             if(randomCount!=frame.randomPickupCount)return false;
             var equipmentIds=new HashSet<string>();
-            foreach(var item in frame.equipment)if(item==null||!Text(item.actor,128)||!equipmentIds.Add(item.actor)||item.kind<EquipmentKind.Speed||item.kind>EquipmentKind.CompactSidearm||!Number(item.charge)||item.charge<0||item.charge>1||!ValidRocketCandy(item.kind,item.rocketCandyVariant)||!ValidSpikerMagazine(item)||item.rounds<0||item.rounds>150||!Number(item.reloadRemaining)||item.reloadRemaining<0||item.reloadRemaining>10||!Number(item.embedRemaining)||item.embedRemaining<0||item.embedRemaining>5||!Text(item.embeddedVictim,128,true)||!Position(item.embeddedPoint)||item.activePower!=EquipmentKind.None&&(item.activePower!=EquipmentKind.Speed&&item.activePower!=EquipmentKind.Jump||item.kind is EquipmentKind.Speed or EquipmentKind.Jump)||!Number(item.powerRemaining)||item.powerRemaining<0||item.powerRemaining>20||item.builtIn&&item.kind!=EquipmentKind.Dagger||!Number(item.remaining)||item.remaining<0||item.remaining>20||item.drawn&&item.kind<EquipmentKind.Blaster||item.roleIssued&&!item.drawn||item.shotgun&&!EquipmentSpecifications.Get(item.kind).modeSwitch||item.thrust&&(item.kind!=EquipmentKind.PoweredArmor||!item.drawn))return false;
+            foreach (var item in frame.equipment)
+                if (!ValidEquipmentState(item) || !equipmentIds.Add(item.actor)) return false;
+            var stored = frame.pvpStoredPrimaries;
+            if (stored != null && stored.Length > 0)
+            {
+                if (frame.rules.mode is not (GameModeKind.TeamTickets or GameModeKind.Vip) || stored.Length > 256)
+                    return false;
+                var daggerIds = new HashSet<string>();
+                foreach (var item in frame.equipment)
+                    if (item.builtIn && item.kind == EquipmentKind.Dagger) daggerIds.Add(item.actor);
+                foreach (var item in stored)
+                    if (!ValidEquipmentState(item) || !daggerIds.Remove(item.actor) || item.kind < EquipmentKind.Blaster ||
+                        item.drawn || item.builtIn || item.roleIssued || item.thrust || item.triggerHeld)
+                        return false;
+            }
             var pickupIds=new HashSet<int>();
             foreach(var pickup in frame.pickups)if(pickup==null||pickup.id<1||!pickupIds.Add(pickup.id)||pickup.kind<EquipmentKind.Speed||pickup.kind>EquipmentKind.CompactSidearm||!Position(pickup.position)||!ValidRocketCandy(pickup.kind,pickup.rocketCandyVariant)||pickup.rounds<-1||pickup.rounds>(pickup.kind==EquipmentKind.RocketLauncher?5:EquipmentSpecifications.Get(pickup.kind).magazine)||!Number(pickup.remaining)||pickup.remaining<=0||pickup.remaining>20||!Number(pickup.availableIn)||pickup.availableIn<0||pickup.availableIn>15||pickup.randomSpawn&&(pickup.station||pickup.supportBlock< -1||pickup.supportBlock>=blockCount||!Position(pickup.supportLocal)||!Number(pickup.expiresIn)||pickup.expiresIn<=0||pickup.expiresIn>600))return false;
             if(frame.weaponProjectiles==null||frame.weaponProjectiles.Length>64)return false;

@@ -108,7 +108,8 @@ namespace DeadlyJenga.CandyPlayers
             bool vr = motor.IsVR;
             bool fireHeld = PickupFireHeld();
             bool weaponInHand = !(practice != null && HybridXRInput.SingleController) && current.drawn && !current.builtIn && current.kind != EquipmentKind.Dagger;
-            bool needsHold = PickupHoldGate.NeedsHold(current);
+            bool needsHold = PickupHoldGate.NeedsHold(current) ||
+                current.builtIn && HasStoredPrimary(frame, current.actor);
             // Either hand can squeeze loot. A tracked weapon hand only swaps with a held controller
             // grip (no holster first); a bare weapon hand keeps its pinch for the weapon.
             var leftPoint = PickupHand(true, vr, !fireHeld && (!weaponInHand || !left || HybridXRInput.ControllerTracked(true)),
@@ -198,6 +199,13 @@ namespace DeadlyJenga.CandyPlayers
                 if (holdGate.Step(focused.id, needsHold, pressed, held, now)) return TakeFocusedPickup();
             }
             else holdGate.Reset();
+            return false;
+        }
+
+        static bool HasStoredPrimary(MatchFrame frame, string actor)
+        {
+            foreach (var state in frame.pvpStoredPrimaries ?? System.Array.Empty<EquipmentState>())
+                if (state.actor == actor) return true;
             return false;
         }
 

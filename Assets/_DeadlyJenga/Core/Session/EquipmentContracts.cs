@@ -103,6 +103,10 @@ namespace DeadlyJenga.Core
     {
         bool RequestHandAttack(Pose muzzle, bool left);
     }
+    public interface IPvpLoadoutRuntime
+    {
+        bool RequestPvpWeapon(bool secondary);
+    }
     public interface IEquipmentDropRuntime
     {
         bool RequestDropEquipment();

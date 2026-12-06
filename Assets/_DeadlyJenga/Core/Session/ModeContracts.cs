@@ -239,6 +239,7 @@ namespace DeadlyJenga.Core
         public int equipmentSequence;
         public EquipmentActionFrame[] equipmentActions=Array.Empty<EquipmentActionFrame>();
         public EquipmentState[] equipment=Array.Empty<EquipmentState>();
+        public EquipmentState[] pvpStoredPrimaries=Array.Empty<EquipmentState>();
         public EquipmentPickup[] pickups=Array.Empty<EquipmentPickup>();
         public BlasterFrame blaster=new BlasterFrame();
         public int revision, winnerTeam = -1;

@@ -12,6 +12,7 @@ namespace DeadlyJenga.CandyPlayers
         InputAction trigger,offTrigger,grip;
         bool left,armed,sheriffShotgun,primaryJumpReserved;float nextHandSync;float nextFire,lastAttackTime=float.NegativeInfinity;EquipmentKind lastPower;
         EquipmentKind lastAttackKind;
+        float lastPvpHolster = float.NegativeInfinity;
         Vector3 lastHand;bool handReady;float nextSwing;
         Vector3 desktopAimTarget;
         readonly RaycastHit[] aimHits=new RaycastHit[32];
@@ -51,6 +52,37 @@ namespace DeadlyJenga.CandyPlayers
             if(state.kind==EquipmentKind.SheriffHammer)sheriffShotgun=state.shotgun;
             return state;
         }
+        bool TryPvpWeaponSelect(EquipmentState state, bool holsterPressed, bool vr)
+        {
+            var frame = MatchRuntime.Current?.Frame;
+            if (Runtime is not IPvpLoadoutRuntime loadout ||
+                frame?.rules?.mode is not (GameModeKind.TeamTickets or GameModeKind.Vip) ||
+                Services.Session is not IGameExperienceControls { Experience: GameExperience.Game })
+            {
+                lastPvpHolster = float.NegativeInfinity;
+                return false;
+            }
+
+            if (!vr)
+            {
+                var keyboard = Keyboard.current;
+                if (keyboard?.digit1Key.wasPressedThisFrame == true) return loadout.RequestPvpWeapon(false);
+                if (keyboard?.digit2Key.wasPressedThisFrame == true) return loadout.RequestPvpWeapon(true);
+                if (DesktopGamepad.Current?.dpad.up.wasPressedThisFrame == true)
+                    return loadout.RequestPvpWeapon(!state.builtIn);
+            }
+
+            if (!holsterPressed || !vr) return false;
+            float now = Time.unscaledTime;
+            if (now - lastPvpHolster > .38f)
+            {
+                lastPvpHolster = now;
+                return false;
+            }
+            lastPvpHolster = float.NegativeInfinity;
+            return loadout.RequestPvpWeapon(!state.builtIn);
+        }
+
         public bool BlocksTraversal=>false;
         bool UsesSupportGrip=>EquipmentSpecifications.Get(Equipment.kind).twoHanded&&Equipment.drawn;
         bool SlingForEmote(EquipmentState state) =>
@@ -724,6 +756,11 @@ namespace DeadlyJenga.CandyPlayers
             if(practice!=null && state.kind==EquipmentKind.CompactSidearm)
             {
                 if(held && armed && state.drawn) { armed=false; FireOnce(); }
+                return;
+            }
+            if (TryPvpWeaponSelect(state, holsterPressed, vr))
+            {
+                armed = handReady = offhandReady = false;
                 return;
             }
             if(holsterPressed&&UsesTriggers)
