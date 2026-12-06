@@ -30,6 +30,12 @@ namespace DeadlyJenga.CandyArt.Marina
         Text survivalPageLabel;
         int survivalPage;
         Text autoSubtitle, pvpSubtitle, runningNext, runningTime, runningHint, stopLabel;
+        Text runningLastResult;
+        CanvasGroup runningPreview, runningResult;
+        RawImage runningModeArt, runningMapArt;
+        string runningArtProfile;
+        float runningResultUntil;
+        int shownResultRevision;
 
         // What the menu is showing; checks and captures read it.
         public string PlayPageName => play != null && play.PlayMenuActive && playPages.Count > 0 ? playPage.ToString() : "";
@@ -101,10 +107,20 @@ namespace DeadlyJenga.CandyArt.Marina
             PlayBack("play-back-survival", survivalRoot, PlayPage.Custom);
 
             var running = PlayPageRoot(PlayPage.Running);
-            runningNext = Text("", new Vector2(0, 44), new Vector2(650, 56), 44, running);
-            runningNext.resizeTextForBestFit = true; runningNext.resizeTextMinSize = 20; runningNext.resizeTextMaxSize = 44;
-            Panel("Countdown readout backing", running, new Vector2(0, -8), new Vector2(568, 45), ProjectionInk);
-            runningTime = Text("", new Vector2(0, -8), new Vector2(650, 40), 30, running);
+            var preview = Panel("Upcoming game artwork", running, new Vector2(0, 37), new Vector2(614, 84), ProjectionInk);
+            runningPreview = preview.gameObject.AddComponent<CanvasGroup>();
+            runningNext = Text("", Vector2.zero, new Vector2(448, 60), 29, preview.transform);
+            runningNext.resizeTextForBestFit = true; runningNext.resizeTextMinSize = 18; runningNext.resizeTextMaxSize = 29;
+            runningModeArt = LiveImage(preview.rectTransform, new Vector2(-261, 0), new Vector2(70, 70));
+            runningModeArt.name = "Upcoming mode picture";
+            runningMapArt = LiveImage(preview.rectTransform, new Vector2(261, 0), new Vector2(70, 70));
+            runningMapArt.name = "Upcoming map picture";
+            var lastResult = Panel("Last result before next game", running, new Vector2(0, 37), new Vector2(614, 84), ProjectionInk);
+            runningResult = lastResult.gameObject.AddComponent<CanvasGroup>();
+            Text("LAST MATCH", new Vector2(0, 20), new Vector2(580, 30), 17, lastResult.transform).color = Mint;
+            runningLastResult = Text("", new Vector2(0, -14), new Vector2(580, 30), 24, lastResult.transform);
+            Panel("Countdown readout backing", running, new Vector2(0, -29), new Vector2(568, 40), ProjectionInk);
+            runningTime = Text("", new Vector2(0, -29), new Vector2(650, 38), 30, running);
             runningTime.color = Cream;
             var stop = Button("play-stop", new Vector2(0, -88), new Vector2(460, 64), Coral, StopPlay, () => play.CanStopPlay, running);
             stopLabel = ActionText("STOP AUTO PLAY", new Vector2(440, 56), 38, stop);
@@ -319,7 +335,9 @@ namespace DeadlyJenga.CandyArt.Marina
                     string next = play.PlayNextTitle;
                     runningNext.text = next.Length > 0 ? "NEXT: " + next.ToUpperInvariant() : "Choosing the next game…";
                     float seconds = play.PlayCountdown;
-                    var phase = (lobby as IGameExperienceControls)?.GamePhase ?? RoomGamePhase.Idle;
+                    var flow = lobby as IGameExperienceControls;
+                    var phase = flow?.GamePhase ?? RoomGamePhase.Idle;
+                    ShowRunningPreview(flow?.ProfileId, scope != PlayScope.None && phase != RoomGamePhase.LoadingGame);
                     runningTime.color = seconds > 0 && seconds <= 5 ? Coral : Cream;
                     runningTime.text = phase == RoomGamePhase.LoadingGame ? "Loading the game…" :
                         seconds > 0 ? $"Starts in {Mathf.CeilToInt(seconds)} s" : phase == RoomGamePhase.Choosing ? "" : "Get ready…";
@@ -330,6 +348,29 @@ namespace DeadlyJenga.CandyArt.Marina
                     break;
             }
             return true;
+        }
+
+        void ShowRunningPreview(string profile, bool showLastResult)
+        {
+            if (profile != runningArtProfile)
+            {
+                runningArtProfile = profile;
+                int delimiter = profile?.IndexOf('/') ?? -1;
+                bool selected = delimiter > 5 && profile.StartsWith("play:", StringComparison.Ordinal);
+                runningModeArt.texture = selected ? CandyModeArtwork.Lobby(profile.Substring(5, delimiter - 5)) : null;
+                runningModeArt.enabled = runningModeArt.texture;
+                ShowMapPicture(runningMapArt, selected ? profile.Substring(delimiter + 1) : "");
+            }
+            if (showLastResult && shownResultRevision != LobbyLastRoundBoard.LatestResultRevision)
+            {
+                shownResultRevision = LobbyLastRoundBoard.LatestResultRevision;
+                runningLastResult.text = CandyHudContent.Safe(LobbyLastRoundBoard.LatestResultHeadline, 60);
+                runningResultUntil = Time.unscaledTime + 4f;
+            }
+            float resultsAlpha = showLastResult && runningLastResult.text.Length > 0
+                ? Mathf.Clamp01((runningResultUntil - Time.unscaledTime) / .6f) : 0f;
+            runningResult.alpha = resultsAlpha;
+            runningPreview.alpha = 1f - resultsAlpha;
         }
 
         static void FillMaps(IReadOnlyList<LobbyOption> maps, RectTransform[] buttons, Text[] labels, LobbyOption[] choices)
