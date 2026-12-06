@@ -550,6 +550,8 @@
     {"name": "Custodian brushed chrome", "r": 0.35, "g": 0.42, "b": 0.47, "metal": 0.78, "smooth": 0.55},
     {"name": "Custodian status teal", "r": 0.03, "g": 0.57, "b": 0.41, "metal": 0.13, "smooth": 0.56},
     {"name": "Custodian folded teal cloth", "r": 0.033, "g": 0.355, "b": 0.294, "metal": 0, "smooth": 0.19},
-    {"name": "Custodian square frames", "r": 0.05, "g": 0.038, "b": 0.082, "metal": 0.18, "smooth": 0.52}
+    {"name": "Custodian square frames", "r": 0.05, "g": 0.038, "b": 0.082, "metal": 0.18, "smooth": 0.52},
+    {"name":"Custodian candy face liquorice","r":0.028,"g":0.015,"b":0.027,"metal":0.08,"smooth":0.68},
+    {"name":"Custodian candy face glint","r":0.62,"g":0.53,"b":0.37,"metal":0.0,"smooth":0.56}
   ]
 }
