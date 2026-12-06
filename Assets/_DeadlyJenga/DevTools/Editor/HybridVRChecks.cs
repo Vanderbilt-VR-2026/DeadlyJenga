@@ -31,9 +31,17 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"ContinueFlow",true);
             RunBatch();
         }
-        public static void RunBatch()
+        public static void RunBatch() => Start(false);
+
+        public static void RunMotorAndInput() => Start(true);
+
+        static void Start(bool isolateMotor)
         {
-            Directory.CreateDirectory("Logs/Validation");File.WriteAllText(Report,"Actual Game + synthetic XR device/hand inputs. No headset.\n");
+            SessionState.SetBool(Key + "IsolateMotor", isolateMotor);
+            Directory.CreateDirectory("Logs/Validation");
+            File.WriteAllText(Report, isolateMotor
+                ? "Actual Game motor + synthetic XR device/hand inputs. Menu-to-game focus excluded. No headset.\n"
+                : "Actual Game + synthetic XR device/hand inputs. No headset.\n");
             try
             {
                 Check(OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android).GetFeature<HybridHandsFeature>()?.enabled==true,"Android simultaneous tracking is enabled in the source snapshot");
@@ -77,6 +85,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(state==PlayModeStateChange.EnteredEditMode)
             {
                 SessionState.SetBool(Key,false);Application.logMessageReceived-=Log;
+                SessionState.EraseBool(Key + "IsolateMotor");
                 bool passed=SessionState.GetBool(Key+"Passed",false);
                 bool flow=SessionState.GetBool(Key+"ContinueFlow",false);SessionState.SetBool(Key+"ContinueFlow",false);
                 if(passed&&flow)EditorApplication.delayCall+=HomeMenuChecks.RunQuestFlowBatch;
@@ -242,6 +251,11 @@ namespace DeadlyJenga.DevTools.Editor
                 float readyDeadline = Time.unscaledTime + 6f;
                 while (player.InputSuspended && Time.unscaledTime < readyDeadline)
                     yield return null;
+                if (SessionState.GetBool(Key + "IsolateMotor", false) && player.InputSuspended && !session.MenuOpen)
+                {
+                    File.AppendAllText(Report, "NOTE The headless session remains suspended. Isolating the survivor motor for the look checks.\n");
+                    player.InputSuspended = false;
+                }
                 Check(player.IsVR && player.HasInputFocus && !player.InputSuspended && !player.Climbing && !player.Vaulting,
                     $"Look test has active VR gameplay input (VR={player.IsVR}, focus={player.HasInputFocus}, suspended={player.InputSuspended}, menu={session.MenuOpen}, select={player.SelectHeld}, move={player.MovementHeld}, menuHeld={player.MenuHeld}, climb={player.Climbing}, vault={player.Vaulting})");
                 player.vrTurn = SurvivorVRTurn.Smooth;
