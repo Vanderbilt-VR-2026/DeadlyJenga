@@ -28,6 +28,8 @@ namespace DeadlyJenga.Presentation
         static readonly Color TravelWhite = new(.985f,.99f,1,1);
         CompositionLayer panorama;
         CandyMapTravelPreview mapPreview;
+        GameObject pendingPreviewLobby;
+        bool playMapTravel, whiteFrameDrawn;
         Texture panoramaTexture;
         float started,duration,finishedAt,finishFrom,fade,arrivalFade;
         Camera revealCamera;
@@ -104,7 +106,7 @@ namespace DeadlyJenga.Presentation
 
         static void Begin(float seconds)
         {
-            if(current&&!current.finishing&&!current.arrival)return;
+            if(current&&!current.finishing&&!current.arrival&&!current.coverLobbyVisit&&!current.awaitingDepartureReveal)return;
             if(current)
             {
                 var obsolete=current;current=null;
@@ -123,7 +125,7 @@ namespace DeadlyJenga.Presentation
         void ForCamera(ScriptableRenderContext context,Camera camera)
         {
             if(!curtain)return;
-            bool active=fade>.001f&&(HeadsetView||mapPreview?.Showing==true)&&ViewCamera==camera;
+            bool active=fade>.001f&&(HeadsetView||playMapTravel)&&ViewCamera==camera;
             curtain.forceRenderingOff=!active;
             if(!active)return;
 
@@ -134,6 +136,8 @@ namespace DeadlyJenga.Presentation
         }
         void AfterCamera(ScriptableRenderContext context,Camera camera)
         {
+            if(pendingPreviewLobby && curtain && !curtain.forceRenderingOff && fade>=.999f &&
+                camera==ViewCamera)whiteFrameDrawn=true;
             if(!awaitingDepartureReveal && (!arrival || visualArrival || arrivalReadyAt>=0))return;
             var world = coverLobbyVisit ? visitLobby as IWorldQuery : Services.World;
             if(camera != ViewCamera || world is not Component map) return;
@@ -171,11 +175,10 @@ namespace DeadlyJenga.Presentation
 
         void Emoted(GameObject who,string emote)
         {
-            if(emote=="PlayMapTravelPreview"&&who&&mapPreview==null)
+            if(emote=="PlayMapTravelPreview"&&who&&!playMapTravel)
             {
-                mapPreview=CandyMapTravelPreview.Create(transform,who);
-                if(mapPreview!=null&&curtainMaterial)
-                    curtainMaterial.SetTexture(CurtainPreview,mapPreview.Backdrop);
+                playMapTravel=true;
+                pendingPreviewLobby=who;
                 return;
             }
             if(emote=="LobbyResumed"&&!arrival&&!finishing&&fade>.001f)
@@ -370,6 +373,15 @@ namespace DeadlyJenga.Presentation
             {nextBotRefresh=Time.unscaledTime+.1f;AddBots();}
             if(arrival&&!finishing){float now=Time.unscaledTime;arrivalTime=visualArrival?now-started:arrivalTime+Mathf.Clamp(now-arrivalTick,0,.05f);arrivalTick=now;}
             float nowUnscaled=Time.unscaledTime;
+            // Loading artwork can upload a cold texture. Defer it until the player has seen white.
+            if(whiteFrameDrawn&&pendingPreviewLobby&&!finishing&&!arrival&&!awaitingDepartureReveal)
+            {
+                var lobby=pendingPreviewLobby;
+                pendingPreviewLobby=null;
+                mapPreview=CandyMapTravelPreview.Create(transform,lobby);
+                if(mapPreview!=null&&curtainMaterial)
+                    curtainMaterial.SetTexture(CurtainPreview,mapPreview.Backdrop);
+            }
             if(awaitingDepartureReveal && RevealReady(nowUnscaled,revealRequestedAt))Finish(true);
             if(arrival&&!visualArrival&&!finishing)
             {
@@ -378,7 +390,7 @@ namespace DeadlyJenga.Presentation
             }
             if(visualArrival&&arrival&&!finishing&&arrivalTime>=duration)Finish(false);
             // Safety net if travel never arrives; long Quest loads stay covered.
-            float rescueWait=arrival?8:mapPreview!=null?36:20;
+            float rescueWait=arrival?8:playMapTravel?36:20;
             if(!finishing&&!awaitingDepartureReveal&&Time.unscaledTime-started>duration+rescueWait)Finish(false);
             Render();if(finishing&&Time.unscaledTime-finishedAt>.65f){replayQueuedArrival=true;Destroy(gameObject);}
         }
@@ -426,7 +438,7 @@ namespace DeadlyJenga.Presentation
         }
         void OnGUI()
         {
-            if(HeadsetView||fade<=0||mapPreview?.Showing==true)return;
+            if(HeadsetView||fade<=0||playMapTravel&&curtain)return;
             GUI.depth=-10000;if(Event.current.type!=EventType.Repaint)return;
             var matrix=GUI.matrix;var color=GUI.color;
             try{GUI.matrix=Matrix4x4.identity;GUI.color=new Color(.985f,.99f,1,fade);GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);}

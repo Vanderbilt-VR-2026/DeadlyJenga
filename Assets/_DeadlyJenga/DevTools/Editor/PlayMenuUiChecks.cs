@@ -608,7 +608,11 @@ namespace DeadlyJenga.DevTools.Editor
                 SimRig.headTracked = true;
                 yield return Wait(.15f);
                 var previous = IslandRoomConnection.Instance.SceneTravel;
-                Play.StartPlay(mode, map);
+                int mapSlot = Array.FindIndex(Play.PlayMaps(mode).ToArray(), item => item.id == map);
+                Require(mapSlot >= 0, "Find the selected map in the actual Custom Play terminal");
+                yield return Press("play-custom", "Open Custom Play on the terminal");
+                yield return Press("play-survival", "Open the Disaster Survival map cards");
+                yield return Press("play-survival-map-" + mapSlot, "Select Ragnarok from Custom Play");
                 float until = Time.realtimeSinceStartup + 35;
                 while (departed < 0 && Time.realtimeSinceStartup < until) yield return null;
                 Require(departed >= 0, "Normal lobby Play starts the Ragnarok departure");
@@ -639,6 +643,21 @@ namespace DeadlyJenga.DevTools.Editor
                     .FirstOrDefault(item => item.name == "Visual - player summoning beacon");
                 Check(cover && cover.FadeAmount >= .99f && !GameObject.Find("Play map loading preview"),
                     "The 360 white cover returns before scene loading");
+                string whiteFrame = Path.Combine(Folder, Stage + "-white-before-load.png");
+                Render(eye, whiteFrame);
+                var pixels = new Texture2D(2, 2);
+                try
+                {
+                    bool decoded = pixels.LoadImage(File.ReadAllBytes(whiteFrame));
+                    var corners = new[] { new Vector2(.05f,.05f), new Vector2(.95f,.05f),
+                        new Vector2(.05f,.95f), new Vector2(.95f,.95f), new Vector2(.5f,.5f) };
+                    Check(decoded && corners.All(point =>
+                    {
+                        var color = pixels.GetPixelBilinear(point.x, point.y);
+                        return Mathf.Min(color.r, Mathf.Min(color.g, color.b)) > .94f;
+                    }), "The final frame is rendered white across the lobby camera before loading");
+                }
+                finally { Object.Destroy(pixels); }
                 yield return PlayMatch("play:" + mode + "/" + map, "Ragnarok travel preview");
             }
             finally

@@ -5,6 +5,7 @@ using Fusion;
 using Fusion.Sockets;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Rendering;
 
 namespace DeadlyJenga.CastlePrototype
 {
@@ -23,21 +24,19 @@ namespace DeadlyJenga.CastlePrototype
             {
                 var lobby=IslandLobby.Persistent;
                 if(lobby&&lobby.MatchResident&&!FindFirstObjectByType<CastlePlaySession>())lobby.ResumeAfterMatch();
-            });
+            },preview:IsPlayMapDeparture);
         }
-        bool BeginSceneDeparture(int scene,bool networked,string destination,Action failed=null,Func<bool> stillCurrent=null,bool immediate=false)
+        bool BeginSceneDeparture(int scene,bool networked,string destination,Action failed=null,Func<bool> stillCurrent=null,bool preview=false)
         {
             if(Departing||networked&&!IsHost)return false;
             try
             {
-                if (TraceLaunchEnabled) TraceLaunch($"departure begin destination={destination} index={scene} networked={networked} immediate={immediate}");
-                bool preview=destination=="map"&&IsPlayMapDeparture;
-                immediate &= !preview;
-                ReceiveDeparture(DepartureSeconds,animate:!immediate,returningToMarina:destination=="lobby",preview:preview);
+                if (TraceLaunchEnabled) TraceLaunch($"departure begin destination={destination} index={scene} networked={networked} preview={preview}");
+                ReceiveDeparture(DepartureSeconds,returningToMarina:destination=="lobby",preview:preview);
                 if(networked)foreach(var player in Runner.ActivePlayers)
                     if(player!=Runner.LocalPlayer)Runner.SendReliableDataToPlayer(player,ReliableKey.FromInts(DepartureChannel,1,departureSequence,generation),BitConverter.GetBytes(DepartureSeconds));
                 TraceLaunch("departure animation and reliable notices requested");
-                StartCoroutine(LoadAfterDeparture(scene,networked,destination,generation,departureSequence,failed,stillCurrent,immediate,preview));
+                StartCoroutine(LoadAfterDeparture(scene,networked,destination,generation,departureSequence,failed,stillCurrent,preview));
                 return true;
             }
             catch(Exception error)
@@ -50,13 +49,12 @@ namespace DeadlyJenga.CastlePrototype
             experience.GamePhase==RoomGamePhase.LoadingGame &&
             RoomGameFlow.UsesPlayMapPreview(experience.ProfileId);
 
-        void ReceiveDeparture(float seconds,bool animate=true,bool returningToMarina=false,bool preview=false)
+        void ReceiveDeparture(float seconds,bool returningToMarina=false,bool preview=false)
         {
             if(Departing)return;
             departureSequence++;Departing=true;LaunchPending=true;
             returningToMarina |= RoomGameExperience.Current?.GamePhase == RoomGamePhase.LoadingLobby;
             if(returningToMarina && IslandLobby.Persistent && IslandLobby.Persistent.PlayerAlreadyInMarina)return;
-            if(!animate)return;
             IslandLobby.Current?.PrepareMarinaArrivalCue();
             IslandLobby.Current?.BeginDeparture(seconds);
             GameEvents.RaiseDepartureStarted(seconds);
@@ -102,9 +100,26 @@ namespace DeadlyJenga.CastlePrototype
             remoteDepartureKnown=remoteDepartureActive=true;
             remoteDepartureSequence=sequence;remoteDepartureGeneration=hostGeneration;
         }
-        IEnumerator LoadAfterDeparture(int scene,bool networked,string destination,int connectionGeneration,int sequence,Action failed,Func<bool> stillCurrent,bool immediate,bool preview)
+        IEnumerator LoadAfterDeparture(int scene,bool networked,string destination,int connectionGeneration,int sequence,Action failed,Func<bool> stillCurrent,bool preview)
         {
-            if(!immediate)yield return new WaitForSecondsRealtime(preview?RoomGameFlow.PlayMapPreviewSeconds:DepartureSeconds);
+            yield return new WaitForSecondsRealtime(preview?RoomGameFlow.PlayMapPreviewSeconds:DepartureSeconds);
+            // Let the lobby camera draw the final white frame before Unity or Fusion begins loading.
+            if(preview && IslandLobby.Current?.ActiveCamera is { } departureCamera && departureCamera)
+            {
+                bool rendered=false;
+                void AfterCamera(ScriptableRenderContext _,Camera camera)
+                {
+                    if(camera==departureCamera)rendered=true;
+                }
+                RenderPipelineManager.endCameraRendering+=AfterCamera;
+                try
+                {
+                    double limit=Time.realtimeSinceStartupAsDouble+.75;
+                    while(!rendered&&departureCamera&&sequence==departureSequence&&
+                        Time.realtimeSinceStartupAsDouble<limit)yield return null;
+                }
+                finally{RenderPipelineManager.endCameraRendering-=AfterCamera;}
+            }
             if (TraceLaunchEnabled) TraceLaunch($"departure coroutine resumed destination={destination} index={scene}");
             if(sequence!=departureSequence)
             {
