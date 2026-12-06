@@ -201,9 +201,10 @@ namespace DeadlyJenga.DevTools.Editor
                 "Existing powered armor bit round-trips");
             requested.poweredArmor = false;
             var firstFittingCamera = view.transform.Find("Wardrobe third-person scene camera")?.GetComponent<Camera>();
+            var fittingFloor = lobby.Player.transform.position;
             Click(view, "Done");
             Check(!view.WardrobeOpen, "Done closes the wardrobe");
-            lobby.Player.Place(view.WardrobePosition + Vector3.up * .62f, Quaternion.identity);
+            lobby.Player.Place(fittingFloor + Vector3.up * 2f, Quaternion.identity);
             yield return null;
             Check(lobby.Player is IMovementState { Grounded: false }, "The live survivor is airborne above the boutique");
             view.SetWardrobeOpen(true);
