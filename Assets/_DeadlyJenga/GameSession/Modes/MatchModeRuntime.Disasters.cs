@@ -197,7 +197,8 @@ namespace DeadlyJenga.Modes
                 return;
             }
             frame.disasterWarning=disasters.Pending;
-            frame.disasterWarningRemaining=disasters.WarningRemaining(simulation.Elapsed);
+            // A zero-second pending name means the warning ended and authority is waiting for a disaster slot.
+            frame.disasterWarningRemaining=disasters.WarningWaitingForSlot?0:disasters.WarningRemaining(simulation.Elapsed);
             frame.disasterNextIn=disasters.NextIn(simulation.Elapsed);
         }
     }
