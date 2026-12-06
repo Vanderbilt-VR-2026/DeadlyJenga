@@ -294,6 +294,8 @@ namespace DeadlyJenga.CastlePrototype
             invitationLoop.gameObject.SetActive(inviting);
             weaponPreview.gameObject.SetActive(false);
             burnoutGripBar.gameObject.SetActive(false);
+            caption.enabled = true;
+            clip.rectTransform.localScale = Vector3.one;
             if (!combat) invitationTitle.text="Movement tutorial";
             if(combat) { ConfigureCombat(); UpdateNavigationLabel(); return; }
             if (index==(int)Motion.Settings)

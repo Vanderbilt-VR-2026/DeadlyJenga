@@ -546,7 +546,7 @@ namespace DeadlyJenga.DevTools.Editor
                             if (!completedLap && HoldShown())
                             {
                                 completedLap=true;
-                                Check(!OrbitShown() && Showing("Keep grip held") &&
+                                Check(!OrbitShown() &&
                                     Showing("Stop moving. Hold until you drop."),
                                     "After the real 360°, a distinct stationary grip lesson replaces the orbit");
                                 heldFrame = orbitPreview.uvRect;

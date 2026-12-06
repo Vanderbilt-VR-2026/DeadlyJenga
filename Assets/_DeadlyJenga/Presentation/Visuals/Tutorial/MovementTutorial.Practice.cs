@@ -46,7 +46,8 @@ namespace DeadlyJenga.CastlePrototype
             titleText.text = fullLap ? BurnoutTitle : OrbitTitle;
             titleText.rectTransform.sizeDelta = new Vector2(268,24);
             titleText.rectTransform.anchoredPosition = new Vector2(0,-16);
-            caption.text = fullLap ? "Keep grip held" : "Grip and move sideways";
+            caption.enabled = false;
+            clip.rectTransform.localScale = Vector3.one * .9f;
 
             burnoutGripBar.gameObject.SetActive(fullLap);
             if (fullLap)
