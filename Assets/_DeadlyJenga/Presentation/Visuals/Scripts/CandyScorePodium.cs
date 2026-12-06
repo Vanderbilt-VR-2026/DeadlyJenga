@@ -68,7 +68,7 @@ namespace DeadlyJenga.Presentation
 
             var card = CandyHudCards.Create((RectTransform)parent, "Scoreboard podium",
                 position, new Vector2(380, 470), 24, TextAnchor.UpperCenter);
-            card.text = "TOP THREE";
+            card.text = "MATCH PODIUM";
             card.font = Resources.Load<Font>("Fonts/Fredoka-Bold") ?? card.font;
             card.fontStyle = FontStyle.Normal;
             card.color = Color.white;

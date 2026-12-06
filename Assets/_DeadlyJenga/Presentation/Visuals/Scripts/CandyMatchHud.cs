@@ -328,7 +328,8 @@ namespace DeadlyJenga.Presentation
             CandyHudCards.Visible(teams, !Expanded && !compactTeams && f.teams.Length > 0);
             bool idleSandbox = f.rules.mode == GameModeKind.Demo && f.phase == RoundPhase.Playing &&
                 f.remaining < 0 && string.IsNullOrEmpty(own?.spectating);
-            CandyHudCards.Visible(status, !Expanded && !idleSandbox);
+            CandyHudCards.Visible(status, !Expanded && !idleSandbox &&
+                !(f.phase == RoundPhase.Victory && CandyDeathOverlay.GameOverActive));
             bool showObjective=!Expanded&&own!=null&&f.rules.mode!=GameModeKind.MurderMystery&&
                 (f.rules.mode==GameModeKind.CaptureFlag||f.rules.mode==GameModeKind.Ninja&&f.lantern?.active==true)&&!introCard.Visible;
             if(showObjective)UpdateObjective(f,own);

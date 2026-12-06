@@ -13,7 +13,7 @@ namespace DeadlyJenga.Presentation
         const float DecideSeconds = .12f;
         const float GameOverSeconds = 1.35f;
         static CandyDeathOverlay active;
-        public static bool GameOverActive => active && active.gameOverAt >= 0;
+        public static bool GameOverActive => active && active.gameOverAt >= 0 && !active.lobbyArrival;
 
         ISessionInfo deathSession;
         IMatchRuntime deathMatch;
@@ -40,6 +40,12 @@ namespace DeadlyJenga.Presentation
         {
             var camera = session?.ActiveCamera;
             if (!camera || GameOverActive) return;
+            if (active && active.lobbyArrival)
+            {
+                active.bannerCanvas.enabled = false;
+                Destroy(active.gameObject);
+                active = null;
+            }
             ShowBanner(session, camera, false);
         }
 
@@ -329,12 +335,12 @@ namespace DeadlyJenga.Presentation
             }
             Color accent = arriving ? new Color(.58f, 1f, .83f) : new Color(1f, .81f, .43f);
             var plate = CandyResultsHud.Panel(arriving ? "Lobby arrival" : "Game over title", go.transform,
-                new Vector2(730, 162), Vector2.zero, new Color(.09f, .061f, .19f, .98f));
+                new Vector2(800, 162), Vector2.zero, new Color(.09f, .061f, .19f, .98f));
             bannerRect = plate.rectTransform;
             bannerGroup = plate.gameObject.AddComponent<CanvasGroup>();
             bannerGroup.blocksRaycasts = bannerGroup.interactable = false;
             CandyResultsHud.Panel("Transition highlight", plate.transform, new Vector2(104, 5), new Vector2(0, 62), accent);
-            var title = CandyResultsHud.Label("Transition title", plate.transform, new Vector2(680, 61), new Vector2(0, 13), 49);
+            var title = CandyResultsHud.Label("Transition title", plate.transform, new Vector2(760, 69), new Vector2(0, 13), arriving ? 50 : 61);
             title.color = accent;
             title.text = arriving ? "BACK AT THE MARINA" : "GAME OVER";
             var detail = CandyResultsHud.Label("Transition detail", plate.transform, new Vector2(684, 35), new Vector2(0, -41), 22);
@@ -358,7 +364,7 @@ namespace DeadlyJenga.Presentation
             float reveal = Mathf.SmoothStep(0, 1, t / .22f);
             float fade = 1 - Mathf.SmoothStep(0, 1, (t - duration + .32f) / .32f);
             bannerGroup.alpha = reveal * fade;
-            bannerRect.anchoredPosition = new Vector2(0, (lobbyArrival ? -183 : 18) - (1 - reveal) * 7);
+            bannerRect.anchoredPosition = new Vector2(0, (lobbyArrival ? -183 : 83) - (1 - reveal) * 7);
             if (bannerDim) bannerDim.color = new Color(.09f, .03f, .2f, (lobbyArrival ? .15f : .44f) * reveal * fade);
         }
 

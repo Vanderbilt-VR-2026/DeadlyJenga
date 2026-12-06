@@ -97,9 +97,13 @@ namespace DeadlyJenga.CastlePrototype
         Camera originalPanelViewer;
         public bool InThirdPersonFitting => fittingCamera;
         GameObject fittingSign;
-        float nextFittingScan;
-        readonly System.Collections.Generic.List<Renderer> fittingPeers = new();
-        readonly System.Collections.Generic.List<Renderer> hiddenForFitting = new();
+        const int FittingLayer = 31;
+        readonly System.Collections.Generic.List<Renderer> fittingRenderers = new();
+        readonly System.Collections.Generic.List<Transform> fittingGalleryNodes = new();
+        readonly System.Collections.Generic.List<(GameObject node, int layer)> fittingLayers = new();
+        GameObject fittingStage;
+        Mesh fittingPlatformMesh;
+        Material fittingPlatformMaterial;
 
         void StartFittingView()
         {
@@ -115,7 +119,7 @@ namespace DeadlyJenga.CastlePrototype
             fittingTrackingBasis = Quaternion.Inverse(Quaternion.LookRotation(gaze.sqrMagnitude > .001f ? gaze : outward));
             fittingLift = 0;
             fittingStickHeld = false;
-            wardrobeOrbit.Reset((-outward).sqrMagnitude > .001f ? Quaternion.LookRotation(-outward).eulerAngles.y : 0, 3.4f);
+            wardrobeOrbit.Reset(Quaternion.LookRotation(-outward).eulerAngles.y, 2.8f);
             wardrobeOrbit.Pitch = 5;
             if (fittingVr) fittingStick.Enable();
             var go = new GameObject("Wardrobe third-person scene camera");
@@ -123,7 +127,11 @@ namespace DeadlyJenga.CastlePrototype
             fittingCamera = go.AddComponent<Camera>();
             fittingCamera.CopyFrom(fittingEye);
             fittingCamera.targetTexture = null;
-            fittingCamera.clearFlags = CameraClearFlags.Skybox;
+            fittingCamera.clearFlags = CameraClearFlags.SolidColor;
+            fittingCamera.backgroundColor = new Color(.13f, .09f, .24f);
+            fittingCamera.cullingMask = 1 << FittingLayer;
+            fittingCamera.fieldOfView = 57;
+            BuildFittingStage();
             fittingCamera.GetUniversalAdditionalCameraData().allowXRRendering = fittingVr;
             originalEyeEnabled = fittingEye.enabled;
             originalEyeMask = fittingEye.cullingMask;
@@ -146,18 +154,17 @@ namespace DeadlyJenga.CastlePrototype
                 panelLocalPosition = wardrobePanel.localPosition;
                 panelLocalRotation = wardrobePanel.localRotation;
                 panelLocalScale = wardrobePanel.localScale;
-                wardrobePanel.localScale = Vector3.one * .00072f;
+                wardrobePanel.localScale = Vector3.one * .00082f;
                 PlaceFittingGallery();
                 // Q105: the panel shows its face to the camera that draws it. Judged from the eye (which
                 // stands behind the panel here) the face turned itself invisible.
                 var faces = wardrobePanel.GetComponent<LobbyTerminalFaces>();
                 if (faces) { originalPanelViewer = faces.Viewer; faces.Viewer = fittingCamera; }
             }
-            nextFittingScan = 0;
             if (fittingSign) fittingSign.SetActive(false);
             Application.onBeforeRender += UpdateFittingCamera;
-            RenderPipelineManager.beginCameraRendering += HideOtherFittings;
-            RenderPipelineManager.endCameraRendering += RestoreFittingRenderers;
+            RenderPipelineManager.beginCameraRendering += BeginFittingRender;
+            RenderPipelineManager.endCameraRendering += EndFittingRender;
         }
 
         void UpdateFittingCamera()
@@ -207,7 +214,7 @@ namespace DeadlyJenga.CastlePrototype
             if (fittingVr)
             {
                 aim = Quaternion.Euler(5, wardrobeOrbit.Yaw, 0);
-                fittingOrigin = target - aim * Vector3.forward * 3.4f;
+                fittingOrigin = target - aim * Vector3.forward * 2.8f;
             }
             else
             {
@@ -215,7 +222,7 @@ namespace DeadlyJenga.CastlePrototype
                 wardrobeOrbit.Pitch = Mathf.Clamp(wardrobeOrbit.Pitch, -10, 30);
                 fittingOrigin = wardrobeOrbit.Position(target, 1, out aim);
             }
-            fittingOrigin += aim * Vector3.right * .52f;
+            fittingOrigin += aim * Vector3.right * .67f;
             fittingGalleryFacing = aim;
             fittingRotation = fittingVr ? aim * fittingTrackingBasis : aim;
         }
@@ -226,35 +233,88 @@ namespace DeadlyJenga.CastlePrototype
         {
             // The gallery follows the orbit frame. It is parallel to the view and lies to the
             // right of the avatar's centerline at a separate viewing depth.
-            var offset = new Vector3(.55f, .02f, 1.65f);
+            var offset = new Vector3(.54f, .02f, 1.43f);
             wardrobePanel.SetPositionAndRotation(fittingOrigin + fittingGalleryFacing * offset, fittingGalleryFacing);
         }
 
-        void HideOtherFittings(ScriptableRenderContext context, Camera cam)
+        void BuildFittingStage()
         {
-            if (cam != fittingCamera) return;
-            if (Time.unscaledTime >= nextFittingScan)
-            {
-                nextFittingScan = Time.unscaledTime + .5f;
-                fittingPeers.Clear();
-                foreach (var hit in Physics.OverlapSphere(WardrobePosition, 1.7f, ~0, QueryTriggerInteraction.Collide))
-                {
-                    var remote = hit.GetComponentInParent<INetworkActorView>() as Component;
-                    if (!remote || remote.transform.IsChildOf(wardrobePlayer.transform)) continue;
-                    foreach (var renderer in remote.GetComponentsInChildren<Renderer>())
-                        if (!fittingPeers.Contains(renderer)) fittingPeers.Add(renderer);
-                }
-            }
-            foreach (var renderer in fittingPeers)
-                if (renderer && !renderer.forceRenderingOff)
-                { renderer.forceRenderingOff = true; hiddenForFitting.Add(renderer); }
+            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (!shader) return;
+            fittingStage = new GameObject("Wardrobe fitting stage", typeof(MeshFilter), typeof(MeshRenderer));
+            fittingStage.transform.SetParent(transform, false);
+            fittingStage.transform.position = wardrobePlayer.transform.position - Vector3.up * .035f;
+            fittingStage.layer = FittingLayer;
+            fittingPlatformMaterial = new Material(shader) { name = "Wardrobe platform glaze" };
+            fittingPlatformMaterial.SetColor("_BaseColor", new Color(.32f, .21f, .51f));
+            fittingPlatformMaterial.SetFloat("_Smoothness", .66f);
+            fittingPlatformMesh = BuildPlatformMesh();
+            fittingStage.GetComponent<MeshFilter>().sharedMesh = fittingPlatformMesh;
+            fittingStage.GetComponent<MeshRenderer>().sharedMaterial = fittingPlatformMaterial;
+            fittingStage.SetActive(false);
         }
 
-        void RestoreFittingRenderers(ScriptableRenderContext context, Camera cam)
+        static Mesh BuildPlatformMesh()
+        {
+            const int segments = 64, rings = 5;
+            float[] radius = { .001f, .85f, .93f, .96f, .96f };
+            float[] heights = { 0, 0, -.018f, -.068f, -.16f };
+            var points = new Vector3[segments * rings];
+            var indices = new int[segments * (rings - 1) * 6];
+            for (int ring = 0; ring < rings; ring++)
+                for (int i = 0; i < segments; i++)
+                {
+                    float angle = i * Mathf.PI * 2 / segments;
+                    int point = ring * segments + i;
+                    points[point] = new Vector3(Mathf.Cos(angle) * radius[ring], heights[ring], Mathf.Sin(angle) * radius[ring]);
+                    if (ring == rings - 1) continue;
+                    int next = ring * segments + (i + 1) % segments;
+                    int face = point * 6;
+                    indices[face] = point;
+                    indices[face + 1] = next;
+                    indices[face + 2] = next + segments;
+                    indices[face + 3] = point;
+                    indices[face + 4] = next + segments;
+                    indices[face + 5] = point + segments;
+                }
+            var mesh = new Mesh { name = "Wardrobe beveled plinth", vertices = points, triangles = indices };
+            mesh.RecalculateNormals();
+            return mesh;
+        }
+
+        void BeginFittingRender(ScriptableRenderContext context, Camera cam)
         {
             if (cam != fittingCamera) return;
-            foreach (var renderer in hiddenForFitting) if (renderer) renderer.forceRenderingOff=false;
-            hiddenForFitting.Clear();
+            if (fittingStage) fittingStage.SetActive(true);
+            var visual = wardrobePlayer?.gameObject.GetComponent<IModeActor>()?.Visual;
+            if (visual)
+            {
+                fittingRenderers.Clear();
+                visual.GetComponentsInChildren(false, fittingRenderers);
+                foreach (var renderer in fittingRenderers) MoveToFittingLayer(renderer.gameObject);
+            }
+            if (!fittingVr) return;
+            fittingGalleryNodes.Clear();
+            wardrobePanel.GetComponentsInChildren(false, fittingGalleryNodes);
+            foreach (var node in fittingGalleryNodes) MoveToFittingLayer(node.gameObject);
+            if (lobbyAimBeam) MoveToFittingLayer(lobbyAimBeam.gameObject);
+            if (lobbyAimDot) MoveToFittingLayer(lobbyAimDot.gameObject);
+        }
+
+        void MoveToFittingLayer(GameObject node)
+        {
+            if (node.layer == FittingLayer) return;
+            fittingLayers.Add((node, node.layer));
+            node.layer = FittingLayer;
+        }
+
+        void EndFittingRender(ScriptableRenderContext context, Camera cam)
+        {
+            if (cam != fittingCamera) return;
+            foreach (var saved in fittingLayers)
+                if (saved.node) saved.node.layer = saved.layer;
+            fittingLayers.Clear();
+            if (fittingStage) fittingStage.SetActive(false);
         }
 
         void EndFittingView()
@@ -262,9 +322,12 @@ namespace DeadlyJenga.CastlePrototype
             if (!fittingCamera) return;
             fittingStick.Disable();
             Application.onBeforeRender -= UpdateFittingCamera;
-            RenderPipelineManager.beginCameraRendering -= HideOtherFittings;
-            RenderPipelineManager.endCameraRendering -= RestoreFittingRenderers;
-            RestoreFittingRenderers(default, fittingCamera);
+            RenderPipelineManager.beginCameraRendering -= BeginFittingRender;
+            RenderPipelineManager.endCameraRendering -= EndFittingRender;
+            EndFittingRender(default, fittingCamera);
+            if (fittingStage) Destroy(fittingStage);
+            if (fittingPlatformMesh) Destroy(fittingPlatformMesh);
+            if (fittingPlatformMaterial) Destroy(fittingPlatformMaterial);
             if (fittingEye)
             {
                 fittingEye.enabled = originalEyeEnabled;

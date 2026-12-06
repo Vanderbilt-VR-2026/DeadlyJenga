@@ -127,13 +127,14 @@ namespace DeadlyJenga.DevTools.Editor
         static void Capture(Camera source, string file)
         {
             if (!source) return;
-            var go = new GameObject("Wardrobe VR still");
-            var camera = go.AddComponent<Camera>();
-            camera.CopyFrom(source);
-            camera.enabled = false;
-            camera.stereoTargetEye = StereoTargetEyeMask.None;
-            camera.GetUniversalAdditionalCameraData().allowXRRendering = false;
+            var camera = source;
+            var data = camera.GetUniversalAdditionalCameraData();
+            var target = camera.targetTexture;
+            var stereo = camera.stereoTargetEye;
+            var xr = data.allowXRRendering;
             var rt = new RenderTexture(1600, 900, 24);
+            camera.stereoTargetEye = StereoTargetEyeMask.None;
+            data.allowXRRendering = false;
             camera.targetTexture = rt;
             var old = RenderTexture.active;
             try
@@ -148,7 +149,15 @@ namespace DeadlyJenga.DevTools.Editor
                 Object.Destroy(image);
                 Log("CAPTURE FILE " + path);
             }
-            finally { RenderTexture.active = old; rt.Release(); Object.Destroy(rt); Object.Destroy(go); }
+            finally
+            {
+                RenderTexture.active = old;
+                camera.targetTexture = target;
+                camera.stereoTargetEye = stereo;
+                data.allowXRRendering = xr;
+                rt.Release();
+                Object.Destroy(rt);
+            }
         }
 
         static IEnumerator Wait(float seconds)
@@ -227,7 +236,7 @@ namespace DeadlyJenga.DevTools.Editor
                     float right = fitting.WorldToViewportPoint(corners[2]).x;
                     float avatarX = fitting.WorldToViewportPoint(feet + Vector3.up).x;
                     Check(Vector3.Dot(panel.forward, fitting.transform.forward) > .995f &&
-                        avatarX > 0 && avatarX + .06f < left && right < 1,
+                        avatarX > 0 && avatarX + .075f < left && right < 1,
                         $"At orbit step {step}, panel is square to the view and clear of the avatar (avatar {avatarX:F2}, gallery {left:F2}–{right:F2})");
                     if (step < 12) Capture(fitting, $"wardrobe-orbit-{step * 30}.png");
                     if (step == 6)

@@ -12,6 +12,12 @@ namespace DeadlyJenga.CastlePrototype
         {
             var root = desktop ? wardrobeDesktop : wardrobePanel;
             var panel = desktop ? (RectTransform)root.Find("Options") : root;
+            var header = CandyPanel(panel, "Gallery header", 0, desktop ? 313 : 371,
+                desktop ? 692 : 1084, desktop ? 95 : 132, new Color(.20f, .13f, .36f));
+            header.SetAsFirstSibling();
+            var footer = CandyPanel(panel, "Gallery footer", 0, desktop ? -328 : -389,
+                desktop ? 692 : 1084, 76, new Color(.15f, .095f, .26f));
+            footer.SetSiblingIndex(1);
             bool hasColors = panel.Cast<Transform>().Any(t => t.name.StartsWith("Cosmetic shade ") || t.name.StartsWith("wardrobe-cosmetic-shade-"));
             if (desktop)
             {
@@ -48,11 +54,22 @@ namespace DeadlyJenga.CastlePrototype
                     desktop ? -278 : -410, (desktop ? 220 : 235) - i * (desktop ? 61 : 72),
                     desktop ? 164 : 190, desktop ? 51 : 60, desktop ? 21 : 28);
             for (int i = 0; i < WardrobePageSize; i++)
-                MoveWardrobeControl(panel, desktop ? "Accessory " + i : "wardrobe-" + i,
+            {
+                string item = desktop ? "Accessory " + i : "wardrobe-" + i;
+                float width = desktop ? 224 : 390;
+                float height = desktop ? 45 : 59;
+                MoveWardrobeControl(panel, item,
                     desktop ? (i % 2 == 0 ? -44 : 194) : (i % 2 == 0 ? -110 : 300),
                     (hasColors ? (desktop ? 143 : 174) : (desktop ? 214 : 236)) - i / 2 *
                         (hasColors ? (desktop ? 53 : 70) : (desktop ? 66 : 83)),
-                    desktop ? 224 : 390, desktop ? 45 : 59, desktop ? 21 : 28);
+                    width, height, desktop ? 21 : 30);
+                var label = panel.Find(item)?.GetComponentInChildren<Text>();
+                if (label)
+                {
+                    label.alignment = TextAnchor.MiddleLeft;
+                    PlaceWardrobeRect(label.rectTransform, height * .5f, 0, width - height - 20, height - 8);
+                }
+            }
 
             MoveWardrobeControl(panel, desktop ? "Previous category" : "wardrobe-clear",
                 desktop ? -75 : -110, desktop ? -183 : -242, desktop ? 150 : 240, 46, desktop ? 21 : 26);

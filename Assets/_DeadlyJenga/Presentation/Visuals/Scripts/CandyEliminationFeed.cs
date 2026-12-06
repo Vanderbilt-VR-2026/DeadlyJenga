@@ -172,7 +172,7 @@ namespace DeadlyJenga.Presentation
                 if (notice.lostLife is Color teamColor)
                 {
                     teamColor.a = 1;
-                    row.lifeArrow.color = Color.Lerp(teamColor, Color.white, .35f);
+                    row.lifeArrow.color = Color.Lerp(teamColor, Color.white, .24f);
                     row.lifeBadge.color = Color.Lerp(new Color(.12f, .07f, .22f), teamColor, .25f);
                 }
                 if (row.shownVictim != notice.victim || row.shownKiller != notice.killer)
