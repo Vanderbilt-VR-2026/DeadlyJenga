@@ -107,7 +107,6 @@ namespace DeadlyJenga.CastlePrototype
                     rules.sameHumanTeam=false;
                     rules.automaticDisasters=true;
                     rules.disasterMinInterval=rules.disasterMaxInterval=rules.disasterLateInterval=30;
-                    rules.island=MapFor(p.mapId)?.walkableIsland==true?IslandRule.Walkable:IslandRule.Sink;
                     rules.maxConcurrentDisasters=1;
                 }
                 return rules;

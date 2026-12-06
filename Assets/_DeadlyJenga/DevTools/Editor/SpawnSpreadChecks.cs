@@ -59,7 +59,12 @@ namespace DeadlyJenga.DevTools.Editor
             "block-spires:demo:spread:sand",
             "block-spires:survival:spread:sand",
         };
-        enum Scope { General, TidalPriority, TidalDemoSurvival, TidalFourModes, Gingerbread, PileupSand }
+        static readonly string[] CargoPvpSandScenarios =
+        {
+            "castle:vip:spread:sand",
+            "castle:teamtickets:spread:sand",
+        };
+        enum Scope { General, TidalPriority, TidalDemoSurvival, TidalFourModes, Gingerbread, PileupSand, CargoPvpSand }
         const string TidalSand = "Sand lobes and submerged channels";
 
         static SpawnSpreadChecks() => EditorApplication.playModeStateChanged += OnState;
@@ -70,6 +75,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTidalSandFourModes() => Begin(Scope.TidalFourModes);
         public static void RunGingerbread() => Begin(Scope.Gingerbread);
         public static void RunPileupSand() => Begin(Scope.PileupSand);
+        public static void RunCargoPvpSand() => Begin(Scope.CargoPvpSand);
 
         static void Begin(Scope scope)
         {
@@ -133,6 +139,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Scope.TidalFourModes => TidalSandScenarios.Concat(TidalDemoSurvivalScenarios),
                 Scope.Gingerbread => GingerbreadScenarios,
                 Scope.PileupSand => PileupSandScenarios,
+                Scope.CargoPvpSand => CargoPvpSandScenarios,
                 _ => Scenarios,
             };
             foreach (var scenario in scenarios)
@@ -286,6 +293,12 @@ namespace DeadlyJenga.DevTools.Editor
                     if (!Check(castle && castle.settings.layoutPreset == BlockSpiresTwinLayout.Preset &&
                                castle.foundation && castle.foundation.TryGetComponent<MeshCollider>(out _),
                                "the live Pileup variant uses its authored Twin Island sandbanks")) yield break;
+                    sandName = castle.foundation.name;
+                }
+                if (mapId == "castle")
+                {
+                    var castle = Services.World as CastleGenerator;
+                    if (!Check(castle && castle.foundation, "The real Cargo match supplies its island foundation")) yield break;
                     sandName = castle.foundation.name;
                 }
                 int onSand = spawns.Count(s => s.Value.surface.StartsWith(sandName + " (", StringComparison.Ordinal));

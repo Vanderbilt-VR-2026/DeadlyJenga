@@ -21,10 +21,21 @@ namespace DeadlyJenga.CastlePrototype
             if(mode==GameModeKind.Demo){rules.healthEnabled=true;rules.friendlyFire=true;}
             if(map?.walkableIsland==true)rules.island=IslandRule.Walkable;
             // These island maps use sinking sand in every supported mode. Mystery keeps its own rules.
-            if(map!=null&&System.Array.IndexOf(SinkingSandMaps,map.id)>=0&&mode!=GameModeKind.MurderMystery)rules.island=IslandRule.Sink;
+            ApplyIslandTerrainRules(rules,map?.id);
             return rules;
         }
-        public static readonly string[] SinkingSandMaps={"tidal-circuit","block-spires"};
+        public static readonly string[] SinkingSandMaps=
+            {"castle","block-spires","tidal-circuit","mode-tycoon","mode-walled-castle"};
+
+        internal static bool UsesSinkingSand(string mapId,GameModeKind mode) =>
+            mode!=GameModeKind.MurderMystery && System.Array.IndexOf(SinkingSandMaps,mapId)>=0;
+
+        internal static void ApplyIslandTerrainRules(ModeRules rules,string mapId)
+        {
+            if(!UsesSinkingSand(mapId,rules.mode))return;
+            rules.island=IslandRule.Sink;
+            rules.sinkGraceSeconds=Mathf.Max(.2f,rules.sinkGraceSeconds);
+        }
         public static void ApplyMap()
         {
             var map=SelectedMap;if(map==null||!map.mapPrefab)return;
