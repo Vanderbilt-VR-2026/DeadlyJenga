@@ -15,6 +15,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
+using GripRig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
 
 namespace DeadlyJenga.DevTools.Editor
 {
@@ -528,6 +529,74 @@ namespace DeadlyJenga.DevTools.Editor
             EmptySlot();
         }
 
+        static IEnumerator NearbyXrGrip(CandyEquipment equipment)
+        {
+            var simulator = PcSimulatedVR.Instance;
+            Check(simulator, "Nearby pickup has the active XR simulator");
+            if (!simulator) yield break;
+            var savedHead = GripRig.head;
+            var savedLeft = GripRig.left;
+            var savedRight = GripRig.right;
+            GripRig.left = simulator.SimulatedControllerPose(true);
+            GripRig.right = simulator.SimulatedControllerPose(false);
+            GripRig.head = new Pose(Vector3.up * 1.45f, Quaternion.identity);
+            simulator.enabled = false;
+            GripRig.Start();
+
+            try
+            {
+                float deadline = Time.realtimeSinceStartup + 2;
+                while (!HybridXRInput.ControllerTracked(false) && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                bool tracked = HybridXRInput.ControllerTracked(false);
+                Check(tracked, "Unity sees the recorded right controller as tracked in Game input");
+                if (!tracked) yield break;
+
+                ClearPickups();
+                EmptySlot();
+                yield return new WaitForSeconds(.2f);
+                var eye = Eye;
+                var feet = player.transform.position;
+                var forward = Vector3.ProjectOnPlane(eye.forward, Vector3.up).normalized;
+                int pickupId = 0;
+                foreach (float degrees in new[] { 125f, -125f, 155f, -155f, 180f })
+                {
+                    var spot = feet + Quaternion.AngleAxis(degrees, Vector3.up) * forward * .68f + Vector3.up * .5f;
+                    if (LineBlocked(eye.position, spot) || Vector3.Angle(eye.forward, spot - eye.position) < 65 ||
+                        Vector3.Distance(player.HandPose(true).position, spot) < .65f ||
+                        Vector3.Distance(player.HandPose(false).position, spot) < .65f) continue;
+                    pickupId = Spawn(EquipmentKind.Blaster, spot);
+                    break;
+                }
+                Check(pickupId > 0, "Fixture has a clear pickup outside both hand reach and gaze");
+                if (pickupId <= 0) yield break;
+                yield return new WaitForSeconds(.2f);
+                Check(equipment.PendingPickup == pickupId, "Nearby XR pickup takes focus without exact gaze or arm reach");
+
+                GripRig.rightGrip = true;
+                deadline = Time.realtimeSinceStartup + 1;
+                bool gripArrived = false;
+                while (PickupExists(pickupId) && Time.realtimeSinceStartup < deadline)
+                {
+                    gripArrived |= HybridXRInput.GripHeld(false);
+                    yield return null;
+                }
+                Check(gripArrived || HybridXRInput.GripHeld(false), "Right controller grip arrives through Game input");
+                Check(!PickupExists(pickupId) && Held() == EquipmentKind.Blaster,
+                    "Relaxed controller grip takes the nearby pickup through the live equipment path");
+            }
+            finally
+            {
+                GripRig.Stop();
+                GripRig.head = savedHead;
+                GripRig.left = savedLeft;
+                GripRig.right = savedRight;
+                simulator.enabled = true;
+                ClearPickups();
+                EmptySlot();
+            }
+        }
+
         static IEnumerator Checks()
         {
             session = Object.FindFirstObjectByType<CastlePlaySession>();
@@ -592,6 +661,7 @@ namespace DeadlyJenga.DevTools.Editor
             Check(ready[0], "XR simulator: the survivor has input focus");
             if (!ready[0]) yield break;
             yield return XrPrompt(equipment);
+            yield return NearbyXrGrip(equipment);
             yield return PowerWalkIn("Q94 XR", equipment);
             player.InputSuspended = true;
             Note("Not verified on a Quest headset: real controller grip, hand-tracking pinch, and how the prompt reads through the lenses.");
