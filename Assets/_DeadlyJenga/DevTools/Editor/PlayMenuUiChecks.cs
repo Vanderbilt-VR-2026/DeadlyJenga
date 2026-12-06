@@ -559,12 +559,39 @@ namespace DeadlyJenga.DevTools.Editor
                             "Team tile shows its own live reserve respawns for " + team.name);
                     }
                     Check(rows.Any(row => row.text.StartsWith("YOU · ", StringComparison.Ordinal)), "Own team is explicitly marked");
+                    Canvas.ForceUpdateCanvases();
+                    var totals = rows.Where(row => row.name == "Lives total").ToArray();
+                    Check(totals.Length == match.Frame.teams.Length &&
+                        totals.All(row => row.cachedTextGenerator.characterCountVisible >= row.text.Length),
+                        "Team totals generate every visible glyph");
+                    FaceOpenSpace(game);
+                    yield return Wait(.25f);
                     EyeShot(game.ActiveCamera, "03-team-slayer");
                 }
                 PlayerPrefs.SetInt(Mode, XRSimulationManager.Desktop);
                 yield return EndMatchToLobby(mode, false);
                 yield return ExpectPage("Start", "Round returns to the normal Play picker");
             }
+        }
+
+        // Keep the spawned player's position. Frame the HUD facing the clearest view from that spot.
+        static void FaceOpenSpace(CastlePlaySession game)
+        {
+            var eye = game.ActiveCamera;
+            var player = game.Player;
+            float heading = eye.transform.eulerAngles.y;
+            float bestDistance = 0;
+            for (int turn = 0; turn < 8; turn++)
+            {
+                float angle = eye.transform.eulerAngles.y + turn * 45;
+                var forward = Quaternion.Euler(0, angle, 0) * Vector3.forward;
+                float distance = Physics.Raycast(eye.transform.position, forward, out var hit, 25,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? hit.distance : 25;
+                if (distance <= bestDistance) continue;
+                bestDistance = distance;
+                heading = angle;
+            }
+            player.Place(player.gameObject.transform.position, Quaternion.Euler(0, heading, 0));
         }
 
         // ---------------------------------------------------------------- Auto Play cycles

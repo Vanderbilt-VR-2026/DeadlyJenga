@@ -211,8 +211,10 @@ namespace DeadlyJenga.Presentation
                 name.resizeTextForBestFit = true;
                 name.resizeTextMinSize = 10;
                 name.resizeTextMaxSize = 16;
-                var lives = Label(body.rectTransform, "", Ivory, 27, new Vector2(145, 29), new Vector2(0, 0));
+                var lives = Label(body.rectTransform, "", Ivory, 25, new Vector2(145, 33), new Vector2(0, 0));
+                lives.name = "Lives total";
                 lives.alignment = TextAnchor.MiddleCenter;
+                lives.verticalOverflow = VerticalWrapMode.Overflow;
                 var breakdown = Label(body.rectTransform, "", Ivory, 15, new Vector2(146, 20), new Vector2(0, -24));
                 breakdown.alignment = TextAnchor.MiddleCenter;
                 cards[i] = new ScoreCard { border = frame, name = name, lives = lives, breakdown = breakdown };
