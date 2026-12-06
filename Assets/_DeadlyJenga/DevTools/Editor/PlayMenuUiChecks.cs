@@ -289,6 +289,30 @@ namespace DeadlyJenga.DevTools.Editor
                     "Accepted Disaster Survival action plays the quiet alert once");
                 Shot("04-survival-page");
 
+                // Set the real selected-phase clock before the next PlayerLoop, keeping the same production audio observer.
+                before = sounds.Count;
+                Require(screen.Invoke("play-auto-survival"), "Auto Survival starts a selection countdown");
+                var provider = RoomGameExperience.Current;
+                var flowField = typeof(RoomGameExperience).GetField("flow", Any);
+                var snapshot = ((RoomGameFlow)flowField.GetValue(provider)).State;
+                Require(snapshot.phase == GameFlowPhase.Selected, "The automatic launch is in its selected phase");
+                snapshot.remaining = 6.3;
+                flowField.SetValue(provider, new RoomGameFlow(snapshot));
+                yield return Wait(.6f);
+                bool CountdownCue(CandySound cue) => cue is CandySound.MatchCountdownTick or CandySound.MatchCountdownStart;
+                Check(!sounds.Skip(before).Any(item => CountdownCue(item.cue)), "The long countdown is silent above five");
+                float untilFive = Time.realtimeSinceStartup + 3;
+                while (!sounds.Skip(before).Any(item => item.cue == CandySound.MatchCountdownTick) &&
+                    Time.realtimeSinceStartup < untilFive) yield return null;
+                Check(sounds.Skip(before).Count(item => item.cue == CandySound.MatchCountdownTick) == 1 &&
+                    Mathf.CeilToInt(Play.PlayCountdown) == 5, "The automatic countdown begins beeping at five");
+                yield return Press("play-stop", "Cancel the long automatic countdown");
+                before = sounds.Count;
+                yield return Wait(1.1f);
+                Check(!sounds.Skip(before).Any(item => CountdownCue(item.cue)), "Cancellation silences the countdown immediately");
+
+                yield return Press("play-custom", "Reopen the family picker");
+                yield return Press("play-survival", "Choose Disaster Survival again");
                 var map = Play.PlayMaps(Play.PlaySurvivalMode)[0];
                 before = sounds.Count;
                 yield return Press("play-survival-map-0", "Queue the short Disaster Survival start");

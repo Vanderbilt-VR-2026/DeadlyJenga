@@ -25,7 +25,7 @@ namespace DeadlyJenga.CandyArt.Marina
         readonly RectTransform[] pvpMapButtons = new RectTransform[MapSlots], survivalMapButtons = new RectTransform[SurvivalSlots];
         readonly Text[] pvpModeLabels = new Text[ModeSlots], pvpMapLabels = new Text[MapSlots], survivalMapLabels = new Text[SurvivalSlots];
         readonly RawImage[] pvpModePictures = new RawImage[ModeSlots];
-        readonly RawImage[] survivalMapPictures = new RawImage[SurvivalSlots];
+        readonly RawImage[] pvpMapPictures = new RawImage[MapSlots], survivalMapPictures = new RawImage[SurvivalSlots];
         RectTransform survivalPrev, survivalNext;
         Text survivalPageLabel;
         int survivalPage;
@@ -157,7 +157,10 @@ namespace DeadlyJenga.CandyArt.Marina
                 buttons[i] = Button(prefix + i, at, new Vector2(210, height), Mint,
                     () => { if (choices[slot] != null) play.StartPlay(mode(), choices[slot].id); },
                     () => play.CanChoosePlay && choices[slot] != null, parent);
-                labels[i] = ActionText("", new Vector2(198, height - 4), 19, buttons[i]);
+                pvpMapPictures[i] = LiveImage(buttons[i], new Vector2(83, 0), new Vector2(32, 32));
+                pvpMapPictures[i].name = "Map picture";
+                labels[i] = ActionText("", new Vector2(160, height - 4), 19, buttons[i]);
+                labels[i].rectTransform.anchoredPosition = new Vector2(-18, 0);
             }
         }
 
@@ -288,6 +291,8 @@ namespace DeadlyJenga.CandyArt.Marina
                     string heading = title.ToUpperInvariant();
                     mainHeading.text = heading.Length <= 12 ? heading + " MAPS" : heading; // long mode names alone fit the header
                     FillMaps(play.PlayMaps(playMode), pvpMapButtons, pvpMapLabels, pvpMapChoices);
+                    for (int i = 0; i < pvpMapChoices.Length; i++)
+                        if (pvpMapChoices[i] != null) ShowMapPicture(pvpMapPictures[i], pvpMapChoices[i].id);
                     break;
                 case PlayPage.Survival:
                     mainHeading.text = "DISASTER SURVIVAL";
