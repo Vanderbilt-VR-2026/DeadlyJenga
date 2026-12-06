@@ -27,12 +27,14 @@ namespace DeadlyJenga.Presentation
         {
             if(details==null||session==null||!session.ActiveCamera||!ReferenceEquals(Services.Session,session))
             {
+                if(notice)notice.enabled=false;
                 foreach(var label in botLabels.Values)if(label)label.gameObject.SetActive(false);
                 return;
             }
             if(eye!=session.ActiveCamera){eye=session.ActiveCamera;var root=(RectTransform)noticeCanvas.transform;if(session.IsVR){root.SetParent(eye.transform,false);noticeCanvas.renderMode=RenderMode.WorldSpace;root.sizeDelta=new Vector2(1280,720);root.localPosition=Vector3.forward*1.2f;root.localScale=Vector3.one*.00065f;}else{noticeCanvas.renderMode=RenderMode.ScreenSpaceOverlay;var scale=noticeCanvas.GetComponent<CanvasScaler>();scale.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scale.referenceResolution=new Vector2(1280,720);}}
             string message=details.Notification;if(lastNotice!=message){lastNotice=message;noticeUntil=Time.unscaledTime+8;}
-            notice.text=message;notice.enabled=!string.IsNullOrEmpty(message)&&(Time.unscaledTime<noticeUntil||lobby.IsHost&&details.HostRequests.Count>0);
+            notice.text=message;notice.enabled=!CandySessionTravel.TutorialViewCovered&&!string.IsNullOrEmpty(message)&&
+                (Time.unscaledTime<noticeUntil||lobby.IsHost&&details.HostRequests.Count>0);
             if(Time.unscaledTime<nextNames)return;nextNames=Time.unscaledTime+.1f;
             foreach(var p in details.Participants)
             {
