@@ -5,6 +5,7 @@ using System.Reflection;
 using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.Modes;
 using DeadlyJenga.Presentation;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -23,7 +24,12 @@ namespace DeadlyJenga.DevTools.Editor
         static string Report => ProjectPath.Report("DisasterWarningHud.txt");
         [Serializable] sealed class SavedScenes { public SceneSetup[] values; }
 
-        static bool automatic;
+        const string QueuedHazard = "Fire";
+        static bool automatic, capScenario;
+        static HazardType queuedType;
+        static int queuedStarts;
+        static float queuedAt, launchedAt;
+        static ModeDisasterClock liveClock;
         static bool observedRunning;
         static int phase, cueCount, lastFrame, menuSettledFrame;
         static double deadline, nextObservation, hudDeadline;
@@ -37,8 +43,9 @@ namespace DeadlyJenga.DevTools.Editor
         static DisasterWarningHudChecks() => EditorApplication.playModeStateChanged += OnPlayMode;
         public static void Run() => Start(false);
         public static void RunAutomatic() => Start(true);
+        public static void RunCappedCountdown() => Start(true, capped: true);
 
-        static void Start(bool scheduled)
+        static void Start(bool scheduled, bool capped = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode ||
                 Enumerable.Range(0, SceneManager.sceneCount).Any(i => SceneManager.GetSceneAt(i).isDirty) ||
@@ -46,10 +53,12 @@ namespace DeadlyJenga.DevTools.Editor
                 throw new InvalidOperationException("The validation editor must be idle with saved scenes.");
             try
             {
-                File.WriteAllText(Report, (scheduled ? "Scheduled Cargo Survival" : "Manual Cargo Demo") +
+                string title = capped ? "Capped Cargo Survival" : scheduled ? "Scheduled Cargo Survival" : "Manual Cargo Demo";
+                File.WriteAllText(Report, title +
                     " · real Lobby and Game HUD · " +
                     (Application.isBatchMode ? "editor XR mirror" : "interactive editor") + " playback evidence only\n");
                 SessionState.SetBool(Key + ".automatic", scheduled);
+                SessionState.SetBool(Key + ".capScenario", capped);
                 SessionState.SetBool(Key + ".background", Application.runInBackground);
                 SessionState.SetBool(Key + ".hadControl", PlayerPrefs.HasKey(ControlModeKey));
                 SessionState.SetInt(Key + ".control", PlayerPrefs.GetInt(ControlModeKey));
@@ -73,6 +82,10 @@ namespace DeadlyJenga.DevTools.Editor
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
                 automatic = SessionState.GetBool(Key + ".automatic", false);
+                capScenario = SessionState.GetBool(Key + ".capScenario", false);
+                queuedType = null;
+                liveClock = null;
+                queuedStarts = 0;
                 cueCount = 0; lastFrame = -1; playedClip = null; warningArt = null; canvas = null; session = null; activeLabel = null;
                 Application.runInBackground = true;
                 observedRunning = false;
@@ -81,12 +94,14 @@ namespace DeadlyJenga.DevTools.Editor
                 Advance(0, 90);
                 CandyAudioEngine.SoundPlayed += OnSound;
                 GameEvents.HazardEnded += OnHazardEnd;
+                if (capScenario) GameEvents.HazardStarted += OnHazardStart;
                 EditorApplication.update += Tick;
             }
             else if (state == PlayModeStateChange.EnteredEditMode)
             {
                 CandyAudioEngine.SoundPlayed -= OnSound;
                 GameEvents.HazardEnded -= OnHazardEnd;
+                GameEvents.HazardStarted -= OnHazardStart;
                 EditorApplication.update -= Tick;
                 Application.runInBackground = SessionState.GetBool(Key + ".background", false);
                 if (Application.isBatchMode)
@@ -115,6 +130,13 @@ namespace DeadlyJenga.DevTools.Editor
             if (sound != CandySound.DisasterWarningTone) return;
             cueCount++;
             playedClip = clip;
+        }
+
+        static void OnHazardStart(HazardType type, Vector3 _)
+        {
+            if (type != queuedType) return;
+            queuedStarts++;
+            Log($"START hazard={type.name} fixed={Time.fixedTime:F2} authority={session.HasWorldAuthority}");
         }
 
         static void OnHazardEnd(HazardType type, Vector3 _)
@@ -174,6 +196,7 @@ namespace DeadlyJenga.DevTools.Editor
                     setup.population = automatic ? 4 : 1;
                     setup.hands = 0;
                     setup.rules.automaticDisasters = automatic;
+                    if (capScenario) setup.rules.maxConcurrentDisasters = 2;
                     room.ConfigureSetup(setup);
                     Advance(3, 20);
                     return;
@@ -222,6 +245,11 @@ namespace DeadlyJenga.DevTools.Editor
                     demo.SetDisasterValue(wave, warning, 6);
                     Log("REQUEST " + demo.LaunchDisaster(wave));
                 }
+                if (capScenario)
+                {
+                    BeginCappedCountdown(match.Frame);
+                    return;
+                }
                 Advance(5, 70);
                 return;
             }
@@ -231,6 +259,11 @@ namespace DeadlyJenga.DevTools.Editor
             if (!canvas) return;
             var warningCard = canvas.transform.Find("Disaster warning");
             var active = (RectTransform)canvas.transform.Find("Active disasters");
+            if (capScenario)
+            {
+                TickCappedCountdown(match.Frame, warningCard, active);
+                return;
+            }
             var waveState = Tracked.Waves.FirstOrDefault(view => view.Wave.active)?.Wave;
             if (phase == 5)
             {
@@ -312,6 +345,95 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (active.gameObject.activeInHierarchy || warningCard.gameObject.activeInHierarchy) return;
             Check(cueCount == 1, "Stopping the real Demo hazard clears its side indicator without another cue");
+            Finish();
+        }
+
+        static void BeginCappedCountdown(MatchFrame frame)
+        {
+            Check(session.HasWorldAuthority && frame.rules.maxConcurrentDisasters == 2 &&
+                MapDisasterProfile.SurvivalScheduleFor(MatchChoices.MapId).Length == 0,
+                "Cargo uses the production two-slot Survival scheduler on world authority");
+            Check(ActiveHazards().Length == 0, "The match starts with both disaster slots free");
+            var allowed = DemoDisasters.Prefabs;
+            queuedType = allowed.Single(prefab => prefab.name == QueuedHazard).GetComponent<IHazard>().Type;
+            StartLowImpactHazard(allowed.Single(prefab => prefab.name == "AcidRain"));
+            StartLowImpactHazard(allowed.Single(prefab => prefab.name == "Earthquake"));
+            var clockField = typeof(MatchModeRuntime).GetField("disasters", BindingFlags.Instance | BindingFlags.NonPublic);
+            liveClock = clockField?.GetValue(session.Modes) as ModeDisasterClock;
+            Check(liveClock != null, "Located the production scheduler for the bounded countdown setup");
+            // Restore the same countdown state used by authority migration. Production drives all ticks.
+            liveClock.Restore(frame.elapsed, QueuedHazard, 2, 0);
+            Advance(8, 20);
+        }
+
+        static void StartLowImpactHazard(GameObject prefab)
+        {
+            var values = DemoDisasters.Parameters(prefab).Select(p =>
+                p.id == "duration" ? p.Clamp(30) :
+                p.id == "warning" || p.id.Contains("force", StringComparison.OrdinalIgnoreCase) ||
+                p.id.Contains("damage", StringComparison.OrdinalIgnoreCase) ? p.min : p.initial).ToArray();
+            Check(DemoDisasters.ExecuteForMode(session, prefab.name, values), "Started real Cargo " + prefab.name);
+        }
+
+        static IHazard[] ActiveHazards() => session.GetComponentsInChildren<MonoBehaviour>()
+            .OfType<IHazard>().Where(hazard => hazard.Active).ToArray();
+
+        static void TickCappedCountdown(MatchFrame frame, Transform warningCard, RectTransform sidebar)
+        {
+            if (frame.phase != RoundPhase.Playing)
+                throw new InvalidOperationException("Cargo left the live Survival round before verification.");
+            var hazards = ActiveHazards();
+            bool fireQueued = string.Equals(frame.disasterWarning, QueuedHazard, StringComparison.Ordinal);
+            bool cardVisible = canvas.isActiveAndEnabled && warningCard.gameObject.activeInHierarchy;
+            bool queuedText = cardVisible && warningCard.GetComponentsInChildren<Text>().Any(label => label.text == "QUEUED");
+            if (phase == 8)
+            {
+                if (!fireQueued || frame.disasterWarningRemaining <= 0 || !cardVisible || queuedText) return;
+                Check(hazards.Length == 2 && queuedStarts == 0,
+                    "The Fire countdown is visible while the two real hazards occupy both slots");
+                Advance(9, 20);
+                return;
+            }
+            if (phase == 9)
+            {
+                if (!fireQueued || frame.disasterWarningRemaining != 0 || !queuedText) return;
+                Check(liveClock.WarningWaitingForSlot && hazards.Length == 2 && queuedStarts == 0,
+                    "An overdue countdown stays pending at zero and renders QUEUED with both slots occupied");
+                queuedAt = frame.elapsed;
+                Capture("disaster-cap-queued");
+                Advance(10, 20);
+                return;
+            }
+            if (phase == 10)
+            {
+                if (!fireQueued || frame.disasterWarningRemaining != 0 || !queuedText || queuedStarts != 0)
+                    throw new InvalidOperationException("The overdue card stalled or fired while the cap was full.");
+                if (frame.elapsed - queuedAt < 1.2f) return;
+                Check(hazards.Length == 2, "The capped warning remains at zero across three retry intervals");
+                var opening = hazards.Single(hazard => ((Component)hazard).name.StartsWith("AcidRain", StringComparison.Ordinal));
+                opening.End();
+                Advance(11, 20);
+                return;
+            }
+            if (phase == 11)
+            {
+                bool fireRunning = hazards.Count(hazard => hazard.Type == queuedType) == 1;
+                if (!fireRunning || cardVisible || !sidebar.gameObject.activeInHierarchy) return;
+                Check(hazards.Length == 2 && queuedStarts == 1 && !liveClock.WarningWaitingForSlot &&
+                    string.IsNullOrEmpty(frame.disasterWarning), "Opening one slot launches Fire once and clears its scheduled warning");
+                Check(sidebar.GetComponentsInChildren<Text>().Any(label =>
+                    string.Equals(label.text, queuedType.name, StringComparison.OrdinalIgnoreCase)),
+                    "Fire moves from the full warning to the live right sidebar");
+                launchedAt = frame.elapsed;
+                Capture("disaster-cap-active");
+                Advance(12, 20);
+                return;
+            }
+            if (frame.elapsed - launchedAt < 1.1f) return;
+            Check(queuedStarts == 1 && hazards.Count(hazard => hazard.Type == queuedType) == 1,
+                "Later scheduler ticks retain a single Fire instance");
+            Check(DisasterStates.Active.Any(view => view?.Capture() is { burns: { Length: > 0 } } state &&
+                state.label == queuedType.name), "Started Fire advances to burning real Cargo blocks");
             Finish();
         }
 
