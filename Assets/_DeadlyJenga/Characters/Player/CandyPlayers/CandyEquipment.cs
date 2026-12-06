@@ -724,7 +724,7 @@ namespace DeadlyJenga.CandyPlayers
                 return;
             }
             if(state.kind==EquipmentKind.PoweredArmor&&state.drawn){ResetBashTracking();CancelBashPresentation();ClearPickupFocus();UpdateSuit(state);return;}
-            bool holsterPressed = motor.IsVR ? HybridXRInput.SecondaryPressed(left) :
+            bool holsterPressed = motor.IsVR ? HybridXRInput.WeaponHolsterPressed(left) :
                 Keyboard.current?.vKey.wasPressedThisFrame == true || DesktopGamepad.HolsterPressed;
             if(!motor.WeaponAvailableDuringTraversal(state,left))
             {

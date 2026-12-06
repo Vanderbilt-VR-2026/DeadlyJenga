@@ -164,6 +164,7 @@ namespace DeadlyJenga.DevTools.Editor
                 InputSystem.QueueDeltaStateEvent(left.GetChildControl<Vector2Control>("primary2DAxis"),new Vector2(.3f,.8f));
                 InputSystem.QueueDeltaStateEvent(left.GetChildControl<QuaternionControl>("pointerRotation"),Quaternion.Euler(5,25,0));InputSystem.Update();
                 Check(HybridXRInput.SingleControllerLeft,"Recognizes a left controller without a right controller");
+                CheckWeaponButtons(left, weaponLeft: false);
                 Check(Vector2.Distance(HybridXRInput.MoveStick(),new Vector2(.3f,.8f))<.001f,"Single left controller supplies walking input");
                 fixture=new GameObject("Hybrid tracking fixture");var source=fixture.AddComponent<CandyTrackingSource>();
                 var bare=new PoseSource{pose=new CandyHandPose{tracked=true,skeletonTracked=true,rotation=Quaternion.identity,skeleton=CandyHandSkeleton.Rest(false)}};
@@ -254,6 +255,7 @@ namespace DeadlyJenga.DevTools.Editor
                 InputSystem.QueueDeltaStateEvent(right.GetChildControl<Vector2Control>("primary2DAxis"),new Vector2(-.2f,.7f));InputSystem.Update();
                 source.LeftPoseSource=bare;source.RightPoseSource=controller;Refresh(source);
                 Check(source.IsHybrid&&!HybridXRInput.SingleControllerLeft,"Recognizes mirrored right-controller + left tracked-hand combination");
+                CheckWeaponButtons(right, weaponLeft: true);
                 Check(Vector2.Distance(HybridXRInput.MoveStick(),new Vector2(-.2f,.7f))<.001f,"Single right controller also supplies walking input");
                 InputSystem.EnableDevice(left);
                 Input(left,"isTracked",1);InputSystem.Update();source.LeftPoseSource=source.RightPoseSource=null;Refresh(source);
@@ -301,6 +303,25 @@ namespace DeadlyJenga.DevTools.Editor
                 PlayerPrefs.Save();
                 File.AppendAllText(Report,$"COMPLETE checks={checks} errors={errors} passed={passed}\n");SessionState.SetBool(Key+"Passed",passed&&errors==0);EditorApplication.ExitPlaymode();
             }
+        }
+
+        static void CheckWeaponButtons(InputDevice device, bool weaponLeft)
+        {
+            Input(device,"secondaryButton",1);
+            InputSystem.Update();
+            Check(HybridXRInput.WeaponHolsterPressed(weaponLeft) && !HybridXRInput.SingleReloadPressed,
+                "The remaining controller draws or holsters with either saved handedness");
+            Input(device,"secondaryButton",0);
+            InputSystem.Update();
+            Input(device,"gripPressed",1);
+            InputSystem.Update();
+            Input(device,"secondaryButton",1);
+            InputSystem.Update();
+            Check(HybridXRInput.SingleReloadPressed && !HybridXRInput.WeaponHolsterPressed(weaponLeft),
+                "Grip plus the remaining controller secondary button requests only reload");
+            Input(device,"secondaryButton",0);
+            Input(device,"gripPressed",0);
+            InputSystem.Update();
         }
     }
 }

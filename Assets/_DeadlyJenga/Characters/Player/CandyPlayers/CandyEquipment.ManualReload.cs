@@ -4,7 +4,7 @@ using UnityEngine.InputSystem.Controls;
 
 namespace DeadlyJenga.CandyPlayers
 {
-    // Q24 manual reload. VR: off-hand A/X (the same button the lobby pistol practice teaches).
+    // VR: off-hand A/X with two controllers, or grip plus B/Y with one controller.
     // Desktop: R, or U on weapons where R switches mode. Gamepad: D-pad down.
     // The host decides; an empty magazine still reloads by itself.
     public sealed partial class CandyEquipment
@@ -22,7 +22,8 @@ namespace DeadlyJenga.CandyPlayers
         internal static bool ReloadPressed(bool vr, bool weaponLeft, EquipmentState state)
         {
             if (vr)
-                return HybridXRInput.DualControllers &&
+                return HybridXRInput.SingleController ? HybridXRInput.SingleReloadPressed :
+                    HybridXRInput.DualControllers &&
                     HybridXRInput.Controller(!weaponLeft)?.TryGetChildControl<ButtonControl>("primaryButton")?.wasPressedThisFrame == true;
             var keyboard = Keyboard.current;
             bool modeKey = EquipmentSpecifications.Get(state.kind).modeSwitch;
