@@ -196,9 +196,23 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                 } while (Time.unscaledTime < postureDeadline);
                 Check(player.StandingPlay,"Tracked optical hand enters standing after the Auto debounce");
-                var h=bare.pose;h.skeleton.SetJoint(3,Vector3.zero);h.skeleton.SetJoint(7,Vector3.right*.1f);
-                player.ResetVRJump();player.ReadVRJump(h,false,out _,out _);h.skeleton.SetJoint(7,Vector3.right*.01f);
-                player.ReadVRJump(h,false,out var pressed,out var held);Check(pressed&&held,"Tracked hand pinch jumps and holds climbing input");
+                player.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
+                player.InputSuspended = false;
+                Check(player.HasInputFocus, "The gameplay motor still has focus after the hybrid posture wait");
+                var jumpGesture = player.jumpGesture;
+                player.jumpGesture = SurvivorJumpGesture.IndexPinch;
+                var h = bare.pose;
+                h.skeleton.SetJoint(3, Vector3.zero);
+                h.skeleton.SetJoint(7, Vector3.right * .1f);
+                Check(Vector3.Distance(h.skeleton.Joint(3), h.skeleton.Joint(7)) > player.jumpPinchRelease,
+                    "The synthetic far-apart fingertips release the existing pinch");
+                player.ResetVRJump();
+                player.ReadVRJump(h, false, out _, out _);
+                h.skeleton.SetJoint(7, Vector3.right * .01f);
+                player.ReadVRJump(h, false, out var pressed, out var held);
+                player.jumpGesture = jumpGesture;
+                Check(pressed && held,
+                    $"Tracked hand pinch jumps and holds climbing input (gap={Vector3.Distance(h.skeleton.Joint(3), h.skeleton.Joint(7)):F3}, pressed={pressed}, held={held})");
                 player.ReadVRJump(default,false,out _,out _);player.ReadVRJump(default,true,out pressed,out held);Check(pressed&&held,"Standing controller-button fallback works when optical tracking is lost");
                 player.UseStationaryVR();player.vrTurn=SurvivorVRTurn.Smooth;player.vrSmoothDegreesPerSecond=360;
                 var start=player.transform.rotation;var eye=player.viewCamera.transform.position;player.ApplyVRTurn(1,.25f);
