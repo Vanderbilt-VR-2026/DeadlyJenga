@@ -169,6 +169,19 @@ namespace DeadlyJenga.CastlePrototype
             int required = TraversalCollision.CapsuleExclusions;
             if (Capsule.excludeLayers.value != required) Capsule.excludeLayers = required;
         }
+        void ReadVRSprint(bool dominantLeft, XRController movementController, out bool available, out bool pressed, out bool held)
+        {
+            var owner = HybridXRInput.ControllerOwner(!dominantLeft) ?? HybridXRInput.ControllerOwner(dominantLeft);
+            if (sprintController != owner)
+            {
+                ClearSprint();
+                sprintController = owner;
+            }
+            available = owner != null;
+            pressed = HybridXRInput.MoveClickPressed(movementController);
+            held = movementController == null ? available : HybridXRInput.MoveClickHeld(movementController);
+        }
+
         void Update()
         {
             using var measure = MotorUpdateMarker.Auto();
@@ -216,12 +229,7 @@ namespace DeadlyJenga.CastlePrototype
                     bool dominantLeft=PlayerPrefs.GetInt("CandyBlaster.LeftHanded",0)!=0;
                     bool bothControllers=HybridXRInput.DualControllers;
                     var moveController=HybridXRInput.MovementController(dominantLeft);
-                    var runController=HybridXRInput.ControllerWithStick(!dominantLeft);
-                    var sprintOwner=HybridXRInput.ControllerOwner(!dominantLeft);
-                    if(sprintController!=sprintOwner){ClearSprint();sprintController=sprintOwner;}
-                    sprintInput=sprintOwner!=null;
-                    sprintClick=HybridXRInput.MoveClickPressed(runController);
-                    sprintHeld=runController==null&&sprintInput||HybridXRInput.MoveClickHeld(runController);
+                    ReadVRSprint(dominantLeft,moveController,out sprintInput,out sprintClick,out sprintHeld);
                     walking=FilterVRMove(HybridXRInput.Stick(moveController));
                     var looking=bothControllers?DeadlyJenga.CandyPlayers.HybridXRInput.Stick(dominantLeft):Vector2.zero;
                     if(DeadlyJenga.CandyPlayers.HybridXRInput.SingleController)
