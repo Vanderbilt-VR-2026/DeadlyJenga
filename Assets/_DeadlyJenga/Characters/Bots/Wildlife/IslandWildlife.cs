@@ -43,8 +43,12 @@ namespace DeadlyJenga.Wildlife
             var clearance = SpawnClearance(id, tame);
             Vector3 point = default;
             if (!tame && animals.Count == 0) Physics.SyncTransforms();
-            bool found = !tame && TryWildSpawn(id, origin, clearance, out point);
-            if (!found && (tame || !MarinaBeach)) found = TryNearbySpawn(player.transform, clearance, !tame, out point);
+            bool resident = !tame && MarinaBeach;
+            var (habitat, preferred) = resident ? MarinaHome(id) : default;
+            bool found = resident
+                ? TryMarinaSpawn(habitat, preferred, clearance, out point)
+                : !tame && TryWildSpawn(id, origin, clearance, out point);
+            if (!found && !resident) found = TryNearbySpawn(player.transform, clearance, !tame, out point);
             if (!found)
             {
                 Status = tame ? "No nearby supported ground. Stand on a wider platform or the island."
@@ -53,6 +57,7 @@ namespace DeadlyJenga.Wildlife
             }
             var root=new GameObject("Island wildlife - "+id);root.transform.SetParent(transform,true);root.transform.position=point;
             var animal=root.AddComponent<IslandAnimal>();animal.Initialize(this,id,++serial);
+            if (resident) animal.SetMarinaHabitat(habitat);
             if(tame)animal.SetCompanion(player.transform);
             animals.Add(animal);Status=(tame?"Companion: ":"Wild: ")+id+". "+Count+" / 24 animals.";return root;
         }
@@ -70,7 +75,6 @@ namespace DeadlyJenga.Wildlife
         {
             point = default;
             if (world == null) return false;
-            if (MarinaBeach) return TryMarinaBeach(id,clearance,out point);
 
             var bounds = world.PlayableBounds;
             float radiusX = Mathf.Min(bounds.extents.x, world.Radius);
@@ -122,60 +126,93 @@ namespace DeadlyJenga.Wildlife
             }
             return !float.IsNegativeInfinity(best);
         }
-        // Landward of the surf, with breaks for the course and pavilion ramps.
-        // Q28: homes used to bunch on the west shore behind the lobby; they now spread along the whole sand route.
-        static readonly Vector2[] BeachHomes = { new(-23,5),new(-23,13.4f),new(-17,18.6f),new(-13,17.2f),
-            new(-9,15.5f),new(-6,18.2f),new(-2,19),new(3,16.2f),new(7.5f,15),new(12,15.7f),new(-21,16.8f),new(17,14.5f) };
-        internal bool MarinaBeach => session is ILobbyControls && world!=null && world.Radius>=30;
-        // Centreline of the sand ribbon. Successive short legs follow the curved shore.
-        static readonly Vector2[] SandRoute={new(-22,1.8f),new(-23,5),new(-24,9),new(-23,13.4f),new(-21,16.8f),
-            new(-17,18.6f),new(-13,17.2f),new(-9,15.5f),new(-6,18.2f),new(-2,19),new(3,16.2f),
-            new(7.5f,15),new(12,15.7f),new(17,14.5f),new(18.7f,10),new(18.5f,6.3f)};
-        int NearestBeachPoint(Vector3 worldPoint)
+        internal enum Habitat { TikiBeach, TrainingCoast, PandaClearing, Dock }
+
+        bool MarinaBeach => session is ILobbyControls && world != null && world.Radius >= 30;
+        static readonly Vector2[] DockHomes = { new(-23.2f,-25f), new(-20.9f,-25f), new(-18.5f,-25f) };
+
+        (Habitat habitat, Vector2 home) MarinaHome(string id)
         {
-            Vector3 local=transform.InverseTransformPoint(worldPoint);
-            Vector2 p=new Vector2(local.x,local.z); int best=0;
-            for(int i=1;i<SandRoute.Length;i++) if((p-SandRoute[i]).sqrMagnitude<(p-SandRoute[best]).sqrMagnitude) best=i;
-            return best;
-        }
-        internal bool BeachFloor(Vector3 sample,out Vector3 floor)
-        {
-            var local=transform.InverseTransformPoint(sample);
-            bool onCourt = local.x >= -19.6f && local.x <= -8.4f && local.z >= 1.9f && local.z <= 14.1f;
-            bool onDeck = Mathf.Abs(local.x) <= 8.15f && local.z < 12.05f;
-            if(onCourt || onDeck) { floor=default; return false; }
-            return TryGround(sample,transform.position.y+2.7f,3.4f,out floor) && IsDry(floor) &&
-                floor.y<transform.position.y+1.64f && (new Vector2(local.x,local.z)-SandRoute[NearestBeachPoint(sample)]).sqrMagnitude<19;
-        }
-        internal Vector3 BeachGoal(Vector3 current,ref int direction,float variation)
-        {
-            int nearest=NearestBeachPoint(current);
-            if(nearest==0)direction=1; else if(nearest==SandRoute.Length-1)direction=-1;
-            var next=SandRoute[nearest+direction];
-            var lateral=Vector2.Perpendicular((next-SandRoute[nearest]).normalized)*(variation-.5f)*1.8f;
-            return transform.TransformPoint(new Vector3(next.x+lateral.x,0,next.y+lateral.y));
-        }
-        bool TryMarinaBeach(string id,(float radius,float lower,float upper) clearance,out Vector3 point)
-        {
-            var home=BeachHomes[System.Array.IndexOf(species,id)];
-            for (int i=0;i<48;i++)
+            if (id == "crab")
             {
-                if(i>=16) home=SandRoute[(i+System.Array.IndexOf(species,id))%SandRoute.Length];
-                float angle=i*2.39996f;
-                var at=transform.TransformPoint(new Vector3(home.x+Mathf.Cos(angle)*(i%16)*.13f,3,home.y+Mathf.Sin(angle)*(i%16)*.13f));
-                if (BeachFloor(at,out point) &&
-                    HasClearance(point,clearance) && HasBeachExit(point,clearance.radius)) return true;
+                int crabs = 0;
+                foreach (var animal in animals)
+                    if (animal && animal.Species == "crab" && !animal.Tame) crabs++;
+                return (Habitat.Dock, DockHomes[crabs % DockHomes.Length]);
             }
-            point=default;
+            return id switch
+            {
+                "fox" => (Habitat.TrainingCoast, new(-22.7f, 4.6f)),
+                "jaguar" => (Habitat.TrainingCoast, new(-23.6f, 6.1f)),
+                "boar" => (Habitat.TrainingCoast, new(-21.3f, 6.3f)),
+                "penguin" => (Habitat.PandaClearing, new(-16.1f, 19.7f)),
+                "frog" => (Habitat.PandaClearing, new(-17f, 17.7f)),
+                "monkey" => (Habitat.PandaClearing, new(-15.9f, 16.6f)),
+                "otter" => (Habitat.TikiBeach, new(-23.1f, 12.5f)),
+                "tortoise" => (Habitat.TikiBeach, new(-21f, 15.7f)),
+                "beetle" => (Habitat.TikiBeach, new(-21.3f, 13f)),
+                "seal" => (Habitat.TikiBeach, new(-24.5f, 15.6f)),
+                _ => (Habitat.TikiBeach, new(-23.5f, 14.2f))
+            };
+        }
+
+        static Rect HabitatBounds(Habitat habitat) => habitat switch
+        {
+            Habitat.TrainingCoast => Rect.MinMaxRect(-25.3f, 2.5f, -20.3f, 8.1f),
+            Habitat.PandaClearing => Rect.MinMaxRect(-19.7f, 14.7f, -14.2f, 20.7f),
+            // Stay inside the dock edges and away from the bollards on its south edge.
+            Habitat.Dock => Rect.MinMaxRect(-23.7f, -25.9f, -17.9f, -24.1f),
+            _ => Rect.MinMaxRect(-25.1f, 10.8f, -20.2f, 17.7f)
+        };
+
+        internal bool HabitatFloor(Habitat habitat, Vector3 sample, out Vector3 floor)
+        {
+            var local = transform.InverseTransformPoint(sample);
+            floor = default;
+            if (!HabitatBounds(habitat).Contains(new Vector2(local.x, local.z))) return false;
+            bool dock = habitat == Habitat.Dock;
+            float max = dock ? 1.05f : 1.64f;
+            if (!TryGroundHit(sample, transform.position.y + max, max + 1, out var hit) || !IsDry(hit.point))
+                return false;
+            if (dock && (hit.rigidbody || transform.InverseTransformPoint(hit.point).y < .62f)) return false;
+            floor = hit.point;
+            return true;
+        }
+
+        bool TryMarinaSpawn(Habitat habitat, Vector2 home,
+            (float radius, float lower, float upper) clearance, out Vector3 point)
+        {
+            for (int i = 0; i < 32; i++)
+            {
+                float angle = i * 2.399963f;
+                float spread = .46f * Mathf.Sqrt(i);
+                var at = transform.TransformPoint(new Vector3(home.x + Mathf.Cos(angle) * spread, 0,
+                    home.y + Mathf.Sin(angle) * spread));
+                if (!HabitatFloor(habitat, at, out point) || !HasClearance(point, clearance) ||
+                    !HasHabitatExit(habitat, point, clearance.radius)) continue;
+                bool occupied = false;
+                foreach (var animal in animals)
+                {
+                    if (!animal || FlatDistance(point, animal.transform.position) >=
+                        clearance.radius + IslandAnimal.BodyRadius(animal.Species) * BodyScale + .25f) continue;
+                    occupied = true;
+                    break;
+                }
+                if (!occupied) return true;
+            }
+            point = default;
             return false;
         }
-        bool HasBeachExit(Vector3 floor,float radius)
+
+        bool HasHabitatExit(Habitat habitat, Vector3 floor, float radius)
         {
-            for(int i=0;i<8;i++)
+            for (int i = 0; i < 8; i++)
             {
-                var direction=Quaternion.Euler(0,i*45,0)*Vector3.forward;
-                if(BeachFloor(floor+direction*1.3f,out var next) && Mathf.Abs(next.y-floor.y)<.35f &&
-                    !Physics.SphereCast(floor+Vector3.up*(radius+.18f),radius,direction,out _,1.3f,GroundMask,QueryTriggerInteraction.Ignore))
+                var direction = Quaternion.Euler(0, i * 45, 0) * Vector3.forward;
+                if (HabitatFloor(habitat, floor + direction * 1.2f, out var next) &&
+                    Mathf.Abs(next.y - floor.y) < .35f &&
+                    !Physics.SphereCast(floor + Vector3.up * (radius + .18f), radius, direction,
+                        out _, 1.2f, GroundMask, QueryTriggerInteraction.Ignore))
                     return true;
             }
             return false;
