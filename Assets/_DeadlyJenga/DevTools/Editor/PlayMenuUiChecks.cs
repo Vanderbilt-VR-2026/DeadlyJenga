@@ -253,16 +253,29 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator LobbyTablet()
         {
+            var inputSettings = InputSystem.settings;
+            var background = inputSettings.backgroundBehavior;
+            var routing = inputSettings.editorInputBehaviorInPlayMode;
+            inputSettings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            inputSettings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
             var keyboard = InputSystem.AddDevice<Keyboard>();
             var mouse = InputSystem.AddDevice<Mouse>();
             try
             {
                 lobby.GetComponent<SessionPresentation>().SendMessage("OnApplicationFocus", true);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null;
+                yield return null;
+                keyboard.MakeCurrent();
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState(UnityEngine.InputSystem.Key.Escape));
-                yield return Wait(.2f);
+                float deadline = Time.realtimeSinceStartup + 5;
+                while (!keyboard.escapeKey.isPressed && Time.realtimeSinceStartup < deadline) yield return null;
+                Require(keyboard.escapeKey.isPressed, "Editor forwards Escape to the game");
+                yield return null;
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                 yield return Wait(.2f);
 
+                Check(lobby.MenuOpen, "Escape toggles the lobby menu state");
                 var tablet = Object.FindFirstObjectByType<CastleWorldMenu>();
                 Require(lobby.MenuOpen && tablet, "Escape opens the current desktop player tablet in the Play lobby");
                 Require(lobby.Player.InputSuspended, "Tablet pauses local movement");
@@ -288,6 +301,8 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 InputSystem.RemoveDevice(mouse);
                 InputSystem.RemoveDevice(keyboard);
+                inputSettings.editorInputBehaviorInPlayMode = routing;
+                inputSettings.backgroundBehavior = background;
             }
         }
 
@@ -301,6 +316,7 @@ namespace DeadlyJenga.DevTools.Editor
             Require(text, "Visible tablet button " + label);
             var rect = (RectTransform)text.GetComponentInParent<UnityEngine.UI.Button>().transform;
             Vector2 position = lobby.ActiveCamera.WorldToScreenPoint(rect.TransformPoint(rect.rect.center));
+            mouse.MakeCurrent();
             var state = new MouseState { position = position };
             InputSystem.QueueStateEvent(mouse, state);
             yield return Wait(.1f);
