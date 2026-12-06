@@ -31,6 +31,12 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"ContinueFlow",true);
             RunBatch();
         }
+        public static void RunOneControllerSprint()
+        {
+            SessionState.SetBool(Key+"SprintOnly",true);
+            RunBatch();
+        }
+
         public static void RunBatch()
         {
             Directory.CreateDirectory("Logs/Validation");File.WriteAllText(Report,"Actual Game + synthetic XR device/hand inputs. No headset.\n");
@@ -68,10 +74,14 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if(!SessionState.GetBool(Key,false))return;
             if(state==PlayModeStateChange.EnteredPlayMode)
-            {errors=0;Application.logMessageReceived+=Log;EditorApplication.delayCall+=()=>Object.FindFirstObjectByType<CastlePlaySession>().StartCoroutine(Run());}
+            {
+                errors=0; checks=0; Application.logMessageReceived+=Log;
+                EditorApplication.delayCall+=()=>Object.FindFirstObjectByType<CastlePlaySession>()
+                    .StartCoroutine(SessionState.GetBool(Key+"SprintOnly",false)?CheckOneControllerSprint():Run());
+            }
             if(state==PlayModeStateChange.EnteredEditMode)
             {
-                SessionState.SetBool(Key,false);Application.logMessageReceived-=Log;
+                SessionState.SetBool(Key,false);SessionState.SetBool(Key+"SprintOnly",false);Application.logMessageReceived-=Log;
                 bool passed=SessionState.GetBool(Key+"Passed",false);
                 bool flow=SessionState.GetBool(Key+"ContinueFlow",false);SessionState.SetBool(Key+"ContinueFlow",false);
                 if(passed&&flow)EditorApplication.delayCall+=HomeMenuChecks.RunQuestFlowBatch;
@@ -346,6 +356,77 @@ namespace DeadlyJenga.DevTools.Editor
                 else PlayerPrefs.DeleteKey(autoKey);
                 PlayerPrefs.Save();
                 File.AppendAllText(Report,$"COMPLETE checks={checks} errors={errors} passed={passed}\n");SessionState.SetBool(Key+"Passed",passed&&errors==0);EditorApplication.ExitPlaymode();
+            }
+        }
+
+        static IEnumerator CheckOneControllerSprint()
+        {
+            yield return null;
+            var survivor = Object.FindFirstObjectByType<CastlePlaySession>().Survivor();
+            var read = typeof(CastleSurvivor).GetMethod("ReadVRSprint", BindingFlags.Instance|BindingFlags.NonPublic);
+            var toggle = typeof(CastleSurvivor).GetMethod("UpdateSprintToggle", BindingFlags.Instance|BindingFlags.NonPublic);
+            const string setting = "SurvivorVR.SprintHold";
+            bool hadSetting = PlayerPrefs.HasKey(setting);
+            int oldSetting = PlayerPrefs.GetInt(setting);
+            bool passed = false;
+            InputDevice device = null;
+            var savedInput = InputSystem.settings;
+            var flags = savedInput.hideFlags;
+            savedInput.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            var syntheticInput = Object.Instantiate(savedInput);
+            syntheticInput.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            syntheticInput.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.settings = syntheticInput;
+            try
+            {
+                PlayerPrefs.SetInt(setting, 0);
+                InputSystem.RegisterLayout(@"{""name"":""HybridSprintController"",""extend"":""XRController"",""controls"":[{""name"":""primary2DAxis"",""layout"":""Vector2""},{""name"":""primary2DAxisClick"",""layout"":""Button""}]}");
+                foreach (bool left in new[] { true, false })
+                {
+                    device = InputSystem.AddDevice("HybridSprintController");
+                    InputSystem.SetDeviceUsage(device, left ? CommonUsages.LeftHand : CommonUsages.RightHand);
+                    Input(device, "isTracked", 1);
+                    InputSystem.Update();
+                    InputSystem.QueueDeltaStateEvent(device.GetChildControl<Vector2Control>("primary2DAxis"), Vector2.up * .8f);
+                    InputSystem.Update();
+                    foreach (bool preferredLeft in new[] { true, false })
+                    {
+                        var movement = HybridXRInput.MovementController(preferredLeft);
+                        Check(movement == device, $"Sole {(left ? "left" : "right")} movement controller with " +
+                            $"saved left={preferredLeft} (picked {movement?.name ?? "none"}, enabled={device.enabled}, tracked={((XRController)device).isTracked.isPressed})");
+                        ToggleFromController(preferredLeft, movement, 0);
+                        ToggleFromController(preferredLeft, movement, 1);
+                        Check(survivor.SprintRequested, "Movement stick click activates sprint on " + (left ? "left" : "right"));
+                        ToggleFromController(preferredLeft, movement, 0);
+                        ToggleFromController(preferredLeft, movement, 1);
+                        Check(!survivor.SprintRequested, "A second movement stick click ends sprint");
+                    }
+                    InputSystem.RemoveDevice(device);
+                    device = null;
+                }
+                passed = true;
+            }
+            finally
+            {
+                if (device != null) InputSystem.RemoveDevice(device);
+                InputSystem.RemoveLayout("HybridSprintController");
+                InputSystem.settings = savedInput;
+                savedInput.hideFlags = flags;
+                Object.Destroy(syntheticInput);
+                if (hadSetting) PlayerPrefs.SetInt(setting, oldSetting);
+                else PlayerPrefs.DeleteKey(setting);
+                File.AppendAllText(Report, $"COMPLETE checks={checks} errors={errors} passed={passed}\n");
+                SessionState.SetBool(Key+"Passed", passed && errors == 0);
+                EditorApplication.ExitPlaymode();
+            }
+
+            void ToggleFromController(bool preferredLeft, XRController movement, float click)
+            {
+                Input(device, "primary2DAxisClick", click);
+                InputSystem.Update();
+                object[] sample = { preferredLeft, movement, false, false, false };
+                read.Invoke(survivor, sample);
+                toggle.Invoke(survivor, new[] { sample[2], sample[3], sample[4] });
             }
         }
 
