@@ -176,17 +176,19 @@ namespace DeadlyJenga.DevTools.Editor
                 var center=(corners[0]+corners[2])*.5f;
                 var vp=view.WorldToViewportPoint(center);
                 float distance=Vector3.Distance(view.transform.position,center);
-                float below=view.transform.position.y-center.y;
+                float above=center.y-view.transform.position.y;
                 var corner=corners.Select(view.WorldToViewportPoint).ToArray();
                 var texts=c.GetComponentsInChildren<Text>().Where(t=>t.isActiveAndEnabled && !string.IsNullOrWhiteSpace(t.text)).ToArray();
                 var group=c.GetComponent<CanvasGroup>();
                 var graphics=c.GetComponentsInChildren<Graphic>();
                 bool onTop=graphics.Length>0 && graphics.All(g=>g.material && g.material!=g.defaultMaterial && g.material.shader.name=="UI/Default" &&
                     g.material.GetInt("unity_GUIZTestMode")==(int)UnityEngine.Rendering.CompareFunction.Always);
-                Log($"Live {name}: viewport {vp:F3} distance {distance:F2} m, {below:F2} m below the eyes, corners x {corner.Min(p=>p.x):F2}-{corner.Max(p=>p.x):F2} y {corner.Min(p=>p.y):F2}-{corner.Max(p=>p.y):F2}, alpha {(group?group.alpha:1):F2}, {texts.Length} texts, first '{texts.FirstOrDefault()?.text}'");
+                Log($"Live {name}: viewport {vp:F3} distance {distance:F2} m, {above:F2} m above the eyes, corners x {corner.Min(p=>p.x):F2}-{corner.Max(p=>p.x):F2} y {corner.Min(p=>p.y):F2}-{corner.Max(p=>p.y):F2}, alpha {(group?group.alpha:1):F2}, {texts.Length} texts, first '{texts.FirstOrDefault()?.text}'");
                 Check(vp.z>0 && distance<=3 && vp.x is > .05f and < .95f && vp.y is > .05f and < .95f,
                     $"Live {name}: prompt is in front of the XR camera ({distance:F2} m, viewport {vp.x:F2},{vp.y:F2})");
-                Check(below>0 && below<.6f,$"Live {name}: prompt floats slightly below eye level ({below:F2} m)");
+                Check(above is > .04f and < .34f && corner.All(point =>
+                        point.z > 0 && point.x is > 0 and < 1 && point.y is > 0 and < 1),
+                    $"Live {name}: the complete prompt fits above eye level (center {above:F2} m)");
                 Check((!group || group.alpha>.5f) && texts.Length>0 && (view.cullingMask & (1<<c.gameObject.layer))!=0,$"Live {name}: prompt is visible with text ({texts.Length} lines)");
                 Check(onTop,$"Live {name}: prompt draws on top with the Android-safe UI/Default shader");
                 var rt=RenderTexture.GetTemporary(1920,1080,24);
