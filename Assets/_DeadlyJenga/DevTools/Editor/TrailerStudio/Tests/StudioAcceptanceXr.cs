@@ -27,7 +27,7 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
             public static Vector2 leftStick, rightStick;
             public static bool leftPrimary, rightPrimary, leftStickClick, rightStickClick;
             public static bool leftGrip, rightGrip;
-            public static bool rightTrigger;
+            public static bool rightTrigger, rightSecondary;
             public static bool headTracked = true;   // false = the headset reports "not tracked" (taken off, lost tracking)
             public static string Layouts = "";
 
@@ -55,7 +55,7 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
                 copy.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
                 InputSystem.settings = copy;
                 string hmdLayout = Layout("XRSimulatedHMD", @"{""name"":""StudioTestHMD"",""extend"":""XRHMD""}");
-                string handLayout = Layout("XRSimulatedController", @"{""name"":""StudioTestController"",""extend"":""XRController"",""controls"":[{""name"":""primary2DAxis"",""layout"":""Vector2""},{""name"":""trigger"",""layout"":""Axis""},{""name"":""grip"",""layout"":""Axis""},{""name"":""gripPressed"",""layout"":""Button""},{""name"":""triggerPressed"",""layout"":""Button""},{""name"":""primaryButton"",""layout"":""Button""},{""name"":""primary2DAxisClick"",""layout"":""Button""}]}");
+                string handLayout = Layout("XRSimulatedController", @"{""name"":""StudioTestController"",""extend"":""XRController"",""controls"":[{""name"":""primary2DAxis"",""layout"":""Vector2""},{""name"":""trigger"",""layout"":""Axis""},{""name"":""grip"",""layout"":""Axis""},{""name"":""gripPressed"",""layout"":""Button""},{""name"":""triggerPressed"",""layout"":""Button""},{""name"":""primaryButton"",""layout"":""Button""},{""name"":""secondaryButton"",""layout"":""Button""},{""name"":""primary2DAxisClick"",""layout"":""Button""}]}");
                 Layouts = hmdLayout + " + 2 x " + handLayout;
                 hmd = InputSystem.AddDevice(hmdLayout, "Studio test headset");
                 leftDevice = InputSystem.AddDevice(handLayout, "Studio test left controller");
@@ -85,7 +85,7 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
                 leftGrip=rightGrip=false;
                 if (!on) return;
                 on = false;
-                rightTrigger = false;
+                rightTrigger = rightSecondary = false;
                 InputSystem.onBeforeUpdate -= Feed;
                 InputSystem.onAfterUpdate -= Watch;
                 foreach (var device in new[] { hmd, leftDevice, rightDevice })
@@ -128,6 +128,7 @@ namespace DeadlyJenga.DevTools.Editor.TrailerStudio
                     if (device == rightDevice)
                     {
                         Set(device,e,"trigger",rightTrigger?1f:0f);
+                        Set(device,e,"secondaryButton",rightSecondary?1f:0f);
                         Set(device,e,"triggerPressed",rightTrigger?1f:0f);
                     }
                     InputSystem.QueueEvent(e);

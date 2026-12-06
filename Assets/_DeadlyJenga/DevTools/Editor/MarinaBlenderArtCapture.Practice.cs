@@ -171,7 +171,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return new WaitForSecondsRealtime(.55f);
                 SetSimGrip(true, false);
                 Check(practice.PistolEquipped && sounds.Any(name => name.StartsWith("weapon_swap_")),
-                    "The real tracked off-hand grip swaps the raised normal pistol pickup");
+                    "The real tracked off-hand grip picks up the raised pistol");
                 if (!practice.PistolEquipped) yield break;
 
                 yield return new WaitForSecondsRealtime(.3f);
@@ -201,6 +201,19 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(actions.Skip(start).Count(a => a.action == EquipmentAction.Shot) == 1 &&
                     sounds.Any(name => name.StartsWith("water-pistol_fire_")),
                     "Real tracked trigger yields one pistol shot and the approved water-pistol fire sound");
+                int rounds = practice.Rounds;
+                yield return null;
+                SimRig.rightSecondary = true;
+                yield return Wait(.10f);
+                SimRig.rightSecondary = false;
+                yield return Wait(.10f);
+                Check(equipment.Equipment.kind == EquipmentKind.BarbedBat && pickup.Kind == EquipmentKind.None,
+                    "Quest secondary input draws the retained practice bat without a ground drop");
+                SimRig.rightSecondary = true;
+                yield return Wait(.10f);
+                SimRig.rightSecondary = false;
+                Check(practice.PistolEquipped && practice.Rounds == rounds && pickup.Kind == EquipmentKind.None,
+                    "Quest secondary input returns to the same practice gun and magazine");
             }
             finally
             {
@@ -269,7 +282,7 @@ namespace DeadlyJenga.DevTools.Editor
                     anchor.y < bounds.max.y + .22f && Mathf.Abs(anchor.x - bounds.center.x) < bounds.extents.x &&
                     Mathf.Abs(anchor.z - bounds.center.z) < bounds.extents.z,
                     $"Practice pistol orb anchors above the top face, within its footprint ({anchor:F3})");
-                Check(!runtime.RequestPickup(2,true) && runtime.RequestPickup(1,true) && combat.PistolEquipped,"Only marked swap replaces the bat");
+                Check(!runtime.RequestPickup(2,true) && runtime.RequestPickup(1,true) && combat.PistolEquipped,"Only the marked pickup equips the practice pistol");
                 Check(sounds.Any(clip => clip.StartsWith("weapon_swap_")), "Taking the real lesson pickup plays the approved swap cue");
                 yield return new WaitForSecondsRealtime(.12f);
                 eventStart = actions.Count;
@@ -315,6 +328,11 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(sounds.Count(clip => clip.StartsWith("sheriff_impact_")) == 3 &&
                     !sounds.Any(clip => clip.StartsWith("compact-sidearm_impact_")) &&
                     sounds.Any(clip => clip.StartsWith("compact-sidearm_reload_")), "The confirmed Water Pistol impact plays once without a tracer duplicate, and Compact reload reaches the audio engine");
+                var slots = (IPvpLoadoutRuntime)runtime;
+                Check(slots.RequestPvpWeapon(true) && controls.Equipment.kind == EquipmentKind.BarbedBat && pickup.Kind == EquipmentKind.None,
+                    "Both practice weapons coexist and switching to the bat spawns no drop");
+                Check(slots.RequestPvpWeapon(false) && combat.PistolEquipped && combat.Rounds == 3,
+                    "Returning to the pistol keeps its reloaded magazine");
                 combat.End(); combat.End();
                 Check(!combat.PistolEquipped && controls.Equipment.kind!=EquipmentKind.BarbedBat && controls.Equipment.kind!=EquipmentKind.CompactSidearm,"Ending and repeated cleanup remove loaned equipment");
                 var originalPosition=player.FootPosition;
