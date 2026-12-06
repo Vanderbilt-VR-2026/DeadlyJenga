@@ -143,8 +143,8 @@ namespace DeadlyJenga.CastlePrototype
             wardrobeDragDevice = 0;
             draggingKeyboard=false;
         }
-        bool TabletOwnsLobbyInput => session?.MenuOpen == true && !wardrobeOpen && lobby?.CodeFocused != true &&
-            (session.IsVR || (tabletDriver && tabletDriver.TabletVisible) || SessionPresentation.LobbyDeveloperAvailable(session));
+        internal bool TabletOwnsLobbyInput =>
+            session?.MenuOpen == true && !wardrobeOpen && lobby?.CodeFocused != true;
 
         bool LocalModalBlocked => TabletOwnsLobbyInput || MenuAim.InputConsumed ||
             GameExperiencePanel.Showing(session) || CandyComfortPanel.Showing(session) ||
@@ -383,22 +383,6 @@ namespace DeadlyJenga.CastlePrototype
                 }
             }
             DrawLobbyAim(ray,distance,hitStation,actionable);
-        }
-        void OnGUI()
-        {
-            if(lobby==null||!NetworkActors.Alive(Player)||!Player.gameObject.activeInHierarchy||Player.IsVR)return;
-            if(LocalModalBlocked)return;
-            if(session.MenuOpen&&GUI.Button(new Rect(490,15,330,60),"CONTROLS / LEFT OR RIGHT HAND"))DeadlyJenga.Presentation.CandyComfortPanel.Open(session);
-            if (session.MenuOpen && !lobby.CodeFocused && !wardrobeOpen && GUI.Button(new Rect(490,81,330,52),"HOW TO PLAY"))
-                tabletDriver.OpenLobbyControls();
-            bool typing=lobby.CodeFocused;
-            string escapeHint=SessionPresentation.LobbyDeveloperAvailable(session)?"Esc opens tablet":"Esc releases mouse";
-            bool gamepad = MenuGamepad.Current != null;
-            string controls = gamepad
-                ? "ISLAND LOBBY  /  Left stick move  /  Right stick aim\nAim at a terminal button and press X"
-                : "ISLAND LOBBY  /  WASD move  /  mouse look\nE / click selects  /  " + escapeHint;
-            GUI.Box(new Rect(15,15,460,typing?95:70),controls+
-                (typing?"\nType your code  /  Enter joins  /  Backspace erases":""));
         }
         void OnDestroy()
         {

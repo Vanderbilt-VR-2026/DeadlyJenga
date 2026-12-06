@@ -78,13 +78,8 @@ namespace DeadlyJenga.CastlePrototype
             r.sizeDelta = new Vector2(560, top - bottom); r.anchoredPosition = new Vector2(115, (top + bottom) * .5f);
         }
 
-        // Runtime onboarding lives in the control HUD. The old coach remains available for art previews.
-        public static void Restart()
-        {
-            MovementTutorial.Replay();
-            if(Services.Session is Component host&&host.TryGetComponent<CandyDemoHud>(out var hud))
-                hud.ReplayIntro();
-        }
+        // The old coach remains available for art previews.
+        public static void Restart() => MovementTutorial.Replay();
 
         void Awake()
         {

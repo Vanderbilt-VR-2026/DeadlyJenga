@@ -14,6 +14,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 using SimRig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
@@ -54,6 +55,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunAutoEverything() => Begin("auto-all", false);
         public static void RunAutoPvp() => Begin("auto-pvp", false);
         public static void RunAutoSurvival() => Begin("auto-survival", false);
+        public static void RunLobbyTablet() => Begin("lobby-tablet", false);
         public static void RunXr() => Begin("xr", true);
 
         static void Begin(string stage, bool xr)
@@ -183,6 +185,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return EnterPlayLobby(xr);
             switch (Stage)
             {
+                case "lobby-tablet": yield return LobbyTablet(); break;
                 case "screens": yield return Screens(); break;
                 case "match-cards": yield return MatchCards(); break;
                 case "vip-hud-results":
@@ -246,6 +249,65 @@ namespace DeadlyJenga.DevTools.Editor
         {
             lobby.SendMessage("OnApplicationFocus", true);
             screen.SendMessage("OnApplicationFocus", true);
+        }
+
+        static IEnumerator LobbyTablet()
+        {
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            var mouse = InputSystem.AddDevice<Mouse>();
+            try
+            {
+                lobby.GetComponent<SessionPresentation>().SendMessage("OnApplicationFocus", true);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+                yield return Wait(.2f);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return Wait(.2f);
+
+                var tablet = Object.FindFirstObjectByType<CastleWorldMenu>();
+                Require(lobby.MenuOpen && tablet, "Escape opens the current desktop player tablet in the Play lobby");
+                Require(lobby.Player.InputSuspended, "Tablet pauses local movement");
+                Check(!TabletLabel(tablet, "DEVELOPER"), "Play lobby tablet does not expose the Demo Developer tab");
+                Check(!screen.Invoke("play-custom"), "Cinema terminal ignores selection while tablet is open");
+
+                yield return ClickTabletLabel(tablet, mouse, "CONTROLS");
+                Require(TabletLabel(tablet, "Replay movement tutorial"), "Controls opens and offers the current movement tutorial");
+                yield return ClickTabletLabel(tablet, mouse, "ROOM");
+                Require(TabletLabel(tablet, "RESUME") &&
+                    tablet.GetComponentsInChildren<RectTransform>().Any(node => node.name == "Room page"),
+                    "Room tab becomes active");
+                yield return ClickTabletLabel(tablet, mouse, "RESUME");
+                Require(!lobby.MenuOpen && !tablet.gameObject.activeInHierarchy && !lobby.Player.InputSuspended,
+                    "Resume closes the tablet and restores movement");
+                Check(!Object.FindObjectsByType<CandyDemoHud>(FindObjectsSortMode.None).Any(hud => hud.GameplayHintsVisible),
+                    "No legacy floating control prompts appear on resume");
+
+                yield return Press("play-custom", "Cinema terminal accepts a selection after Resume");
+                yield return ExpectPage("Custom", "Custom opens the mode-family page");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(mouse);
+                InputSystem.RemoveDevice(keyboard);
+            }
+        }
+
+        static UnityEngine.UI.Text TabletLabel(CastleWorldMenu tablet, string label) =>
+            tablet.GetComponentsInChildren<UnityEngine.UI.Text>()
+                .FirstOrDefault(text => text.text == label && text.isActiveAndEnabled);
+
+        static IEnumerator ClickTabletLabel(CastleWorldMenu tablet, Mouse mouse, string label)
+        {
+            var text = TabletLabel(tablet, label);
+            Require(text, "Visible tablet button " + label);
+            var rect = (RectTransform)text.GetComponentInParent<UnityEngine.UI.Button>().transform;
+            Vector2 position = lobby.ActiveCamera.WorldToScreenPoint(rect.TransformPoint(rect.rect.center));
+            var state = new MouseState { position = position };
+            InputSystem.QueueStateEvent(mouse, state);
+            yield return Wait(.1f);
+            InputSystem.QueueStateEvent(mouse, state.WithButton(MouseButton.Left));
+            yield return Wait(.1f);
+            InputSystem.QueueStateEvent(mouse, new MouseState { position = position });
+            yield return Wait(.2f);
         }
 
         static RectTransform Face(string id) => screen.GetComponentsInChildren<RectTransform>(true).FirstOrDefault(r => r.name == id);

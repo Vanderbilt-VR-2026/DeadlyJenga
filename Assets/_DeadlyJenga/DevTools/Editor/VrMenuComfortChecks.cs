@@ -99,8 +99,6 @@ namespace DeadlyJenga.DevTools.Editor
             var hud=session.GetComponent<CandyDemoHud>();
             Check(hud,"Actual session installs demo HUD");
             Check(!TutorialCoach.Instance,"Legacy tutorial coach does not auto-start");
-            const string key="CandyJenga.BasicControlsSeen.v1.Desktop";
-            bool stored=PlayerPrefs.HasKey(key);int saved=PlayerPrefs.GetInt(key);
             var camObject=new GameObject("Scripted VR menu eye");
             var eye=camObject.AddComponent<Camera>();eye.enabled=false;
             var menuObject=new GameObject("Scripted VR world menu");
@@ -200,24 +198,14 @@ namespace DeadlyJenga.DevTools.Editor
                 menu.Show(false,eye);
                 Check(!menuObject.activeSelf,"Closing clears world menu");
 
-                var intro=(CandyDemoHud.Hint[])typeof(CandyDemoHud).GetMethod("IntroHints",flags).Invoke(hud,null);
-                Check(intro.Select(x=>x.text).SequenceEqual(new[]{"Look","Move","Jump"}),"First-run prompt contains exactly Look, Move, Jump");
-                PlayerPrefs.SetInt(key,0);session.SetMenu(false);hud.hintMode=CandyDemoHud.HintMode.Adaptive;
-                typeof(CandyDemoHud).GetField("introRemaining",flags).SetValue(hud,4.5f);
-                yield return Wait(.65f);
-                Check(hud.GameplayHintsVisible,"Quiet prompt appears during first-run play");
-                session.SetMenu(true);yield return Wait(.7f);
-                Check(!hud.GameplayHintsVisible&&PlayerPrefs.GetInt(key)==0,"Opening menu hides hints without completing onboarding");
-                session.SetMenu(false);yield return Wait(5.1f);
-                Check(!hud.GameplayHintsVisible&&PlayerPrefs.GetInt(key)==1,"Prompt fades and records completion");
-                session.SetMenu(true);yield return Wait(.3f);session.SetMenu(false);yield return Wait(.5f);
-                Check(!hud.GameplayHintsVisible,"Closing the menu does not rearm completed prompts");
+                session.SetMenu(false);
+                yield return Wait(.5f);
+                Check(!hud.GameplayHintsVisible, "Control overlay stays hidden by default");
                 hud.hintMode=CandyDemoHud.HintMode.Always;yield return Wait(.5f);
                 Check(hud.GameplayHintsVisible,"Explicit Always setting still shows detailed controls");
             }
             finally
             {
-                if(stored)PlayerPrefs.SetInt(key,saved);else PlayerPrefs.DeleteKey(key);
                 Object.Destroy(camObject);Object.Destroy(menuObject);
             }
         }

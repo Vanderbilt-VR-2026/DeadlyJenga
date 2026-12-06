@@ -746,11 +746,6 @@ namespace DeadlyJenga.CastlePrototype
                     session.SetMenu(false);
                 },accent:TabletCream,font:26);
             }
-            else
-                TabletControl(tabletActions,page,()=>"Replay quick tutorial",new(0,-251),new(480,58),()=>{
-                    (session as Component)?.GetComponent<CandyDemoHud>()?.ReplayIntro();
-                    session.SetMenu(false);
-                },accent:TabletCream);
         }
 
         RawImage TabletPicture(RectTransform parent,Texture texture,Vector2 p,Vector2 size)
@@ -796,7 +791,6 @@ namespace DeadlyJenga.CastlePrototype
 
         bool InLobbyVisit => session is ILobbyControls && (session as ILobbyMatchVisitControls)?.VisitingLobby == true;
 
-        internal void OpenControls() => OpenPlayerTabletPage(TabletPage.Controls);
 
         internal void ResetLobbyContext()
         {

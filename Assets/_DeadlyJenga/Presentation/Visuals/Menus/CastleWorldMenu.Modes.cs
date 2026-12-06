@@ -436,7 +436,7 @@ namespace DeadlyJenga.CastlePrototype
                 if(i==1){DeadlyJenga.Presentation.CandyMatchHud.ScoreboardPinned=!DeadlyJenga.Presentation.CandyMatchHud.ScoreboardPinned;Services.Session.SetMenu(false);return;}
                 if(i==2){if(mystery)DeadlyJenga.Presentation.CandyMysteryView.ReportPage++;else DeadlyJenga.Presentation.CandyMatchHud.FlagFocusIndex++;Services.Session.SetMenu(false);return;}
                 if(i==3){hudPage=false;tuningPage=true;comfortPage=networkPage=false;return;}
-                if(i==5){hints.hintMode=(CandyDemoHud.HintMode)(((int)hints.hintMode+1)%3);labels[i].text="Control prompts: "+hints.hintMode;return;}
+                if(i==5){hints.ToggleControlHints();labels[i].text="Control prompts: "+hints.hintMode;return;}
                 var copy=match.Rules.Copy();copy.environmentSkin=CandySceneSkins.Names[(DeadlyJenga.Presentation.CandyMatchVisuals.SkinIndex(copy.environmentSkin)+1)%CandySceneSkins.Names.Length];match.Configure(copy);return;
             }
             help.text="Standings pages cycle every 5s in VR. Hold the look-stick click with no grip, or pin standings here. Reopen to hide. Body reports retain numbered markers.";

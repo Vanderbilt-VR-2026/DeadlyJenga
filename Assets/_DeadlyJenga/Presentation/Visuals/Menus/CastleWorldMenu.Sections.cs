@@ -142,7 +142,7 @@ namespace DeadlyJenga.CastlePrototype
                     Add("Master volume: "+(audio&&audio.bank?audio.bank.master.ToString("P0"):"Unavailable"),()=>DeveloperVolume("Master volume",value=>audio.bank.master=value),audio&&audio.bank,CandyHudIcon.Sound);
                     Add("Music volume: "+(audio&&audio.bank?audio.bank.music.ToString("P0"):"Unavailable"),()=>DeveloperVolume("Music volume",value=>audio.bank.music=value),audio&&audio.bank,CandyHudIcon.Sound);
                     var hints=(session as Component)?.GetComponent<CandyDemoHud>();
-                    if(hints)Add("Control prompts: "+hints.hintMode,()=>hints.hintMode=(CandyDemoHud.HintMode)(((int)hints.hintMode+1)%3));
+                    if(hints)Add("Control prompts: "+hints.hintMode,()=>hints.ToggleControlHints());
                     var gun=session.Player?.gameObject.GetComponent<IBlasterControls>();
                     Add("Blaster testing: "+(gun?.TestingEnabled==true?"ON":"OFF"),()=>gun.SetTestingEnabled(!gun.TestingEnabled),gun!=null&&CanCommand&&MatchRuntime.Current?.Authority==true,CandyHudIcon.Trigger);
                 });

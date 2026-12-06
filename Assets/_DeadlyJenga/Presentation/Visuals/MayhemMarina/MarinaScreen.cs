@@ -17,7 +17,7 @@ namespace DeadlyJenga.CandyArt.Marina
         readonly List<Target> targets=new();
         ILobbyControls lobby;ISessionInfo session;Action<string> detail;
         bool requireRelease=true,inputFocused=true;
-        bool ModalBlocked=>GetComponent<IslandLobbyView>()?.WardrobeOpen==true||session?.MenuOpen==true&&(session.IsVR||SessionPresentation.LobbyDeveloperAvailable(session))||MenuAim.InputConsumed||!inputFocused||GameExperiencePanel.Showing(session)||CandyWildlifePanel.Showing(session)||CandyComfortPanel.Showing(session)||CharacterPicker.Showing(session);
+        bool ModalBlocked=>GetComponent<IslandLobbyView>()?.WardrobeOpen==true||GetComponent<IslandLobbyView>()?.TabletOwnsLobbyInput==true||MenuAim.InputConsumed||!inputFocused||GameExperiencePanel.Showing(session)||CandyWildlifePanel.Showing(session)||CandyComfortPanel.Showing(session)||CharacterPicker.Showing(session);
         static readonly Color Plum=new(.12f,.055f,.19f);
         static readonly Color Cream=new(1,.96f,.83f);
         static readonly Color ProjectionInk=new(.29f,.12f,.30f);
