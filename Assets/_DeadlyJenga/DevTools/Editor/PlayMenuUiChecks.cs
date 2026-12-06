@@ -8,6 +8,7 @@ using DeadlyJenga.CandyArt.Marina;
 using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.Modes;
 using DeadlyJenga.Presentation;
 using Unity.XR.CoreUtils;
 using UnityEditor;
@@ -52,6 +53,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMatchCards() => Begin("match-cards", false);
         public static void RunVipHudAndResults() => Begin("vip-hud-results", false);
         public static void RunScreens() => Begin("screens", false);
+        public static void RunPvpLoadout() => Begin("pvp-loadout", false);
         public static void RunAutoEverything() => Begin("auto-all", false);
         public static void RunAutoPvp() => Begin("auto-pvp", false);
         public static void RunAutoSurvival() => Begin("auto-survival", false);
@@ -189,6 +191,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "terminal-audio": yield return TerminalAudio(); break;
                 case "lobby-tablet": yield return LobbyTablet(); break;
                 case "screens": yield return Screens(); break;
+                case "pvp-loadout": yield return PvpLoadout(); break;
                 case "match-cards": yield return MatchCards(); break;
                 case "vip-hud-results":
                     vipHudSounds.Clear();
@@ -678,6 +681,72 @@ namespace DeadlyJenga.DevTools.Editor
             yield return EndMatchToLobby("Custom PvP (VIP)", true);
             yield return ExpectPage("Start", "After the VIP game the lobby shows the start screen");
             Shot("07-start-after-match");
+        }
+
+        static IEnumerator PvpLoadout()
+        {
+            foreach (var mode in new[] { "vip", "teamtickets" })
+            {
+                yield return Press("play-custom", "Open Custom Play");
+                yield return Press("play-pvp", "Open PvP");
+                int index = Enumerable.Range(0, Play.PlayPvpModes.Count).Single(i => Play.PlayPvpModes[i].id == mode);
+                yield return Press("play-pvp-mode-" + index, "Open " + mode);
+                var map = Play.PlayMaps(mode)[0];
+                string pair = "play:" + mode + "/" + map.id;
+                yield return Press("play-pvp-map-0", "Start " + pair);
+                yield return PlayMatch(pair, mode);
+
+                var game = Object.FindFirstObjectByType<CastlePlaySession>();
+                var runtime = MatchRuntime.Current as MatchModeRuntime;
+                Require(game && runtime != null, "The curated PvP round has a live match runtime");
+                string actor = runtime.LocalActorId;
+                float deadline = Time.realtimeSinceStartup + 4;
+                while (runtime.EquipmentFor(actor).kind != EquipmentKind.CompactSidearm &&
+                    Time.realtimeSinceStartup < deadline) yield return null;
+                Require(runtime.EquipmentFor(actor).kind == EquipmentKind.CompactSidearm,
+                    mode + " starts the local survivor with the water pistol");
+                Check(runtime.Frame.players.Where(p => p.alive && !p.dying && p.role == "survivor")
+                    .All(p => runtime.EquipmentFor(p.id).kind == EquipmentKind.CompactSidearm),
+                    mode + " starts all living survivors with the water pistol");
+
+                const EquipmentKind pistol = EquipmentKind.CompactSidearm;
+                int capacity = EquipmentSpecifications.Get(pistol).magazine;
+                var view = game.ActiveCamera.transform;
+                var aim = new Pose(view.position, Quaternion.LookRotation(Vector3.up, Vector3.forward));
+                Require(runtime.RequestEquipmentAttack(aim), mode + " fires one live primary shot");
+                Check(runtime.EquipmentFor(actor).rounds == capacity - 1, mode + " spends one round");
+                var loadout = (IPvpLoadoutRuntime)runtime;
+                Require(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor) is
+                    { kind: EquipmentKind.Dagger, builtIn: true, drawn: true }, mode + " selects the issued dagger");
+                var replicated = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(runtime.Frame));
+                var stored = replicated.pvpStoredPrimaries.SingleOrDefault(item => item.actor == actor);
+                Check(stored != null && stored.kind == pistol && stored.rounds == capacity - 1 && !stored.drawn &&
+                    ModeFrameValidation.Frame(replicated, Services.World.Blocks.Count),
+                    mode + " preserves the inactive pistol and its ammo through the validated match snapshot");
+                Require(loadout.RequestPvpWeapon(false) && runtime.EquipmentFor(actor).kind == pistol,
+                    mode + " switches back to the same pistol");
+                Check(runtime.EquipmentFor(actor).rounds == capacity - 1, mode + " switching does not refill the pistol");
+
+                if (mode == "teamtickets")
+                {
+                    var player = game.Player.gameObject.GetComponent<IDamageable>();
+                    int deaths = runtime.Frame.players.Single(p => p.id == actor).deaths;
+                    Require(loadout.RequestPvpWeapon(true), "Team Elimination selects dagger before the eliminated life");
+                    player.Eliminate(null);
+                    deadline = Time.realtimeSinceStartup + 18;
+                    while (Time.realtimeSinceStartup < deadline &&
+                        (!runtime.Frame.players.Any(p => p.id == actor && p.deaths > deaths && p.alive && !p.dying) ||
+                         runtime.EquipmentFor(actor).kind != pistol)) yield return null;
+                    var life = runtime.Frame.players.Single(p => p.id == actor);
+                    Check(life.deaths > deaths && life.alive && !life.dying && runtime.EquipmentFor(actor).kind == pistol &&
+                        runtime.Frame.pvpStoredPrimaries.All(item => item.actor != actor),
+                        "Team Elimination respawns with the pistol selected and no stale prior-life primary");
+                    Check(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor).kind == EquipmentKind.Dagger,
+                        "Team Elimination respawn also receives the built-in dagger");
+                }
+
+                yield return EndMatchToLobby(mode, true);
+            }
         }
 
         static IEnumerator MatchCards(bool resultsReview = false)
