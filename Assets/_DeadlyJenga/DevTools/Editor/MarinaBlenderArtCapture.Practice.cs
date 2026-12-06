@@ -43,6 +43,13 @@ namespace DeadlyJenga.DevTools.Editor
                 var away=new Pose(toward.position,Quaternion.LookRotation(-purple.forward));
                 Check(!runtime.RequestEquipmentAttack(away) && !combat.BatHit,"Bat miss awards nothing");
                 Check(runtime.RequestEquipmentAttack(toward) && combat.BatHit,"Bat contact with real purple bounds unlocks pickup");
+                var pickup = (IEquipmentPickupSource)combat;
+                var anchor = pickup.Position;
+                var bounds = target.bounds;
+                Check(pickup.Kind == EquipmentKind.CompactSidearm && anchor.y > bounds.max.y + .14f &&
+                    anchor.y < bounds.max.y + .22f && Mathf.Abs(anchor.x - bounds.center.x) < bounds.extents.x &&
+                    Mathf.Abs(anchor.z - bounds.center.z) < bounds.extents.z,
+                    $"Practice pistol orb anchors above the top face, within its footprint ({anchor:F3})");
                 Check(!runtime.RequestPickup(2,true) && runtime.RequestPickup(1,true) && combat.PistolEquipped,"Only marked swap replaces the bat");
                 Check(!runtime.RequestEquipmentAttack(away) && combat.Rounds==3,"Off-target trigger preserves ammunition");
                 var previousMouse=Mouse.current;
