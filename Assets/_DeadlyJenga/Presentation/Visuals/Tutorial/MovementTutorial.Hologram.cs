@@ -67,7 +67,14 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (!vr || !canvas || !canvas.enabled || !following) return;
             // Nothing else may move the hologram after FollowHead this frame.
-            canvas.transform.SetPositionAndRotation(holoPosition, holoRotation);
+            var position = holoPosition;
+            if (layoutCamera)
+            {
+                // Keep the card below the eyes when the player drops from a crate.
+                float eyeHeight = layoutCamera.transform.position.y;
+                position.y = Mathf.Clamp(position.y, eyeHeight - .45f, eyeHeight - .04f);
+            }
+            canvas.transform.SetPositionAndRotation(position, holoRotation);
             if (edgeArrow.activeSelf) PositionDirectionArrow(layoutCamera);
         }
 
