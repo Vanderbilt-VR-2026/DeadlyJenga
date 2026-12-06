@@ -1,10 +1,13 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
 
 namespace DeadlyJenga.CastlePrototype
 {
+    public enum MapDisasterTier { Low, Medium, High }
+
     [CreateAssetMenu(menuName="Deadly Jenga/Map Disaster Profile")]
     public sealed class MapDisasterProfile : ScriptableObject
     {
@@ -25,6 +28,17 @@ namespace DeadlyJenga.CastlePrototype
                 return firstSeconds + (Mathf.Floor((elapsed - firstSeconds) / repeatSeconds) + 1) * repeatSeconds;
             }
         }
+        [Serializable]
+        public sealed class TierOverride
+        {
+            public GameObject prefab;
+            public MapDisasterTier tier;
+            public string parameter;
+            public float value;
+        }
+
+        public TierOverride[] tierOverrides = Array.Empty<TierOverride>();
+
         public ScheduledHazard[] survivalSchedule = Array.Empty<ScheduledHazard>();
         [Serializable] sealed class Layout { public string layoutPreset; }
         public GameObject[] excluded=Array.Empty<GameObject>();
@@ -79,6 +93,71 @@ namespace DeadlyJenga.CastlePrototype
             for(int i=0;i<values.Length&&i<parameters.Count;i++)
                 if(parameters[i].id.ToLowerInvariant().Contains("force"))values[i]=parameters[i].Clamp(values[i]*scale);
         }
+        // Host round time is restored on migration, so tier choice doesn't depend on an RNG or a local timer.
+        public static MapDisasterTier MatchTier(GameModeKind mode, float elapsed, bool continuous = false)
+        {
+            if (continuous) return MapDisasterTier.Medium;
+            elapsed = Mathf.Round(elapsed);
+            if (mode is GameModeKind.TeamTickets or GameModeKind.Vip)
+                return elapsed < 120 ? MapDisasterTier.Low : MapDisasterTier.Medium;
+            if (mode == GameModeKind.Survival)
+                return elapsed < 60 ? MapDisasterTier.Low : elapsed < 120 ? MapDisasterTier.Medium : MapDisasterTier.High;
+            return MapDisasterTier.Medium;
+        }
+
+        public static void ApplyMatchTier(GameObject prefab, MapDisasterTier tier,
+            IReadOnlyList<DisasterParameter> parameters, float[] values)
+        {
+            float strength = tier == MapDisasterTier.Low ? .75f : tier == MapDisasterTier.High ? 1.15f : 1f;
+            // Reuse the map's existing tuning. A tier changes hazard pressure, not warning or timing.
+            float reach = Mathf.Sqrt(strength);
+            string current = (Services.World as ISyncedWorld)?.SaveLayout() ?? "";
+            string preset = current.StartsWith("{", StringComparison.Ordinal) ? JsonUtility.FromJson<Layout>(current)?.layoutPreset : null;
+            var profile = Find(current, preferForceTuning: true);
+            float force = profile ? Mathf.Max(.1f, profile.structuralForce) : 1;
+            var all = Profiles;
+            for (int i = 0; i < values.Length; i++)
+            {
+                var parameter = parameters[i];
+                float scale = parameter.id switch
+                {
+                    "force" or "pull" or "slam" or "damage" or "seeds" or "density" => strength,
+                    "height" or "size" or "reach" or "range" or "frequency" or "vertical" or "arms"
+                        or "cycles" or "passes" => reach,
+                    "grab" or "contact" or "gravity" => 1f / strength,
+                    _ => 1f
+                };
+                if (parameter.id is "warning" or "duration" or "neverEnd") continue;
+                if (parameter.id.IndexOf("force", StringComparison.OrdinalIgnoreCase) >= 0) scale *= force;
+                int bestSpecificity = 0, matches = 0;
+                float authored = 0;
+                foreach (var candidate in all)
+                {
+                    if (!candidate) continue;
+                    bool exactLayout = !string.IsNullOrEmpty(candidate.layoutSignature) && candidate.layoutSignature == current ||
+                        !string.IsNullOrEmpty(candidate.layoutPreset) && candidate.layoutPreset == preset;
+                    bool exactMap = !string.IsNullOrEmpty(MatchChoices.MapId) && candidate.mapId == MatchChoices.MapId &&
+                        string.IsNullOrEmpty(candidate.layoutSignature) && string.IsNullOrEmpty(candidate.layoutPreset);
+                    int specificity = exactLayout ? 2 : exactMap ? 1 : 0;
+                    if (specificity == 0 || specificity < bestSpecificity) continue;
+                    foreach (var row in candidate.tierOverrides ?? Array.Empty<TierOverride>())
+                    {
+                        if (row == null || row.prefab != prefab || row.tier != tier || row.parameter != parameter.id ||
+                            float.IsNaN(row.value) || float.IsInfinity(row.value) ||
+                            !Mathf.Approximately(parameter.Clamp(row.value), row.value)) continue;
+                        if (specificity > bestSpecificity)
+                        {
+                            bestSpecificity = specificity;
+                            matches = 0;
+                        }
+                        authored = row.value;
+                        matches++;
+                    }
+                }
+                values[i] = matches == 1 ? authored : parameter.Clamp(values[i] * scale);
+            }
+        }
+
         public static GameObject[] Filter(GameObject[] catalog)
         {
             var current=(Services.World as ISyncedWorld)?.SaveLayout()??"";

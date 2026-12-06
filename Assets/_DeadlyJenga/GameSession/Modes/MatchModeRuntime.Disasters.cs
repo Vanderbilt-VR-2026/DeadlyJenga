@@ -69,6 +69,8 @@ namespace DeadlyJenga.Modes
                     values[p] = parameter.id == "warning" ? parameter.min :
                         item.continuous && parameter.id == "duration" ? parameter.max : parameter.initial;
                 }
+                MapDisasterProfile.ApplyMatchTier(item.prefab, MapDisasterProfile.MatchTier(Rules.mode, elapsed, item.continuous),
+                    parameters, values);
                 if (!DemoDisasters.ExecuteForMode(session, item.prefab.name, values, out var hazard, item.continuous))
                 {
                     if (item.continuous) nextMapHazard[i] = elapsed + 1;
@@ -145,7 +147,8 @@ namespace DeadlyJenga.Modes
                         values[i]=parameters[i].Clamp(publicPvp ? PublicPvpDisasterDuration : Mathf.Min(values[i],CustomTeamDisasterDuration));
                 }
             }
-            MapDisasterProfile.ApplyForceScale(parameters,values);
+            MapDisasterProfile.ApplyMatchTier(prefab, MapDisasterProfile.MatchTier(Rules.mode, simulation.Elapsed),
+                parameters, values);
             bool started=DemoDisasters.ExecuteForMode(session,id,values,out var hazard);
             if(started&&hazard!=null)
             {

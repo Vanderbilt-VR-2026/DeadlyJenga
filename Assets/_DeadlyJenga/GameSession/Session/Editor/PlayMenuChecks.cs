@@ -46,6 +46,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                 CheckPairs(pairs);
                 CheckRandomPickupDefaults();
                 CheckExtinctionSchedule();
+                CheckDisasterTiers();
                 CheckAutoPlay(pairs);
                 CheckFlow(pairs);
             }
@@ -57,6 +58,40 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
         static void Check(bool ok, string what) { report.AppendLine((ok ? "PASS " : "FAIL ") + what); if (!ok) failures++; }
         static void Fail(string what) => Check(false, what);
+
+        static void CheckDisasterTiers()
+        {
+            Check(MapDisasterProfile.MatchTier(GameModeKind.TeamTickets, 30) == MapDisasterTier.Low &&
+                MapDisasterProfile.MatchTier(GameModeKind.Vip, 119.8f) == MapDisasterTier.Medium,
+                "Public PvP starts on Low and uses Medium from the two-minute mark");
+            Check(MapDisasterProfile.MatchTier(GameModeKind.Survival, 20) == MapDisasterTier.Low &&
+                MapDisasterProfile.MatchTier(GameModeKind.Survival, 60) == MapDisasterTier.Medium &&
+                MapDisasterProfile.MatchTier(GameModeKind.Survival, 120) == MapDisasterTier.High &&
+                MapDisasterProfile.MatchTier(GameModeKind.Survival, 20, continuous:true) == MapDisasterTier.Medium,
+                "Survival escalates through three tiers and continuous weather uses Medium");
+            var parameters = new[]
+            {
+                new DisasterParameter("force", "Force", 0, 40, 10),
+                new DisasterParameter("damage", "Damage", 0, 40, 10),
+                new DisasterParameter("duration", "Duration", 0, 100, 30),
+                new DisasterParameter("warning", "Warning", 0, 10, 0)
+            };
+            string previousMap = MatchChoices.MapId;
+            try
+            {
+                var low = new[] {10f, 10f, 30f, 0f};
+                MatchChoices.MapId = "fossil-basin";
+                MapDisasterProfile.ApplyMatchTier(null, MapDisasterTier.Low, parameters, low);
+                Check(Mathf.Approximately(low[0], 2.625f) && Mathf.Approximately(low[1], 7.5f) && low[2] == 30 && low[3] == 0,
+                    "Extinction Low combines its authored 0.35 structural tuning with tier pressure and preserves timing");
+                var high = new[] {10f, 10f, 30f, 0f};
+                MatchChoices.MapId = "tidal-circuit";
+                MapDisasterProfile.ApplyMatchTier(null, MapDisasterTier.High, parameters, high);
+                Check(Mathf.Approximately(high[0], 23f) && Mathf.Approximately(high[1], 11.5f) && high[2] == 30 && high[3] == 0,
+                    "Circuit High combines its authored 2x structural tuning with tier pressure and preserves timing");
+            }
+            finally { MatchChoices.MapId = previousMap; }
+        }
 
         static List<Pair> CatalogPairs()
         {
