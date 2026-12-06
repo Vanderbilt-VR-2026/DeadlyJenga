@@ -101,11 +101,18 @@ namespace DeadlyJenga.DevTools.Editor
                 target.isTrigger = true;
                 target.excludeLayers = ~0;
                 Physics.SyncTransforms();
-                var forward = -crate.transform.forward;
-                var feet = crate.transform.TransformPoint(Vector3.back * .5f) + forward * .55f;
-                feet.y = target.bounds.min.y + .06f;
+                var green = crate.transform.parent.Find("Tutorial Green - Vault");
+                Check(green, "The actual green crate supplies a reachable practice stance");
+                if (!green) yield break;
+                var forward = Vector3.ProjectOnPlane(green.position - crate.transform.position, Vector3.up).normalized;
+                var localApproach = green.InverseTransformDirection(-forward);
+                var localFeet = new Vector3(localApproach.x * .3f, .5f, localApproach.z * .3f);
+                var feet = green.TransformPoint(localFeet) + Vector3.up * .04f;
                 player.Teleport(feet, Quaternion.LookRotation(-forward));
                 yield return new WaitForSecondsRealtime(.4f);
+                Check(player.Grounded && Mathf.Abs(player.FootPosition.y - feet.y) < .15f,
+                    $"The motor holds its real green crate approach ({player.FootPosition:F3})");
+                if (!player.Grounded || Mathf.Abs(player.FootPosition.y - feet.y) >= .15f) yield break;
                 source.EquipmentAction += ActionPlayed;
                 CandyAudioEngine.SoundPlayed += SoundPlayed;
                 Check(practice.Begin(target), "Normal practice loan equips a Barbed Bat");
