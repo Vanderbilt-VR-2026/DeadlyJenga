@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using DeadlyJenga.CastleBots;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEditor;
@@ -109,6 +110,62 @@ namespace DeadlyJenga.DevTools.Editor
             if (!pass) { failed = true; SessionState.SetBool(Key + "Failed", true); }
         }
 
+        sealed class WalkToFittingDisk : ICastleSurvivorDriver
+        {
+            readonly Vector3 target;
+            public WalkToFittingDisk(Vector3 target) => this.target = target;
+            public CastleBotCommand ReadCommand(CastleSurvivor motor, float deltaTime)
+            {
+                var toward = Vector3.ProjectOnPlane(target - motor.transform.position, Vector3.up);
+                var direction = toward.normalized;
+                return new CastleBotCommand { move = toward.magnitude > .27f ? direction : Vector3.zero, look = direction };
+            }
+        }
+
+        static IEnumerator CheckWalkIn(IslandLobbyView view, CastleSurvivor motor)
+        {
+            if (!motor)
+            {
+                Check(false, "The active survivor has a real motor for the wardrobe approach");
+                yield break;
+            }
+            Vector3 center = view.WardrobePosition;
+            Vector3 outside = view.transform.TransformDirection(Vector3.left);
+            Vector3 start = center + outside * 1.36f;
+            bool floorFound = Physics.Raycast(start + Vector3.up * .6f, Vector3.down, out var floor,
+                1, 1 | (1 << Layers.Surface), QueryTriggerInteraction.Ignore);
+            Check(floorFound && floor.point.y < center.y - .055f, "The wardrobe motor starts on adjacent plaza paving");
+            if (!floorFound) yield break;
+            motor.Place(floor.point + Vector3.up * .02f, Quaternion.LookRotation(-outside));
+            float deadline = Time.realtimeSinceStartup + 3;
+            while (!motor.Grounded && Time.realtimeSinceStartup < deadline) yield return null;
+            var oldInput = motor.InputDriver;
+            bool oldExternal = motor.externallyDriven;
+            bool oldPause = motor.InputSuspended;
+            try
+            {
+                motor.InputDriver = new WalkToFittingDisk(center);
+                motor.externallyDriven = true;
+                motor.InputSuspended = false;
+                deadline = Time.realtimeSinceStartup + 4;
+                float distance;
+                do
+                {
+                    yield return null;
+                    distance = Vector3.ProjectOnPlane(motor.transform.position - center, Vector3.up).magnitude;
+                } while (distance > .50f && Time.realtimeSinceStartup < deadline);
+                var rise = motor.transform.position.y - floor.point.y;
+                Check(distance <= .50f && rise > .065f && motor.Grounded,
+                    $"Production survivor motor walks onto the raised disk without jumping (distance {distance:F2} m, rise {rise:F3} m, grounded {motor.Grounded})");
+            }
+            finally
+            {
+                motor.InputSuspended = oldPause;
+                motor.externallyDriven = oldExternal;
+                motor.InputDriver = oldInput;
+            }
+        }
+
         static IEnumerator Guard()
         {
             var run = Checks();
@@ -198,6 +255,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!view) yield break;
                 var player = lobby.Player;
                 var eye = player.ViewCamera;
+                yield return CheckWalkIn(view, player.gameObject.GetComponent<CastleSurvivor>());
                 player.Place(view.WardrobePosition + Vector3.right * 1.7f, Quaternion.identity);
                 yield return Wait(.5f);
                 T Field<T>(string name) => (T)typeof(IslandLobbyView).GetField(name, Any).GetValue(view);

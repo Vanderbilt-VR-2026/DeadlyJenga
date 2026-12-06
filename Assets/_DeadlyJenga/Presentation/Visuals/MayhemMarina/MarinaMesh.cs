@@ -275,6 +275,31 @@ namespace DeadlyJenga.CandyArt.Marina
                 if(i==segments-1)Q(o1,i1,o1+up,i1+up,(i1-i0).normalized);
             }
         }
+        public void BeveledStepEdge(Vector3 center, float innerRadius, float outerRadius, float height,
+            MarinaFinish finish)
+        {
+            const int sides = 48;
+            var surface = Get(finish);
+            Vector3 Radial(int side)
+            {
+                float angle = side * (Mathf.PI * 2 / sides);
+                return new Vector3(Mathf.Sin(angle), 0, Mathf.Cos(angle));
+            }
+            for (int side = 0; side < sides; side++)
+            {
+                var first = Radial(side);
+                var next = Radial((side + 1) % sides);
+                var outerFirst = center + first * outerRadius;
+                var outerNext = center + next * outerRadius;
+                var innerFirst = center + first * innerRadius + Vector3.up * height;
+                var innerNext = center + next * innerRadius + Vector3.up * height;
+                var outward = (first + next).normalized;
+                var normal = (Vector3.up * (outerRadius - innerRadius) + outward * height).normalized;
+                Quad(surface, outerFirst, outerNext, innerFirst, innerNext, normal);
+                Quad(collision, outerFirst, outerNext, innerFirst, innerNext, normal);
+            }
+        }
+
         public void WalkStrip(Vector3 from,Vector3 to,Vector3 halfWidth)
         {Quad(collision,from-halfWidth,to-halfWidth,from+halfWidth,to+halfWidth,Vector3.up);}
 
