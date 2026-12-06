@@ -895,7 +895,8 @@ namespace DeadlyJenga.DevTools.Editor
                 else File.AppendAllText(Report,"SKIP Terminal input requires a focused Game View. Facade presence verified.\n");
                 var marina=lobby.GetComponent<MayhemMarina>();
                 var ocean = marina.GetComponentsInChildren<MeshRenderer>().Single(renderer => renderer.name == "Marina ocean");
-                Check(ocean.sharedMaterial == view.Environment.profile.water && ocean.sharedMaterial.shader.name == "Candy Tropical/Ocean",
+                Check(ocean.sharedMaterial != view.Environment.profile.water &&
+                    ocean.sharedMaterial.shader == view.Environment.profile.water.shader && ocean.sharedMaterial.shader.name == "Candy Tropical/Ocean",
                     "Marina uses the gameplay ocean material and shader");
                 Check(!view.Environment.waterRenderer.gameObject.activeInHierarchy, "Only the Marina ocean renders in the lobby");
                 var properties = new MaterialPropertyBlock();

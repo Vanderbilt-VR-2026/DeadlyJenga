@@ -107,7 +107,25 @@ namespace DeadlyJenga.CandyArt.Marina
         bool previousFog,ownsLighting;
         SphericalHarmonicsL2 previousProbe;
         bool visiting,visitCameraRendering,matchFog;
-        float matchOutage;
+        float matchOutage, matchWaveWet, matchWaveContact;
+        static readonly int VisitWaveWet=Shader.PropertyToID("_DJWaveInside");
+        static readonly int VisitWaveContact=Shader.PropertyToID("_DJWaveContactActive");
+        readonly List<Renderer> visitMatchWater=new();
+        readonly List<Renderer> hiddenMatchWater=new();
+
+        void CollectVisitMatchWater()
+        {
+            visitMatchWater.Clear();
+            if(Services.World is not Component match||!match||match.gameObject==gameObject)return;
+            var environment=CandyEnvironment.ForMap(match);
+            if(environment&&environment!=coastalEnvironment)
+            {
+                if(environment.waterRenderer)visitMatchWater.Add(environment.waterRenderer);
+                if(environment.sandRenderer)visitMatchWater.Add(environment.sandRenderer);
+            }
+            if(match.TryGetComponent<TwinCalderaScenery>(out var caldera))
+                visitMatchWater.AddRange(caldera.GetComponentsInChildren<Renderer>());
+        }
         Material matchSky;
         bool visitSunEnabled;
         AmbientMode matchAmbientMode;
@@ -134,6 +152,16 @@ namespace DeadlyJenga.CandyArt.Marina
             visitCameraRendering=true;
             matchFog=RenderSettings.fog;matchSky=RenderSettings.skybox;
             matchOutage=Shader.GetGlobalFloat("_CandyOutage");
+            matchWaveWet=Shader.GetGlobalFloat(VisitWaveWet);
+            matchWaveContact=Shader.GetGlobalFloat(VisitWaveContact);
+            Shader.SetGlobalFloat(VisitWaveWet,0);
+            Shader.SetGlobalFloat(VisitWaveContact,0);
+            foreach(var renderer in visitMatchWater)
+                if(renderer&&!renderer.forceRenderingOff)
+                {
+                    renderer.forceRenderingOff=true;
+                    hiddenMatchWater.Add(renderer);
+                }
             matchAmbientMode=RenderSettings.ambientMode;
             matchSkyColor=RenderSettings.ambientSkyColor;
             matchEquatorColor=RenderSettings.ambientEquatorColor;
@@ -160,6 +188,11 @@ namespace DeadlyJenga.CandyArt.Marina
             visitCameraRendering=false;
             RenderSettings.fog=matchFog;RenderSettings.skybox=matchSky;
             Shader.SetGlobalFloat("_CandyOutage",matchOutage);
+            Shader.SetGlobalFloat(VisitWaveWet,matchWaveWet);
+            Shader.SetGlobalFloat(VisitWaveContact,matchWaveContact);
+            foreach(var renderer in hiddenMatchWater)
+                if(renderer)renderer.forceRenderingOff=false;
+            hiddenMatchWater.Clear();
             RenderSettings.ambientMode=matchAmbientMode;
             RenderSettings.ambientSkyColor=matchSkyColor;
             RenderSettings.ambientEquatorColor=matchEquatorColor;
@@ -171,7 +204,12 @@ namespace DeadlyJenga.CandyArt.Marina
         void Residence(GameObject owner,string state)
         {
             if(owner!=gameObject)return;
-            if(state is "LobbyParked" or "LobbyResumed" or "LobbyVisitOpened")visiting=state=="LobbyVisitOpened";
+            if(state is "LobbyParked" or "LobbyResumed" or "LobbyVisitOpened")
+            {
+                RestoreVisitCamera();
+                visiting=state=="LobbyVisitOpened";
+                if(visiting)CollectVisitMatchWater();else visitMatchWater.Clear();
+            }
             if (state=="LobbyParked")
             {
                 RestoreLighting();
@@ -329,6 +367,12 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 float size = profile ? Mathf.Max(100, profile.oceanSize) : 1800;
                 float extent = profile ? Mathf.Clamp(profile.waveExtent, 16, size * .4f) : 80;
+                // The retained lobby must keep its authored look even when the match changes a water material.
+                if(profile && oceanMaterial == profile.water)
+                {
+                    oceanMaterial=new Material(oceanMaterial){name="Marina ocean material (retained)"};
+                    extraMaterials.Add(oceanMaterial);
+                }
                 var oceanMesh = CandyOceanSurface.Create(profile ? profile.waterResolution : 96, size, extent);
                 extraMeshes.Add(oceanMesh);
                 ocean = WaterSurface("Marina ocean", new Vector3(0, OceanLevel, 3), oceanMesh, oceanMaterial);
