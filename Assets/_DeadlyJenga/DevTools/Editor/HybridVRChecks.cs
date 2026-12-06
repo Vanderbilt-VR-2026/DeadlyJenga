@@ -185,8 +185,17 @@ namespace DeadlyJenga.DevTools.Editor
                 typeof(CastleSurvivor).GetField("vrInputFocused",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(player,true);
                 PlayerPrefs.DeleteKey(autoKey);
                 Check(player.AutoPlayPosition, "Fresh controller layouts default to Auto play position");
-                typeof(CastleSurvivor).GetMethod("DetectHybridControls",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(player,null);
-                Check(player.StandingPlay,"Hybrid detection automatically selects standing gesture controls");
+                InputSystem.QueueDeltaStateEvent(left.GetChildControl<Vector2Control>("primary2DAxis"), Vector2.zero);
+                InputSystem.Update();
+                var detectHybrid = typeof(CastleSurvivor).GetMethod("DetectHybridControls",BindingFlags.Instance|BindingFlags.NonPublic);
+                float postureDeadline = Time.unscaledTime + InputModeSwitch.HandsDelay + 1f;
+                do
+                {
+                    detectHybrid.Invoke(player, null);
+                    if (player.StandingPlay) break;
+                    yield return null;
+                } while (Time.unscaledTime < postureDeadline);
+                Check(player.StandingPlay,"Tracked optical hand enters standing after the Auto debounce");
                 var h=bare.pose;h.skeleton.SetJoint(3,Vector3.zero);h.skeleton.SetJoint(7,Vector3.right*.1f);
                 player.ResetVRJump();player.ReadVRJump(h,false,out _,out _);h.skeleton.SetJoint(7,Vector3.right*.01f);
                 player.ReadVRJump(h,false,out var pressed,out var held);Check(pressed&&held,"Tracked hand pinch jumps and holds climbing input");
