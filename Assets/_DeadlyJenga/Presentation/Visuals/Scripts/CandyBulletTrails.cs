@@ -133,7 +133,7 @@ namespace DeadlyJenga.Presentation
             bool duplex=kind==EquipmentKind.DualRifle;
             int candy=duplexShot;
             if(duplex)duplexShot=(duplexShot+1)%DuplexCandy.Length;
-            float range=kind==EquipmentKind.None?0:shotgun&&kind==EquipmentKind.DualRifle?14:shotgun&&kind==EquipmentKind.SheriffHammer?18:EquipmentSpecifications.Get(kind).range;
+            float range = CandyWeaponSuite.EndpointRange(kind, shotgun);
             int count=Mathf.Min(7,endpoints.Length);
             for(int i=0;i<count;i++)
             {
