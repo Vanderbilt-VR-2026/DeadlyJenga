@@ -86,6 +86,8 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             Check(pairs.Count > 0, "Play has pairs");
             Check(pairs.All(p => PlayApprovedMaps.Contains(p.map)), "every Play pair uses a Play Approved map");
             Check(!pairs.Any(p => p.map == "mode-shrine-city"), "Bushido is not in Play");
+            Check(!PlayApprovedMaps.Contains("mode-needlefrost-keep") &&
+                !pairs.Any(p => p.map == "mode-needlefrost-keep"), "Ice Castle is out of Play Approved and public Play");
             Check(!PlayApprovedMaps.Contains("mode-gingerbread-kingdom") &&
                 !pairs.Any(p => p.map == "mode-gingerbread-kingdom"), "Gingerbread Kingdom is out of Play Approved and public Play");
             Check(!pairs.Any(p => p.map == "workshop-under-the-tree" || p.map == "mode-tickets"),
@@ -98,14 +100,14 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             Check(PlayApprovedMaps.Contains("castle") && pairs.Any(p => p.map == "castle" && p.mode == "vip"),
                 "Cargo stays Play Approved and available for VIP");
             var expectedPvp = PlayApprovedMaps.Ids.Where(id => id != "block-spires" &&
-                id != "mode-needlefrost-keep" && !PlayMenuRules.IsPaused(id)).ToHashSet();
+                id != "mode-tycoon" && !PlayMenuRules.IsPaused(id)).ToHashSet();
             foreach (var mode in new[] { "vip", "teamtickets" })
             {
                 var actual = pairs.Where(pair => pair.mode == mode).Select(pair => pair.map).ToHashSet();
                 Check(actual.SetEquals(expectedPvp), mode + " offers every eligible map: " + string.Join(", ", actual));
             }
             foreach (var map in new[] { "castle", "block-spires", "tidal-circuit", "fossil-basin", "mode-tycoon",
-                         "mode-twin-caldera", "mode-sphinx-junction", "mode-needlefrost-keep" })
+                         "mode-twin-caldera", "mode-sphinx-junction" })
                 Check(pairs.Any(p => p.map == map && p.mode == "survival"), "Survival is offered on " + map);
             Check(pairs.Any(p => p.mode == "teamtickets"), "Team Elimination is offered");
         }

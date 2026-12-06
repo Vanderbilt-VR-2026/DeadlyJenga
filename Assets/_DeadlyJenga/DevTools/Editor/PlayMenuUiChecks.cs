@@ -705,7 +705,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return ExpectPage("PvpMaps", "VIP map selector");
             var vipMaps = Play.PlayMaps("vip");
             var expectedPvp = PlayApprovedMaps.Ids.Where(id => id != "block-spires" &&
-                id != "mode-needlefrost-keep" && !PlayMenuRules.IsPaused(id)).ToHashSet();
+                id != "mode-tycoon" && !PlayMenuRules.IsPaused(id)).ToHashSet();
             Note("INFO VIP maps: " + string.Join(", ", vipMaps.Select(m => m.id)));
             Check(expectedPvp.SetEquals(vipMaps.Select(m => m.id)), "VIP lists every eligible Play Approved map");
             for (int i = 0; i < vipMaps.Count; i++) Check(Shown("play-pvp-map-" + i), "VIP map button " + vipMaps[i].title);
