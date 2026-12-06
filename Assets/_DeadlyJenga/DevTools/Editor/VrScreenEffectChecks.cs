@@ -155,6 +155,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return new WaitForSeconds(.5f);
             var player = session.Survivor();
             var body = player.GetComponent<CandyStaminaHud>();
+            var boost = player.GetComponent<PowerupHud>();
             bool healthOnly = SessionState.GetBool(Key + "HealthOnly", false);
             var receiver = (IAffectable)player;
             var speed = Resources.Load<EffectType>("Powerups/Speed2x");
@@ -165,7 +166,6 @@ namespace DeadlyJenga.DevTools.Editor
                 // Desktop first: the same head-camera renderer draws the effect (no separate desktop canvas).
                 receiver.Apply(new Effect { type = speed, strength = 1, duration = 6, source = player.gameObject });
                 yield return Hold(session, player, 20);
-                var boost = player.GetComponent<PowerupHud>();
                 Check(!player.IsVR, "Desktop pass starts in desktop mode");
                 Check(boost && boost.Showing && boost.VrRenderer && boost.VrRenderer.transform.parent == player.ViewCamera.transform,
                     "Desktop powerup effect uses the same head-camera renderer as VR");
