@@ -37,7 +37,14 @@ namespace DeadlyJenga.CandyAudio
         public static CandyAudioCue DescribeEmote(string name)
         {
             if (emoteCues.TryGetValue(name,out var cue)) return cue;
-            return Get("emote/"+name,StableHash(name),.45f,true,false,false,false,EquipmentKind.None,emoteName:name);
+            var created = Get("emote/"+name,StableHash(name),.45f,true,false,false,false,EquipmentKind.None,emoteName:name);
+            if (name == "FriendlyWave")
+            {
+                created.volume = .64f;
+                created.maxDistance = 28;
+                created.priority = 125;
+            }
+            return created;
         }
         static int StableHash(string text){unchecked{int h=17;foreach(char c in text)h=h*31+c;return h&int.MaxValue;}}
         static CandyAudioCue Get(string key,int seed,float duration,bool emote,bool shot,bool impact,bool reload,EquipmentKind kind,bool thunder=false,string emoteName=null)

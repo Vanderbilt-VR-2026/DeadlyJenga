@@ -71,10 +71,32 @@ namespace DeadlyJenga.CastlePrototype
                 companion.LookAt = canSeePlayer ? player : transform.TransformPoint(
                     gathering[Mathf.Min(slot / 3 * 3 + 1, gathering.Length - 1)]);
 
-                if (now >= companion.NextWave && (canSeePlayer || (feet - destination).sqrMagnitude < 3.24f))
+                if (now >= companion.NextWave)
                 {
-                    body.PlayEmote(SocialEmote.Friendly);
-                    companion.NextWave = now + 10 + slot % 3;
+                    var guest = player;
+                    bool greet = canSeePlayer;
+                    if (!greet)
+                    {
+                        float closest = 9f;
+                        foreach (var other in marinaCompanions)
+                        {
+                            if (other.Key == member || !other.Key || !other.Key.activeInHierarchy ||
+                                !other.Value.Bot.Grounded || other.Value.Bot.Respawning) continue;
+                            var position = other.Key.transform.position;
+                            float distance = (position - feet).sqrMagnitude;
+                            if (distance >= closest || Physics.Linecast(feet + Vector3.up * 1.1f,
+                                position + Vector3.up * 1.1f, SocialBots.SightMask, QueryTriggerInteraction.Ignore)) continue;
+                            closest = distance;
+                            guest = position;
+                            greet = true;
+                        }
+                    }
+                    if (greet)
+                    {
+                        companion.LookAt = guest;
+                        body.PlayEmote(SocialEmote.Friendly);
+                    }
+                    companion.NextWave = now + (greet ? 6 + slot % 4 : 1.5f);
                 }
 
                 if (walk)
