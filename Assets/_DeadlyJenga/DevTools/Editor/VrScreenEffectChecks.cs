@@ -405,7 +405,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         // The effect's own alpha in the head camera: draw only the effect over black, then over white.
-        static float[] AlphaMap(Camera camera, Renderer shell)
+        internal static float[] AlphaMap(Camera camera, Renderer shell)
         {
             const int Isolated = 31;
             int oldLayer = shell.gameObject.layer, oldMask = camera.cullingMask;

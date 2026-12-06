@@ -101,7 +101,7 @@ namespace DeadlyJenga.DevTools.Editor
         // How many times MovementTutorial asked for each CandyTutorialSounds cue (Start, StepComplete, SkipHold, Complete).
         static int TutorialSounds(int cue)=>((int[])typeof(MovementTutorial).GetField("TutorialSoundCalls",
             System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null))[cue];
-        static void CaptureEye(Camera view, Canvas card, string name)
+        static void CaptureEye(Camera view, Canvas card, string name, bool extra = false)
         {
             Canvas.ForceUpdateCanvases();
             if(card)
@@ -142,8 +142,12 @@ namespace DeadlyJenga.DevTools.Editor
                 tex.Apply();
                 string file="xr-tour-"+name+".png";
                 System.IO.File.WriteAllBytes(System.IO.Path.Combine(Output,file),tex.EncodeToPNG());
-                SessionState.SetInt(Key+"Shots",SessionState.GetInt(Key+"Shots",0)+1);
-                Log("CAPTURE "+file);
+                if (extra) Log("CAPTURE FILE "+System.IO.Path.GetFullPath(System.IO.Path.Combine(Output,file)));
+                else
+                {
+                    SessionState.SetInt(Key+"Shots",SessionState.GetInt(Key+"Shots",0)+1);
+                    Log("CAPTURE "+file);
+                }
             }
             finally
             {
@@ -504,12 +508,16 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                     var tracking=motor.GetComponent<CandyTrackingSource>();
                     Check(tracking&&tracking.trackingOrigin,"Burnout uses the active tracked hands");
+                    var stamina=motor.GetComponent<CandyStaminaHud>();
+                    Check(stamina && !lobby.MenuOpen && view==lobby.ActiveCamera,
+                        "Live Marina survivor has the stamina HUD on its own active view before the grip");
                     // Let the lesson register the initial grip before moving along the first edge.
                     yield return GripPull(motor,tracking,NextGripIsLeft(motor,0),CratePalm(purple,motor.FootPosition),Vector3.zero);
                     bool caught=motor.Climbing,completedLap=false;
                     Check(caught,$"Burnout registers the initial grip on purple at {motor.FootPosition}");
                     var route=BurnoutRoute(purple,motor.FootPosition,motor.Capsule.radius+.09f);
                     float lowestGrip=1,until=Time.realtimeSinceStartup+35;
+                    bool sawFatigue=false;
                     int grip=0,waypoint=0;
                     while(Showing("Grip burnout") && Time.realtimeSinceStartup<until)
                     {
@@ -519,6 +527,19 @@ namespace DeadlyJenga.DevTools.Editor
                             caught=true;
                             completedLap|=Showing("Hold until grip runs out");
                             lowestGrip=Mathf.Min(lowestGrip,motor.Stamina);
+                            if (!sawFatigue && motor.Stamina <= .25f && stamina && stamina.Opacity >= .5f &&
+                                stamina.VrRenderer && stamina.VrRenderer.transform.parent == view.transform)
+                            {
+                                sawFatigue=true;
+                                var alpha=VrScreenEffectChecks.AlphaMap(view,stamina.VrRenderer);
+                                Check(alpha.Average()>.004f && alpha.Max()>.15f,
+                                    $"Natural VR climb draws fatigue in the live eye image (grip {motor.Stamina:F3}, HUD opacity {stamina.Opacity:F2}, peak pixel alpha {alpha.Max():F2})");
+                                CaptureEye(view,null,"05-stamina-fatigue",extra:true);
+                                var shell=stamina.VrRenderer;
+                                shell.enabled=false;
+                                try { CaptureEye(view,null,"05-stamina-matched-clear",extra:true); }
+                                finally { shell.enabled=true; }
+                            }
                         }
                         else if(caught) break;
                         if(completedLap) { yield return null; continue; }
@@ -528,6 +549,7 @@ namespace DeadlyJenga.DevTools.Editor
                         yield return GripPull(motor,tracking,NextGripIsLeft(motor,grip++),CratePalm(purple,feet),pull);
                     }
                     Log($"XR burnout caught={caught} lap={completedLap} handoffs={grip} waypoint={waypoint} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
+                    Check(sawFatigue,$"Real grip consumption reaches visible fatigue before release (lowest grip {lowestGrip:F3}, HUD opacity {(stamina?stamina.Opacity:0):F2})");
                     SetSimGrip(true,false);
                     SetSimGrip(false,false);
                     Drive(Vector2.zero,false); yield return Wait(.85f);

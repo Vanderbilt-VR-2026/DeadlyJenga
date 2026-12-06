@@ -13,6 +13,7 @@ namespace DeadlyJenga.CastlePrototype
         bool shown, lastHand, lastVr, inputFocused=true;
         IslandLobbyView lobbyView;
         Camera lastCamera;
+        IPlayableCharacter staminaOwner;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen() => GameEvents.SessionStarted += Attach;
@@ -24,7 +25,6 @@ namespace DeadlyJenga.CastlePrototype
             if (!sessionObject.GetComponent<DeadlyJenga.NinjaArt.NinjaLanternView>()) sessionObject.AddComponent<DeadlyJenga.NinjaArt.NinjaLanternView>();
             if (!sessionObject.GetComponent<CandyDemoHud>()) sessionObject.AddComponent<CandyDemoHud>();
             if (!sessionObject.GetComponent<DeadlyJenga.CandyArt.ScaffoldPresentation>()) sessionObject.AddComponent<DeadlyJenga.CandyArt.ScaffoldPresentation>();
-            if (info.Player != null && !info.Player.gameObject.GetComponent<CandyStaminaHud>()) info.Player.gameObject.AddComponent<CandyStaminaHud>();
             if(info.Player!=null&&!info.Player.gameObject.GetComponent<PowerupHud>())info.Player.gameObject.AddComponent<PowerupHud>();
             if(info.Player!=null&&!info.Player.gameObject.GetComponent<DeadlyJenga.Presentation.CandyDesktopCameraMotion>())info.Player.gameObject.AddComponent<DeadlyJenga.Presentation.CandyDesktopCameraMotion>();
             if (!sessionObject.GetComponent<DeadlyJenga.Presentation.CandyPowerupAuras>()) sessionObject.AddComponent<DeadlyJenga.Presentation.CandyPowerupAuras>();
@@ -44,8 +44,18 @@ namespace DeadlyJenga.CastlePrototype
         void Init(ISessionInfo info)
         {
             session = info;
+            AttachLocalStamina();
             demoHud=GetComponent<CandyDemoHud>();
             if (!worldMenu) { worldMenu = new GameObject("Headset player tablet").AddComponent<CastleWorldMenu>(); worldMenu.Build(session); }
+        }
+
+        void AttachLocalStamina()
+        {
+            var player = session?.Player;
+            if (ReferenceEquals(player, staminaOwner)) return;
+            staminaOwner = player;
+            if (!NetworkActors.Alive(player) || player is not IPlayerView { ControlledHere: true }) return;
+            if (!player.gameObject.GetComponent<CandyStaminaHud>()) player.gameObject.AddComponent<CandyStaminaHud>();
         }
 
         internal bool MovementSettingsVisible => TabletVisible && worldMenu.ShowingMovementSettings;
@@ -63,6 +73,7 @@ namespace DeadlyJenga.CastlePrototype
         void LateUpdate()
         {
             if (session == null || !worldMenu) return;
+            AttachLocalStamina();
             bool lobbyAllows=lobbyView ? !lobbyView.WardrobeOpen && session is not ILobbyControls { CodeFocused: true } :
                 (session as ILobbyMatchVisitControls)?.VisitingLobby!=true && MatchRuntime.Current?.Frame?.phase!=RoundPhase.Results;
             bool vr = session.IsVR;
