@@ -154,12 +154,18 @@ namespace DeadlyJenga.CandyArt.Marina
             int leafFrom=mesh.VertexCount(F.Leaf),lightFrom=mesh.VertexCount(F.LeafLight),sunFrom=mesh.VertexCount(sun);
             // Fuller crowns get slightly fewer leaflets per frond, so the leaf budget stays the same.
             int leaflets=look.fronds>8?12:14,steps=leaflets+2,sunFronds=0;
+            bool nearShopWall = studio != null && seed is 18 or 19;
             for(int leaf=0;leaf<look.fronds;leaf++)
             {
                 bool lower=leaf%2==1;
                 float jitter=Mathf.Sin(seed*3.1f+leaf*2.3f);
                 float angle=(leaf/(float)look.fronds*Mathf.PI*2)+seed*.37f+jitter*.22f;Vector3 dir=new(Mathf.Cos(angle),0,Mathf.Sin(angle)),side=Vector3.Cross(Vector3.up,dir);
                 float length=height*(.43f+.13f*Mathf.Abs(Mathf.Sin(seed+leaf*1.73f)))*look.reach*(lower?.9f:1);
+                if (nearShopWall)
+                {
+                    length = ShopWallFrondReach(crown, dir, length);
+                    if (length < .08f) continue;
+                }
                 float droop=look.droop*(lower?1.3f:1)*(.88f+.12f*jitter);
                 var stem=new List<Vector3>();
                 Vector3 Along(float t)=>crown+dir*(length*t)+Vector3.up*(Mathf.Sin(t*Mathf.PI)*.8f*look.lift-.95f*droop*t*t);
@@ -171,8 +177,13 @@ namespace DeadlyJenga.CandyArt.Marina
                 {
                     float t=i/(float)steps;
                     float blade=Mathf.Sin(t*Mathf.PI)*1.05f*look.blade;
-                    mesh.Leaf(Along(t),(side*.94f+dir*.35f).normalized,blade,look.width,.10f,top);
-                    mesh.Leaf(Along(t),(-side*.94f+dir*.35f).normalized,blade,look.width,.10f,under);
+                    var start = Along(t);
+                    var right = (side*.94f+dir*.35f).normalized;
+                    var left = (-side*.94f+dir*.35f).normalized;
+                    float rightReach = nearShopWall ? ShopWallFrondReach(start, right, blade) : blade;
+                    float leftReach = nearShopWall ? ShopWallFrondReach(start, left, blade) : blade;
+                    if (!nearShopWall || rightReach >= .04f) mesh.Leaf(start,right,rightReach,look.width,.10f,top);
+                    if (!nearShopWall || leftReach >= .04f) mesh.Leaf(start,left,leftReach,look.width,.10f,under);
                 }
             }
             look.leaflets=look.fronds*leaflets*2;look.sunFronds=sunFronds;
@@ -184,6 +195,17 @@ namespace DeadlyJenga.CandyArt.Marina
             if(sun!=F.LeafLight)mesh.MarkSway(sun,sunFrom,crown,reach,seed*1.7f);
             for(int i=0;i<3;i++){float a=i*Mathf.PI*2/3;mesh.Ellipsoid(crown+new Vector3(Mathf.Cos(a)*.2f,-.14f,Mathf.Sin(a)*.2f),new Vector3(.16f,.2f,.16f),F.DarkWood,rings:7,sides:10);}
         }
+        // Only the two beach crowns alongside the studio can reach its sign and rear wall.
+        // Pad the wall line for the leaflet width and breeze, leaving the other palms alone.
+        static readonly Bounds StudioShopPalmClearance = new(new Vector3(12.35f, 4.2f, 4.1f), new Vector3(9.6f, 5.8f, 12.6f));
+
+        static float ShopWallFrondReach(Vector3 start, Vector3 direction, float length)
+        {
+            if (StudioShopPalmClearance.Contains(start)) return 0;
+            return StudioShopPalmClearance.IntersectRay(new Ray(start, direction), out float entry)
+                ? Mathf.Min(length, Mathf.Max(0, entry - .11f)) : length;
+        }
+
         // How one palm crown is built (Q59). The lobby checks read these to confirm the variety.
         public struct PalmCrown
         {

@@ -56,12 +56,15 @@ namespace DeadlyJenga.CandyArt.Marina
             foreach(var anchor in anchors)
             {
                 var pose=(MannequinPose)Enum.Parse(typeof(MannequinPose),anchor.pose);
+                var p = Position(anchor.p);
+                if (approvedShop != null && (pose == MannequinPose.Hanging ||
+                    (pose == MannequinPose.Display && p.x < 9)))
+                    continue;
                 int slot=pose==MannequinPose.Head?head++:pose==MannequinPose.Hanging?hanging++:standing++;
                 var look=pose==MannequinPose.Head?hatLooks[slot%hatLooks.Length]:rackLooks[slot%rackLooks.Length];
                 float offset=pose==MannequinPose.Head?.22f:1.6f;
                 // Build a full-size figure under a holder, then shrink the holder to the props' scale.
                 // Hanging ones shrink about their hook, the rest about their own base.
-                var p=Position(anchor.p);
                 var pivot=pose==MannequinPose.Hanging?p:p-Vector3.up*offset*PropScale;
                 var holder=new GameObject("Display holder").transform;
                 holder.SetParent(root,false);
@@ -87,6 +90,7 @@ namespace DeadlyJenga.CandyArt.Marina
             var data = Resources.Load<TextAsset>(StudioPath + "StudioMesh");
             if (!layout || !data) return false;
             var recipe = JsonUtility.FromJson<StudioLayout>(layout.text);
+            LoadApprovedShopLayout();
             var root = new GameObject("Seaside Souvenirs (studio)").transform;
             root.SetParent(visual, false);
             var glossy = Resources.Load<Material>(StudioPath + "Studio clear coat");
@@ -117,7 +121,8 @@ namespace DeadlyJenga.CandyArt.Marina
                     }
                     continue;
                 }
-                var meshPart = ReadStudioBatch(reader, finish.name, dropPottedPalms: true);
+                var meshPart = ReadStudioBatch(reader, finish.name, dropPottedPalms: true,
+                    replaceShopCentre: approvedShop != null && finish.name.StartsWith("SS "));
                 extraMeshes.Add(meshPart);
                 if (meshPart.GetIndexCount(0) == 0) continue;
                 var go = new GameObject(finish.name, typeof(MeshFilter), typeof(MeshRenderer));
@@ -162,7 +167,7 @@ namespace DeadlyJenga.CandyArt.Marina
 
         public static readonly Color SunLeafTint = new(1.18f, 1.06f, .58f, 1);
 
-        static Mesh ReadStudioBatch(BinaryReader reader, string name, Action<byte[]> reshape = null, bool dropPottedPalms = false, Func<Vector3, Vector3> move = null)
+        static Mesh ReadStudioBatch(BinaryReader reader, string name, Action<byte[]> reshape = null, bool dropPottedPalms = false, Func<Vector3, Vector3> move = null, bool replaceShopCentre = false)
         {
             int vertices = reader.ReadInt32(), indices = reader.ReadInt32();
             var mesh = new Mesh { name = name };
@@ -176,6 +181,8 @@ namespace DeadlyJenga.CandyArt.Marina
             var indexBytes = reader.ReadBytes(checked(indices * 4));
             if (dropPottedPalms && IsPottedPalmBatch(name))
                 indexBytes = DropPottedPalms(name, vertexBytes, indexBytes, ref indices);
+            if (replaceShopCentre)
+                indexBytes = DropSupersededShopDisplays(name, vertexBytes, indexBytes, ref indices);
             mesh.SetIndexBufferParams(indices, IndexFormat.UInt32);
             mesh.SetIndexBufferData(indexBytes, 0, 0, indexBytes.Length);
             mesh.subMeshCount = 1;
@@ -311,13 +318,16 @@ namespace DeadlyJenga.CandyArt.Marina
                 var center = Position(shape.p);
                 var size = Position(shape.size);
                 if (shape.name.StartsWith("Centrepiece tier"))
-                    mesh.SolidDisk(center - Vector3.up * size.y * .5f, size.x * .5f, size.y);
+                {
+                    if (approvedShop == null) mesh.SolidDisk(center - Vector3.up * size.y * .5f, size.x * .5f, size.y);
+                }
                 else
                     mesh.SolidBox(shape.name.StartsWith("Surfboard") ? center + BeachGearShift : center, size);
             }
             HeroVault(floor, 90, false);
             GiftShopDressing(floor);
             GiftShopProps();
+            AddApprovedShopAssets();
         }
     }
 }

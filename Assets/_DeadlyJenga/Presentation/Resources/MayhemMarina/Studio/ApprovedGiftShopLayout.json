@@ -1,0 +1,232 @@
+{
+  "assets": [
+    {
+      "name": "XL Cherry",
+      "p": [
+        9.01,
+        1.892,
+        0.3
+      ],
+      "yaw": 0,
+      "scale": 0.84,
+      "dimensions": [
+        1.4363986301422118,
+        2.8059569878056934,
+        2.6311549472808835
+      ]
+    },
+    {
+      "name": "XL Mango and Raspberry Gummy Bears",
+      "p": [
+        8.99,
+        1.892,
+        7.87
+      ],
+      "yaw": 180,
+      "scale": 0.83,
+      "dimensions": [
+        1.3943999564647673,
+        2.5491102008217057,
+        3.0876000237464902
+      ]
+    },
+    {
+      "name": "XL Sour Worm",
+      "p": [
+        13.51,
+        4.1,
+        -1.34
+      ],
+      "yaw": 90,
+      "scale": 0.7022222222222223,
+      "dimensions": [
+        0.5496613754166498,
+        1.2276471870475345,
+        3.1582025485568583
+      ]
+    },
+    {
+      "name": "XL Sea Salt Toffee",
+      "p": [
+        16.08,
+        4.03,
+        8.17
+      ],
+      "yaw": 0,
+      "scale": 0.81,
+      "dimensions": [
+        0.7456050083041191,
+        0.6617204904556275,
+        2.753844230175018
+      ]
+    },
+    {
+      "name": "XL Ribbon Lollipop",
+      "p": [
+        11.52,
+        1.892,
+        9.32
+      ],
+      "yaw": -90,
+      "scale": 0.89,
+      "dimensions": [
+        0.7654000127315521,
+        2.949338782142495,
+        1.5529265612363816
+      ]
+    },
+    {
+      "name": "Round 360 Candy Display",
+      "p": [
+        12.15,
+        1.892,
+        4.1
+      ],
+      "yaw": 0,
+      "scale": 0.86,
+      "dimensions": [
+        1.845175061225891,
+        1.445609778321159,
+        1.845175061225891
+      ]
+    },
+    {
+      "name": "Oval 360 Showcase",
+      "p": [
+        13.03,
+        1.892,
+        1.5
+      ],
+      "yaw": 0,
+      "scale": 0.83,
+      "dimensions": [
+        1.1912915730476377,
+        1.1344173638596111,
+        2.295487945079803
+      ]
+    },
+    {
+      "name": "Wave Wall Merchandise Cabinet",
+      "p": [
+        16.29,
+        1.892,
+        2.42
+      ],
+      "yaw": 0,
+      "scale": 0.9,
+      "dimensions": [
+        0.38570137470960614,
+        1.7044510656036438,
+        1.4737779915332794
+      ]
+    },
+    {
+      "name": "Salt Bar Merchandise Table",
+      "p": [
+        10.26,
+        1.892,
+        4.1
+      ],
+      "yaw": 0,
+      "scale": 0.78,
+      "dimensions": [
+        1.026889021396637,
+        0.99797904752676,
+        1.026889021396637
+      ]
+    },
+    {
+      "name": "Seaside Wrapping Desk",
+      "p": [
+        14.45,
+        1.892,
+        6.39
+      ],
+      "yaw": 0,
+      "scale": 0.88,
+      "dimensions": [
+        0.5580568504333497,
+        0.946881604194641,
+        1.4611236000061034
+      ]
+    },
+    {
+      "name": "Coastal Clothes Rail",
+      "p": [
+        10.85,
+        1.892,
+        -1.3
+      ],
+      "yaw": 90,
+      "scale": 0.88,
+      "dimensions": [
+        0.4611755108833313,
+        1.5896202844381333,
+        1.469599962234497
+      ]
+    }
+  ],
+  "batches": [
+    {
+      "asset": "XL Cherry",
+      "glass": false,
+      "triangles": 9000
+    },
+    {
+      "asset": "XL Mango and Raspberry Gummy Bears",
+      "glass": false,
+      "triangles": 15000
+    },
+    {
+      "asset": "XL Sour Worm",
+      "glass": false,
+      "triangles": 6500
+    },
+    {
+      "asset": "XL Sea Salt Toffee",
+      "glass": false,
+      "triangles": 9500
+    },
+    {
+      "asset": "XL Ribbon Lollipop",
+      "glass": false,
+      "triangles": 11500
+    },
+    {
+      "asset": "Round 360 Candy Display",
+      "glass": false,
+      "triangles": 13998
+    },
+    {
+      "asset": "Oval 360 Showcase",
+      "glass": false,
+      "triangles": 13000
+    },
+    {
+      "asset": "Wave Wall Merchandise Cabinet",
+      "glass": false,
+      "triangles": 10500
+    },
+    {
+      "asset": "Salt Bar Merchandise Table",
+      "glass": false,
+      "triangles": 8198
+    },
+    {
+      "asset": "Salt Bar Merchandise Table",
+      "glass": true,
+      "triangles": 302
+    },
+    {
+      "asset": "Seaside Wrapping Desk",
+      "glass": false,
+      "triangles": 8000
+    },
+    {
+      "asset": "Coastal Clothes Rail",
+      "glass": false,
+      "triangles": 11500
+    }
+  ],
+  "triangleCount": 116998
+}
