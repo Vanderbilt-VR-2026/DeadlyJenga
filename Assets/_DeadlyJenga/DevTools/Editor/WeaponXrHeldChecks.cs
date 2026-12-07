@@ -220,6 +220,11 @@ namespace DeadlyJenga.DevTools.Editor
             var shoulder = avatar.Rig.AppearanceBone(left ? 2 : 5);
             var supportPalm = avatar.Rig.AppearanceBone(left ? 7 : 4);
             var finger = avatar.Rig.AppearanceBone(left ? 19 : 34);
+            var tracked = avatar.tracking.WorldHand(left);
+            float wristDrift = Vector3.Distance(palm.position, tracked.position) / avatar.LastFrame.scale;
+            Append($"OBSERVE {label} normalized wrist drift {wristDrift:F4} m");
+            Require(tracked.tracked && wristDrift < .085f,
+                label + " rendered wrist remains anchored to the dominant controller");
             var sight = CandyGunSights.OpenSightAligned(eye, view.transform.forward, muzzle, equipment.Equipment, avatar.LastFrame.scale);
             string Local(Transform t) => model.InverseTransformPoint(t.position).ToString("F4");
             Append($"OBSERVE {label} frame {Time.frameCount} inputFrames {SimRig.seenUpdates} sight {sight} modelPalm {Local(palm)} modelSupport {Local(supportPalm)} modelIndexDistal {Local(finger)} " +

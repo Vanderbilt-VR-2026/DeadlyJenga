@@ -183,7 +183,8 @@ namespace DeadlyJenga.CandyPlayers
             if (kind == EquipmentKind.LaserAxe || kind == EquipmentKind.PoweredArmor)
                 return weapon;
             bool melee = EquipmentSpecifications.Get(kind).melee && !(kind == EquipmentKind.Chainsaw && state.shotgun);
-            Quaternion adjusted = weapon.rotation;
+            Quaternion adjusted = kind == EquipmentKind.GrenadeLauncher &&
+                avatar.tracking.TryControllerAim(handLeft, out var pointer) ? pointer.rotation : weapon.rotation;
             if (melee && kind != EquipmentKind.Chainsaw && kind != EquipmentKind.MurderSword && kind != EquipmentKind.BoxingGlove && kind != EquipmentKind.LaserClaws)
                 adjusted *= Quaternion.Euler(0, 0, 90f);
             var angles = avatar.vrGunRotation;
@@ -265,12 +266,15 @@ namespace DeadlyJenga.CandyPlayers
                     aim=new Pose(position,Quaternion.LookRotation(target-position));
                 }
                 var state=Equipment;
-                if(Local&&state.drawn&&IsShoulderLauncher(state.kind))
+                if(Local&&state.drawn&&IsShoulderLauncher(state.kind)&&!UsesTrackedGrenadeGrip(state.kind))
                     aim=ClearLauncherView(aim,head.position,head.rotation,Scale,
                         avatar.viewCamera?avatar.viewCamera.nearClipPlane:.035f,state.kind);
                 return aim;
             }
         }
+        bool UsesTrackedGrenadeGrip(EquipmentKind kind) => kind == EquipmentKind.GrenadeLauncher &&
+            motor && motor.IsVR && avatar.tracking && avatar.tracking.WorldHand(left).tracked;
+
         Vector3 EquipmentAimPoint(Vector3 origin, Vector3 direction, float range)
         {
             var target = origin + direction * range;
@@ -572,7 +576,7 @@ namespace DeadlyJenga.CandyPlayers
             pose=PresentedRecoil(pose,state,state.leftHanded);
             bool cosmeticMove=(pose.position-gripPose.position).sqrMagnitude>.000001f||
                 Mathf.Abs(Quaternion.Dot(pose.rotation,gripPose.rotation))<.99999f;
-            if(cosmeticMove&&Local&&IsShoulderLauncher(state.kind)&&avatar.viewCamera)
+            if(cosmeticMove&&Local&&IsShoulderLauncher(state.kind)&&!UsesTrackedGrenadeGrip(state.kind)&&avatar.viewCamera)
             {
                 var eye=avatar.viewCamera;
                 pose=ClearLauncherView(pose,eye.transform.position,eye.transform.rotation,Scale,

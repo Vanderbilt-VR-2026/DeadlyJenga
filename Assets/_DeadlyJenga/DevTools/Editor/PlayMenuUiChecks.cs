@@ -1217,56 +1217,69 @@ namespace DeadlyJenga.DevTools.Editor
                 Require(game && runtime != null, "The curated PvP round has a live match runtime");
                 string actor = runtime.LocalActorId;
                 float deadline = Time.realtimeSinceStartup + 4;
-                while (runtime.EquipmentFor(actor).kind != EquipmentKind.CompactSidearm &&
+                while (runtime.EquipmentFor(actor).kind != EquipmentKind.Blaster &&
                     Time.realtimeSinceStartup < deadline) yield return null;
-                Require(runtime.EquipmentFor(actor).kind == EquipmentKind.CompactSidearm,
-                    mode + " starts the local survivor with the water pistol");
+                Require(runtime.EquipmentFor(actor).kind == EquipmentKind.Blaster,
+                    mode + " starts the local survivor with the Alien Blaster");
                 Check(runtime.Frame.players.Where(p => p.alive && !p.dying && p.role == "survivor")
-                    .All(p => runtime.EquipmentFor(p.id).kind == EquipmentKind.CompactSidearm),
-                    mode + " starts all living survivors with the water pistol");
+                    .All(p => runtime.EquipmentFor(p.id).kind == EquipmentKind.Blaster),
+                    mode + " starts all living survivors with the Alien Blaster");
 
-                const EquipmentKind pistol = EquipmentKind.CompactSidearm;
-                int capacity = EquipmentSpecifications.Get(pistol).magazine;
+                const EquipmentKind pistol = EquipmentKind.Blaster;
+                var reserved = new[] { pistol, EquipmentKind.BarbedBat, EquipmentKind.CompactSidearm, EquipmentKind.Dagger };
+                float rifleDeadline = Time.realtimeSinceStartup + 5;
+                while (!runtime.Frame.pickups.Any(item => item.kind == EquipmentKind.DualRifle && item.randomSpawn) &&
+                    Time.realtimeSinceStartup < rifleDeadline) yield return null;
+                Check(runtime.Frame.pickups.Any(item => item.kind == EquipmentKind.DualRifle && item.randomSpawn),
+                    mode + " opens with a live Rifle/Shotgun spawn");
+                foreach (var kind in reserved)
+                    Check(runtime.RegisterPickup(new PvpCheckPickup(kind, game.Player.transform.position)) == 0,
+                        mode + " rejects authored pickup " + kind);
                 var view = game.ActiveCamera.transform;
                 var aim = new Pose(view.position, Quaternion.LookRotation(Vector3.up, Vector3.forward));
                 Require(runtime.RequestEquipmentAttack(aim), mode + " fires one live primary shot");
-                Check(runtime.EquipmentFor(actor).rounds == capacity - 1, mode + " spends one round");
+                float heat = runtime.EquipmentFor(actor).charge;
+                Check(heat > .1f, mode + " firing heats the Alien Blaster");
                 var loadout = (IPvpLoadoutRuntime)runtime;
                 Require(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor) is
-                    { kind: EquipmentKind.Dagger, builtIn: true, drawn: true }, mode + " selects the issued dagger");
+                    { kind: EquipmentKind.BarbedBat, builtIn: true, drawn: true }, mode + " selects the issued bat");
                 var replicated = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(runtime.Frame));
                 var stored = replicated.pvpStoredPrimaries.SingleOrDefault(item => item.actor == actor);
-                Check(stored != null && stored.kind == pistol && stored.rounds == capacity - 1 && !stored.drawn &&
+                Check(stored != null && stored.kind == pistol && Mathf.Approximately(stored.charge, heat) && !stored.drawn &&
                     ModeFrameValidation.Frame(replicated, Services.World.Blocks.Count),
-                    mode + " preserves the inactive pistol and its ammo through the validated match snapshot");
+                    mode + " preserves the inactive blaster and its heat through the validated match snapshot");
                 Require(loadout.RequestPvpWeapon(false) && runtime.EquipmentFor(actor).kind == pistol,
                     mode + " switches back to the same pistol");
-                Check(runtime.EquipmentFor(actor).rounds == capacity - 1, mode + " switching does not refill the pistol");
+                Check(Mathf.Approximately(runtime.EquipmentFor(actor).charge, heat), mode + " swapping slots cannot bypass blaster heat");
                 Check(!runtime.RequestDropEquipment() && runtime.EquipmentFor(actor).kind == pistol,
                     mode + " cannot drop its issued pistol");
-                Check(runtime.Frame.pickups.All(item => item.kind != pistol && item.kind != EquipmentKind.Dagger),
+                Check(runtime.Frame.pickups.All(item => !reserved.Contains(item.kind)),
                     mode + " has no starter pistol or dagger pickup");
 
                 Check(loadout.RequestPvpWeapon(true) && !runtime.RequestDropEquipment(),
-                    mode + " will not drop the issued dagger");
+                    mode + " will not drop the issued bat");
                 Require(loadout.RequestPvpWeapon(false), mode + " switches to the gun slot before taking melee");
-                Take(EquipmentKind.BarbedBat);
-                Check(Active(EquipmentKind.BarbedBat, pistol), mode + " replaces only the dagger");
+                Take(EquipmentKind.SawStaff);
+                Check(Active(EquipmentKind.SawStaff, pistol), mode + " replaces only the melee slot");
                 Take(EquipmentKind.DualRifle);
-                Check(Active(EquipmentKind.DualRifle, EquipmentKind.BarbedBat), mode + " replaces only the gun");
+                Check(Active(EquipmentKind.DualRifle, EquipmentKind.SawStaff), mode + " replaces only the gun");
                 Require(loadout.RequestPvpWeapon(true), mode + " draws the looted melee weapon");
-                Check(Active(EquipmentKind.BarbedBat, EquipmentKind.DualRifle),
+                Check(Active(EquipmentKind.SawStaff, EquipmentKind.DualRifle),
                     mode + " keeps the looted gun while melee is active");
                 var beforeGunSwap = PickupIds();
-                Take(EquipmentKind.Blaster);
-                Check(Active(EquipmentKind.Blaster, EquipmentKind.BarbedBat) && Dropped(EquipmentKind.DualRifle, beforeGunSwap),
-                    mode + " drops the replaced rifle and keeps the bat");
+                Take(EquipmentKind.GrenadeLauncher);
+                Check(Active(EquipmentKind.GrenadeLauncher, EquipmentKind.SawStaff) && Dropped(EquipmentKind.DualRifle, beforeGunSwap),
+                    mode + " drops the replaced rifle and keeps the melee weapon");
                 var beforeMeleeSwap = PickupIds();
                 Take(EquipmentKind.FlamingMarshmallow);
-                Check(Active(EquipmentKind.FlamingMarshmallow, EquipmentKind.Blaster) && Dropped(EquipmentKind.BarbedBat, beforeMeleeSwap),
-                    mode + " drops the replaced bat and keeps the blaster");
-                Check(runtime.Frame.pickups.All(item => item.kind != pistol && item.kind != EquipmentKind.Dagger),
+                Check(Active(EquipmentKind.FlamingMarshmallow, EquipmentKind.GrenadeLauncher) && Dropped(EquipmentKind.SawStaff, beforeMeleeSwap),
+                    mode + " drops the replaced melee weapon and keeps the launcher");
+                Check(runtime.Frame.pickups.All(item => !reserved.Contains(item.kind)),
                     mode + " starter kit never leaves a ground pickup on replacement");
+                yield return null;
+                Check(runtime.Frame.blaster.shots.Any(shot => shot.kind == pistol &&
+                    Mathf.Abs(shot.velocity.magnitude - 24f) < .01f),
+                    mode + " publishes the live Alien Blaster projectile at 24 m/s");
 
                 if (Stage == "pvp-loadout-network" && mode == "vip")
                 {
@@ -1299,22 +1312,22 @@ namespace DeadlyJenga.DevTools.Editor
                     player.Eliminate(null);
                     float dropDeadline = Time.realtimeSinceStartup + 2;
                     while (Time.realtimeSinceStartup < dropDeadline &&
-                        !(Dropped(EquipmentKind.Blaster, beforeDeath) && Dropped(EquipmentKind.FlamingMarshmallow, beforeDeath)))
+                        !(Dropped(EquipmentKind.GrenadeLauncher, beforeDeath) && Dropped(EquipmentKind.FlamingMarshmallow, beforeDeath)))
                         yield return null;
-                    Check(Dropped(EquipmentKind.Blaster, beforeDeath) && Dropped(EquipmentKind.FlamingMarshmallow, beforeDeath),
+                    Check(Dropped(EquipmentKind.GrenadeLauncher, beforeDeath) && Dropped(EquipmentKind.FlamingMarshmallow, beforeDeath),
                         "Team Elimination drops both acquired weapons on death");
                     Check(!runtime.Frame.pickups.Any(item => !beforeDeath.Contains(item.id) &&
-                        (item.kind == pistol || item.kind == EquipmentKind.Dagger)), "Death emits no starter pickups");
+                        (item.kind == pistol || item.kind == EquipmentKind.BarbedBat)), "Death emits no starter pickups");
                     deadline = Time.realtimeSinceStartup + 18;
                     while (Time.realtimeSinceStartup < deadline &&
                         (!runtime.Frame.players.Any(p => p.id == actor && p.deaths > deaths && p.alive && !p.dying) ||
                          runtime.EquipmentFor(actor).kind != pistol)) yield return null;
                     var life = runtime.Frame.players.Single(p => p.id == actor);
                     Check(life.deaths > deaths && life.alive && !life.dying && runtime.EquipmentFor(actor).kind == pistol &&
-                        Active(pistol, EquipmentKind.Dagger),
-                        "Team Elimination respawns with the pistol and original dagger");
-                    Check(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor).kind == EquipmentKind.Dagger,
-                        "Team Elimination respawn also receives the built-in dagger");
+                        Active(pistol, EquipmentKind.BarbedBat),
+                        "Team Elimination respawns with the pistol and barbed baseball bat");
+                    Check(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor).kind == EquipmentKind.BarbedBat,
+                        "Team Elimination respawn also receives the barbed baseball bat");
                 }
 
                 yield return EndMatchToLobby(mode, true);

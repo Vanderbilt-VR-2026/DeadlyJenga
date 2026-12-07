@@ -33,9 +33,12 @@ namespace DeadlyJenga.CastleBots
             return distance<=Range(kind,alternate)&&
                 (blastRadius<=0||distance>=blastRadius+1.3f);
         }
-        // Legacy plasma shares a 2.5 m blast in the match runtime and has no arsenal spec radius.
-        public static float BlastRadius(EquipmentKind kind) => kind is EquipmentKind.Blaster or EquipmentKind.PoweredArmor
-            ? 2.5f : EquipmentSpecifications.Get(kind).blastRadius;
+        public static float BlastRadius(EquipmentKind kind) => kind switch
+        {
+            EquipmentKind.Blaster => 3.5f,
+            EquipmentKind.PoweredArmor => 2.5f,
+            _ => EquipmentSpecifications.Get(kind).blastRadius
+        };
         public static Vector2 AimOffset(float seed,int cycle,float settled,float skill,float lateralSpeed,int shots)
         {
             float phase=seed*.73f+cycle*2.73f;
@@ -44,7 +47,7 @@ namespace DeadlyJenga.CastleBots
             return new Vector2(Mathf.Sin(phase*1.37f)*radius*.72f+Mathf.Min(2,shots)*.45f,
                 Mathf.Cos(phase*1.61f)*radius);
         }
-        public static float LeadTime(EquipmentKind kind,float distance)=>kind>EquipmentKind.PoweredArmor&&EquipmentSpecifications.Get(kind).projectileSpeed>0?Mathf.Min(1.5f,distance/EquipmentSpecifications.Get(kind).projectileSpeed):kind==EquipmentKind.Chainsaw&&distance>5?distance/22:kind==EquipmentKind.Blaster||kind==EquipmentKind.PoweredArmor?Mathf.Min(1,distance/14):.06f;
+        public static float LeadTime(EquipmentKind kind,float distance)=>kind>EquipmentKind.PoweredArmor&&EquipmentSpecifications.Get(kind).projectileSpeed>0?Mathf.Min(1.5f,distance/EquipmentSpecifications.Get(kind).projectileSpeed):kind==EquipmentKind.Chainsaw&&distance>5?distance/22:kind==EquipmentKind.Blaster||kind==EquipmentKind.PoweredArmor?Mathf.Min(1, distance / (kind == EquipmentKind.Blaster ? 24f : 14f)):.06f;
         public static Vector3 AimDirection(EquipmentKind kind,Vector3 origin,Vector3 target)
         {
             var delta=target-origin;var spec=EquipmentSpecifications.Get(kind);if(spec.gravity<=0||spec.projectileSpeed<=0)return delta.normalized;

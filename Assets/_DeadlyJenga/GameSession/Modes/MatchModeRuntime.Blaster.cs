@@ -15,7 +15,8 @@ namespace DeadlyJenga.Modes
         readonly Collider[] plasmaOverlaps=new Collider[64];
         readonly HashSet<Rigidbody> plasmaBlocks=new HashSet<Rigidbody>();
         bool blasterTesting;int nextPlasmaId;
-        const float PlasmaSpeed=14,PlasmaRadius=.12f,BlastRadius=2.5f;
+        const float PlasmaRadius = .12f, PlasmaRange = 70f;
+        static float PlasmaSpeed(EquipmentKind kind) => kind == EquipmentKind.Blaster ? 24f : 14f;
         const float BlasterHeatPerShot = .235f;
         const float BlasterVentSeconds = 1.45f;
 
@@ -75,7 +76,7 @@ namespace DeadlyJenga.Modes
             shotCooldowns[id]=Time.time+.45f;
             AddBlasterHeat(state);
             equipment[id]=state;
-            plasma.Add(new Shot{id=++nextPlasmaId,owner=id,kind=EquipmentKind.Blaster,position=command.position,direction=command.forward.normalized,life=5});
+            LaunchPlasma(id, EquipmentKind.Blaster, command.position, command.forward);
             AnnounceEquipment(id,EquipmentFor(id),EquipmentAction.Shot,command.position);return true;
         }
         static bool Finite(Vector3 p)=>!float.IsNaN(p.sqrMagnitude)&&!float.IsInfinity(p.sqrMagnitude);
@@ -88,7 +89,7 @@ namespace DeadlyJenga.Modes
             int mask=(1<<Layers.Block)|(1<<Layers.Surface)|(1<<Layers.Survivor)|1;
             for(int i=plasma.Count-1;i>=0;i--)
             {
-                var shot=plasma[i];float distance=PlasmaSpeed*Mathf.Min(dt,shot.life);shot.life-=dt;
+                var shot=plasma[i];float distance=PlasmaSpeed(shot.kind)*Mathf.Min(dt,shot.life);shot.life-=dt;
                 int overlaps=Physics.OverlapSphereNonAlloc(shot.position,PlasmaRadius,plasmaOverlaps,mask,QueryTriggerInteraction.Collide);bool touching=false;IModeActor direct=null;Vector3 contact=default;
                 for(int h=0;h<overlaps;h++)
                 {
@@ -113,30 +114,40 @@ namespace DeadlyJenga.Modes
             }
             frame.blaster=CaptureBlaster();
         }
+        void LaunchPlasma(string owner, EquipmentKind kind, Vector3 position, Vector3 forward)
+        {
+            plasma.Add(new Shot
+            {
+                id = ++nextPlasmaId, owner = owner, kind = kind, position = position,
+                direction = forward.normalized, life = PlasmaRange / PlasmaSpeed(kind)
+            });
+        }
+
         void ExplodePlasma(Shot shot,Vector3 point,IModeActor direct,Vector3 impact)
         {
             if(plasmaImpacts.Count>=64)plasmaImpacts.RemoveAt(0);plasmaImpacts.Add(new PlasmaImpactFrame{id=shot.id,position=point,remaining=.4f,kind=shot.kind});
             AnnounceEquipment(shot.owner,new EquipmentState{kind=shot.kind},EquipmentAction.Impact,point);
             var source=FindActor(shot.owner);if(source==null)return;
+            float blastRadius = shot.kind == EquipmentKind.Blaster ? 3.5f : 2.5f;
             foreach(var pair in actors)
             {
                 var target=pair.Value;var p=simulation.Find(pair.Key);if(!NetworkActors.Alive(target)||p==null||!p.frame.alive||p.frame.dying||p.frame.role=="hand"||p.frame.role=="spectator")continue;
-                var contact=target.transform.position+Vector3.up*EquipmentSpecifications.PlasmaDamageHeight;var delta=contact-point;float distance=delta.magnitude;if(distance>BlastRadius)continue;
+                var contact=target.transform.position+Vector3.up*EquipmentSpecifications.PlasmaDamageHeight;var delta=contact-point;float distance=delta.magnitude;if(distance>blastRadius)continue;
                 if(Physics.Raycast(point,delta.normalized,distance,(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore))continue;
                 if(!Rules.friendlyFire&&source.Team>=0&&source.Team==target.Team&&pair.Key!=shot.owner)continue;
-                float falloff=Mathf.Lerp(1,.25f,Mathf.Clamp01(distance/BlastRadius));float damage=35*falloff;
+                float falloff=Mathf.Lerp(1,.25f,Mathf.Clamp01(distance/blastRadius));float damage=35*falloff;
                 var push=(Vector3.ProjectOnPlane(delta,Vector3.up).normalized*4+Vector3.up)*falloff;
                 ApplyCombatImpact(source,target,damage,push,target==direct?impact:contact,true);
             }
             plasmaBlocks.Clear();var blocks=Services.World?.Blocks;if(blocks==null)return;
-            foreach(var body in blocks)if(body&&(body.worldCenterOfMass-point).sqrMagnitude<BlastRadius*BlastRadius&&plasmaBlocks.Add(body))
-            {var delta=body.worldCenterOfMass-point;float distance=delta.magnitude;if(!Physics.Raycast(point,delta.normalized,out var hit,distance,(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore)||HitAbilities.Get<Rigidbody>(hit.collider)==body)body.GetComponent<IPushable>()?.Push((delta.normalized+Vector3.up*.2f)*Mathf.Lerp(4,1,distance/BlastRadius),source.gameObject);}
+            foreach(var body in blocks)if(body&&(body.worldCenterOfMass-point).sqrMagnitude<blastRadius*blastRadius&&plasmaBlocks.Add(body))
+            {var delta=body.worldCenterOfMass-point;float distance=delta.magnitude;if(!Physics.Raycast(point,delta.normalized,out var hit,distance,(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore)||HitAbilities.Get<Rigidbody>(hit.collider)==body)body.GetComponent<IPushable>()?.Push((delta.normalized+Vector3.up*.2f)*Mathf.Lerp(4,1,distance/blastRadius),source.gameObject);}
         }
         BlasterFrame CaptureBlaster()
         {
             var state=new BlasterFrame{enabled=blasterTesting||plasma.Count>0||plasmaImpacts.Count>0,testingEnabled=blasterTesting,shots=new PlasmaShotFrame[plasma.Count],impacts=new PlasmaImpactFrame[plasmaImpacts.Count]};
             for(int i=0;i<plasmaImpacts.Count;i++){var hit=plasmaImpacts[i];state.impacts[i]=new PlasmaImpactFrame{id=hit.id,position=hit.position,remaining=hit.remaining,kind=hit.kind};}
-            for(int i=0;i<plasma.Count;i++)state.shots[i]=new PlasmaShotFrame{id=plasma[i].id,position=plasma[i].position,velocity=plasma[i].direction*PlasmaSpeed,kind=plasma[i].kind};return state;
+            for(int i=0;i<plasma.Count;i++)state.shots[i]=new PlasmaShotFrame{id=plasma[i].id,position=plasma[i].position,velocity=plasma[i].direction*PlasmaSpeed(plasma[i].kind),kind=plasma[i].kind};return state;
         }
     }
 }

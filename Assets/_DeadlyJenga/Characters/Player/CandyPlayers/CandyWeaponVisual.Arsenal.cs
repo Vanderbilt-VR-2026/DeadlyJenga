@@ -1058,15 +1058,15 @@ namespace DeadlyJenga.CandyPlayers
         {
             if(alienBlasterSurfaces!=null)return alienBlasterSurfaces;
             var shared=StockPistolSurfaces();alienBlasterSurfaces=new Material[7];const int size=512;
-            var enamel=new Texture2D(size,size,TextureFormat.RGBA32,true){name="Crimson pearlescent alien enamel",wrapMode=TextureWrapMode.Repeat,anisoLevel=4};var pixels=new Color[size*size];
+            var enamel=new Texture2D(size,size,TextureFormat.RGBA32,true){name="Tintable pearlescent alien enamel",wrapMode=TextureWrapMode.Repeat,anisoLevel=4};var pixels=new Color[size*size];
             for(int y=0;y<size;y++)for(int x=0;x<size;x++)
             {
                 float u=(float)x/size,v=(float)y/size,cloud=Mathf.PerlinNoise(u*7+41,v*7+19),grain=Mathf.PerlinNoise(u*180,v*180);
                 float flow=.5f+.5f*Mathf.Sin(u*24+Mathf.Sin(v*11)*1.4f+cloud*3);
-                pixels[y*size+x]=Color.Lerp(new Color(.57f,.018f,.025f),new Color(.97f,.10f,.045f),.35f+cloud*.45f+flow*.12f)*(.97f+grain*.03f);
+                pixels[y*size+x]=Color.Lerp(new Color(.57f,.57f,.57f),new Color(.97f,.97f,.97f),.35f+cloud*.45f+flow*.12f)*(.97f+grain*.03f);
             }
             enamel.SetPixels(pixels);enamel.Apply(true,true);
-            var shell=new Material(shared[0]){name="Glossy crimson alien candy enamel"};shell.SetTexture("_BaseMap",enamel);shell.SetColor("_BaseColor",Color.white);shell.SetFloat("_Metallic",.18f);shell.SetFloat("_Smoothness",.88f);shell.SetFloat("_BumpScale",.08f);alienBlasterSurfaces[0]=shell;
+            var shell=new Material(shared[0]){name="Glossy alien candy enamel"};shell.SetTexture("_BaseMap",enamel);shell.SetColor("_BaseColor",new Color(.94f,.08f,.06f));shell.SetFloat("_Metallic",.18f);shell.SetFloat("_Smoothness",.88f);shell.SetFloat("_BumpScale",.08f);alienBlasterSurfaces[0]=shell;
             alienBlasterSurfaces[1]=DrillSurfaces()[1];alienBlasterSurfaces[5]=shared[2];
             var chrome=new Material(shared[1]){name="Polished alien silver"};chrome.SetColor("_BaseColor",new Color(.73f,.86f,.95f));chrome.SetFloat("_Smoothness",.86f);alienBlasterSurfaces[2]=chrome;
             var gold=new Material(shared[4]){name="Warm champagne alien inlay"};gold.SetColor("_BaseColor",new Color(.86f,.66f,.29f));gold.SetFloat("_Smoothness",.76f);alienBlasterSurfaces[3]=gold;

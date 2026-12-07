@@ -209,7 +209,7 @@ namespace DeadlyJenga.Presentation
             {
                 float t = Mathf.Clamp01((age - .085f * ring) / (1 - .085f * ring));
                 if (t <= 0 || t >= 1) continue;
-                float radius = 1.15f * Mathf.Pow(t, .58f);
+                float radius = 1.61f * Mathf.Pow(t, .58f);
                 for (int arc = 0; arc < 10; arc++)
                 {
                     float start = arc * .6283f + ring * .07f;
@@ -225,7 +225,7 @@ namespace DeadlyJenga.Presentation
             for (int i = 0; i < 25; i++)
             {
                 float angle = (i + seed * .37f) * 2.39996f;
-                float radius = (.51f + (i % 7) * .09f) * (1 - Mathf.Exp(-4 * age));
+                float radius = (.51f + (i % 7) * .09f) * 1.4f * (1 - Mathf.Exp(-4 * age));
                 var tail = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), i % 3 == 0 ? .72f : .16f) * radius;
                 tail.y -= .18f * age * age;
                 mesh.Line(tail * (.58f + age * .26f), tail, .024f * (1 - age) + .004f,

@@ -104,7 +104,7 @@ namespace DeadlyJenga.Modes
                 (item.activePower is EquipmentKind.Speed or EquipmentKind.Jump) &&
                 item.kind is not (EquipmentKind.Speed or EquipmentKind.Jump)) &&
             Number(item.powerRemaining) && item.powerRemaining >= 0 && item.powerRemaining <= 20 &&
-            (!item.builtIn || item.kind == EquipmentKind.Dagger) &&
+            (!item.builtIn || item.kind is EquipmentKind.Dagger or EquipmentKind.BarbedBat) &&
             Number(item.remaining) && item.remaining >= 0 && item.remaining <= 20 &&
             (!item.drawn || item.kind >= EquipmentKind.Blaster) &&
             (!item.roleIssued || item.drawn) &&

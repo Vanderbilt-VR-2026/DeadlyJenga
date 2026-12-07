@@ -22,6 +22,7 @@ namespace DeadlyJenga.Modes
         public int RandomPickupCount=>Authority?randomPickups.Count:frame.randomPickupCount;
         public float NextSpawnIn=>Authority?Mathf.Max(0,nextRandomPickup-Time.time):frame.nextPowerupIn;
         static bool AllowsRandomPickup(EquipmentKind kind) =>
+            !ReservedLoadoutWeapon(kind) &&
             kind is not (EquipmentKind.LaserAxe or EquipmentKind.StockPistol or EquipmentKind.Chainsaw);
 
         public static PowerupSpawnSettings DefaultPowerupSpawns(GameModeKind mode)
@@ -34,7 +35,7 @@ namespace DeadlyJenga.Modes
                 types=Enumerable.Range(1,EquipmentSpecifications.All.Length-1).Select(i=>new PowerupSpawnWeight
                 {
                     kind=(EquipmentKind)i,
-                    weight=!AllowsRandomPickup((EquipmentKind)i)||i==(int)EquipmentKind.CompactSidearm?0:mystery?(i<=2?50:0):i<=2?8:i==(int)EquipmentKind.FlyingHand?4:
+                    weight=!AllowsRandomPickup((EquipmentKind)i)?0:mystery?(i<=2?50:0):i<=2?8:i==(int)EquipmentKind.FlyingHand?4:
                         i==(int)EquipmentKind.PoweredArmor?5:10
                 }).ToArray()
             };
@@ -107,7 +108,8 @@ namespace DeadlyJenga.Modes
             SchedulePickup();
             if(randomPickups.Count>=settings.maximum||pickups.Count>=128)return;
             bool opening=openingWeapons>0;
-            var kind=RollLoot(settings,opening);
+            bool firstPvpWeapon = PublicPvpLoadout && opening && openingWeapons == Mathf.Min(8, settings.maximum);
+            var kind = firstPvpWeapon ? EquipmentKind.DualRifle : RollLoot(settings, opening);
             if(kind==EquipmentKind.None)return;
             if(!TrySpawnLoot(kind,settings.lifetime))
             {
@@ -119,7 +121,7 @@ namespace DeadlyJenga.Modes
 
         EquipmentKind RollLoot(PowerupSpawnSettings settings,bool weaponsOnly)
         {
-            bool Eligible(EquipmentKind kind)=>AllowsRandomPickup(kind) && AllowsSurvivalPickup(kind) && !PvpKitOnly(kind) &&
+            bool Eligible(EquipmentKind kind)=>AllowsRandomPickup(kind) && AllowsSurvivalPickup(kind) &&
                 (!weaponsOnly||kind>=EquipmentKind.Blaster&&kind<=EquipmentKind.Dagger);
             float total=0;
             foreach(var entry in settings.types)if(Eligible(entry.kind))total+=entry.weight;

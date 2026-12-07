@@ -380,7 +380,7 @@ namespace DeadlyJenga.CandyPlayers
 
         CandyJuiceReloadView waterPistol;
         MaterialPropertyBlock cosmeticPaint;
-        MeshRenderer[] cosmeticParts;
+        Renderer[] cosmeticParts;
         Color ownerColor = Color.white, lastCosmeticColor;
         bool cosmeticPainted;
 
@@ -397,7 +397,12 @@ namespace DeadlyJenga.CandyPlayers
             foreach(var part in cosmeticParts)
             {
                 if(!part||!part.sharedMaterial)continue;
-                if(PaintTintSurface(part,light,dark))continue;
+                if (kind == EquipmentKind.Blaster)
+                {
+                    PaintBlasterBody(part);
+                    continue;
+                }
+                if(part is MeshRenderer meshPart && PaintTintSurface(meshPart,light,dark))continue;
                 Color tint;
                 switch(part.sharedMaterial.name)
                 {
@@ -414,6 +419,17 @@ namespace DeadlyJenga.CandyPlayers
                 cosmeticPaint.SetColor("_BaseColor",tint);
                 part.SetPropertyBlock(cosmeticPaint);
             }
+        }
+
+        void PaintBlasterBody(Renderer part)
+        {
+            bool reviewed = part.sharedMaterial == duplexCoating;
+            if (!reviewed && part.name != "Detailed alien blaster surface 0") return;
+            part.GetPropertyBlock(cosmeticPaint);
+            var tint = ownerColor;
+            tint.a = 1;
+            cosmeticPaint.SetColor(reviewed ? "_BlasterBodyTint" : "_BaseColor", tint);
+            part.SetPropertyBlock(cosmeticPaint);
         }
 
         internal bool IsPairedShot(Vector3 origin)
@@ -457,8 +473,8 @@ namespace DeadlyJenga.CandyPlayers
                 indexedBit = kind == EquipmentKind.NeedleDrill && rotor ? rotor.Find("Indexed helical drill bit") : null;
                 lastDrillRounds = -1;
                 feed = root.Find(FeedAssembly);
-                cosmeticParts = kind is EquipmentKind.Dagger or EquipmentKind.CompactSidearm
-                    ? root.GetComponentsInChildren<MeshRenderer>(true) : null;
+                cosmeticParts = kind is EquipmentKind.Dagger or EquipmentKind.CompactSidearm or EquipmentKind.Blaster
+                    ? root.GetComponentsInChildren<Renderer>(true) : null;
                 cosmeticPainted = false;
                 ResetMotion();
             }

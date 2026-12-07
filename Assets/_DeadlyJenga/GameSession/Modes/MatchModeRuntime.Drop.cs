@@ -35,7 +35,7 @@ namespace DeadlyJenga.Modes
         bool DropEquipmentManually(string id)
         {
             if(!Authority||!equipment.TryGetValue(id,out var state)||state.kind<EquipmentKind.Speed||
-                state.kind>EquipmentKind.Dagger||PvpKitOnly(state.kind)||state.builtIn||state.roleIssued||
+                state.kind>EquipmentKind.Dagger||ReservedLoadoutWeapon(state.kind)||state.builtIn||state.roleIssued||
                 state.kind==EquipmentKind.PoweredArmor&&state.drawn||pickups.Count>=128||
                 float.IsNaN(state.remaining)||float.IsInfinity(state.remaining))return false;
             bool timed=state.kind==EquipmentKind.Speed||state.kind==EquipmentKind.Jump;

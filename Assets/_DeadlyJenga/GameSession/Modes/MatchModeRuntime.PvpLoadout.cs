@@ -13,8 +13,8 @@ namespace DeadlyJenga.Modes
         bool PublicPvpLoadout => (Rules.mode is GameModeKind.TeamTickets or GameModeKind.Vip) &&
             session && session.Experience == GameExperience.Game;
 
-        bool PvpKitOnly(EquipmentKind kind) => PublicPvpLoadout &&
-            kind is EquipmentKind.CompactSidearm or EquipmentKind.Dagger;
+        static bool ReservedLoadoutWeapon(EquipmentKind kind) => kind is
+            EquipmentKind.Blaster or EquipmentKind.BarbedBat or EquipmentKind.CompactSidearm or EquipmentKind.Dagger;
 
         internal static bool PvpSlotWeapon(EquipmentKind kind) =>
             kind >= EquipmentKind.Blaster && kind <= EquipmentKind.CompactSidearm && kind != EquipmentKind.FlyingHand;
@@ -28,13 +28,13 @@ namespace DeadlyJenga.Modes
         void StorePvpWeapon(string id, EquipmentState active)
         {
             active.drawn = active.triggerHeld = active.thrust = false;
-            active.charge = 0;
+            if (active.kind != EquipmentKind.Blaster) active.charge = 0;
             pvpOtherSlot[id] = active;
         }
 
         static EquipmentState PvpStarter(string id, bool melee, bool left, bool drawn) => new()
         {
-            actor = id, kind = melee ? EquipmentKind.Dagger : EquipmentKind.CompactSidearm,
+            actor = id, kind = melee ? EquipmentKind.BarbedBat : EquipmentKind.Blaster,
             remaining = 20, leftHanded = left, drawn = drawn, builtIn = melee
         };
 
@@ -48,7 +48,7 @@ namespace DeadlyJenga.Modes
             {
                 var player = participant.frame;
                 if (pvpIssuedLife.TryGetValue(player.id, out int life) && life == player.deaths) continue;
-                if (!LoadoutRecipient(player.id) || !GiveEquipmentTo(player.id, EquipmentKind.CompactSidearm, false, false))
+                if (!LoadoutRecipient(player.id) || !GiveEquipmentTo(player.id, EquipmentKind.Blaster, false, false))
                     continue;
                 pvpOtherSlot[player.id] = PvpStarter(player.id, true, equipment[player.id].leftHanded, false);
                 pvpIssuedLife[player.id] = player.deaths;

@@ -29,8 +29,8 @@ namespace DeadlyJenga.DevTools.Editor
         {
             bool Matches(MatchFrame frame, bool alternate)
             {
-                var active = alternate ? EquipmentKind.FlamingMarshmallow : EquipmentKind.Blaster;
-                var stored = alternate ? EquipmentKind.Blaster : EquipmentKind.FlamingMarshmallow;
+                var active = alternate ? EquipmentKind.FlamingMarshmallow : EquipmentKind.GrenadeLauncher;
+                var stored = alternate ? EquipmentKind.GrenadeLauncher : EquipmentKind.FlamingMarshmallow;
                 return frame.equipment.Any(e => e.actor == actor && e.kind == active && e.drawn) &&
                     frame.pvpStoredPrimaries.Any(e => e.actor == actor && e.kind == stored && !e.drawn);
             }
