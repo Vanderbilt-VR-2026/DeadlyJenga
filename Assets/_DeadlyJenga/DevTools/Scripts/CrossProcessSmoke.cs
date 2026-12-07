@@ -433,6 +433,12 @@ namespace DeadlyJenga.CastlePrototype
             int players = ScaleArg("--dj-scale-players", 2);
             float holdSeconds = ScaleArg("--dj-scale-seconds", 60);
             bool host = role == "host";
+            if (StackEnabled)
+                Require(players == 2 && (host || role == "guest1") && MatchTest && !VipMatch &&
+                    !BotsAfterWorldReady && !EarlyMatchLaunch && PlayApprovedMaps.Contains(StackMap) &&
+                    Environment.GetCommandLineArgs().Contains("--dj-frame-profile") &&
+                    Environment.GetCommandLineArgs().Contains("--dj-frame-profile-match-hold"),
+                    "Mixed stack needs two peers, a Play Approved map, ordinary Demo match, and frame hold flags");
             HomeSession home = null;
             yield return Until(() => (home = FindFirstObjectByType<HomeSession>()) && !string.IsNullOrEmpty(home.Region),
                 "Home initializes its room connection", 90);
@@ -546,7 +552,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             // Each player starts its hold after local readiness, so loading skews the end times.
             var complete = Mark(role + "-scale-hold-complete");
-            string holdRecord=VipMatch ? string.Join("\n",vipSamples) : "ready";
+            string holdRecord = StackEnabled ? stackReceipt : VipMatch ? string.Join("\n", vipSamples) : "ready";
             if(VipRoundResult)holdRecord+="\n"+vipResultRecord;
             File.WriteAllText(complete + ".pending",holdRecord);
             File.Move(complete + ".pending", complete);
@@ -574,6 +580,26 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 Require(agreed.Count>=3,$"VIP teams and designated actor IDs agree across peers in {agreed.Count} distinct simulation seconds");
             }
+            if (StackEnabled)
+            {
+                var records = Directory.EnumerateFiles(folder, "*-scale-hold-complete").Select(File.ReadAllLines).ToArray();
+                Require(records.Length == 2 && records.All(record => record.Length == 4 && record[0] == records[0][0]),
+                    "Both peers report the same room, map, tier, world block count and original bot roster");
+                var culture = System.Globalization.CultureInfo.InvariantCulture;
+                double shared = records.Min(record => double.Parse(record[2], culture)) -
+                    records.Max(record => double.Parse(record[1], culture));
+                Require(shared >= .2, $"Both peers independently observed the same active mixed window for {shared:F2} match seconds");
+                string code = room.Code;
+                if (host) Require(room.ReturnMatchToLobby(), "Host requests normal return to the shared lobby");
+                yield return Until(() => room.Connected && room.Code == code && IslandLobby.Current && room.HumanCount == 2,
+                    "Peer returns to the original two-player room after the mixed match", 90);
+                string returned = Mark(role + "-mixed-lobby-returned");
+                File.WriteAllText(returned + ".pending", code);
+                File.Move(returned + ".pending", returned);
+                string otherReturned = Mark((host ? "guest1" : "host") + "-mixed-lobby-returned");
+                yield return Until(() => File.Exists(otherReturned) && File.ReadAllText(otherReturned) == code,
+                    "Both peers confirm lobby return before leaving", 45);
+            }
             var leave = room.Leave();
             yield return Until(() => leave.IsCompleted, "Process leaves the room", 30);
         }
@@ -597,7 +623,7 @@ namespace DeadlyJenga.CastlePrototype
             MatchSetup.BotTarget = population;
             yield return Until(() => lobby.CanConfigure, "Host terminal is configurable", 60,
                 () => $"canStart={lobby.CanStart} status={IslandRoomConnection.Instance.Status}");
-            string mode=VipMatch?"vip":"demo", map=VipMatch?"mode-tickets":"castle";
+            string mode=VipMatch?"vip":"demo", map=StackMap ?? (VipMatch?"mode-tickets":"castle");
             lobby.SelectMode(mode);
             yield return Until(() => lobby.SelectedModeId == mode, "Terminal selects "+mode, 30);
             lobby.SelectMap(map);
@@ -790,6 +816,13 @@ namespace DeadlyJenga.CastlePrototype
             }
             SampleBots();
             recordingStart = false;
+            if (StackEnabled)
+            {
+                yield return CheckMixedStack(room, session, bots, SampleBots, () => start.Keys);
+                Require(sameCohort, $"The original {bots} bot replicas remained present through the stacked phases on {role}");
+                if (bots > 0) Require(moved.Count > 0, $"{moved.Count}/{bots} original bots moved on {role}");
+                yield break;
+            }
             var times = new List<double>(4000);
             int disconnected = 0, hitchSeconds = 0, minHumans = room.HumanCount;
             double previous = CrossProcessFrameEvidence.BeginMatchHold(out double setupMs, out double admissionCloseMs), end = previous + seconds, nextSecond = previous + 1;
@@ -828,6 +861,178 @@ namespace DeadlyJenga.CastlePrototype
                 Require(moved.Count == bots, $"All {bots} original bots move on {role} during the match");
             }
             else if (bots > 0) Require(moved.Count > 0, $"Visible bots move on {role} during the match");
+        }
+
+
+        static readonly string[] StackIds = { "Tsunami", "Tornado", "Earthquake" };
+        const string StackMapPrefix = "--dj-mixed-stack-map=";
+        static string StackMap => Environment.GetCommandLineArgs().FirstOrDefault(arg => arg.StartsWith(StackMapPrefix, StringComparison.Ordinal))
+            ?.Substring(StackMapPrefix.Length);
+        static bool StackEnabled => StackMap != null;
+        static MapDisasterTier StackTier => Environment.GetCommandLineArgs().Contains("--dj-mixed-stack-high")
+            ? MapDisasterTier.High : MapDisasterTier.Low;
+        string stackReceipt;
+
+        bool StartStackHazard(CastlePlaySession session, GameObject prefab, int index, out float reach)
+        {
+            var parameters = DemoDisasters.Parameters(prefab);
+            var values = parameters.Select(parameter => parameter.initial).ToArray();
+            MapDisasterProfile.ApplyMatchTier(prefab, StackTier, parameters, values);
+            reach = 0;
+            for (int p = 0; p < parameters.Count; p++)
+            {
+                if (parameters[p].id == "warning") values[p] = parameters[p].min;
+                if (parameters[p].id == "reach") reach = values[p];
+            }
+            var random = UnityEngine.Random.state;
+            try
+            {
+                UnityEngine.Random.InitState(61429 + index);
+                return DemoDisasters.ExecuteForMode(session, prefab.name, values);
+            }
+            finally { UnityEngine.Random.state = random; }
+        }
+
+        static bool StackWaveInBounds(WaveFrame wave, Bounds bounds, float lead)
+        {
+            if (!wave.active || wave.warningRemaining > 0 || wave.height <= 0) return false;
+            var direction = wave.direction;
+            float offset = Vector3.Dot(wave.center - bounds.center, direction);
+            float extent = Mathf.Abs(direction.x) * bounds.extents.x + Mathf.Abs(direction.z) * bounds.extents.z;
+            return offset + wave.depth * .5f + wave.speed * lead >= -extent && offset - wave.depth * .5f <= extent;
+        }
+
+        IEnumerator CheckMixedStack(IslandRoomConnection room, CastlePlaySession session, int bots,
+            Action sampleBots, Func<IEnumerable<string>> originalBotIds)
+        {
+            bool host = role == "host";
+            var world = Services.World;
+            Require(world != null && world.Blocks.Count > 0 && MatchSetup.MapId == StackMap &&
+                session.Modes.Frame.phase == RoundPhase.Playing && room.IsHost == host && SessionDevelopmentPolicy.DemoEnabled(session) &&
+                SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null,
+                "Mixed stack uses the requested loaded, graphical Demo match and the expected authority");
+            string signature = $"{room.Code}|{StackMap}|{StackTier}|{bots}|{world.Blocks.Count}|" +
+                string.Join(",", originalBotIds().OrderBy(id => id, StringComparer.Ordinal));
+            var bodies = world.Blocks.Where(body => body).Select(body => (body, origin: body.transform.position)).ToArray();
+            var catalog = DemoDisasters.Prefabs;
+            var prefabs = StackIds.Select(id => catalog.FirstOrDefault(prefab => prefab && prefab.name == id)).ToArray();
+            Require(prefabs.All(prefab => prefab), "All three stress hazards are in the selected Demo map catalog");
+            string ready = Mark("guest-match-world-ready");
+            if (host)
+                yield return Until(() => File.Exists(ready) && File.ReadAllText(ready) == signature,
+                    "Guest applied the same Demo map and sees the same original bot IDs", 80);
+            else
+            {
+                File.WriteAllText(ready + ".pending", signature);
+                File.Move(ready + ".pending", ready);
+            }
+
+            var bounds = world.PlayableBounds;
+            TsunamiHazard authorityWave = null;
+            var tornadoParameters = DemoDisasters.Parameters(prefabs[1]);
+            int reachIndex = Enumerable.Range(0, tornadoParameters.Count)
+                .First(index => tornadoParameters[index].id == "reach");
+            float tornadoReach = 0f;
+            bool companions = false, cleared = false;
+            try
+            {
+                var observations = new List<string>(1024)
+                    { "utc_ms,phase,match_sec,physics_sec,wave,tornado,quake,tornado_in_bounds,wave_targets,humans" };
+                double previous = CrossProcessFrameEvidence.BeginMatchHold(out _, out _);
+                if (host)
+                {
+                    Require(StartStackHazard(session, prefabs[0], 0, out _), "Host launches the production wave");
+                    authorityWave = session.GetComponentInChildren<TsunamiHazard>();
+                    Require(authorityWave && authorityWave.Active, "Host has the actual authoritative wave");
+                }
+                double wallDeadline = previous + (host ? 280 : 300), nextRow = previous;
+                double launchedAt = -1, recoveryEnd = -1, nextBots = previous;
+                int overlapRows = 0, directContactRows = 0;
+                double firstOverlap = -1, lastOverlap = -1;
+                while (previous < wallDeadline)
+                {
+                    yield return null;
+                    double now = Time.realtimeSinceStartupAsDouble;
+                    CrossProcessFrameEvidence.ObserveMatchFrame(now, (now - previous) * 1000);
+                    previous = now;
+                    if (!room.Connected || room.HumanCount != 2 || Services.World != world)
+                        Require(false, "Both independent peers remain in the same loaded match");
+
+                    if (host && !companions && now > wallDeadline - 140) break;
+                    if (host && !companions && StackWaveInBounds(authorityWave.Wave, bounds, 4))
+                    {
+                        Require(StartStackHazard(session, prefabs[1], 1, out tornadoReach), "Host launches the production tornado");
+                        Require(StartStackHazard(session, prefabs[2], 2, out _), "Host launches the production earthquake");
+                        companions = true;
+                        launchedAt = Time.fixedTimeAsDouble;
+                    }
+                    if (host && companions && !cleared && Time.fixedTimeAsDouble - launchedAt >= 12)
+                    {
+                        DemoDisasters.StopAll(session);
+                        cleared = true;
+                    }
+                    if (now < nextRow) continue;
+                    nextRow = now + .2;
+
+                    var wave = default(WaveFrame);
+                    foreach (var source in Tracked.Waves)
+                    {
+                        var candidate = source.Wave;
+                        if (candidate.active) { wave = candidate; break; }
+                    }
+                    DisasterFrame tornado = null;
+                    bool quake = false;
+                    foreach (var source in DisasterStates.Active)
+                    {
+                        if (source.Capture() is not { warning: <= 0, residualOnly: false } state) continue;
+                        if (state.kind == "Tornado") tornado = state;
+                        else if (state.kind == "Earthquake") quake = true;
+                    }
+                    float reach = host ? tornadoReach : tornado?.values != null && tornado.values.Length > reachIndex
+                        ? tornado.values[reachIndex] : 0;
+                    bool tornadoInBounds = tornado != null && bounds.SqrDistance(
+                        new Vector3(tornado.center.x, bounds.center.y, tornado.center.z)) <= reach * reach;
+                    bool overlap = StackWaveInBounds(wave, bounds, 0) && tornadoInBounds && quake;
+                    int waveTargets = host && authorityWave ? authorityWave.LastTargetCount : -1;
+                    if (overlap)
+                    {
+                        double age = session.Modes.Frame.elapsed;
+                        if (overlapRows++ == 0) firstOverlap = age;
+                        lastOverlap = age;
+                        if (waveTargets > 0) directContactRows++;
+                    }
+                    string phase = overlap ? "overlap" : recoveryEnd > 0 ? "recovery" : "approach";
+                    observations.Add(FormattableString.Invariant(
+                        $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},{phase},{session.Modes.Frame.elapsed:F3},{Time.fixedTimeAsDouble:F3},{(wave.active ? 1 : 0)},{(tornado != null ? 1 : 0)},{(quake ? 1 : 0)},{(tornadoInBounds ? 1 : 0)},{waveTargets},{room.HumanCount}"));
+                    if (now >= nextBots)
+                    {
+                        sampleBots();
+                        nextBots = now + 1;
+                    }
+                    if ((!host || cleared) && overlapRows > 0 && !wave.active && tornado == null && !quake)
+                    {
+                        if (recoveryEnd < 0) recoveryEnd = Time.timeAsDouble + 5;
+                        if (Time.timeAsDouble >= recoveryEnd) break;
+                    }
+                }
+                CrossProcessFrameEvidence.FinishMatchHold();
+                File.WriteAllLines(Mark(role + "-mixed-disasters.csv"), observations);
+                int movedBodies = bodies.Count(item => !item.body || !item.body.gameObject.activeInHierarchy ||
+                    (item.body.transform.position - item.origin).sqrMagnitude > 1f);
+                if (host) Require(companions, "The wave approached the loaded map within 140 real seconds");
+                Require(recoveryEnd > 0 && Time.timeAsDouble >= recoveryEnd, "Hazards ended and five game seconds of recovery were observed");
+                Require(overlapRows >= 2 && lastOverlap - firstOverlap >= .2,
+                    $"Observed real wave footprint and both active hazards together for {overlapRows} samples ({firstOverlap:F2}–{lastOverlap:F2} match seconds)");
+                if (host) Require(directContactRows > 0, $"Authoritative tsunami contacted targets inside the mixed window in {directContactRows} samples");
+                Require(movedBodies > 0 && bodies.All(item => !item.body || float.IsFinite(item.body.transform.position.sqrMagnitude)),
+                    $"Observed finite resulting world with {movedBodies}/{bodies.Length} blocks removed or shifted over 1 m");
+                stackReceipt = FormattableString.Invariant($"{signature}\n{firstOverlap:F3}\n{lastOverlap:F3}\n{movedBodies}");
+            }
+            finally
+            {
+                if (host && session) DemoDisasters.StopAll(session);
+                CrossProcessFrameEvidence.FinishMatchHold();
+            }
         }
 
         static bool TycoonTest => Environment.GetCommandLineArgs().Contains("--dj-tycoon");
