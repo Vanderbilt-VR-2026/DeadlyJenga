@@ -94,7 +94,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             public string StopReason { get; private set; }
 
-            public WalledActivation(CastleDebris owner, IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight, bool budgetRubble, bool budgetCohorts)
+            public WalledActivation(CastleDebris owner, IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight, bool budgetRubble, bool budgetCohorts, bool budgetFarContacts)
             {
                 this.owner = owner;
                 this.farMotion = farMotion;
@@ -102,6 +102,7 @@ namespace DeadlyJenga.CastlePrototype
                 this.boundedFarFlight = boundedFarFlight;
                 this.budgetRubble = budgetRubble;
                 this.budgetCohorts = budgetCohorts;
+                this.budgetFarContacts = budgetFarContacts;
                 this.world = world;
                 physics = owner.gameObject.scene.GetPhysicsScene();
                 foreach (var block in owner.blocks)
@@ -454,11 +455,12 @@ namespace DeadlyJenga.CastlePrototype
 
         WalledActivation walledActivation;
         internal bool EnableWalledActivation(IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight,
-            bool budgetRubble = false, bool budgetCohorts = false)
+            bool budgetRubble = false, bool budgetCohorts = false, bool budgetFarContacts = false)
         {
             if (!Authoritative || groups || world == null || Services.Session?.Multiplayer != null) return false;
             walledActivation ??= new WalledActivation(this, world, farMotion, solidFarShape, boundedFarFlight, budgetRubble,
-                budgetCohorts && budgetRubble && farMotion && solidFarShape);
+                budgetCohorts && budgetRubble && farMotion && solidFarShape,
+                budgetFarContacts && budgetCohorts && budgetRubble && farMotion && solidFarShape);
             return true;
         }
 

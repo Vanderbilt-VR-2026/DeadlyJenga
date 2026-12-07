@@ -57,14 +57,16 @@ namespace DeadlyJenga.CastlePrototype
                 public readonly Vector3 separation;
                 public readonly float depth;
                 public readonly bool full;
-                public readonly int count;
-                public BudgetOverlap(Collider blocker, Vector3 separation, float depth, bool full, int count)
+                public readonly int count, verifiedPeers;
+                public BudgetOverlap(Collider blocker, Vector3 separation, float depth, bool full,
+                    int count, int verifiedPeers)
                 {
                     this.blocker = blocker;
                     this.separation = separation;
                     this.depth = depth;
                     this.full = full;
                     this.count = count;
+                    this.verifiedPeers = verifiedPeers;
                 }
                 public bool Clear => !full && depth <= BudgetPenetrationLimit;
             }
@@ -79,7 +81,7 @@ namespace DeadlyJenga.CastlePrototype
                 $"knownSandOverlaps={budgetKnownSandOverlaps} knownSandSweepHits={budgetKnownSandSweepHits} " +
                 $"wideFrontierProbes={budgetWideFrontierProbes} nativeSandTransfers={budgetNativeSandTransfers} " +
                 $"firstAdmission=[{budgetFirstAdmissionOverlap}] firstHandoff=[{budgetFirstHandoff}] " +
-                $"firstFrontier=[{budgetFirstFrontierProbe}] {BudgetCohortEvidence()}" :
+                $"firstFrontier=[{budgetFirstFrontierProbe}] {BudgetCohortEvidence()} {BudgetFarContactEvidence()}" :
                 "off";
 
             public bool BudgetRubbleWitnessed => budgetRubble && FlightsMoved >= 128 && sandEntries > 0 &&
@@ -96,7 +98,8 @@ namespace DeadlyJenga.CastlePrototype
             bool CanStartBudgetRubble(ActivationEntry entry, Vector3 velocity, float dt)
             {
                 var body = entry.block.body;
-                bool blockerNowFar = budgetCohorts && IsBudgetCohortPeer(entry.rubbleLastBlocker, dt);
+                bool blockerNowFar = budgetCohorts && (budgetFarContacts
+                    ? IsVerifiedFarFilteredPeer(entry.rubbleLastBlocker, dt) : IsBudgetCohortPeer(entry.rubbleLastBlocker, dt));
                 if (Time.fixedTime < entry.rubbleNextClearance && !blockerNowFar) return false;
                 var guard = BudgetGuard(entry, body.position, velocity, dt);
                 if (TouchesForeground(ExpandBudgetGuard(guard, BudgetAdmissionMargin)))
@@ -108,7 +111,8 @@ namespace DeadlyJenga.CastlePrototype
                 var overlap = CheckBudgetPose(entry, pose);
                 if (!overlap.Clear)
                 {
-                    if (budgetCohorts && TryBudgetPeerAdoption(entry, pose, overlap, dt)) return true;
+                    if (budgetFarContacts ? TryBudgetAllPeerAdoption(entry, pose, guard, dt) :
+                        budgetCohorts && TryBudgetPeerAdoption(entry, pose, overlap, dt)) return true;
                     if (budgetCohorts) RecordBudgetQueueBlocker(entry, overlap);
                     if (budgetFirstAdmissionOverlap.Length == 0)
                         budgetFirstAdmissionOverlap = DescribeBudgetContact(entry, "admission", guard, overlap);
@@ -149,7 +153,8 @@ namespace DeadlyJenga.CastlePrototype
 
 
             BudgetOverlap CheckBudgetPose(ActivationEntry entry, Pose pose, Collider retirementSand = null,
-                Collider[] queryBuffer = null, bool supportOnly = false, Collider filteredPeer = null)
+                Collider[] queryBuffer = null, bool supportOnly = false, Collider filteredPeer = null,
+                float peerProbeDt = 0, bool ignoreLooseDuringSink = false)
             {
                 var hits = queryBuffer ?? handoffHits;
                 var block = entry.block;
@@ -159,6 +164,7 @@ namespace DeadlyJenga.CastlePrototype
                 Collider offender = null;
                 Vector3 correction = default;
                 float maximum = 0;
+                int verifiedPeers = 0;
                 for (int i = 0; i < count; i++)
                 {
                     var other = hits[i];
@@ -171,13 +177,25 @@ namespace DeadlyJenga.CastlePrototype
                     }
                     if (supportOnly && !IsBudgetNativeSupport(other, block.body)) continue;
                     if (!Physics.ComputePenetration(block.shape, pose.position, pose.rotation, other,
-                            other.transform.position, other.transform.rotation, out var separation, out float depth) ||
-                        depth <= maximum) continue;
+                            other.transform.position, other.transform.rotation, out var separation, out float depth))
+                        continue;
+                    if (peerProbeDt > 0 && depth > NativeSeparationLimit && IsVerifiedFarFilteredPeer(other, peerProbeDt))
+                    {
+                        verifiedPeers++;
+                        continue;
+                    }
+                    if (ignoreLooseDuringSink && depth > BudgetPenetrationLimit &&
+                        IsFarLooseDuringRetirement(entry, other))
+                    {
+                        budgetLooseSinkOverlaps++;
+                        continue;
+                    }
+                    if (depth <= maximum) continue;
                     offender = other;
                     maximum = depth;
                     correction = separation * (depth + .025f);
                 }
-                return new BudgetOverlap(offender, correction, maximum, count == hits.Length, count);
+                return new BudgetOverlap(offender, correction, maximum, count == hits.Length, count, verifiedPeers);
             }
 
             void CertifyBudgetPose(ActivationEntry entry, Pose pose)
@@ -303,19 +321,25 @@ namespace DeadlyJenga.CastlePrototype
                 var block = entry.block;
                 var body = block.body;
                 var pose = new Pose(body.position, body.rotation);
+
                 var sand = ActiveBudgetSand(entry);
-                var overlap = CheckBudgetPose(entry, pose, sand);
+                bool ignoreLoose = budgetFarContacts && sand && BeyondBudgetActorHorizon(guard);
+                if (budgetFarContacts && sand && !ignoreLoose) budgetSinkHorizonVetoes++;
+                var overlap = CheckBudgetPose(entry, pose, sand, supportOnly: ignoreLoose,
+                    ignoreLooseDuringSink: ignoreLoose);
                 if (overlap.full)
                 {
                     budgetWideFrontierProbes++;
-                    overlap = CheckBudgetPose(entry, pose, sand, wideHandoffHits);
+                    overlap = CheckBudgetPose(entry, pose, sand, wideHandoffHits, supportOnly: ignoreLoose,
+                        ignoreLooseDuringSink: ignoreLoose);
                 }
                 if (overlap.full)
                     return new BudgetSupportProbe("overlap-full", overlap.blocker, sand, 0, overlap.count);
                 if (!overlap.Clear)
                 {
                     if (!IsBudgetNativeSupport(overlap.blocker, body))
-                        overlap = CheckBudgetPose(entry, pose, sand, wideHandoffHits, supportOnly: true);
+                        overlap = CheckBudgetPose(entry, pose, sand, wideHandoffHits, supportOnly: true,
+                            ignoreLooseDuringSink: ignoreLoose);
                     if (overlap.full || !overlap.Clear)
                         return new BudgetSupportProbe(overlap.full ? "overlap-full" : "native-overlap",
                             overlap.blocker, sand, 0, overlap.count);
@@ -344,6 +368,11 @@ namespace DeadlyJenga.CastlePrototype
                     if (sand && hit.collider == sand) budgetKnownSandSweepHits++;
                     else if (hit.distance < closest && IsBudgetNativeSupport(hit.collider, body))
                     {
+                        if (ignoreLoose && IsFarLooseDuringRetirement(entry, hit.collider))
+                        {
+                            budgetLooseSinkSweepHits++;
+                            continue;
+                        }
                         blocker = hit.collider;
                         closest = hit.distance;
                     }
@@ -583,5 +612,7 @@ namespace DeadlyJenga.CastlePrototype
         public string WalledBudgetRubbleEvidence() => walledActivation?.BudgetRubbleEvidence() ?? "off";
         public bool WalledBudgetRubbleWitnessed => walledActivation != null && walledActivation.BudgetRubbleWitnessed;
         public bool WalledBudgetCohortWitnessed => walledActivation != null && walledActivation.BudgetCohortWitnessed;
+        public bool WalledBudgetFarContactsWitnessed =>
+            walledActivation != null && walledActivation.BudgetFarContactsWitnessed;
     }
 }
