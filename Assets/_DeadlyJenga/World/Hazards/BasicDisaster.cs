@@ -95,6 +95,7 @@ namespace DeadlyJenga.World.Hazards
         {
             EnsureValues();world=map;area=bounds;strength=intensity;age=nextTick=0;started=false;cached=null;capturedAt=-1;
             earthquakeCursor=earthquakeWakeCount=earthquakeHeld=earthquakeHeldLast=earthquakeTick=0;earthquakeFrame=-1;iceRevision=iceBlockCount=-1;
+            if(Kind=="Earthquake") earthquakeHeldAbilities.Clear();
             if(Kind=="Tornado"){tornadoCursor=0;tornadoBudgetFrame=-1;ClearTornadoTargets();BeginTornadoRoute();}
             DisasterStates.Active.Add(this);
             if(Kind=="Vampire")GameEvents.Eliminated+=ResetSunlight;
@@ -368,6 +369,18 @@ namespace DeadlyJenga.World.Hazards
         // is reached, so a big pinned map wears down at a steady rate instead of almost never (Quest playtest Q04).
         const int HeldBudget=64;const float HeldShare=.15f;
         static readonly ProfilerMarker EarthquakeForces = new("DJ.Earthquake.Forces");
+        readonly Dictionary<Rigidbody, (Component motion, Component push)> earthquakeHeldAbilities = new();
+
+        IPushable EarthquakeHeldAbility(Rigidbody body)
+        {
+            if (earthquakeHeldAbilities.TryGetValue(body, out var entry) && entry.motion && entry.push)
+                return (IPushable)entry.push;
+            if (!body.TryGetComponent<IHazardMotion>(out var motion) || !body.TryGetComponent<IPushable>(out var push))
+                return null;
+            if (motion is Component motionComponent && push is Component pushComponent)
+                earthquakeHeldAbilities[body] = (motionComponent, pushComponent);
+            return push;
+        }
         void TickEarthquake(float dt)
         {
             using var sample = EarthquakeForces.Auto();
@@ -386,16 +399,21 @@ namespace DeadlyJenga.World.Hazards
             earthquakeHeldLast=earthquakeHeld;
             earthquakeHeld=0;
             int stride=Mathf.Max(1,Mathf.CeilToInt(earthquakeHeldLast/(float)HeldBudget));
+            var heldVelocity = velocity * (HeldShare * stride);
+            var source = gameObject;
+            int firstHeldIndex = (stride - earthquakeTick % stride) % stride;
+            int nextHeldIndex = start + (stride - (start + earthquakeTick) % stride) % stride;
             for(int i=0,index=start;i<count;i++,index=index+1==count?0:index+1)
             {
+                if (index == 0) nextHeldIndex = firstHeldIndex;
+                bool selectedHeld = index == nextHeldIndex;
+                if (selectedHeld) nextHeldIndex += stride;
                 var body=blocks[index];
                 if(!body||!body.gameObject.activeInHierarchy)continue;
                 if(body.isKinematic)
                 {
                     earthquakeHeld++;
-                    if((index+earthquakeTick)%stride!=0)continue;
-                    if(!body.TryGetComponent<IHazardMotion>(out _)||!body.TryGetComponent<IPushable>(out var held))continue;
-                    held.Push(velocity*(HeldShare*stride),gameObject);
+                    if (selectedHeld) EarthquakeHeldAbility(body)?.Push(heldVelocity, source);
                     continue;
                 }
                 bool wake=body.IsSleeping();
@@ -450,6 +468,7 @@ namespace DeadlyJenga.World.Hazards
         {
             if(Kind=="Fire")foreach(int id in burning)Scorch(id);
             GameEvents.Eliminated-=ResetSunlight;
+            earthquakeHeldAbilities.Clear();
             DisasterStates.Active.Remove(this);sunlight.Clear();expiredSunlight.Clear();if(Kind=="Tornado")ClearTornadoTargets();
             foreach(var pair in originals)if(pair.Key&&pair.Key.sharedMaterial==ice)pair.Key.sharedMaterial=pair.Value;
             originals.Clear();if(ice)Destroy(ice);ice=null;meteors.Clear();burning.Clear();heat.Clear();lastContact.Clear();lastFireDamage.Clear();blockIds.Clear();ignited.Clear();fireStarted.Clear();fireScars=null;meteorClock=0;launched=false;basinMeteorSites=null;
