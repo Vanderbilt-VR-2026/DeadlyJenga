@@ -174,9 +174,11 @@ namespace DeadlyJenga.CastlePrototype
         }
         static void SetSubmergedSolver(Rigidbody body, bool submerged)
         {
-            int steps = submerged ? SubmergedSolverIterations : StructuralSolverIterations;
-            if (body.solverIterations == steps) return;
-            body.solverIterations = steps;
+            int expectedSteps = submerged ? StructuralSolverIterations : SubmergedSolverIterations;
+            int expectedVelocity = submerged ? StructuralVelocityIterations : SubmergedVelocityIterations;
+            // Faceoff's upper-tail braces have a separate authored solver budget.
+            if (body.solverIterations != expectedSteps || body.solverVelocityIterations != expectedVelocity) return;
+            body.solverIterations = submerged ? SubmergedSolverIterations : StructuralSolverIterations;
             body.solverVelocityIterations = submerged ? SubmergedVelocityIterations : StructuralVelocityIterations;
         }
         bool IsSubmergedDebris(Rigidbody body, float centerHeight, float water)
