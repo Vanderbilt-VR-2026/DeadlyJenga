@@ -39,6 +39,8 @@ namespace DeadlyJenga.DevTools.Editor
             "mode-walled-castle:iters", "mode-walled-castle:spec", "mode-walled-castle:group", "mode-walled-castle:all");
 
         public static void RunWalledCastle() => Start("walled", "mode-walled-castle");
+        public static void RunWalledBoxesControl() => Start("walled-box-control", "mode-walled-castle:tsunamionly+box-check");
+        public static void RunWalledOriginalBoxes() => Start("walled-original-boxes", "mode-walled-castle:tsunamionly+box-check+original-boxes");
 
         public static void RunWalledSleep() => Start("walled-sleep", "castle:warm", "mode-walled-castle:poke",
             "mode-walled-castle:sleep+poke", "mode-walled-castle:sleep+thresh+poke");
@@ -109,6 +111,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (state != PlayModeStateChange.EnteredEditMode) return;
             SessionState.SetBool(Key, false);
+            CastleGenerator.ProbeWalledOriginalTraversal = false;
             ValidationRunGate.Release(Key);
             int code = SessionState.GetInt(Key + "Exit", 1);
             if (SessionState.GetString("DJWarm.id", "") != "")
@@ -196,9 +199,12 @@ namespace DeadlyJenga.DevTools.Editor
                    Time.realtimeSinceStartup < deadline) yield return null;
             if (!Check(room.MapIndex == mapIndex && room.CanLaunch, $"{mapId}/{selected.id} can launch")) yield break;
 
-            bool oldSleep = variant.Split('+').Contains("oldsleep");
+            var tokens = variant.Split('+');
+            bool oldSleep = tokens.Contains("oldsleep"), boxCheck = tokens.Contains("box-check");
+            bool originalBoxes = tokens.Contains("original-boxes");
             GingerbreadKingdom.RubbleSleepThreshold = oldSleep ? 0 : .02f;
-            CastleGenerator.RestWalledCastleAtSpawn = !variant.Split('+').Contains("awake");
+            CastleGenerator.RestWalledCastleAtSpawn = !tokens.Contains("awake");
+            CastleGenerator.ProbeWalledOriginalTraversal = originalBoxes;
             var setup = room.Setup;
             setup.population = 1;
             setup.hands = 0;
@@ -239,7 +245,23 @@ namespace DeadlyJenga.DevTools.Editor
             while (((arrival && arrival.Active) || !player.Grounded) && Time.realtimeSinceStartup < deadline) yield return null;
             Note($"arrived grounded={player.Grounded} blocks={Services.World.Blocks.Count} map={Services.World.GetType().Name}");
 
-            var tokens = variant.Split('+');
+            if (boxCheck)
+            {
+                var mapBodies = new HashSet<Rigidbody>(Services.World.Blocks);
+                int retained = mapBodies.Count(body => body && !body.isKinematic &&
+                    body.TryGetComponent<BoxCollider>(out var shape) && shape.enabled && !shape.isTrigger);
+                int proxies = Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None)
+                    .SelectMany(group => group.GetComponentsInChildren<Collider>())
+                    .Count(shape => shape.enabled && Climbables.TryGet(shape, out var owner) && mapBodies.Contains(owner.Body));
+                int rootGrips = mapBodies.Count(body => body && body.TryGetComponent<BoxCollider>(out var shape) &&
+                    Climbables.TryGet(shape, out var owner) && owner.Body == body);
+                bool unified = Services.World is ITraversalCollisionWorld traversal && traversal.UsesOriginalColliders;
+                Check(player.Alive && player.Grounded && player.StandingSurface, "survivor arrived alive on actual footing");
+                Check(retained == 4183 && unified == originalBoxes && proxies == (originalBoxes ? 0 : retained) &&
+                    rootGrips == (originalBoxes ? retained : 0),
+                    $"Castle retained {retained} real bodies, proxy shapes={proxies}, registered original grips={rootGrips}");
+            }
+
             if (tokens.Contains("warm"))
             {
                 // A first short launch so the measured scenarios do not pay the fresh editor's first match.
@@ -252,13 +274,16 @@ namespace DeadlyJenga.DevTools.Editor
             }
             bool poke = tokens.Contains("poke"), profile = tokens.Contains("profile");
             var changes = tokens.Where(token => token != "poke" && token != "profile" && token != "baseline" && token != "warm" && token != "oldsleep" &&
-                token != "awake" && token != "tsunamionly" && token != "idleonly").ToArray();
+                token != "awake" && token != "tsunamionly" && token != "idleonly" && token != "box-check" &&
+                token != "original-boxes").ToArray();
             if (changes.Length > 0) yield return ApplyVariant(Services.World, changes);
 
             var label = mapId + (variant == "baseline" ? "" : ":" + variant);
             bool waveOnly = tokens.Contains("tsunamionly"), idleOnly = tokens.Contains("idleonly");
             phaseCap = waveOnly ? 240 : PhaseWallCap;
             yield return Measure(label, "warmup", waveOnly ? 50 : WarmupSteps, null);
+            if (boxCheck)
+                Check(results.phases[results.phases.Count - 1].displacedEnd == 0, "untouched Castle holds its initial poses");
             if (!waveOnly) yield return Measure(label, "idle", IdleSteps, null);
             if (profile) yield return DenseWavePerformance.ProfileTop(30, line => Note("idle " + line));
             if (profile) NoteGenerators();
@@ -289,6 +314,12 @@ namespace DeadlyJenga.DevTools.Editor
                 var hit = results.phases[results.phases.Count - 1];
                 if (mapId == "mode-gingerbread-kingdom")
                     Check(hit.displacedEnd >= 50, $"tsunami still wrecks the town: {hit.displacedEnd} pieces moved over 0.5 m");
+                if (boxCheck)
+                {
+                    Check(wave != null && (!wave.Active || hit.fixedSteps >= WaveCapSteps) && hit.fixedSteps >= MinWaveSteps,
+                        $"completed the physics sample ({hit.fixedSteps} steps)");
+                    Check(hit.displacedEnd >= 3800, $"full tsunami moved {hit.displacedEnd}/4183 blocks over 0.5 m");
+                }
                 DemoDisasters.StopAll(session);
             }
             if (!idleOnly) yield return Measure(label, "after-1", waveOnly ? 250 : AfterSteps, null);
@@ -300,6 +331,7 @@ namespace DeadlyJenga.DevTools.Editor
                 $"rubbleSleep={GingerbreadKingdom.RubbleSleepThreshold}");
             GingerbreadKingdom.RubbleSleepThreshold = .02f;
             CastleGenerator.RestWalledCastleAtSpawn = true;
+            CastleGenerator.ProbeWalledOriginalTraversal = false;
 
             session.Modes.ReturnToLobby();
             deadline = Time.realtimeSinceStartup + 45;

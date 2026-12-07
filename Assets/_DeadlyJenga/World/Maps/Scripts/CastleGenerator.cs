@@ -25,6 +25,9 @@ namespace DeadlyJenga.CastlePrototype
         [Min(1)] public int physicsGroupThreshold = 1500;
         // Measurement switch: false restores the old awake start on Walled Castle.
         public static bool RestWalledCastleAtSpawn = true;
+        // Walled Castle profile contrast. Keep off until moving traversal and peer checks pass.
+        public static bool ProbeWalledOriginalTraversal;
+        bool walledOriginalTraversal, ownsWalledCollision, previousWalledCollisionIgnore;
         MagneticStructure breakawaySupports;
         public CastlePhysicsGroups PhysicsGroups { get; private set; }
         [Header("Debris cleanup")]
@@ -41,7 +44,7 @@ namespace DeadlyJenga.CastlePrototype
         public int Revision { get; private set; }
         // Set when the Blender Needlefrost castle was imported instead of the live layout (validation only).
         public NeedlefrostBlenderCastle BlenderCastle { get; private set; }
-        public bool UsesOriginalColliders => BlenderCastle != null;
+        public bool UsesOriginalColliders => BlenderCastle != null || walledOriginalTraversal;
         bool UseBlenderCastle => NeedlefrostBlenderCastle.Enabled && !environmentOnly && !magneticMap && settings.layoutPreset == NeedlefrostLayout.Preset;
 
         [Header("World")]
@@ -252,9 +255,31 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         void Start() { if (generateOnStart) Rebuild(); }
-        void OnEnable() { if(foundation&&foundation.gameObject!=gameObject)foundation.gameObject.SetActive(true);Services.World = this; }
+        void OnEnable()
+        {
+            if (foundation && foundation.gameObject != gameObject) foundation.gameObject.SetActive(true);
+            Services.World = this;
+            if (walledOriginalTraversal) ClaimWalledTraversalCollision();
+        }
+
+        void ClaimWalledTraversalCollision()
+        {
+            if (ownsWalledCollision) return;
+            previousWalledCollisionIgnore = Physics.GetIgnoreLayerCollision(Layers.Survivor, Layers.Block);
+            Physics.IgnoreLayerCollision(Layers.Survivor, Layers.Block, false);
+            ownsWalledCollision = true;
+        }
+
+        void ReleaseWalledTraversalCollision()
+        {
+            if (!ownsWalledCollision) return;
+            Physics.IgnoreLayerCollision(Layers.Survivor, Layers.Block, previousWalledCollisionIgnore);
+            ownsWalledCollision = false;
+        }
+
         void OnDisable()
         {
+            ReleaseWalledTraversalCollision();
             ResetBlockWaterContact();
             if (foundation && foundation.gameObject != gameObject) foundation.gameObject.SetActive(false);
             if (ReferenceEquals(Services.World, this)) Services.World = null;
@@ -527,6 +552,8 @@ namespace DeadlyJenga.CastlePrototype
                 throw new System.InvalidOperationException("Assign a unit cube prefab with Rigidbody and BoxCollider.");
             float started = Time.realtimeSinceStartup;
             ResetBlockWaterContact();
+            ReleaseWalledTraversalCollision();
+            walledOriginalTraversal = false;
             if (generatedRoot)
             {
                 generatedRoot.gameObject.SetActive(false);
@@ -653,6 +680,14 @@ namespace DeadlyJenga.CastlePrototype
             }
             if (Application.isPlaying && settings.layoutPreset == ShrineCityLayout.Preset)
                 ShrineCityLayout.Join(Bodies);
+            if (Application.isPlaying && ProbeWalledOriginalTraversal &&
+                settings.layoutPreset == WalledCastleLayout.Preset && !groupRestingBlocks)
+            {
+                foreach (var body in Bodies)
+                    if (body && body.TryGetComponent<CastleBlock>(out var block)) block.UseOriginalTraversal();
+                walledOriginalTraversal = true;
+                if (isActiveAndEnabled) ClaimWalledTraversalCollision();
+            }
             Physics.SyncTransforms();
             if (Application.isPlaying && settings.layoutPreset == TycoonLayout.Preset)
             {
