@@ -42,18 +42,32 @@ namespace DeadlyJenga.CandyArt
             if(ReferenceEquals(current,world)&&version==revision&&lastEnabled==BatchingEnabled)return;
             Release();world=current;revision=version;lastEnabled=BatchingEnabled;
             if(!BatchingEnabled||!SystemInfo.supportsInstancing||!(world is ITraversalCollisionWorld policy)||!policy.UsesOriginalColliders)return;
+            var batchByKey = new Dictionary<(Mesh, Material, int, ShadowCastingMode, bool), Batch>();
             foreach(var body in world.Blocks)
             {
                 if(!body)continue;var visual=body.transform.Find("Visual");if(!visual)continue;
                 var renderer=visual.GetComponent<MeshRenderer>();var filter=visual.GetComponent<MeshFilter>();
-                if(!renderer||!filter||!filter.sharedMesh||filter.sharedMesh.subMeshCount<=1||renderer.HasPropertyBlock())continue;
-                var mesh=filter.sharedMesh;var shared=renderer.sharedMaterials;var groups=new List<Batch>();
-                for(int sub=0;sub<mesh.subMeshCount&&sub<shared.Length;sub++)
+                if (!renderer || !filter) continue;
+                var mesh = filter.sharedMesh;
+                if (!mesh) continue;
+                int submeshes = mesh.subMeshCount;
+                if (submeshes <= 1 || renderer.HasPropertyBlock()) continue;
+                var shared = renderer.sharedMaterials;
+                var shadows = renderer.shadowCastingMode;
+                bool receive = renderer.receiveShadows;
+                var groups = new List<Batch>();
+                for(int sub=0;sub<submeshes&&sub<shared.Length;sub++)
                 {
                     if(mesh.GetIndexCount(sub)==0||!shared[sub])continue;
                     if(!materials.TryGetValue(shared[sub],out var material)){material=new Material(shared[sub]){enableInstancing=true,name=shared[sub].name+" instances"};materials.Add(shared[sub],material);}
-                    Batch group=null;foreach(var candidate in batches)if(candidate.mesh==mesh&&candidate.material==material&&candidate.submesh==sub&&candidate.shadows==renderer.shadowCastingMode&&candidate.receive==renderer.receiveShadows){group=candidate;break;}
-                    if(group==null){group=new Batch{mesh=mesh,material=material,submesh=sub,shadows=renderer.shadowCastingMode,receive=renderer.receiveShadows};batches.Add(group);}groups.Add(group);
+                    var key = (mesh, material, sub, shadows, receive);
+                    if (!batchByKey.TryGetValue(key, out var group))
+                    {
+                        group = new Batch { mesh=mesh, material=material, submesh=sub, shadows=shadows, receive=receive };
+                        batchByKey.Add(key, group);
+                        batches.Add(group);
+                    }
+                    groups.Add(group);
                 }
                 if(groups.Count>0)entries.Add(new Entry{renderer=renderer,anchor=visual,batches=groups.ToArray()});
             }
