@@ -38,6 +38,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMixedDisastersWalledReference() => Start("mode-walled-castle::mixed-low");
         public static void RunWalledActivationRewind() => Start("mode-walled-castle::walled-activation-rewind");
         public static void RunWalledFarSolidContactContract() => Start("mode-walled-castle::walled-far-solid-contract");
+        public static void RunMixedDisastersWalledBudgetRubble() => Start("mode-walled-castle::mixed-walled-budget-rubble");
         public static void RunMixedDisastersWalledFarBounded() => Start("mode-walled-castle::mixed-walled-far-bounded");
         public static void RunMixedDisastersWalledFarSolidMotion() => Start("mode-walled-castle::mixed-walled-far-solid");
         public static void RunMixedDisastersWalledFarMotion() => Start("mode-walled-castle::mixed-walled-far");
@@ -221,7 +222,7 @@ namespace DeadlyJenga.DevTools.Editor
             var map = catalog.maps[mapIndex];
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
-            bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render" or "mixed-walled-progressive" or "walled-activation-rewind" or "mixed-walled-far" or "mixed-walled-far-solid" or "mixed-walled-far-bounded" or "walled-far-solid-contract"
+            bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render" or "mixed-walled-progressive" or "walled-activation-rewind" or "mixed-walled-far" or "mixed-walled-far-solid" or "mixed-walled-far-bounded" or "mixed-walled-budget-rubble" or "walled-far-solid-contract"
                 or ExtinctionSolverBaseline or ExtinctionSolverDetached;
             var selected = mixedPerf
                 ? supported.FirstOrDefault(item => item.id == "demo")
@@ -484,7 +485,8 @@ namespace DeadlyJenga.DevTools.Editor
                     progressiveCastle: scope is "mixed-walled-progressive" or "mixed-walled-far" or "mixed-walled-far-solid" or "mixed-walled-far-bounded",
                     farCastleMotion: scope is "mixed-walled-far" or "mixed-walled-far-solid" or "mixed-walled-far-bounded",
                     solidFarShape: scope is "mixed-walled-far-solid" or "mixed-walled-far-bounded",
-                    boundedFarFlight: scope == "mixed-walled-far-bounded");
+                    boundedFarFlight: scope == "mixed-walled-far-bounded",
+                    budgetRubble: scope == "mixed-walled-budget-rubble");
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")

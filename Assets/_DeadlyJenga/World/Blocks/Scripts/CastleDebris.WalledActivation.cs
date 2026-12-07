@@ -21,6 +21,8 @@ namespace DeadlyJenga.CastlePrototype
             public Vector3 requestedVelocity;
             public bool staged, queued, airborne, flightMoved, flightExtended;
             public float flightBegan;
+            public Collider rubbleSand;
+            public float rubbleGround, rubbleGroundedAt, rubbleSinkAt, rubbleGroundWaitAt;
             public WalledFarColliderOverride farColliderOverride;
             public Vector3 flightVelocity, flightSpin;
             public float queuedAt;
@@ -88,12 +90,13 @@ namespace DeadlyJenga.CastlePrototype
             }
             public string StopReason { get; private set; }
 
-            public WalledActivation(CastleDebris owner, IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight)
+            public WalledActivation(CastleDebris owner, IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight, bool budgetRubble)
             {
                 this.owner = owner;
                 this.farMotion = farMotion;
                 this.solidFarShape = solidFarShape;
                 this.boundedFarFlight = boundedFarFlight;
+                this.budgetRubble = budgetRubble;
                 this.world = world;
                 physics = owner.gameObject.scene.GetPhysicsScene();
                 foreach (var block in owner.blocks)
@@ -182,7 +185,13 @@ namespace DeadlyJenga.CastlePrototype
                     }
                     FarPushHandoffs++;
                     RecordImmediatePush(source, supported, hasTransport);
-                    RestoreFlight(entry, keepKinematic: false);
+                    if (budgetRubble && !CanRestoreBudgetRubble(entry))
+                        Stop("unsafe direct rubble handoff", keepKinematic: false, replayPressure: true);
+                    else
+                    {
+                        RestoreFlight(entry, keepKinematic: false);
+                        if (budgetRubble) Physics.SyncTransforms();
+                    }
                     return false;
                 }
                 bool supportedHazard = SupportedHazardSource(source);
@@ -220,6 +229,11 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if (stopped) return;
                 using var sample = StepMarker.Auto();
+                if (budgetRubble && HasInteractiveRubbleFlyer())
+                {
+                    Stop("interactive flyer active", keepKinematic: false, replayPressure: true);
+                    return;
+                }
                 if (!UpdateForeground())
                 {
                     // There may be a startup frame before the camera exists. Do not stage anything until it does.
@@ -249,7 +263,8 @@ namespace DeadlyJenga.CastlePrototype
                     TryStage(entries[cursor]);
 
                 AdvanceFarMotion();
-                BackgroundSampled = Pending > 0;
+                if (stopped) return;
+                BackgroundSampled = Pending > 0 || budgetRubble && FlightsStarted > 0;
                 if (!BackgroundSampled)
                 {
                     pending.Clear();
@@ -266,8 +281,9 @@ namespace DeadlyJenga.CastlePrototype
                 }
 
                 int admitted = 0;
+                int awakeLimit = budgetRubble ? BudgetRubbleNativeLimit : BackgroundAwakeLimit;
                 while (pending.Count > 0 && admitted < ReleasePerStep &&
-                       BackgroundAwake + admitted < BackgroundAwakeLimit)
+                       BackgroundAwake + admitted < awakeLimit)
                 {
                     var entry = pending.Dequeue();
                     if (!entry.staged) continue;
@@ -420,14 +436,16 @@ namespace DeadlyJenga.CastlePrototype
                 stagedByCell.Clear();
                 supports.Clear();
                 hazardSources.Clear();
+                if (budgetRubble) Physics.SyncTransforms();
             }
         }
 
         WalledActivation walledActivation;
-        internal bool EnableWalledActivation(IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight)
+        internal bool EnableWalledActivation(IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight,
+            bool budgetRubble = false)
         {
             if (!Authoritative || groups || world == null || Services.Session?.Multiplayer != null) return false;
-            walledActivation ??= new WalledActivation(this, world, farMotion, solidFarShape, boundedFarFlight);
+            walledActivation ??= new WalledActivation(this, world, farMotion, solidFarShape, boundedFarFlight, budgetRubble);
             return true;
         }
 

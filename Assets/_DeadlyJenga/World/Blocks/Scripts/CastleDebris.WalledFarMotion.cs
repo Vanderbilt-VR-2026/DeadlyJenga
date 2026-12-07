@@ -71,6 +71,11 @@ namespace DeadlyJenga.CastlePrototype
             void AdvanceFarMotion()
             {
                 if (!farMotion) return;
+                if (budgetRubble)
+                {
+                    AdvanceBudgetRubble();
+                    return;
+                }
                 using var sample = FarMarker.Auto();
                 float dt = Time.fixedDeltaTime, now = Time.fixedTime;
                 int handoffs = 0;
@@ -149,7 +154,8 @@ namespace DeadlyJenga.CastlePrototype
                 var launch = entry.requestedVelocity;
                 var spin = Vector3.Cross(Vector3.up, launch) * .16f;
                 entry.flightSpin = Vector3.ClampMagnitude(spin, 1.8f);
-                if (FlightStep(entry, launch, dt, out _, out _) != FlightObstruction.None)
+                if (budgetRubble ? !CanStartBudgetRubble(entry, launch, dt) :
+                    FlightStep(entry, launch, dt, out _, out _) != FlightObstruction.None)
                 {
                     FlightsRejected++;
                     return false;
@@ -172,7 +178,7 @@ namespace DeadlyJenga.CastlePrototype
                     castleBlock.SetVisualDebris(true);
                 flights.Add(entry);
                 FlightsStarted++;
-                if (boundedFarFlight && launch.sqrMagnitude > .000001f)
+                if ((boundedFarFlight || budgetRubble) && launch.sqrMagnitude > .000001f)
                     GameEvents.RaisePushed(entry.bodyObject, launch);
                 return true;
             }
@@ -241,6 +247,11 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if (!entry.airborne) return;
                 entry.airborne = false;
+                if (entry.rubbleSand)
+                {
+                    if (entry.block.body) GameEvents.RaiseBlockLeftSand(entry.block.body);
+                    entry.rubbleSand = null;
+                }
                 var block = entry.block;
                 block.visual = false;
                 var body = block.body;

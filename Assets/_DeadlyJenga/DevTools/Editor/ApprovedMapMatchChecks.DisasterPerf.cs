@@ -131,7 +131,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier,
-            bool progressiveCastle = false, bool farCastleMotion = false, bool solidFarShape = false, bool boundedFarFlight = false)
+            bool progressiveCastle = false, bool farCastleMotion = false, bool solidFarShape = false, bool boundedFarFlight = false, bool budgetRubble = false)
         {
             var world = Services.World;
             var bounds = world.PlayableBounds;
@@ -152,6 +152,10 @@ namespace DeadlyJenga.DevTools.Editor
 
             if (progressiveCastle && !Check(world is CastleGenerator stagedCastle && stagedCastle.EnableWalledProgressiveActivation(farCastleMotion, solidFarShape, boundedFarFlight),
                 "Walled Castle started the default-off progressive activation path"))
+                yield break;
+
+            if (budgetRubble && !Check(world is CastleGenerator rubbleCastle && rubbleCastle.EnableWalledBudgetRubbleWitness(),
+                "Walled Castle starts the default-off distant rubble budget"))
                 yield break;
 
             var bodyProfile = new MixedBodyProfile(world);
@@ -226,6 +230,14 @@ namespace DeadlyJenga.DevTools.Editor
             Note($"MIXED {mapId} recovery awake={settle.EndAwake} of {world.Blocks.Count} " +
                  $"movedOver1m={MovedShare(untouched, 1):P1}{SandNote(world)}{RelaxNote(world)}");
             NoteRecoveryMotion(mapId, "settled", world, untouched, aftermath);
+            if (budgetRubble && world is CastleGenerator endRubbleCastle)
+            {
+                Note($"WALLED BUDGET RUBBLE recovery {endRubbleCastle.Debris.WalledBudgetRubbleEvidence()}");
+                Check(endRubbleCastle.Debris.WalledBudgetRubbleWitnessed,
+                    "distant rubble moved, sank and respected the queue, native and safe handoff gates");
+                Check(MovedShare(untouched, 1) >= .75f,
+                    "budget rubble retains major skyline collapse by the common recovery cutoff");
+            }
             if (progressiveCastle && world is CastleGenerator castle)
                 Check(castle.Debris.WalledActivationWitnessed,
                     "Castle staged and progressively released original bodies under real hazards without the fallback");
@@ -519,6 +531,9 @@ namespace DeadlyJenga.DevTools.Editor
 
             if (world is CastleGenerator castle && castle.Debris && castle.Debris.HasWalledActivation)
                 Note($"WALLED ACTIVATION {phase} {castle.Debris.WalledActivationEvidence()}");
+            if (world is CastleGenerator rubbleCastle && rubbleCastle.Debris &&
+                rubbleCastle.Debris.WalledBudgetRubbleEvidence() is not "off" and var rubbleEvidence)
+                Note($"WALLED BUDGET RUBBLE {phase} {rubbleEvidence}");
             double elapsed = Time.fixedTimeAsDouble - start;
             result.Completed = elapsed >= simulationLimit || (stop?.Invoke() ?? false);
             result.EndAwake = CountAwakeBodies(world);
