@@ -1235,6 +1235,19 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach (var kind in reserved)
                     Check(runtime.RegisterPickup(new PvpCheckPickup(kind, game.Player.transform.position)) == 0,
                         mode + " rejects authored pickup " + kind);
+                var avatar = game.Player.gameObject.GetComponent<DeadlyJenga.CandyPlayers.CandyPlayerAvatar>();
+                var blasterModel = avatar.transform.Find("Visual - Blaster");
+                var paint = new MaterialPropertyBlock();
+                Check(blasterModel && blasterModel.GetComponentsInChildren<Renderer>(true).Any(renderer =>
+                {
+                    if (!renderer.sharedMaterial || !renderer.sharedMaterial.HasProperty("_BlasterBodyTint") ||
+                        !renderer.sharedMaterial.shader.isSupported) return false;
+                    renderer.GetPropertyBlock(paint);
+                    var tint = paint.GetColor("_BlasterBodyTint");
+                    var player = avatar.Rig.BaseAppearanceColor;
+                    return tint.a > 0 && Mathf.Abs(tint.r - player.r) < .001f &&
+                        Mathf.Abs(tint.g - player.g) < .001f && Mathf.Abs(tint.b - player.b) < .001f;
+                }), mode + " binds the body coating shader to the live owner's color");
                 var view = game.ActiveCamera.transform;
                 var aim = new Pose(view.position, Quaternion.LookRotation(Vector3.up, Vector3.forward));
                 Require(runtime.RequestEquipmentAttack(aim), mode + " fires one live primary shot");

@@ -6,6 +6,7 @@ Shader "DeadlyJenga/DuplexSurface"
         [HideInInspector] _DstBlend("Destination Blend", Float) = 0
         [HideInInspector] _ZWrite("Depth Write", Float) = 1
         [HideInInspector] _IndicatorLevel("Indicator level", Float) = 1
+        [HideInInspector] _BlasterBodyTint("Blaster body tint", Color) = (1, 1, 1, 0)
         [HideInInspector] _BlasterCharge("Blaster remaining charge", Float) = 1
         [HideInInspector] _BlasterVentFlash("Blaster red refill flash", Float) = 0
         [HideInInspector] _ChaingunBarrelHeat("Chaingun barrel heat", Float) = 0
@@ -36,6 +37,7 @@ Shader "DeadlyJenga/DuplexSurface"
 
             CBUFFER_START(UnityPerMaterial)
             half _IndicatorLevel;
+            half4 _BlasterBodyTint;
             half _BlasterCharge;
             half _BlasterVentFlash;
             half _ChaingunBarrelHeat;
@@ -78,6 +80,11 @@ Shader "DeadlyJenga/DuplexSurface"
                 output.normalOS = input.normalOS;
                 output.color = input.color;
                 output.finish = input.finish;
+                // Tint the authored crimson coating while preserving the neutral trim and emitters.
+                half red = input.color.r;
+                half secondary = max(input.color.g, input.color.b);
+                if (_BlasterBodyTint.a > 0 && red > .08 && red > 2.4 * secondary && input.finish.z < .1)
+                    output.color.rgb = _BlasterBodyTint.rgb * red;
                 if (input.finish.w < -.5)
                 {
                     half lit = saturate(_BlasterCharge * 5 + input.finish.w + 1);
