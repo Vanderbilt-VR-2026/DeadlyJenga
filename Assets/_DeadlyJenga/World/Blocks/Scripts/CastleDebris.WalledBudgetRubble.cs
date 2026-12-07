@@ -19,13 +19,37 @@ namespace DeadlyJenga.CastlePrototype
             readonly Dictionary<Vector2Int, float> rubbleGround = new();
             readonly Collider[] handoffHits = new Collider[48];
             readonly RaycastHit[] handoffSweep = new RaycastHit[24];
+            readonly Collider[] wideHandoffHits = new Collider[192];
+            readonly RaycastHit[] wideHandoffSweep = new RaycastHit[192];
             readonly bool budgetRubble;
             int budgetStep, groundQueries, groundWarmCursor, allGroundQueries, groundFallbacks, unsafeHandoffs;
             int sandEntries, sandRetired, waterRetired, dryRetired, nearReturns;
             int budgetNativeNearAtStart, budgetAdmissionGuard, budgetAdmissionOverlap, budgetCertified;
             int budgetImmediateSupport, budgetReturnedByNudge, budgetReturnedByCertificate;
-            int budgetKnownSandOverlaps, budgetKnownSandSweepHits;
-            string budgetFirstAdmissionOverlap = "", budgetFirstHandoff = "";
+            int budgetKnownSandOverlaps, budgetKnownSandSweepHits, budgetWideFrontierProbes, budgetNativeSandTransfers;
+            string budgetFirstAdmissionOverlap = "", budgetFirstHandoff = "", budgetFirstFrontierProbe = "";
+
+            readonly struct BudgetSupportProbe
+            {
+                public readonly string reason;
+                public readonly Collider blocker, sand;
+                public readonly float distance;
+                public readonly int hitCount;
+                public BudgetSupportProbe(string reason, Collider blocker, Collider sand, float distance, int hitCount)
+                {
+                    this.reason = reason;
+                    this.blocker = blocker;
+                    this.sand = sand;
+                    this.distance = distance;
+                    this.hitCount = hitCount;
+                }
+                public bool Hit => reason != null;
+                public string Describe() => Hit ?
+                    $"{reason} triggerId={ColliderId(blocker)} distance={distance:F3}m contacts={hitCount} " +
+                    $"probeSandId={ColliderId(sand)}" : "none";
+            }
+
+            static int ColliderId(Collider collider) => collider ? collider.GetInstanceID() : 0;
 
             readonly struct BudgetOverlap
             {
@@ -33,12 +57,14 @@ namespace DeadlyJenga.CastlePrototype
                 public readonly Vector3 separation;
                 public readonly float depth;
                 public readonly bool full;
-                public BudgetOverlap(Collider blocker, Vector3 separation, float depth, bool full)
+                public readonly int count;
+                public BudgetOverlap(Collider blocker, Vector3 separation, float depth, bool full, int count)
                 {
                     this.blocker = blocker;
                     this.separation = separation;
                     this.depth = depth;
                     this.full = full;
+                    this.count = count;
                 }
                 public bool Clear => !full && depth <= BudgetPenetrationLimit;
             }
@@ -51,7 +77,9 @@ namespace DeadlyJenga.CastlePrototype
                 $"admissionOverlap={budgetAdmissionOverlap} certified={budgetCertified} earlySupport={budgetImmediateSupport} " +
                 $"nudged={budgetReturnedByNudge} recoveredPose={budgetReturnedByCertificate} " +
                 $"knownSandOverlaps={budgetKnownSandOverlaps} knownSandSweepHits={budgetKnownSandSweepHits} " +
-                $"firstAdmission=[{budgetFirstAdmissionOverlap}] firstHandoff=[{budgetFirstHandoff}]" :
+                $"wideFrontierProbes={budgetWideFrontierProbes} nativeSandTransfers={budgetNativeSandTransfers} " +
+                $"firstAdmission=[{budgetFirstAdmissionOverlap}] firstHandoff=[{budgetFirstHandoff}] " +
+                $"firstFrontier=[{budgetFirstFrontierProbe}]" :
                 "off";
 
             public bool BudgetRubbleWitnessed => budgetRubble && FlightsMoved >= 128 && sandEntries > 0 &&
@@ -116,25 +144,28 @@ namespace DeadlyJenga.CastlePrototype
             }
 
 
-            BudgetOverlap CheckBudgetPose(ActivationEntry entry, Pose pose, Collider retirementSand = null)
+            BudgetOverlap CheckBudgetPose(ActivationEntry entry, Pose pose, Collider retirementSand = null,
+                Collider[] queryBuffer = null, bool supportOnly = false)
             {
+                var hits = queryBuffer ?? handoffHits;
                 var block = entry.block;
                 var center = pose.position + pose.rotation * block.shapeCenter;
-                int count = physics.OverlapBox(center, block.halfSize + Vector3.one * .02f, handoffHits,
+                int count = physics.OverlapBox(center, block.halfSize + Vector3.one * .02f, hits,
                     pose.rotation, FlightSolids, QueryTriggerInteraction.Ignore);
                 Collider offender = null;
                 Vector3 correction = default;
                 float maximum = 0;
                 for (int i = 0; i < count; i++)
                 {
-                    var other = handoffHits[i];
-                    handoffHits[i] = null;
+                    var other = hits[i];
+                    hits[i] = null;
                     if (!other || other.attachedRigidbody == block.body) continue;
                     if (retirementSand && other == retirementSand)
                     {
                         budgetKnownSandOverlaps++;
                         continue;
                     }
+                    if (supportOnly && !IsBudgetNativeSupport(other, block.body)) continue;
                     if (!Physics.ComputePenetration(block.shape, pose.position, pose.rotation, other,
                             other.transform.position, other.transform.rotation, out var separation, out float depth) ||
                         depth <= maximum) continue;
@@ -142,7 +173,7 @@ namespace DeadlyJenga.CastlePrototype
                     maximum = depth;
                     correction = separation * (depth + .025f);
                 }
-                return new BudgetOverlap(offender, correction, maximum, count == handoffHits.Length);
+                return new BudgetOverlap(offender, correction, maximum, count == hits.Length, count);
             }
 
             void CertifyBudgetPose(ActivationEntry entry, Pose pose)
@@ -173,12 +204,15 @@ namespace DeadlyJenga.CastlePrototype
                 return $"{cause} index={entry.index} name={entry.bodyObject.name} at={body.position:F2} " +
                     $"half={entry.block.halfSize:F2} velocity={entry.flightVelocity:F2} forecast={reach.min:F2}->{reach.max:F2} " +
                     $"guardCell={touched} camera={(actorCamera ? actorCamera.transform.position.ToString("F2") : "none")} " +
-                    $"blocker={obstacle} depth={overlap.depth:F4}m separation={overlap.separation:F3} full={overlap.full} " +
+                    $"blocker={obstacle} blockerId={ColliderId(blocker)} depth={overlap.depth:F4}m " +
+                    $"separation={overlap.separation:F3} full={overlap.full} contacts={overlap.count} " +
                     $"sinkSurface={(entry.rubbleSand ? entry.rubbleSand.name : "none")} " +
+                    $"sinkSurfaceId={ColliderId(entry.rubbleSand)} sameExactCollider={blocker && blocker == entry.rubbleSand} " +
                     $"certificate={entry.rubbleClearPose.position:F2}/age{Time.fixedTime - entry.rubbleClearAt:F2}s";
             }
 
-            bool TryRestoreBudgetRubble(ActivationEntry entry, string cause, Bounds reach)
+            bool TryRestoreBudgetRubble(ActivationEntry entry, string cause, Bounds reach,
+                BudgetSupportProbe frontier = default)
             {
                 var block = entry.block;
                 if (!block.body || !block.shape || !entry.bodyObject || !entry.bodyObject.activeInHierarchy)
@@ -186,11 +220,24 @@ namespace DeadlyJenga.CastlePrototype
                 Physics.SyncTransforms();
                 var body = block.body;
                 var current = new Pose(body.position, body.rotation);
-                var overlap = CheckBudgetPose(entry, current);
+                var sand = frontier.Hit && ActiveBudgetSand(entry) == frontier.sand ? frontier.sand : null;
+                var overlap = CheckBudgetPose(entry, current, sand);
+                if (frontier.Hit && overlap.full)
+                {
+                    budgetWideFrontierProbes++;
+                    overlap = CheckBudgetPose(entry, current, sand, wideHandoffHits);
+                }
                 if (overlap.Clear) return true;
 
                 var certificate = entry.rubbleClearPose;
-                string witness = DescribeBudgetContact(entry, cause, reach, overlap);
+                string witness = DescribeBudgetContact(entry, cause, reach, overlap) + " trigger=[" + frontier.Describe() + "]";
+                if (sand)
+                {
+                    // A replacement pose would change the physical trajectory of a native sinking body.
+                    budgetFirstHandoff = witness + " resolution=fail-open";
+                    unsafeHandoffs++;
+                    return false;
+                }
                 if (!overlap.full && overlap.separation.sqrMagnitude <= BudgetRecoveryMaxDistance * BudgetRecoveryMaxDistance)
                 {
                     var nudge = new Pose(current.position + overlap.separation, current.rotation);
@@ -239,34 +286,85 @@ namespace DeadlyJenga.CastlePrototype
                 body.rotation = pose.rotation;
             }
 
-            bool ApproachingBudgetSupport(ActivationEntry entry, Bounds guard, float dt)
+            static Collider ActiveBudgetSand(ActivationEntry entry)
             {
-                if (!TouchesForeground(ExpandBudgetGuard(guard, BudgetHandoffWatch))) return false;
+                var sand = entry.rubbleSand;
+                return sand && sand.enabled && sand.gameObject.activeInHierarchy && !sand.attachedRigidbody &&
+                    float.IsFinite(entry.rubbleSinkAt) ? sand : null;
+            }
+
+            BudgetSupportProbe ApproachingBudgetSupport(ActivationEntry entry, Bounds guard, float dt)
+            {
+                if (!TouchesForeground(ExpandBudgetGuard(guard, BudgetHandoffWatch))) return default;
                 var block = entry.block;
                 var body = block.body;
                 var pose = new Pose(body.position, body.rotation);
-                // An active sink deliberately passes through the exact surface recorded at entry.
-                // Only this frontier probe may exclude that surface. Native actor/direct restoration cannot.
-                var sand = entry.rubbleSand;
-                if (!sand || !sand.enabled || !sand.gameObject.activeInHierarchy) sand = null;
-                var clear = CheckBudgetPose(entry, pose, sand);
-                if (!clear.Clear)
-                    return clear.full || IsBudgetNativeSupport(clear.blocker, body);
+                var sand = ActiveBudgetSand(entry);
+                var overlap = CheckBudgetPose(entry, pose, sand);
+                if (overlap.full)
+                {
+                    budgetWideFrontierProbes++;
+                    overlap = CheckBudgetPose(entry, pose, sand, wideHandoffHits);
+                }
+                if (overlap.full)
+                    return new BudgetSupportProbe("overlap-full", overlap.blocker, sand, 0, overlap.count);
+                if (!overlap.Clear)
+                {
+                    if (!IsBudgetNativeSupport(overlap.blocker, body))
+                        overlap = CheckBudgetPose(entry, pose, sand, wideHandoffHits, supportOnly: true);
+                    if (overlap.full || !overlap.Clear)
+                        return new BudgetSupportProbe(overlap.full ? "overlap-full" : "native-overlap",
+                            overlap.blocker, sand, 0, overlap.count);
+                    return default;
+                }
                 if (!sand) CertifyBudgetPose(entry, pose);
                 var travel = entry.flightVelocity * (dt * 2) + Physics.gravity * (dt * dt * 2);
                 float distance = travel.magnitude;
-                if (distance <= .001f) return false;
-                int count = physics.BoxCast(pose.position + pose.rotation * block.shapeCenter, block.halfSize,
-                    travel / distance, handoffSweep, pose.rotation, distance, FlightSolids, QueryTriggerInteraction.Ignore);
-                bool blocked = count == handoffSweep.Length;
+                if (distance <= .001f) return default;
+                var center = pose.position + pose.rotation * block.shapeCenter;
+                int count = ReadBudgetSupportSweep(center, block.halfSize, travel / distance, pose.rotation, distance, handoffSweep);
+                var hits = handoffSweep;
+                if (count == hits.Length)
+                {
+                    for (int i = 0; i < count; i++) hits[i] = default;
+                    budgetWideFrontierProbes++;
+                    hits = wideHandoffSweep;
+                    count = ReadBudgetSupportSweep(center, block.halfSize, travel / distance, pose.rotation, distance, hits);
+                }
+                Collider blocker = null;
+                float closest = float.PositiveInfinity;
                 for (int i = 0; i < count; i++)
                 {
-                    var target = handoffSweep[i].collider;
-                    if (sand && target == sand) budgetKnownSandSweepHits++;
-                    else blocked |= IsBudgetNativeSupport(target, body);
-                    handoffSweep[i] = default;
+                    var hit = hits[i];
+                    hits[i] = default;
+                    if (sand && hit.collider == sand) budgetKnownSandSweepHits++;
+                    else if (hit.distance < closest && IsBudgetNativeSupport(hit.collider, body))
+                    {
+                        blocker = hit.collider;
+                        closest = hit.distance;
+                    }
                 }
-                return blocked;
+                if (count == hits.Length)
+                    return new BudgetSupportProbe("sweep-full", blocker, sand, closest, count);
+                return blocker ? new BudgetSupportProbe("native-sweep", blocker, sand, closest, count) : default;
+            }
+
+            int ReadBudgetSupportSweep(Vector3 center, Vector3 half, Vector3 direction, Quaternion rotation,
+                float distance, RaycastHit[] hits) =>
+                physics.BoxCast(center, half, direction, hits, rotation, distance, FlightSolids, QueryTriggerInteraction.Ignore);
+
+            void AdoptNativeBudgetSand(ActivationEntry entry, Collider sand)
+            {
+                var block = entry.block;
+                entry.rubbleSand = null;
+                RestoreFlight(entry, keepKinematic: false);
+                block.sand = sand;
+                block.ground = entry.rubbleGround;
+                block.began = entry.rubbleSinkAt;
+                block.sinking = true;
+                owner.sinking.Add(block);
+                EnableDynamicSand(block);
+                budgetNativeSandTransfers++;
             }
 
             bool IsBudgetNativeSupport(Collider target, Rigidbody body)
@@ -305,19 +403,23 @@ namespace DeadlyJenga.CastlePrototype
                     var body = entry.block.body;
                     var reach = BudgetGuard(entry, body.position, entry.flightVelocity, dt);
                     bool actorGuard = TouchesForeground(reach);
-                    bool earlySupport = !actorGuard && ApproachingBudgetSupport(entry, reach, dt);
-                    if (actorGuard || earlySupport)
+                    var frontier = actorGuard ? default : ApproachingBudgetSupport(entry, reach, dt);
+                    if (actorGuard || frontier.Hit)
                     {
-                        if (!TryRestoreBudgetRubble(entry, earlySupport ? "frontier support sweep" : "actor", reach))
+                        if (frontier.Hit && budgetFirstFrontierProbe.Length == 0)
+                            budgetFirstFrontierProbe = frontier.Describe();
+                        if (!TryRestoreBudgetRubble(entry, frontier.Hit ? "frontier support" : "actor", reach, frontier))
                         {
-                            Stop(earlySupport ? "unsafe frontier-support rubble handoff" : "unsafe actor rubble handoff",
+                            Stop(frontier.Hit ? "unsafe frontier-support rubble handoff" : "unsafe actor rubble handoff",
                                 keepKinematic: false, replayPressure: true);
                             return;
                         }
-                        RestoreFlight(entry, keepKinematic: false);
+                        if (frontier.Hit && frontier.sand && ActiveBudgetSand(entry) == frontier.sand)
+                            AdoptNativeBudgetSand(entry, frontier.sand);
+                        else RestoreFlight(entry, keepKinematic: false);
                         flights.RemoveAt(i);
                         nearReturns++;
-                        if (earlySupport) budgetImmediateSupport++;
+                        if (frontier.Hit) budgetImmediateSupport++;
                         handoffs++;
                         continue;
                     }
