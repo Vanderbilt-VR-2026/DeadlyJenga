@@ -40,6 +40,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMixedDisastersCircuitHigh() => Start("tidal-circuit::mixed-high");
         public static void RunMixedDisastersCircuitTiers() =>
             Start("tidal-circuit::mixed-low", "tidal-circuit::mixed-high");
+        public static void RunMixedDisastersWalledAudioContactsOn() => Start("mode-walled-castle::mixed-walled-audio-contacts-on");
+        public static void RunMixedDisastersWalledAudioContactsOff() => Start("mode-walled-castle::mixed-walled-audio-contacts-off");
         public static void RunMixedDisastersWalledReference() => Start("mode-walled-castle::mixed-low");
         public static void RunMixedDisastersWalledRubbleSolver() => Start("mode-walled-castle::mixed-walled-rubble");
 
@@ -138,6 +140,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (state != PlayModeStateChange.EnteredEditMode) return;
             Application.logMessageReceived -= CaptureError;
+            CandyAudio.CandyBlockAudio.SkipWalledCollisionListenerForDiagnostics = false;
             SessionState.SetBool(Key, false);
             ValidationRunGate.Release(Key);
             int code = SessionState.GetInt(Key + "Exit", 1);
@@ -174,6 +177,8 @@ namespace DeadlyJenga.DevTools.Editor
                 var coroutines = new Stack<IEnumerator>();
                 var mode = parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null;
                 var scope = parts.Length > 2 ? parts[2] : null;
+                CandyAudio.CandyBlockAudio.SkipWalledCollisionListenerForDiagnostics =
+                    parts[0] == "mode-walled-castle" && scope == "mixed-walled-audio-contacts-off";
                 coroutines.Push(Match(parts[0], mode, scope));
                 while (coroutines.Count > 0)
                 {
@@ -195,6 +200,7 @@ namespace DeadlyJenga.DevTools.Editor
                     else yield return step;
                 }
             }
+            CandyAudio.CandyBlockAudio.SkipWalledCollisionListenerForDiagnostics = false;
             Note($"COMPLETE failures={failures}");
             Debug.Log($"Approved-map desktop checks finished with {failures} failures. Detailed report: {Report}");
             SessionState.SetInt(Key + "Exit", failures == 0 ? 0 : 2);
@@ -220,8 +226,10 @@ namespace DeadlyJenga.DevTools.Editor
             var map = catalog.maps[mapIndex];
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
-            bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render"
-                or ExtinctionSolverBaseline or ExtinctionSolverDetached;
+            bool walledAudioContrast = scope is "mixed-walled-audio-contacts-on" or "mixed-walled-audio-contacts-off";
+            bool mixedPerf = walledAudioContrast ||
+                scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render"
+                    or ExtinctionSolverBaseline or ExtinctionSolverDetached;
             var selected = mixedPerf
                 ? supported.FirstOrDefault(item => item.id == "demo")
                 : mode == null
@@ -473,6 +481,8 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return MeasureRenderedMixedDisasterPerf(session, mapId);
             else if (scope is ExtinctionSolverBaseline or ExtinctionSolverDetached)
                 yield return MeasureExtinctionSolverContrast(session, mapId, scope == ExtinctionSolverDetached);
+            else if (walledAudioContrast)
+                yield return MeasureWalledAudioContacts(session, scope == "mixed-walled-audio-contacts-off");
             else if (mixedPerf)
                 yield return MeasureMixedDisasterPerf(session, mapId,
                     scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low);

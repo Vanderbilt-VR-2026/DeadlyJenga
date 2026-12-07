@@ -160,7 +160,7 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(impactListener != null && untouched.Count == 4183 &&
                     untouched.All(entry => entry.body.GetComponent<BoxCollider>() is { enabled: true, isTrigger: false } &&
                         !entry.body.GetComponent(impactListener)),
-                    "all 4183 native Walled Castle boxes are solid and need no managed impact listeners");
+                    "all 4183 native Walled Castle boxes are solid with the normal World shatter listeners absent");
             }
             int jointsAtRest = CountJoints(world);
             var idle = new MixedPhase();

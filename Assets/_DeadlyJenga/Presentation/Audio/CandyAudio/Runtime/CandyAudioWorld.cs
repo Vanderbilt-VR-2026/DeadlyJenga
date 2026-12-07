@@ -103,7 +103,22 @@ namespace DeadlyJenga.CandyAudio
                 if (MatchChoices.MapId == "mode-tycoon" && map is ISyncedWorld park && park.Root &&
                     !park.Root.TryGetComponent<WaterparkSoundscape>(out _))
                     park.Root.gameObject.AddComponent<WaterparkSoundscape>();
-                foreach(var body in map.Blocks)if(body&&!body.TryGetComponent<CandyBlockAudio>(out _))body.gameObject.AddComponent<CandyBlockAudio>();
+#if UNITY_EDITOR
+                bool sampleWithoutContact = CandyBlockAudio.SkipWalledCollisionListenerForDiagnostics &&
+                    MatchChoices.MapId == "mode-walled-castle";
+#endif
+                foreach (var body in map.Blocks)
+                {
+                    if (!body || body.TryGetComponent<CandyBlockAudioPose>(out _)) continue;
+#if UNITY_EDITOR
+                    if (sampleWithoutContact)
+                    {
+                        body.gameObject.AddComponent<CandyBlockAudioPose>();
+                        continue;
+                    }
+#endif
+                    body.gameObject.AddComponent<CandyBlockAudio>();
+                }
                 for(int i=0;i<Tracked.Movers.Count;i++)if(Tracked.Movers[i] is Component mover&&mover&&!mover.TryGetComponent<CandyPlayerAudio>(out _))mover.gameObject.AddComponent<CandyPlayerAudio>();
                 for(int i=0;i<Tracked.Flyers.Count;i++)if(Tracked.Flyers[i] is Component flyer&&flyer&&!flyer.TryGetComponent<CandyHandAudio>(out _))flyer.gameObject.AddComponent<CandyHandAudio>();
                 if(leanCells.Count>128)leanCells.Clear();if(splashCells.Count>128)splashCells.Clear();
