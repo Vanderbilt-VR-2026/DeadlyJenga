@@ -208,9 +208,12 @@ namespace DeadlyJenga.DevTools.Editor
             var map = catalog.maps[mapIndex];
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
-            var selected = mode == null
-                ? supported.FirstOrDefault(item => item.id == map.recommendedMode) ?? supported.FirstOrDefault()
-                : supported.FirstOrDefault(item => item.id == mode);
+            bool mixedPerf = scope is "mixed-low" or "mixed-high";
+            var selected = mixedPerf
+                ? supported.FirstOrDefault(item => item.id == "demo")
+                : mode == null
+                    ? supported.FirstOrDefault(item => item.id == map.recommendedMode) ?? supported.FirstOrDefault()
+                    : supported.FirstOrDefault(item => item.id == mode);
             if (!Check(selected != null, "catalog has a playable mode")) yield break;
             int modeIndex = Array.IndexOf(catalog.modes, selected);
             context = mapId + "/" + selected.id;
@@ -443,6 +446,9 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "perf")
                 yield return MeasureDisasterPerf(session, mapId);
+            else if (mixedPerf)
+                yield return MeasureMixedDisasterPerf(session, mapId,
+                    scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low);
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")
