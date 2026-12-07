@@ -10,12 +10,27 @@ namespace DeadlyJenga.CastlePrototype
         internal sealed class ActivationEntry
         {
             public Block block;
-            public Transform support;
+            public int index;
+            public GameObject bodyObject;
+            public Vector2Int cell;
+            public Vector3 stagedPosition;
+            public Quaternion stagedRotation;
+            public SupportSample support;
             public Vector3 supportPosition;
             public Quaternion supportRotation;
             public Vector3 requestedVelocity;
             public bool staged, queued;
             public float queuedAt;
+        }
+
+        internal sealed class SupportSample
+        {
+            public Transform transform;
+            public ActivationEntry block;
+            public int frame;
+            public bool active;
+            public Vector3 position;
+            public Quaternion rotation;
         }
 
         // Only the first release of an untouched distant support is budgeted.
@@ -29,17 +44,23 @@ namespace DeadlyJenga.CastlePrototype
             static readonly ProfilerMarker StepMarker = new("DJ.Walled.Activation");
 
             readonly List<ActivationEntry> entries = new();
+            readonly List<ActivationEntry> promotions = new();
+            readonly Dictionary<Vector2Int, List<ActivationEntry>> stagedByCell = new();
+            readonly Dictionary<Transform, SupportSample> supports = new();
             readonly Queue<ActivationEntry> pending = new();
-            readonly HashSet<Vector2Int> foreground = new();
+            HashSet<Vector2Int> foreground = new();
+            HashSet<Vector2Int> previousForeground = new();
             readonly Dictionary<GameObject, bool> hazardSources = new();
+            readonly CastleDebris owner;
             readonly IWorldQuery world;
             readonly PhysicsScene physics;
-            int cursor;
+            int cursor, supportFrame;
             bool stopped;
 
             public int Staged { get; private set; }
             public int Pending { get; private set; }
             public int BackgroundAwake { get; private set; }
+            public bool BackgroundSampled { get; private set; }
             public int DeferredReleases { get; private set; }
             public int ImmediateReleases { get; private set; }
             public int PeakStaged { get; private set; }
@@ -59,12 +80,16 @@ namespace DeadlyJenga.CastlePrototype
 
             public WalledActivation(CastleDebris owner, IWorldQuery world)
             {
+                this.owner = owner;
                 this.world = world;
                 physics = owner.gameObject.scene.GetPhysicsScene();
                 foreach (var block in owner.blocks)
                 {
                     if (block.shape is not BoxCollider || block.compound != null) continue;
-                    var entry = new ActivationEntry { block = block };
+                    var entry = new ActivationEntry
+                    {
+                        block = block, bodyObject = block.body.gameObject, index = entries.Count
+                    };
                     block.activation = entry;
                     entries.Add(entry);
                 }
@@ -83,6 +108,7 @@ namespace DeadlyJenga.CastlePrototype
 
             bool UpdateForeground()
             {
+                (foreground, previousForeground) = (previousForeground, foreground);
                 foreground.Clear();
                 var session = Services.Session;
                 if (session == null || !session.ActiveCamera) return false;
@@ -130,7 +156,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 var entry = block?.activation;
                 if (stopped || entry == null || !entry.staged) return false;
-                if (!SupportedHazardSource(source) || IsForeground(block.body.position) ||
+                if (!SupportedHazardSource(source) || foreground.Contains(entry.cell) ||
                     (Services.Session?.Multiplayer?.HumanCount ?? 0) > 1)
                 {
                     Release(entry, keepKinematic: false, applyPressure: true);
@@ -169,30 +195,34 @@ namespace DeadlyJenga.CastlePrototype
                     return;
                 }
 
-                BackgroundAwake = 0;
+                PromoteForeground();
+                supportFrame++;
                 foreach (var entry in entries)
                 {
-                    var body = entry.block.body;
-                    if (!body || !body.gameObject.activeInHierarchy)
-                    {
+                    if (!entry.staged) continue;
+                    if (!entry.bodyObject || !entry.bodyObject.activeInHierarchy)
                         Release(entry, keepKinematic: false, applyPressure: false);
-                        continue;
-                    }
-                    bool nearby = IsForeground(body.position);
-                    if (entry.staged)
-                    {
-                        if (nearby)
-                        {
-                            Release(entry, keepKinematic: false, applyPressure: true);
-                            ImmediateReleases++;
-                        }
-                        else if (SupportMoved(entry)) Queue(entry);
-                    }
-                    else if (!nearby && !body.isKinematic && !body.IsSleeping()) BackgroundAwake++;
+                    else if (SupportMoved(entry, useSample: true)) Queue(entry);
                 }
 
                 for (int n = 0; n < StagePerStep && cursor < entries.Count; n++, cursor++)
                     TryStage(entries[cursor]);
+
+                BackgroundSampled = Pending > 0;
+                if (!BackgroundSampled)
+                {
+                    pending.Clear();
+                    return;
+                }
+
+                BackgroundAwake = 0;
+                foreach (var entry in entries)
+                {
+                    if (entry.staged || !entry.bodyObject || !entry.bodyObject.activeInHierarchy) continue;
+                    var body = entry.block.body;
+                    if (body && !body.isKinematic && !body.IsSleeping() && !IsForeground(body.position))
+                        BackgroundAwake++;
+                }
 
                 int admitted = 0;
                 while (pending.Count > 0 && admitted < ReleasePerStep &&
@@ -214,6 +244,27 @@ namespace DeadlyJenga.CastlePrototype
                 PeakBackgroundAwake = Mathf.Max(PeakBackgroundAwake, BackgroundAwake + admitted);
             }
 
+            void PromoteForeground()
+            {
+                foreach (var cell in foreground)
+                {
+                    if (previousForeground.Contains(cell) || !stagedByCell.TryGetValue(cell, out var candidates))
+                        continue;
+                    foreach (var entry in candidates)
+                        if (entry.staged) promotions.Add(entry);
+                }
+                if (promotions.Count == 0) return;
+                // Preserve the original list order for simultaneously entering multiple cells.
+                promotions.Sort((a, b) => a.index.CompareTo(b.index));
+                foreach (var entry in promotions)
+                {
+                    bool active = entry.bodyObject && entry.bodyObject.activeInHierarchy;
+                    Release(entry, keepKinematic: false, applyPressure: active);
+                    if (active) ImmediateReleases++;
+                }
+                promotions.Clear();
+            }
+
             void TryStage(ActivationEntry entry)
             {
                 var block = entry.block;
@@ -233,20 +284,58 @@ namespace DeadlyJenga.CastlePrototype
                     return;
                 if (hit.rigidbody && !hit.rigidbody.TryGetComponent<CastleBlock>(out _)) return;
 
-                entry.support = hit.collider.transform;
-                entry.supportPosition = entry.support.position;
-                entry.supportRotation = entry.support.rotation;
+                var support = hit.collider.transform;
+                if (!supports.TryGetValue(support, out var sample))
+                {
+                    ActivationEntry supportBlock = null;
+                    if (hit.rigidbody && support == hit.rigidbody.transform &&
+                        owner.lookup.TryGetValue(hit.rigidbody, out var carrier))
+                        supportBlock = carrier.activation;
+                    sample = new SupportSample { transform = support, block = supportBlock };
+                    supports.Add(support, sample);
+                }
+                entry.support = sample;
+                entry.supportPosition = support.position;
+                entry.supportRotation = support.rotation;
+                entry.stagedPosition = body.transform.position;
+                entry.stagedRotation = body.transform.rotation;
+                entry.cell = Cell(body.position);
                 body.collisionDetectionMode = CollisionDetectionMode.Discrete;
                 body.isKinematic = true;
                 entry.staged = true;
+                if (!stagedByCell.TryGetValue(entry.cell, out var cell))
+                {
+                    cell = new List<ActivationEntry>();
+                    stagedByCell.Add(entry.cell, cell);
+                }
+                cell.Add(entry);
                 Staged++;
                 PeakStaged = Mathf.Max(PeakStaged, Staged);
             }
 
-            static bool SupportMoved(ActivationEntry entry) => !entry.support ||
-                !entry.support.gameObject.activeInHierarchy ||
-                (entry.support.position - entry.supportPosition).sqrMagnitude > .0025f ||
-                Quaternion.Angle(entry.support.rotation, entry.supportRotation) > 2;
+            bool SupportMoved(ActivationEntry entry, bool useSample = false)
+            {
+                var sample = entry.support;
+                if (!useSample || sample.frame != supportFrame)
+                {
+                    // A staged crate cannot move without first leaving this representation.
+                    if (sample.block is { staged: true } held)
+                    {
+                        sample.active = held.bodyObject && held.bodyObject.activeInHierarchy;
+                        sample.position = held.stagedPosition;
+                        sample.rotation = held.stagedRotation;
+                    }
+                    else
+                    {
+                        var support = sample.transform;
+                        sample.active = support && support.gameObject.activeInHierarchy;
+                        if (sample.active) support.GetPositionAndRotation(out sample.position, out sample.rotation);
+                    }
+                    sample.frame = supportFrame;
+                }
+                return !sample.active || (sample.position - entry.supportPosition).sqrMagnitude > .0025f ||
+                    Quaternion.Angle(sample.rotation, entry.supportRotation) > 2;
+            }
 
             void Release(ActivationEntry entry, bool keepKinematic, bool applyPressure, bool forceWake = false)
             {
@@ -280,6 +369,8 @@ namespace DeadlyJenga.CastlePrototype
                 foreach (var entry in entries)
                     Release(entry, keepKinematic, applyPressure: replayPressure);
                 pending.Clear();
+                stagedByCell.Clear();
+                supports.Clear();
                 hazardSources.Clear();
             }
         }
@@ -304,7 +395,8 @@ namespace DeadlyJenga.CastlePrototype
             var budget = walledActivation;
             return budget == null ? "off" :
                 $"staged={budget.Staged} peak={budget.PeakStaged} pending={budget.Pending} " +
-                $"awakeBackground={budget.BackgroundAwake} peakBackgroundAwake={budget.PeakBackgroundAwake} " +
+                $"awakeBackground={(budget.BackgroundSampled ? budget.BackgroundAwake.ToString() : "unsampled")} " +
+                $"peakSampledBackgroundAwake={budget.PeakBackgroundAwake} " +
                 $"deferredReleases={budget.DeferredReleases} oldestPendingSeconds={budget.OldestQueueSeconds:F2} " +
                 $"immediateReleases={budget.ImmediateReleases} maxQueueSeconds={budget.MaxQueueSeconds:F2} " +
                 $"stop={budget.StopReason ?? "none"}";
