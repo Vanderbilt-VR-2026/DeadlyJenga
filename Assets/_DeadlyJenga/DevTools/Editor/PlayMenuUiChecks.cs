@@ -896,13 +896,14 @@ namespace DeadlyJenga.DevTools.Editor
 
         static void Render(Camera camera, string file)
         {
-            var rt = new RenderTexture(1920, 1080, 24);
+            var rt = file == null ? new RenderTexture(480, 270, 24) : new RenderTexture(1920, 1080, 24);
             var previous = RenderTexture.active;
             var oldTarget = camera.targetTexture;
             camera.targetTexture = rt;
             try
             {
                 camera.Render();
+                if (file == null) return;
                 RenderTexture.active = rt;
                 var image = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
                 image.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
@@ -974,12 +975,33 @@ namespace DeadlyJenga.DevTools.Editor
                 float until = Time.realtimeSinceStartup + 35;
                 while (departed < 0 && Time.realtimeSinceStartup < until) yield return null;
                 Require(departed >= 0, "Normal lobby Play starts the Ragnarok departure");
-                while (Time.realtimeSinceStartup < departed + 1.1f) yield return null;
-                // This batch target does not draw Game View on every frame without an explicit render request.
-                // Draw the first white cover before expecting the deferred artwork to become ready.
-                Render(lobby.ActiveCamera, Path.Combine(Folder, Stage + "-initial-white.png"));
-                while (Time.realtimeSinceStartup < departed + 2.8f) yield return null;
-                var card = GameObject.Find("Play map loading preview");
+                var cover = Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
+                    .FirstOrDefault(item => item.name == "Visual - player summoning beacon");
+                while ((!cover || cover.FadeAmount < .999f) && Time.realtimeSinceStartup < departed + 3.5f)
+                {
+                    yield return null;
+                    if (!cover) cover = Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
+                        .FirstOrDefault(item => item.name == "Visual - player summoning beacon");
+                }
+                Require(cover && cover.FadeAmount >= .999f, "The runtime reaches an opaque cover before the poster");
+                // In a warm batch editor only explicit renders are reliable frame witnesses.
+                var whiteView = Services.Session?.ActiveCamera;
+                Require(whiteView && whiteView == lobby.ActiveCamera, "The initial render uses the live lobby eye");
+                Render(whiteView, Path.Combine(Folder, Stage + "-initial-white.png"));
+                GameObject card = null;
+                float nextProbe = 0;
+                while (Time.realtimeSinceStartup < departed + 4.8f)
+                {
+                    card = GameObject.Find("Play map loading preview");
+                    if (card && card.GetComponent<CanvasGroup>().alpha > .9f) break;
+                    if (Time.realtimeSinceStartup >= nextProbe && cover && cover.FadeAmount >= .999f &&
+                        Services.Session?.ActiveCamera == whiteView)
+                    {
+                        nextProbe = Time.realtimeSinceStartup + .25f;
+                        Render(whiteView, null);
+                    }
+                    yield return null;
+                }
                 Require(card && card.GetComponent<CanvasGroup>().alpha > .9f, "Map and mode artwork fades in before load");
                 var art = card.GetComponentsInChildren<UnityEngine.UI.RawImage>();
                 Check(art.Length == 2 && art.All(image => image.texture)
@@ -1004,8 +1026,6 @@ namespace DeadlyJenga.DevTools.Editor
                 while (Time.realtimeSinceStartup < departed + 7.8f) yield return null;
                 Check(IslandRoomConnection.Instance.SceneTravel == previous,
                     "Travel does not start loading before the eight-second preview");
-                var cover = Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
-                    .FirstOrDefault(item => item.name == "Visual - player summoning beacon");
                 Check(cover && cover.FadeAmount >= .99f && !GameObject.Find("Play map loading preview"),
                     "The 360 white cover returns before scene loading");
                 string whiteFrame = Path.Combine(Folder, Stage + "-white-before-load.png");
