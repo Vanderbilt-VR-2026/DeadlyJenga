@@ -22,7 +22,9 @@ namespace DeadlyJenga.CastlePrototype
             public bool staged, queued, airborne, flightMoved, flightExtended;
             public float flightBegan;
             public Collider rubbleSand;
-            public float rubbleGround, rubbleGroundedAt, rubbleSinkAt, rubbleGroundWaitAt;
+            public float rubbleGround, rubbleGroundedAt, rubbleSinkAt, rubbleGroundWaitAt, rubbleNextClearance;
+            public Pose rubbleClearPose;
+            public float rubbleClearAt;
             public WalledFarColliderOverride farColliderOverride;
             public Vector3 flightVelocity, flightSpin;
             public float queuedAt;
@@ -185,7 +187,8 @@ namespace DeadlyJenga.CastlePrototype
                     }
                     FarPushHandoffs++;
                     RecordImmediatePush(source, supported, hasTransport);
-                    if (budgetRubble && !CanRestoreBudgetRubble(entry))
+                    if (budgetRubble && !TryRestoreBudgetRubble(entry, "direct", BudgetGuard(entry,
+                            block.body.position, entry.flightVelocity, Time.fixedDeltaTime)))
                         Stop("unsafe direct rubble handoff", keepKinematic: false, replayPressure: true);
                     else
                     {
@@ -333,6 +336,12 @@ namespace DeadlyJenga.CastlePrototype
                     IsForeground(body.position) || (body.position - block.origin).sqrMagnitude > .0025f ||
                     Quaternion.Angle(body.rotation, block.rotation) > 2) return;
 
+                if (budgetRubble && TouchesForeground(ExpandBudgetGuard(
+                    BudgetGuard(entry, body.position, Vector3.zero, Time.fixedDeltaTime), BudgetAdmissionMargin)))
+                {
+                    budgetNativeNearAtStart++;
+                    return;
+                }
                 var bounds = block.shape.bounds;
                 if (bounds.min.y <= world.WaterHeight(bounds.center) + .2f) return;
 

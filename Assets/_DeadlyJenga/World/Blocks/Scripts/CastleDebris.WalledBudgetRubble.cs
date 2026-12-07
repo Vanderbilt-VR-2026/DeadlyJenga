@@ -12,17 +12,44 @@ namespace DeadlyJenga.CastlePrototype
             const int BudgetRubbleNativeLimit = 24, BudgetRubbleStarts = 72, BudgetRubbleScan = 192;
             const int GroundQueriesPerStep = 20;
             const float GroundCellSize = 1.5f, BudgetGuardLead = .22f;
+            const float BudgetAdmissionMargin = 6.1f, BudgetHandoffWatch = 2.1f;
+            const float BudgetPenetrationLimit = .055f, BudgetRecoveryMaxDistance = .22f;
+            const float BudgetMaxCertificateAge = .30f;
             static readonly ProfilerMarker BudgetRubbleMarker = new("DJ.Walled.BudgetRubble");
             readonly Dictionary<Vector2Int, float> rubbleGround = new();
             readonly Collider[] handoffHits = new Collider[48];
+            readonly RaycastHit[] handoffSweep = new RaycastHit[24];
             readonly bool budgetRubble;
             int budgetStep, groundQueries, groundWarmCursor, allGroundQueries, groundFallbacks, unsafeHandoffs;
             int sandEntries, sandRetired, waterRetired, dryRetired, nearReturns;
+            int budgetNativeNearAtStart, budgetAdmissionGuard, budgetAdmissionOverlap, budgetCertified;
+            int budgetImmediateSupport, budgetReturnedByNudge, budgetReturnedByCertificate;
+            string budgetFirstAdmissionOverlap = "", budgetFirstHandoff = "";
+
+            readonly struct BudgetOverlap
+            {
+                public readonly Collider blocker;
+                public readonly Vector3 separation;
+                public readonly float depth;
+                public readonly bool full;
+                public BudgetOverlap(Collider blocker, Vector3 separation, float depth, bool full)
+                {
+                    this.blocker = blocker;
+                    this.separation = separation;
+                    this.depth = depth;
+                    this.full = full;
+                }
+                public bool Clear => !full && depth <= BudgetPenetrationLimit;
+            }
 
             public string BudgetRubbleEvidence() => budgetRubble ?
                 $"nativeBudget={BudgetRubbleNativeLimit} groundCells={rubbleGround.Count} groundQueries={allGroundQueries} " +
                 $"groundFallbacks={groundFallbacks} sandEntries={sandEntries} sandRetired={sandRetired} " +
-                $"waterRetired={waterRetired} dryRest={dryRetired} guardReturns={nearReturns} unsafeHandoffs={unsafeHandoffs}" :
+                $"waterRetired={waterRetired} dryRest={dryRetired} guardReturns={nearReturns} unsafeHandoffs={unsafeHandoffs} " +
+                $"nativeStartBand={budgetNativeNearAtStart} admissionGuard={budgetAdmissionGuard} " +
+                $"admissionOverlap={budgetAdmissionOverlap} certified={budgetCertified} earlySupport={budgetImmediateSupport} " +
+                $"nudged={budgetReturnedByNudge} recoveredPose={budgetReturnedByCertificate} " +
+                $"firstAdmission=[{budgetFirstAdmissionOverlap}] firstHandoff=[{budgetFirstHandoff}]" :
                 "off";
 
             public bool BudgetRubbleWitnessed => budgetRubble && FlightsMoved >= 128 && sandEntries > 0 &&
@@ -39,42 +66,200 @@ namespace DeadlyJenga.CastlePrototype
             bool CanStartBudgetRubble(ActivationEntry entry, Vector3 velocity, float dt)
             {
                 var body = entry.block.body;
-                return !TouchesForeground(BudgetGuard(entry, body.position, velocity, dt));
+                if (Time.fixedTime < entry.rubbleNextClearance) return false;
+                var guard = BudgetGuard(entry, body.position, velocity, dt);
+                if (TouchesForeground(ExpandBudgetGuard(guard, BudgetAdmissionMargin)))
+                {
+                    budgetAdmissionGuard++;
+                    return false;
+                }
+                var pose = new Pose(body.position, body.rotation);
+                var overlap = CheckBudgetPose(entry, pose);
+                if (!overlap.Clear)
+                {
+                    if (budgetFirstAdmissionOverlap.Length == 0)
+                        budgetFirstAdmissionOverlap = DescribeBudgetContact(entry, "admission", guard, overlap);
+                    entry.rubbleNextClearance = Time.fixedTime + .12f;
+                    budgetAdmissionOverlap++;
+                    return false;
+                }
+                CertifyBudgetPose(entry, pose);
+                return true;
+            }
+
+            static Bounds ExpandBudgetGuard(Bounds bounds, float horizontalMargin)
+            {
+                bounds.Expand(new Vector3(2 * horizontalMargin, 0, 2 * horizontalMargin));
+                return bounds;
             }
 
             Bounds BudgetGuard(ActivationEntry entry, Vector3 point, Vector3 speed, float dt)
             {
                 float lead = BudgetGuardLead + dt;
-                float radius = entry.block.halfSize.magnitude + entry.block.shapeCenter.magnitude;
-                var path = new Bounds(point, Vector3.one * (radius * 2 + .045f));
-                var ahead = path;
-                ahead.center += speed * lead + Physics.gravity * (.5f * lead * lead);
+                var block = entry.block;
+                var current = block.body.rotation;
+                var spin = entry.flightSpin;
+                float angularSpeed = spin.magnitude;
+                var future = angularSpeed > .001f
+                    ? Quaternion.AngleAxis(angularSpeed * Mathf.Rad2Deg * lead, spin / angularSpeed) * current
+                    : current;
+                float arc = block.halfSize.magnitude * Mathf.Min(1, angularSpeed * lead * .5f);
+                var extent = Vector3.Max(Extents(current, block.halfSize), Extents(future, block.halfSize));
+                extent += Vector3.one * (.025f + arc);
+                var path = new Bounds(point + current * block.shapeCenter, extent * 2);
+                var ahead = new Bounds(point + future * block.shapeCenter + speed * lead +
+                    Physics.gravity * (.5f * lead * lead), extent * 2);
                 path.Encapsulate(ahead);
                 return path;
             }
 
-            bool CanRestoreBudgetRubble(ActivationEntry entry)
+            BudgetOverlap CheckBudgetPose(ActivationEntry entry, Pose pose)
             {
                 var block = entry.block;
-                if (!block.body || !block.shape || !entry.bodyObject || !entry.bodyObject.activeInHierarchy)
-                    return true;
-                Physics.SyncTransforms();
-                var bounds = block.shape.bounds;
-                int count = physics.OverlapBox(bounds.center, bounds.extents + Vector3.one * .02f, handoffHits,
-                    Quaternion.identity, FlightSolids, QueryTriggerInteraction.Ignore);
-                bool clear = count < handoffHits.Length;
+                var center = pose.position + pose.rotation * block.shapeCenter;
+                int count = physics.OverlapBox(center, block.halfSize + Vector3.one * .02f, handoffHits,
+                    pose.rotation, FlightSolids, QueryTriggerInteraction.Ignore);
+                Collider offender = null;
+                Vector3 correction = default;
+                float maximum = 0;
                 for (int i = 0; i < count; i++)
                 {
                     var other = handoffHits[i];
                     handoffHits[i] = null;
                     if (!other || other.attachedRigidbody == block.body) continue;
-                    if (Physics.ComputePenetration(block.shape, block.body.position, block.body.rotation,
-                        other, other.transform.position, other.transform.rotation, out _, out float penetration) &&
-                        penetration > .055f)
-                        clear = false;
+                    if (!Physics.ComputePenetration(block.shape, pose.position, pose.rotation, other,
+                            other.transform.position, other.transform.rotation, out var separation, out float depth) ||
+                        depth <= maximum) continue;
+                    offender = other;
+                    maximum = depth;
+                    correction = separation * (depth + .025f);
                 }
-                if (!clear) unsafeHandoffs++;
-                return clear;
+                return new BudgetOverlap(offender, correction, maximum, count == handoffHits.Length);
+            }
+
+            void CertifyBudgetPose(ActivationEntry entry, Pose pose)
+            {
+                entry.rubbleClearPose = pose;
+                entry.rubbleClearAt = Time.fixedTime;
+                budgetCertified++;
+            }
+
+            string DescribeBudgetContact(ActivationEntry entry, string cause, Bounds reach, BudgetOverlap overlap)
+            {
+                var low = Cell(reach.min);
+                var high = Cell(reach.max);
+                var touched = "none";
+                for (int x = low.x; x <= high.x && touched == "none"; x++)
+                    for (int z = low.y; z <= high.y && touched == "none"; z++)
+                    {
+                        var cell = new Vector2Int(x, z);
+                        if (foreground.Contains(cell)) touched = $"{cell.x}/{cell.y}:prev={previousForeground.Contains(cell)}";
+                    }
+                var body = entry.block.body;
+                var actorCamera = Services.Session?.ActiveCamera;
+                var blocker = overlap.blocker;
+                string obstacle = blocker
+                    ? $"{blocker.name}/{blocker.GetType().Name}/layer{blocker.gameObject.layer}/" +
+                      $"at{blocker.bounds.center:F2}/size{blocker.bounds.size:F2}"
+                    : "none";
+                return $"{cause} index={entry.index} name={entry.bodyObject.name} at={body.position:F2} " +
+                    $"half={entry.block.halfSize:F2} velocity={entry.flightVelocity:F2} forecast={reach.min:F2}->{reach.max:F2} " +
+                    $"guardCell={touched} camera={(actorCamera ? actorCamera.transform.position.ToString("F2") : "none")} " +
+                    $"blocker={obstacle} depth={overlap.depth:F4}m separation={overlap.separation:F3} full={overlap.full} " +
+                    $"certificate={entry.rubbleClearPose.position:F2}/age{Time.fixedTime - entry.rubbleClearAt:F2}s";
+            }
+
+            bool TryRestoreBudgetRubble(ActivationEntry entry, string cause, Bounds reach)
+            {
+                var block = entry.block;
+                if (!block.body || !block.shape || !entry.bodyObject || !entry.bodyObject.activeInHierarchy)
+                    return true;
+                Physics.SyncTransforms();
+                var body = block.body;
+                var current = new Pose(body.position, body.rotation);
+                var overlap = CheckBudgetPose(entry, current);
+                if (overlap.Clear) return true;
+
+                var certificate = entry.rubbleClearPose;
+                string witness = DescribeBudgetContact(entry, cause, reach, overlap);
+                if (!overlap.full && overlap.separation.sqrMagnitude <= BudgetRecoveryMaxDistance * BudgetRecoveryMaxDistance)
+                {
+                    var nudge = new Pose(current.position + overlap.separation, current.rotation);
+                    if (CanResolveBudgetPose(entry, current, nudge))
+                    {
+                        CommitBudgetPose(body, nudge);
+                        budgetReturnedByNudge++;
+                        if (budgetFirstHandoff.Length == 0) budgetFirstHandoff = witness + " resolution=nudge";
+                        return true;
+                    }
+                }
+                if (Time.fixedTime - entry.rubbleClearAt <= BudgetMaxCertificateAge &&
+                    Quaternion.Angle(current.rotation, certificate.rotation) <= 12 &&
+                    CanResolveBudgetPose(entry, current, certificate))
+                {
+                    CommitBudgetPose(body, certificate);
+                    budgetReturnedByCertificate++;
+                    if (budgetFirstHandoff.Length == 0) budgetFirstHandoff = witness + " resolution=certificate";
+                    return true;
+                }
+                budgetFirstHandoff = witness + " resolution=fail-open";
+                unsafeHandoffs++;
+                return false;
+            }
+
+            bool CanResolveBudgetPose(ActivationEntry entry, Pose current, Pose alternative)
+            {
+                if ((alternative.position - current.position).sqrMagnitude >
+                    BudgetRecoveryMaxDistance * BudgetRecoveryMaxDistance) return false;
+                var camera = Services.Session?.ActiveCamera;
+                // A corrective movement is only allowed out of immediate player reach.
+                float guard = entry.block.halfSize.magnitude + 2f;
+                if (camera && (camera.transform.position - current.position).sqrMagnitude < guard * guard)
+                    return false;
+                foreach (var mover in Tracked.Movers)
+                    if (mover is Component actor && actor &&
+                        (actor.transform.position - current.position).sqrMagnitude < guard * guard)
+                        return false;
+                return CheckBudgetPose(entry, alternative).Clear;
+            }
+
+            static void CommitBudgetPose(Rigidbody body, Pose pose)
+            {
+                body.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                body.position = pose.position;
+                body.rotation = pose.rotation;
+            }
+
+            bool ApproachingBudgetSupport(ActivationEntry entry, Bounds guard, float dt)
+            {
+                if (!TouchesForeground(ExpandBudgetGuard(guard, BudgetHandoffWatch))) return false;
+                var block = entry.block;
+                var body = block.body;
+                var pose = new Pose(body.position, body.rotation);
+                var clear = CheckBudgetPose(entry, pose);
+                if (!clear.Clear)
+                    return clear.full || IsBudgetNativeSupport(clear.blocker, body);
+                CertifyBudgetPose(entry, pose);
+                var travel = entry.flightVelocity * (dt * 2) + Physics.gravity * (dt * dt * 2);
+                float distance = travel.magnitude;
+                if (distance <= .001f) return false;
+                int count = physics.BoxCast(pose.position + pose.rotation * block.shapeCenter, block.halfSize,
+                    travel / distance, handoffSweep, pose.rotation, distance, FlightSolids, QueryTriggerInteraction.Ignore);
+                bool blocked = count == handoffSweep.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    blocked |= IsBudgetNativeSupport(handoffSweep[i].collider, body);
+                    handoffSweep[i] = default;
+                }
+                return blocked;
+            }
+
+            bool IsBudgetNativeSupport(Collider target, Rigidbody body)
+            {
+                if (!target || target.attachedRigidbody == body) return false;
+                var carrier = target.attachedRigidbody;
+                return !carrier || !owner.lookup.TryGetValue(carrier, out var neighbor) ||
+                    neighbor.activation is not { airborne: true };
             }
 
             void AdvanceBudgetRubble()
@@ -103,16 +288,21 @@ namespace DeadlyJenga.CastlePrototype
                         continue;
                     }
                     var body = entry.block.body;
-                    if (TouchesForeground(BudgetGuard(entry, body.position, entry.flightVelocity, dt)))
+                    var reach = BudgetGuard(entry, body.position, entry.flightVelocity, dt);
+                    bool actorGuard = TouchesForeground(reach);
+                    bool earlySupport = !actorGuard && ApproachingBudgetSupport(entry, reach, dt);
+                    if (actorGuard || earlySupport)
                     {
-                        if (!CanRestoreBudgetRubble(entry))
+                        if (!TryRestoreBudgetRubble(entry, earlySupport ? "frontier support sweep" : "actor", reach))
                         {
-                            Stop("unsafe actor rubble handoff", keepKinematic: false, replayPressure: true);
+                            Stop(earlySupport ? "unsafe frontier-support rubble handoff" : "unsafe actor rubble handoff",
+                                keepKinematic: false, replayPressure: true);
                             return;
                         }
                         RestoreFlight(entry, keepKinematic: false);
                         flights.RemoveAt(i);
                         nearReturns++;
+                        if (earlySupport) budgetImmediateSupport++;
                         handoffs++;
                         continue;
                     }
