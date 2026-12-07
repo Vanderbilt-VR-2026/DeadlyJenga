@@ -119,6 +119,12 @@ namespace DeadlyJenga.DevTools.Editor
                 EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
             Start();
         }
+        public static void RunVrOptics()
+        {
+            SessionState.SetBool(Key + "VrOpticsOnly", true);
+            RunQuestFlowBatch();
+        }
+
         public static void RunQuestFlowBatch()
         {
             SessionState.SetBool(Key+"QuestOffline",true);
@@ -148,6 +154,7 @@ namespace DeadlyJenga.DevTools.Editor
                 AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
                 var saved=JsonUtility.FromJson<Saved>(SessionState.GetString(Key+"Saved",""));
                 MatchSetup.MapId=saved.map;MatchSetup.ModeId=saved.mode;MatchSetup.BotTarget=saved.population;
+                bool opticsOnly = SessionState.GetBool(Key + "VrOpticsOnly", false);
                 bool observedQuickPlay=SessionState.GetBool(Key+"VipQuickPlayOnly",false) ||
                     SessionState.GetBool(Key+"NaturalWeaponSwapOnly",false);
                 try
@@ -167,6 +174,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key+"PlayEntryOnly",false);
                     SessionState.SetBool(Key+"HostedPlayOnly",false);
                     SessionState.SetBool(Key+"QuestOffline",false);
+                    SessionState.SetBool(Key+"VrOpticsOnly",false);
                     SessionState.SetBool(Key+"WardrobeExitOnly",false);
                     SessionState.SetBool(Key+"LanternQuickPlay",false);
                     SessionState.SetBool(Key+"VipQuickPlayOnly",false);
@@ -175,7 +183,7 @@ namespace DeadlyJenga.DevTools.Editor
                     SessionState.SetBool(Key+"ControlledSwapLoot",false);
                     SessionState.SetBool(Key+"ControlledSwapStation",false);
                     int result=errors==0?0:2;
-                    if (observedQuickPlay && !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
+                    if ((observedQuickPlay || opticsOnly) && !string.IsNullOrEmpty(SessionState.GetString("DJWarm.id","")))
                     {
                         foreach (string line in File.ReadLines(Report))
                             if (line.StartsWith("PASS ",StringComparison.Ordinal) ||
@@ -909,44 +917,48 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return ModeSelectionNetworkChecks.Run(Require,alreadyHostedPlay:true);
                 yield break;
             }
-            home.Code="invalid";Require(!home.CodeValid,"Invalid join code rejected");home.JoinCode();Require(!home.Busy,"Invalid join does not connect");
-            home.Code="US-ABC234";Require(home.CodeValid,"Existing region-prefixed code format supported");
-            yield return new WaitForSecondsRealtime(1.2f);
-            ScreenCapture.CaptureScreenshot(ProjectPath.Report("HomeMenu.png"));yield return new WaitForSecondsRealtime(.3f);
-            view.ShowJoin(true);yield return null;ScreenCapture.CaptureScreenshot(ProjectPath.Report("HomeMenu-Join.png"));yield return new WaitForSecondsRealtime(.3f);view.ShowJoin(false);
-            var animate=typeof(HomeMenuView).GetMethod("AnimateSlideshow",BindingFlags.Instance|BindingFlags.NonPublic);
-            int first=view.SlideIndex;bool fullWhite=false;
-            for(int i=0;i<180&&view.SlideIndex==first;i++){animate.Invoke(view,new object[]{.1f});fullWhite|=view.WhiteFade>=.99f;}
-            Require(fullWhite&&view.WhiteFade>=.99f,"Actual slideshow changes images only at full white, including stalled frames");
-            Require(view.SlideIndex==(first+1)%4,"Slideshow advances through supplied images in order");
-            int hill=Array.IndexOf(home.QuickPlayModes,"King of the Hill");
-            Require(hill>=0,"Quick Play includes King of the Hill");
-            home.SelectQuickPlayMode(hill);
-            int crown=Array.FindIndex(home.QuickPlayMaps,title=>title.Contains("Crown"));
-            Require(crown>=0,"Quick Play offers the compatible Crown Summit arena");
-            home.StartQuickPlay(crown);
-            yield return Until(()=>RoomGameExperience.Current?.GamePhase==RoomGamePhase.Playing,"Quick Play starts the selected game directly",75);
-            var experience=RoomGameExperience.Current;
-            Require(MatchSetup.ModeId=="hill"&&MatchSetup.MapId=="mode-koth","Selected map and mode were loaded");
-            experience.SetExperience(GameExperience.Demo);
-            Require(experience.Experience==GameExperience.Game&&!experience.CanConfigureExperience,"Play room rejects the Developer toggle");
-            experience.RequestReturn();
-            yield return Until(()=>IslandLobby.Current&&experience.GamePhase==RoomGamePhase.Selected&&
-                experience.GameStatus.StartsWith("NEXT",StringComparison.Ordinal),
-                "The lobby reveals a mode/map pair while counting down",60);
-            Require(experience.CountdownSeconds>0&&experience.CountdownSeconds<=30,
-                "The live lobby countdown is within the 30-second window ("+experience.CountdownSeconds+" seconds)");
-            yield return Until(()=>IslandLobby.Current&&IslandLobby.Current.SurvivorBots?.Count==9,"Returning Play lobby fills to ten including player",45);
-            Require(!IslandLobby.Current.Room.Connected,"Quick Play is available offline");
-            yield return Until(()=>experience.GamePhase==RoomGamePhase.Playing&&!IslandLobby.Current,
-                "The selected rotation launches automatically",70);
-            SceneManager.LoadScene("Home");yield return Until(()=>Object.FindFirstObjectByType<HomeSession>(),"Home can reopen");
+            bool opticsOnly = SessionState.GetBool(Key + "VrOpticsOnly", false);
+            if (!opticsOnly)
+            {
+                home.Code="invalid";Require(!home.CodeValid,"Invalid join code rejected");home.JoinCode();Require(!home.Busy,"Invalid join does not connect");
+                home.Code="US-ABC234";Require(home.CodeValid,"Existing region-prefixed code format supported");
+                yield return new WaitForSecondsRealtime(1.2f);
+                ScreenCapture.CaptureScreenshot(ProjectPath.Report("HomeMenu.png"));yield return new WaitForSecondsRealtime(.3f);
+                view.ShowJoin(true);yield return null;ScreenCapture.CaptureScreenshot(ProjectPath.Report("HomeMenu-Join.png"));yield return new WaitForSecondsRealtime(.3f);view.ShowJoin(false);
+                var animate=typeof(HomeMenuView).GetMethod("AnimateSlideshow",BindingFlags.Instance|BindingFlags.NonPublic);
+                int first=view.SlideIndex;bool fullWhite=false;
+                for(int i=0;i<180&&view.SlideIndex==first;i++){animate.Invoke(view,new object[]{.1f});fullWhite|=view.WhiteFade>=.99f;}
+                Require(fullWhite&&view.WhiteFade>=.99f,"Actual slideshow changes images only at full white, including stalled frames");
+                Require(view.SlideIndex==(first+1)%4,"Slideshow advances through supplied images in order");
+                int hill=Array.IndexOf(home.QuickPlayModes,"King of the Hill");
+                Require(hill>=0,"Quick Play includes King of the Hill");
+                home.SelectQuickPlayMode(hill);
+                int crown=Array.FindIndex(home.QuickPlayMaps,title=>title.Contains("Crown"));
+                Require(crown>=0,"Quick Play offers the compatible Crown Summit arena");
+                home.StartQuickPlay(crown);
+                yield return Until(()=>RoomGameExperience.Current?.GamePhase==RoomGamePhase.Playing,"Quick Play starts the selected game directly",75);
+                var experience=RoomGameExperience.Current;
+                Require(MatchSetup.ModeId=="hill"&&MatchSetup.MapId=="mode-koth","Selected map and mode were loaded");
+                experience.SetExperience(GameExperience.Demo);
+                Require(experience.Experience==GameExperience.Game&&!experience.CanConfigureExperience,"Play room rejects the Developer toggle");
+                experience.RequestReturn();
+                yield return Until(()=>IslandLobby.Current&&experience.GamePhase==RoomGamePhase.Selected&&
+                    experience.GameStatus.StartsWith("NEXT",StringComparison.Ordinal),
+                    "The lobby reveals a mode/map pair while counting down",60);
+                Require(experience.CountdownSeconds>0&&experience.CountdownSeconds<=30,
+                    "The live lobby countdown is within the 30-second window ("+experience.CountdownSeconds+" seconds)");
+                yield return Until(()=>IslandLobby.Current&&IslandLobby.Current.SurvivorBots?.Count==9,"Returning Play lobby fills to ten including player",45);
+                Require(!IslandLobby.Current.Room.Connected,"Quick Play is available offline");
+                yield return Until(()=>experience.GamePhase==RoomGamePhase.Playing&&!IslandLobby.Current,
+                    "The selected rotation launches automatically",70);
+                SceneManager.LoadScene("Home");yield return Until(()=>Object.FindFirstObjectByType<HomeSession>(),"Home can reopen");
+            }
             home=Object.FindFirstObjectByType<HomeSession>();home.Demo();
             yield return Until(()=>IslandLobby.Current&&IslandLobby.Current.CanStart,"Developer opens the lobby directly",60);
             Require(IslandLobby.Current.Room.SharedDemoControls&&RoomGameExperience.Current.Experience==GameExperience.Demo,
                 "The Developer lobby grants shared development controls");
             if(SessionState.GetBool(Key+"PlayEntryOnly",false))yield break;
-            if(SessionState.GetBool(Key+"QuestOffline",false))
+            if(!opticsOnly && SessionState.GetBool(Key+"QuestOffline",false))
             {
                 var lobbyView=Object.FindFirstObjectByType<IslandLobbyView>();
                 var marina=lobbyView?lobbyView.GetComponent<DeadlyJenga.CandyArt.Marina.MarinaScreen>():null;
@@ -1004,7 +1016,7 @@ namespace DeadlyJenga.DevTools.Editor
                     var lens=(GameObject)lensField.GetValue(sight);
                     string diagnostic=$"VR={session.IsVR} sameCamera={session.ActiveCamera==player.ViewCamera} suspended={player.InputSuspended} menu={session.MenuOpen} mode={equipment.Equipment.shotgun} stereo={player.ViewCamera.stereoEnabled} scale={scopeScale} optic={typeof(CandyGunSights).GetField("optic",flags).GetValue(sight)}";
                     Require(lens&&lens.activeSelf&&lens.transform.parent==rifle.Find("Optic lens"),"Raising the production rifle to the synthetic eye enables the magnifying lens without grip ("+diagnostic+")");
-                    camera.position+=rifle.right*(.10f*scopeScale);tick.Invoke(sight,null);
+                    camera.position+=rifle.right*Mathf.Max(.08f,.10f*scopeScale);tick.Invoke(sight,null);
                     Require(!lens.activeSelf,"Lateral eye offset hides the magnifying lens");
                 }
                 finally{player.InputSuspended=suspended;camera.SetPositionAndRotation(savedCamera.position,savedCamera.rotation);}
@@ -1015,6 +1027,7 @@ namespace DeadlyJenga.DevTools.Editor
                 equipment.SetEquipped(false);yield return null;
                 Require(!equipment.Equipment.drawn&&!equipment.BlocksTraversal,"Holstering the duplex leaves traversal available");
                 player.controlMode=FlyingHand.ControlMode.Desktop;player.RefreshMode();
+                if (opticsOnly) yield break;
                 session.SetRole(true);yield return null;
                 Require(session.PlayingHand&&session.Hand?.ViewCamera,"Flying hand takes camera ownership");
                 var actor=session.Hand.gameObject.GetComponent<CastleHandActor>();
