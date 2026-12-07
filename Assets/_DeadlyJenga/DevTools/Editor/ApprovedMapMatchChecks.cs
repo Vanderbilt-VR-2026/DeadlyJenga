@@ -31,6 +31,9 @@ namespace DeadlyJenga.DevTools.Editor
             "mode-tycoon::marina", "mode-walled-castle::marina", "mode-twin-caldera::marina",
             "mode-gingerbread-kingdom::marina", "mode-shrine-city::marina");
 
+        public static void RunMixedDisastersWalledReference() => Start("mode-walled-castle::mixed-low");
+        public static void RunMixedDisastersWalledRubbleSolver() => Start("mode-walled-castle::mixed-walled-rubble");
+
         public static void RunStructures() => Start("castle", "block-spires", "tidal-circuit");
         public static void RunPileupTraversal() => Start("block-spires::move");
         public static void RunTraversalFollowups() => Start("tidal-circuit::move", "mode-twin-caldera::move", "mode-gingerbread-kingdom::move");
@@ -208,7 +211,7 @@ namespace DeadlyJenga.DevTools.Editor
             var map = catalog.maps[mapIndex];
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
-            bool mixedPerf = scope is "mixed-low" or "mixed-high";
+            bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble";
             var selected = mixedPerf
                 ? supported.FirstOrDefault(item => item.id == "demo")
                 : mode == null
@@ -446,6 +449,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "perf")
                 yield return MeasureDisasterPerf(session, mapId);
+            else if (scope == "mixed-walled-rubble")
+                yield return MeasureWalledRubbleSolver(session, mapId, world, player.ViewCamera);
             else if (mixedPerf)
                 yield return MeasureMixedDisasterPerf(session, mapId,
                     scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low);
