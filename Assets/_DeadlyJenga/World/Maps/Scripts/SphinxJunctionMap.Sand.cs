@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Profiling;
 using UnityEngine;
 
 namespace DeadlyJenga.CastlePrototype
@@ -11,7 +12,7 @@ namespace DeadlyJenga.CastlePrototype
         public const float SandSurface = -.74f;        // map height of the drawn sand disc
         const float SinkPace = .35f, SinkSeconds = 25f;
 
-        struct Sinking { public Rigidbody body; public float began, entry, bottom, top; }
+        struct Sinking { public Rigidbody body; public float began, entry, top; }
 
         readonly Dictionary<Rigidbody, float> reach = new();
         readonly Dictionary<Rigidbody, Vector3> authored = new();
@@ -69,35 +70,59 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
 
+        static readonly ProfilerMarker SandCatchMarker = new("DJ.Sphinx.SandCatch");
+        static readonly ProfilerMarker SandMoveMarker = new("DJ.Sphinx.SandMove");
+
         // Every physics step: catch pieces as they touch the sand, then sink them.
         void SinkInSand()
         {
             float sand = SandHeight;
+            float now = Time.time;
+            using (SandCatchMarker.Auto()) CatchSandDebris(sand, now);
+            using (SandMoveMarker.Auto()) MoveSinkingDebris(sand, now);
+        }
+
+        void CatchSandDebris(float sand, float now)
+        {
             for (int i = nearSand.Count - 1; i >= 0; i--)
             {
                 var rb = nearSand[i];
                 if (!rb || !rb.gameObject.activeSelf || rb.isKinematic) { nearSand.RemoveAt(i); continue; }
-                if (rb.position.y - reach[rb] > sand) continue;
-                var bounds = MemberBounds(rb, shapesOf[rb]);
-                if (bounds.min.y > sand || !Loose(rb)) continue;
+
+                Vector3 position = rb.position;
+                if (position.y - reach[rb] > sand || !Loose(rb, position)) continue;
+                var bounds = MemberBounds(position, shapesOf[rb]);
+                if (bounds.min.y > sand) continue;
+
                 nearSand.RemoveAt(i);
                 caught.Add(rb);
-                sinking.Add(new Sinking { body = rb, began = Time.time, entry = Mathf.Min(3, Mathf.Max(SinkPace, -rb.linearVelocity.y)),
-                    bottom = bounds.min.y - rb.position.y, top = bounds.max.y - rb.position.y });
+                sinking.Add(new Sinking
+                {
+                    body = rb,
+                    began = now,
+                    entry = Mathf.Min(3, Mathf.Max(SinkPace, -rb.linearVelocity.y)),
+                    top = bounds.max.y - position.y
+                });
                 rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero;
                 rb.collisionDetectionMode = CollisionDetectionMode.Discrete;
                 rb.isKinematic = true;
             }
+        }
+
+        void MoveSinkingDebris(float sand, float now)
+        {
+            float step = Time.fixedDeltaTime;
             for (int i = sinking.Count - 1; i >= 0; i--)
             {
                 var piece = sinking[i];
                 var rb = piece.body;
                 if (!rb || !rb.gameObject.activeSelf) { sinking.RemoveAt(i); continue; }
-                float age = Time.time - piece.began;
-                // The sand catches the fall within half a second, then swallows it slowly and a little unevenly.
+                float age = now - piece.began;
+
+                // Submit translation and rotation as one kinematic target for the next step.
                 float pace = Mathf.Lerp(piece.entry, SinkPace, Mathf.Clamp01(age * 2)) * (.8f + .2f * Mathf.Sin(age * 2.3f + i));
-                rb.MoveRotation(Quaternion.Euler(Mathf.Sin(age * 1.7f) * .3f, 0, Mathf.Cos(age * 1.3f) * .3f) * rb.rotation);
-                rb.MovePosition(rb.position + Vector3.down * pace * Time.fixedDeltaTime);
+                Quaternion rotation = Quaternion.Euler(Mathf.Sin(age * 1.7f) * .3f, 0, Mathf.Cos(age * 1.3f) * .3f) * rb.rotation;
+                rb.Move(rb.position + Vector3.down * pace * step, rotation);
                 if (rb.position.y + piece.top < sand - .2f || age > SinkSeconds)
                 {
                     rb.gameObject.SetActive(false);
@@ -151,19 +176,21 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         // Pieces still standing where they were built (such as driven piles) are not debris.
-        bool Loose(Rigidbody rb)
+        bool Loose(Rigidbody rb) => Loose(rb, rb.position);
+
+        bool Loose(Rigidbody rb, Vector3 position)
         {
             if (!authored.TryGetValue(rb, out var start)) return true;
-            var now = transform.InverseTransformPoint(rb.position);
+            var now = transform.InverseTransformPoint(position);
             var moved = now - start;
             return start.y - now.y > .3f || moved.x * moved.x + moved.z * moved.z > 1 || rb.linearVelocity.y < -.5f;
         }
 
         // Uses the colliders listed at build time: no allocation in the physics step.
-        static Bounds MemberBounds(Rigidbody rb, Collider[] shapes)
+        static Bounds MemberBounds(Vector3 position, Collider[] shapes)
         {
             bool any = false;
-            var total = new Bounds(rb.position, Vector3.zero);
+            var total = new Bounds(position, Vector3.zero);
             foreach (var shape in shapes)
             {
                 if (!shape || shape.isTrigger || !shape.enabled) continue;
