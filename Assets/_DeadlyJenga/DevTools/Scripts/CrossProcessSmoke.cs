@@ -24,9 +24,9 @@ namespace DeadlyJenga.CastlePrototype
             var args=Environment.GetCommandLineArgs();string role=args.FirstOrDefault(a=>a.StartsWith("--dj-smoke="));
             string folder=args.FirstOrDefault(a=>a.StartsWith("--dj-smoke-dir="));
             if(role==null||folder==null)return;
-            var go=new GameObject("Explicit multiplayer smoke test");DontDestroyOnLoad(go);
+            var go=new GameObject(StackSolo ? "Explicit solo mixed-disaster smoke test" : "Explicit multiplayer smoke test");DontDestroyOnLoad(go);
             var test=go.AddComponent<CrossProcessSmoke>();test.role=role.Substring(11);test.folder=Path.GetFullPath(folder.Substring(15));
-            Directory.CreateDirectory(test.folder);test.deadline=Time.realtimeSinceStartup+(ScaleTest?900:(NearbyFlow||ProductionCodeFlow)?1200:LobbyHandoff||TycoonTest||TidalTest||JunctionTest||WalledCastleTest||FullRound?600:180);
+            Directory.CreateDirectory(test.folder);test.deadline=Time.realtimeSinceStartup+(ScaleTest||StackSolo?900:(NearbyFlow||ProductionCodeFlow)?1200:LobbyHandoff||TycoonTest||TidalTest||JunctionTest||WalledCastleTest||FullRound?600:180);
             Application.runInBackground=true;Application.logMessageReceived+=test.Log;test.StartCoroutine(test.Guard(test.Check()));
         }
         string Report=>Path.Combine(folder,role+".txt");
@@ -65,7 +65,7 @@ namespace DeadlyJenga.CastlePrototype
                 if(error!=null){Finish(false,error.ToString());yield break;}
                 if(!next){(work.Pop() as IDisposable)?.Dispose();continue;}if(value is IEnumerator child){work.Push(child);continue;}yield return value;
             }
-            if(!done)Finish(!File.ReadAllText(Report).Contains("ERROR "),"Separate-process multiplayer run");
+            if(!done)Finish(!File.ReadAllText(Report).Contains("ERROR "),StackSolo ? "Standalone graphical mixed-disaster run" : "Separate-process multiplayer run");
         }
         static bool WalledCastleTest => Environment.GetCommandLineArgs().Contains("--dj-walled-castle");
         static bool NearbyFlow => Environment.GetCommandLineArgs().Contains("--dj-nearby-lobby");
@@ -903,29 +903,34 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         IEnumerator CheckMixedStack(IslandRoomConnection room, CastlePlaySession session, int bots,
-            Action sampleBots, Func<IEnumerable<string>> originalBotIds)
+            Action sampleBots, Func<IEnumerable<string>> originalBotIds, bool solo = false)
         {
-            bool host = role == "host";
+            bool host = solo || role == "host";
             var world = Services.World;
             Require(world != null && world.Blocks.Count > 0 && MatchSetup.MapId == StackMap &&
-                session.Modes.Frame.phase == RoundPhase.Playing && room.IsHost == host && SessionDevelopmentPolicy.DemoEnabled(session) &&
+                session.Modes.Frame.phase == RoundPhase.Playing && (solo ? !room.Connected && session.HasWorldAuthority : room.IsHost == host) &&
+                SessionDevelopmentPolicy.DemoEnabled(session) &&
                 SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null,
                 "Mixed stack uses the requested loaded, graphical Demo match and the expected authority");
-            string signature = $"{room.Code}|{StackMap}|{StackTier}|{bots}|{world.Blocks.Count}|" +
+            string signature = $"{(solo ? "offline" : room.Code)}|{StackMap}|{StackTier}|{bots}|{world.Blocks.Count}|" +
                 string.Join(",", originalBotIds().OrderBy(id => id, StringComparer.Ordinal));
             var bodies = world.Blocks.Where(body => body).Select(body => (body, origin: body.transform.position)).ToArray();
             var catalog = DemoDisasters.Prefabs;
             var prefabs = StackIds.Select(id => catalog.FirstOrDefault(prefab => prefab && prefab.name == id)).ToArray();
             Require(prefabs.All(prefab => prefab), "All three stress hazards are in the selected Demo map catalog");
-            string ready = Mark("guest-match-world-ready");
-            if (host)
-                yield return Until(() => File.Exists(ready) && File.ReadAllText(ready) == signature,
-                    "Guest applied the same Demo map and sees the same original bot IDs", 80);
-            else
+            if (!solo)
             {
-                File.WriteAllText(ready + ".pending", signature);
-                File.Move(ready + ".pending", ready);
+                string ready = Mark("guest-match-world-ready");
+                if (host)
+                    yield return Until(() => File.Exists(ready) && File.ReadAllText(ready) == signature,
+                        "Guest applied the same Demo map and sees the same original bot IDs", 80);
+                else
+                {
+                    File.WriteAllText(ready + ".pending", signature);
+                    File.Move(ready + ".pending", ready);
+                }
             }
+            using var render = solo ? new SoloStackCameraEvidence(session) : null;
 
             var bounds = world.PlayableBounds;
             TsunamiHazard authorityWave = null;
@@ -937,7 +942,8 @@ namespace DeadlyJenga.CastlePrototype
             try
             {
                 var observations = new List<string>(1024)
-                    { "utc_ms,phase,match_sec,physics_sec,wave,tornado,quake,tornado_in_bounds,wave_targets,humans" };
+                    { "utc_ms,phase,match_sec,physics_sec,wave,tornado,quake,tornado_in_bounds,wave_targets,humans" +
+                        (solo ? ",observer_frame,rendered_camera_frames" : "") };
                 double previous = CrossProcessFrameEvidence.BeginMatchHold(out _, out _);
                 if (host)
                 {
@@ -955,7 +961,13 @@ namespace DeadlyJenga.CastlePrototype
                     double now = Time.realtimeSinceStartupAsDouble;
                     CrossProcessFrameEvidence.ObserveMatchFrame(now, (now - previous) * 1000);
                     previous = now;
-                    if (!room.Connected || room.HumanCount != 2 || Services.World != world)
+                    if (solo)
+                    {
+                        if (room.Connected || !session || !session.HasWorldAuthority || Services.World != world ||
+                            session.Modes.Frame?.phase != RoundPhase.Playing)
+                            Require(false, "The same offline Demo world remains loaded and authoritative");
+                    }
+                    else if (!room.Connected || room.HumanCount != 2 || Services.World != world)
                         Require(false, "Both independent peers remain in the same loaded match");
 
                     if (host && !companions && now > wallDeadline - 140) break;
@@ -1001,9 +1013,15 @@ namespace DeadlyJenga.CastlePrototype
                         lastOverlap = age;
                         if (waveTargets > 0) directContactRows++;
                     }
-                    string phase = overlap ? "overlap" : recoveryEnd > 0 ? "recovery" : "approach";
-                    observations.Add(FormattableString.Invariant(
-                        $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},{phase},{session.Modes.Frame.elapsed:F3},{Time.fixedTimeAsDouble:F3},{(wave.active ? 1 : 0)},{(tornado != null ? 1 : 0)},{(quake ? 1 : 0)},{(tornadoInBounds ? 1 : 0)},{waveTargets},{room.HumanCount}"));
+                    string phase = overlap ? "overlap" : recoveryEnd > 0 ? "recovery" : solo && companions ? "active" : "approach";
+                    var row = FormattableString.Invariant(
+                        $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},{phase},{session.Modes.Frame.elapsed:F3},{Time.fixedTimeAsDouble:F3},{(wave.active ? 1 : 0)},{(tornado != null ? 1 : 0)},{(quake ? 1 : 0)},{(tornadoInBounds ? 1 : 0)},{waveTargets},{(solo ? 1 : room.HumanCount)}");
+                    if (render != null)
+                    {
+                        render.Phase = phase;
+                        row += FormattableString.Invariant($",{Time.frameCount},{render.Total}");
+                    }
+                    observations.Add(row);
                     if (now >= nextBots)
                     {
                         sampleBots();
@@ -1019,13 +1037,20 @@ namespace DeadlyJenga.CastlePrototype
                 File.WriteAllLines(Mark(role + "-mixed-disasters.csv"), observations);
                 int movedBodies = bodies.Count(item => !item.body || !item.body.gameObject.activeInHierarchy ||
                     (item.body.transform.position - item.origin).sqrMagnitude > 1f);
-                if (host) Require(companions, "The wave approached the loaded map within 140 real seconds");
-                Require(recoveryEnd > 0 && Time.timeAsDouble >= recoveryEnd, "Hazards ended and five game seconds of recovery were observed");
-                Require(overlapRows >= 2 && lastOverlap - firstOverlap >= .2,
-                    $"Observed real wave footprint and both active hazards together for {overlapRows} samples ({firstOverlap:F2}–{lastOverlap:F2} match seconds)");
-                if (host) Require(directContactRows > 0, $"Authoritative tsunami contacted targets inside the mixed window in {directContactRows} samples");
-                Require(movedBodies > 0 && bodies.All(item => !item.body || float.IsFinite(item.body.transform.position.sqrMagnitude)),
-                    $"Observed finite resulting world with {movedBodies}/{bodies.Length} blocks removed or shifted over 1 m");
+                if (host) CheckStackOutcome(companions, "The wave approached the loaded map within 140 real seconds", solo);
+                CheckStackOutcome(recoveryEnd > 0 && Time.timeAsDouble >= recoveryEnd, "Hazards ended and five game seconds of recovery were observed", solo);
+                CheckStackOutcome(overlapRows >= 2 && lastOverlap - firstOverlap >= .2,
+                    $"Observed real wave footprint and both active hazards together for {overlapRows} samples ({firstOverlap:F2}–{lastOverlap:F2} match seconds)", solo);
+                if (host) CheckStackOutcome(directContactRows > 0, $"Authoritative tsunami contacted targets inside the mixed window in {directContactRows} samples", solo);
+                if (solo)
+                {
+                    CheckStackOutcome(render != null && render.Approach > 0 && render.Overlap > 0 && render.Recovery > 0,
+                        $"Real backbuffer Game camera completed approach/overlap/recovery frames: {render?.Approach}/{render?.Overlap}/{render?.Recovery}", solo);
+                    bool capturedAll = CrossProcessFrameEvidence.CompleteMatchHold(out int frames);
+                    CheckStackOutcome(capturedAll, $"Native frame CSV covers the full measured run ({frames} frames)", solo);
+                }
+                CheckStackOutcome(movedBodies > 0 && bodies.All(item => !item.body || float.IsFinite(item.body.transform.position.sqrMagnitude)),
+                    $"Observed finite resulting world with {movedBodies}/{bodies.Length} blocks removed or shifted over 1 m", solo);
                 stackReceipt = FormattableString.Invariant($"{signature}\n{firstOverlap:F3}\n{lastOverlap:F3}\n{movedBodies}");
             }
             finally
@@ -1484,7 +1509,12 @@ namespace DeadlyJenga.CastlePrototype
 
         IEnumerator Check()
         {
-            File.WriteAllText(Report,"Independent player "+role+"\n");
+            File.WriteAllText(Report,(StackSolo ? "Standalone Windows player " : "Independent player ")+role+"\n");
+            if (StackSolo)
+            {
+                yield return CheckSoloMixedStack();
+                yield break;
+            }
             if(role=="sand-death")
             {
                 MatchSetup.FromLobby=true;

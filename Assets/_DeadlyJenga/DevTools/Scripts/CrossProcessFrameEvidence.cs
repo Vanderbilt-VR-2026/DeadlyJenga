@@ -33,6 +33,10 @@ namespace DeadlyJenga.CastlePrototype
             "DJ.Bot.Spawn", "DJ.Bot.SpawnGeometry", "DJ.Bot.SpawnAppearance",
         };
 
+        static readonly HashSet<string> SoloRenderCounters = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Draw Calls Count", "Batches Count", "Triangles Count", "SetPass Calls Count"
+        };
         readonly List<(string name, ProfilerRecorder recorder)> recorders = new();
         string path;
         int count;
@@ -43,7 +47,7 @@ namespace DeadlyJenga.CastlePrototype
         int[] recorderCounts;
         long[,] values;
         double began, previous, delay, enteredGame = -1;
-        bool finished;
+        bool finished, soloMixed, matchHoldTruncated;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Launch()
@@ -59,6 +63,7 @@ namespace DeadlyJenga.CastlePrototype
             DontDestroyOnLoad(root);
             var probe = root.AddComponent<CrossProcessFrameEvidence>();
             probe.matchHold=args.Contains("--dj-frame-profile-match-hold");
+            probe.soloMixed = args.Contains("--dj-mixed-stack-solo");
             if(probe.matchHold)holdProbe=probe;
             if (delayArg != null && int.TryParse(delayArg.Substring(delayPrefix.Length), out int seconds))
                 probe.delay = Mathf.Clamp(seconds, 0, 600);
@@ -98,9 +103,17 @@ namespace DeadlyJenga.CastlePrototype
         }
         internal static void ObserveMatchFrame(double now,double elapsedMilliseconds)
         {
-            if(holdProbe && !holdProbe.finished && holdProbe.frames!=null && holdProbe.count<holdProbe.Capacity)
-                holdProbe.Sample(now,elapsedMilliseconds);
+            if (!holdProbe || holdProbe.finished || holdProbe.frames == null) return;
+            if (holdProbe.count < holdProbe.Capacity) holdProbe.Sample(now, elapsedMilliseconds);
+            else holdProbe.matchHoldTruncated = true;
         }
+
+        internal static bool CompleteMatchHold(out int frames)
+        {
+            frames = holdProbe ? holdProbe.count : 0;
+            return holdProbe && holdProbe.finished && !holdProbe.matchHoldTruncated && frames > 0 && File.Exists(holdProbe.path);
+        }
+
         internal static void FinishMatchHold()
         {
             if(holdProbe && !holdProbe.finished)holdProbe.Finish();
@@ -161,7 +174,7 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var handle in handles)
             {
                 var description = ProfilerRecorderHandle.GetDescription(handle);
-                if (!Names.Contains(description.Name)) continue;
+                if (!Names.Contains(description.Name) && (!soloMixed || !SoloRenderCounters.Contains(description.Name))) continue;
                 var recorder = ProfilerRecorder.StartNew(description.Category, description.Name, Capacity,
                     ProfilerRecorderOptions.SumAllSamplesInFrame | ProfilerRecorderOptions.StartImmediately);
                 if (recorder.Valid) recorders.Add((description.Name + " [" + description.UnitType + "]", recorder));
