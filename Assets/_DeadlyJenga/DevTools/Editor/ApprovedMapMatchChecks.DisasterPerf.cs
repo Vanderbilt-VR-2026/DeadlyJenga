@@ -114,6 +114,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         // Keep the groups short enough to compare isolated HP editor runs before using Quest.
         public static void RunMixedDisastersCore() => StartMixed(MapDisasterTier.Low, MixedMapGroups[0]);
+        public static void RunMixedDisastersCoreAndWaterpark() =>
+            StartMixed(MapDisasterTier.Low, MixedMapGroups[0].Concat(new[] { "mode-tycoon" }).ToArray());
         public static void RunMixedDisastersIslands() => StartMixed(MapDisasterTier.Low, MixedMapGroups[1]);
         public static void RunMixedDisastersCustom() => StartMixed(MapDisasterTier.Low, MixedMapGroups[2]);
         public static void RunMixedDisastersCoreHigh() => StartMixed(MapDisasterTier.High, MixedMapGroups[0]);
