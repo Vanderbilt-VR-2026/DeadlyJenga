@@ -266,7 +266,8 @@ namespace DeadlyJenga.CastlePrototype
             for(int i=0;i<3;i++)
             {
                 float d=mileage-i*CarSpacing;
-                if(!Intact(d-1.45f) || !Intact(d+1.45f))
+                // Yield the body once. Sand may take over as kinematic after derailment.
+                if(!derailed[i] && (!Intact(d-1.45f) || !Intact(d+1.45f)))
                 {
                     derailed[i]=true;
                     train[i].isKinematic=false;
