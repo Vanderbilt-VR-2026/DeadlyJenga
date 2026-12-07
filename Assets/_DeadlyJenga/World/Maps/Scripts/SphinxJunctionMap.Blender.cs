@@ -176,28 +176,63 @@ namespace DeadlyJenga.CastlePrototype
                 boundsByCollider[i] = colliders[i].bounds;
                 bodyByCollider[i] = colliders[i].attachedRigidbody;
             }
-            for (int i = 0; i < colliders.Length; i++)
+            var pairs = FindAuthoredOverlapPairs(boundsByCollider, bodyByCollider);
+            // Pair processing still uses original collider order so the round-robin restoration is unchanged.
+            foreach (var (i, j) in pairs)
             {
-                var first = colliders[i];
                 var firstBody = bodyByCollider[i];
+                var secondBody = bodyByCollider[j];
                 var bounds = boundsByCollider[i];
-                for (int j = 0; j < i; j++)
-                {
-                    var second = colliders[j];
-                    var secondBody = bodyByCollider[j];
-                    if (firstBody == secondBody || !bounds.Intersects(boundsByCollider[j]) ||
-                        !bakedMembers.Contains(firstBody) && !bakedMembers.Contains(secondBody)) continue;
-                    // In the baked town a piece resting on top of another keeps its bearing contact, and nothing
-                    // stops touching the fixed foundation, piles or braced rail (the Blender test never ignores them).
-                    if (town && (bounds.min.y > boundsByCollider[j].max.y - .14f || boundsByCollider[j].min.y > bounds.max.y - .14f)) continue;
-                    // the baked foundation and piles were designed against in Blender; braced code-built rail was not
-                    if (town && (firstBody && firstBody.isKinematic && bakedMembers.Contains(firstBody) ||
-                                 secondBody && secondBody.isKinematic && bakedMembers.Contains(secondBody))) continue;
-                    if (!Penetration(first, second, out float depth) || depth < .021f) continue;
-                    Physics.IgnoreCollision(first, second);
-                    authoredSeams.Add((first, second));
-                }
+                var otherBounds = boundsByCollider[j];
+                // Keep shallow top bearings and kinematic baked foundations in contact.
+                if (town && (bounds.min.y > otherBounds.max.y - .14f || otherBounds.min.y > bounds.max.y - .14f)) continue;
+                if (town && (firstBody && firstBody.isKinematic && bakedMembers.Contains(firstBody) ||
+                             secondBody && secondBody.isKinematic && bakedMembers.Contains(secondBody))) continue;
+                var first = colliders[i];
+                var second = colliders[j];
+                if (!Penetration(first, second, out float depth) || depth < .021f) continue;
+                Physics.IgnoreCollision(first, second);
+                authoredSeams.Add((first, second));
             }
+        }
+
+        List<(int first, int second)> FindAuthoredOverlapPairs(Bounds[] bounds, Rigidbody[] owners)
+        {
+            int count = bounds.Length;
+            var order = new int[count];
+            var minX = new float[count];
+            var maxX = new float[count];
+            var isBaked = new bool[count];
+            for (int i = 0; i < count; i++)
+            {
+                order[i] = i;
+                minX[i] = bounds[i].min.x;
+                maxX[i] = bounds[i].max.x;
+                isBaked[i] = bakedMembers.Contains(owners[i]);
+            }
+            System.Array.Sort(minX, order);
+
+            var active = new List<int>();
+            var pairs = new List<(int first, int second)>();
+            for (int sorted = 0; sorted < count; sorted++)
+            {
+                int i = order[sorted];
+                for (int k = active.Count - 1; k >= 0; k--)
+                {
+                    int j = active[k];
+                    if (maxX[j] < minX[sorted])
+                    {
+                        active[k] = active[^1];
+                        active.RemoveAt(active.Count - 1);
+                        continue;
+                    }
+                    if (owners[i] == owners[j] || !isBaked[i] && !isBaked[j] || !bounds[i].Intersects(bounds[j])) continue;
+                    pairs.Add((Mathf.Max(i, j), Mathf.Min(i, j)));
+                }
+                active.Add(i);
+            }
+            pairs.Sort();
+            return pairs;
         }
 
         static bool Penetration(Collider first, Collider second, out float depth)
