@@ -38,6 +38,8 @@ namespace DeadlyJenga.DevTools.Editor
             Start("castle:demo:death-deformation", "mode-needlefrost-keep::mixed-low");
         public static void RunMixedDisastersCircuitLow() => Start("tidal-circuit::mixed-low");
         public static void RunMixedDisastersCircuitHigh() => Start("tidal-circuit::mixed-high");
+        public static void RunMixedDisastersCircuitTiers() =>
+            Start("tidal-circuit::mixed-low", "tidal-circuit::mixed-high");
         public static void RunMixedDisastersWalledReference() => Start("mode-walled-castle::mixed-low");
         public static void RunMixedDisastersWalledRubbleSolver() => Start("mode-walled-castle::mixed-walled-rubble");
 
