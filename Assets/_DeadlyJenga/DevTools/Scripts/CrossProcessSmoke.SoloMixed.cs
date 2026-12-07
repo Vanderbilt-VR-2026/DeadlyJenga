@@ -41,6 +41,10 @@ namespace DeadlyJenga.CastlePrototype
                 "A graphical Windows development player owns this solo observation");
             int bots = ScaleArg("--dj-match-bots", 0);
             Require(bots >= 0 && bots <= 99, "Requested solo bot count is within the game population range");
+            bool nearProfile = args.Contains("--dj-walled-near-profile");
+            bool nearBatch = args.Contains("--dj-walled-near-batch");
+            if (nearProfile || nearBatch)
+                Require(nearProfile && StackMap == "mode-walled-castle", "Walled Castle near crate experiment owns this run");
 
             HomeSession home = null;
             yield return Until(() => (home = FindFirstObjectByType<HomeSession>()) && !string.IsNullOrEmpty(home.Region),
@@ -114,7 +118,8 @@ namespace DeadlyJenga.CastlePrototype
             File.AppendAllText(Report,
                 $"SOLO map={StackMap} tier={StackTier} bots={bots} {Application.unityVersion} " +
                 $"fixture={GetType().Assembly.ManifestModule.ModuleVersionId} gfx={SystemInfo.graphicsDeviceType} " +
-                $"screen={Screen.width}x{Screen.height} targetFrameRate={Application.targetFrameRate} vSync={QualitySettings.vSyncCount}\n");
+                $"screen={Screen.width}x{Screen.height} targetFrameRate={Application.targetFrameRate} vSync={QualitySettings.vSyncCount} " +
+                $"walledNear={(nearBatch ? "treatment" : nearProfile ? "control" : "off")}\n");
             yield return CheckMixedStack(room, session, bots, SampleBots, () => roster.Keys, solo: true);
             CheckStackOutcome(sameCohort && (bots == 0 || moved.Count > 0),
                 $"Original solo roster stayed present and {moved.Count}/{bots} bots moved", solo: true);

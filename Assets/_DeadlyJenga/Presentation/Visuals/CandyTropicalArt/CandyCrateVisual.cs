@@ -44,6 +44,9 @@ namespace DeadlyJenga.CandyArt
         internal Mesh Mesh => filter ? filter.sharedMesh : null;
         internal MeshRenderer Renderer => meshRenderer ? meshRenderer : meshRenderer=GetComponent<MeshRenderer>();
         internal bool Distant => lastDetail > 0;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal bool UsesGeneratedNearMesh => lastDetail == 0 && !authoredNearMesh;
+#endif
 #if UNITY_EDITOR
         void Update()
         {
