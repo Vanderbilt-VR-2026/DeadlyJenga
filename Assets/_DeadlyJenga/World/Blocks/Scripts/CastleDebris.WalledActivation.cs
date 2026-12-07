@@ -86,8 +86,8 @@ namespace DeadlyJenga.CastlePrototype
                 foreground.Clear();
                 var session = Services.Session;
                 if (session == null || !session.ActiveCamera) return false;
-                // The first guarded implementation is intentionally solo plus local authoritative bots.
-                if (session.Multiplayer != null && session.Multiplayer.HumanCount > 1) return false;
+                // A multiplayer transport can exist before its first actor pose or visible roster entry.
+                if (session.Multiplayer != null) return false;
                 Guard(session.ActiveCamera.transform.position, NearCells);
                 foreach (var mover in Tracked.Movers)
                     if (mover is Component actor && actor && actor.gameObject.activeInHierarchy)
@@ -131,7 +131,7 @@ namespace DeadlyJenga.CastlePrototype
                 var entry = block?.activation;
                 if (stopped || entry == null || !entry.staged) return false;
                 if (!SupportedHazardSource(source) || IsForeground(block.body.position) ||
-                    (Services.Session?.Multiplayer?.HumanCount ?? 0) > 1)
+                    Services.Session?.Multiplayer != null)
                 {
                     Release(entry, keepKinematic: false, applyPressure: true);
                     ImmediateReleases++;
@@ -159,7 +159,9 @@ namespace DeadlyJenga.CastlePrototype
                 if (!UpdateForeground())
                 {
                     // There may be a startup frame before the camera exists. Do not stage anything until it does.
-                    if (Staged > 0 || (Services.Session?.Multiplayer?.HumanCount ?? 0) > 1)
+                    if (Services.Session?.Multiplayer != null)
+                        Stop("network transport active", keepKinematic: false, replayPressure: true);
+                    else if (Staged > 0)
                         Stop("actor coverage unavailable", keepKinematic: false, replayPressure: true);
                     return;
                 }
@@ -287,13 +289,19 @@ namespace DeadlyJenga.CastlePrototype
         WalledActivation walledActivation;
         internal bool EnableWalledActivation(IWorldQuery world)
         {
-            if (!Authoritative || groups || world == null) return false;
+            if (!Authoritative || groups || world == null || Services.Session?.Multiplayer != null) return false;
             walledActivation ??= new WalledActivation(this, world);
             return true;
         }
 
         internal bool TryStageWalledPush(Block block, Vector3 force, GameObject source) =>
-            walledActivation != null && walledActivation.TryPush(block, force, source);
+            walledActivation != null && Authoritative && walledActivation.TryPush(block, force, source);
+
+        internal void PrepareWalledActivationRewind() =>
+            walledActivation?.Stop("rewind playback", keepKinematic: false);
+
+        public bool IsWalledActivationStaged(Rigidbody body) => walledActivation != null && body &&
+            lookup.TryGetValue(body, out var entry) && entry.activation is { staged: true };
 
         public bool HasWalledActivation => walledActivation != null;
         public bool WalledActivationWitnessed => walledActivation is

@@ -17,8 +17,8 @@ namespace DeadlyJenga.CastlePrototype
         {
             public Vector3[] position, velocity, spin;
             public Quaternion[] rotation;
-            public bool[] held,active;
-            public Frame(int n) { position = new Vector3[n]; velocity = new Vector3[n]; spin = new Vector3[n]; rotation = new Quaternion[n]; held = new bool[n]; active = new bool[n]; }
+            public bool[] held,active,stagedWalled;
+            public Frame(int n) { position = new Vector3[n]; velocity = new Vector3[n]; spin = new Vector3[n]; rotation = new Quaternion[n]; held = new bool[n]; active = new bool[n]; stagedWalled = new bool[n]; }
         }
 
         Frame[] frames = new Frame[0];
@@ -55,14 +55,19 @@ namespace DeadlyJenga.CastlePrototype
             if (Time.time < nextSample) return;
             nextSample = Time.time + sampleEvery;
             var f = frames[head];
+            var castle = world as CastleGenerator;
+            var debris = castle ? castle.Debris : null;
             for (int i = 0; i < list.Count; i++)
             {
                 var b = list[i];
                 if (!b) continue;
                 f.position[i] = b.position; f.rotation[i] = b.rotation;
-                f.held[i] = b.isKinematic; f.active[i] = b.gameObject.activeSelf;
-                f.velocity[i] = b.isKinematic ? Vector3.zero : b.linearVelocity;
-                f.spin[i] = b.isKinematic ? Vector3.zero : b.angularVelocity;
+                bool kinematic = b.isKinematic;
+                f.stagedWalled[i] = kinematic && debris && debris.IsWalledActivationStaged(b);
+                f.held[i] = kinematic && !f.stagedWalled[i];
+                f.active[i] = b.gameObject.activeSelf;
+                f.velocity[i] = kinematic ? Vector3.zero : b.linearVelocity;
+                f.spin[i] = kinematic ? Vector3.zero : b.angularVelocity;
             }
             head = (head + 1) % frames.Length;
             count = Mathf.Min(count + 1, frames.Length);
@@ -104,6 +109,8 @@ namespace DeadlyJenga.CastlePrototype
         IEnumerator Play(float seconds)
         {
             rewinding = true;
+            if (sourceWorld is CastleGenerator castle && castle.Debris)
+                castle.Debris.PrepareWalledActivationRewind();
             GameEvents.RaiseRewindStarted(seconds);
             var bodies = new List<Rigidbody>(source);
             int len = frames.Length, newest = (head - 1 + len) % len;
@@ -144,6 +151,7 @@ namespace DeadlyJenga.CastlePrototype
                 b.isKinematic = target.held[i];
                 if (!b.isKinematic) { b.linearVelocity = target.velocity[i]; b.angularVelocity = target.spin[i]; }
                 if (b.gameObject.activeSelf != target.active[i]) b.gameObject.SetActive(target.active[i]);
+                if (target.stagedWalled[i] && b.gameObject.activeInHierarchy) b.Sleep();
             }
             count = Mathf.Max(1, count - steps);
             head = (newest - steps + 1 + len * 4) % len;

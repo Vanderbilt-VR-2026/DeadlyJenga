@@ -157,9 +157,10 @@ namespace DeadlyJenga.CastlePrototype
 
         void FixedUpdate()
         {
+            if (Services.Rewind?.Rewinding == true) return;
             if (!Authoritative)
             {
-                walledActivation?.Stop("authority or rewind", keepKinematic: replica);
+                walledActivation?.Stop("authority lost", keepKinematic: true);
                 return;
             }
             walledActivation?.Step();
