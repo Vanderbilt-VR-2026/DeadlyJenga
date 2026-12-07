@@ -131,7 +131,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier,
-            bool progressiveCastle = false, bool farCastleMotion = false, bool solidFarShape = false)
+            bool progressiveCastle = false, bool farCastleMotion = false, bool solidFarShape = false, bool boundedFarFlight = false)
         {
             var world = Services.World;
             var bounds = world.PlayableBounds;
@@ -150,7 +150,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (!Check(allowed.Length > 0, "at least one requested hazard is offered by the map catalog")) yield break;
             if (mapId == "castle") Check(allowed.Length == MixedHazardIds.Length, "Cargo control offers all three hazards");
 
-            if (progressiveCastle && !Check(world is CastleGenerator stagedCastle && stagedCastle.EnableWalledProgressiveActivation(farCastleMotion, solidFarShape),
+            if (progressiveCastle && !Check(world is CastleGenerator stagedCastle && stagedCastle.EnableWalledProgressiveActivation(farCastleMotion, solidFarShape, boundedFarFlight),
                 "Walled Castle started the default-off progressive activation path"))
                 yield break;
 
@@ -194,6 +194,12 @@ namespace DeadlyJenga.DevTools.Editor
                 var overlap = new MixedPhase();
                 yield return SampleMixedPhase(mapId, "overlap", world, 12, 135, overlap, bodyProfile, hazards: hazards);
                 circuitLoads?.End();
+                if (boundedFarFlight && world is CastleGenerator boundedCastle)
+                {
+                    Check(boundedCastle.Debris.WalledBoundedFarFlightWitnessed,
+                        "clear flights cross 1.5 seconds without forced expiry and improve on the trigger run's native returns and burst");
+                    CheckFarFlightDirectPush(boundedCastle);
+                }
                 Check(overlap.Completed, "completed the mixed-hazard timing window");
                 Check(hazards.EffectiveSamples >= 2,
                     $"all offered hazards executed together in {hazards.EffectiveSamples} samples");
@@ -230,6 +236,26 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(MovedShare(untouched, 1) >= .75f,
                     "far-motion candidate retains major skyline collapse by the common recovery cutoff");
             }
+        }
+
+        static void CheckFarFlightDirectPush(CastleGenerator castle)
+        {
+            var debris = castle.Debris;
+            var target = castle.Blocks.FirstOrDefault(body => body &&
+                debris.TryGetWalledFlightMotion(body, out _, out _));
+            if (!Check(target, "overlap retains a live far body for an immediate direct-push witness")) return;
+            var original = target.GetComponent<BoxCollider>();
+            bool pushed = false;
+            void Observe(GameObject actor, Vector3 force) => pushed |= actor == target.gameObject && force == Vector3.right;
+            GameEvents.Pushed += Observe;
+            try
+            {
+                target.GetComponent<CastleBlock>().Push(Vector3.right, null);
+                Check(pushed && !target.isKinematic && original && original.enabled && !original.isTrigger &&
+                    !debris.TryGetWalledFlightMotion(target, out _, out _),
+                    "direct push immediately restores a real solid body and emits its gameplay event");
+            }
+            finally { GameEvents.Pushed -= Observe; }
         }
 
         static void NoteRecoveryMotion(string mapId, string phase, IWorldQuery world,

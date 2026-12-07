@@ -31,11 +31,13 @@ namespace DeadlyJenga.CastlePrototype
         {
             const int FlightLimit = 512, AttemptsPerStep = 72, StartsPerStep = 14;
             const float FlightDebtSeconds = .8f, FlightTimeLimit = 1.5f, GuardLeadSeconds = .18f;
+            const float ClearFlightSafetyLimit = 4.5f;
             const int FlightSolids = ~((1 << Layers.Surface) | (1 << Layers.Survivor));
             static readonly ProfilerMarker FarMarker = new("DJ.Walled.FarMotion");
             readonly Collider[] flightHits = new Collider[48];
             readonly List<ActivationEntry> flights = new();
-            readonly bool farMotion, solidFarShape;
+            readonly bool farMotion, solidFarShape, boundedFarFlight;
+            enum FlightObstruction { None, ActorGuard, Shore, NativeContact, QueryFull }
             int flightCursor;
 
             public int FlightsStarted { get; private set; }
@@ -43,6 +45,12 @@ namespace DeadlyJenga.CastlePrototype
             public int FlightsRejected { get; private set; }
             public int FlightsRestored { get; private set; }
             public int FarBoundaryHandoffs { get; private set; }
+            public int FarActorHandoffs { get; private set; }
+            public int FarShoreHandoffs { get; private set; }
+            public int FarNativeContactHandoffs { get; private set; }
+            public int FarQueryFullHandoffs { get; private set; }
+            public int FarExtendedFlights { get; private set; }
+            public int FarNativeReturns { get; private set; }
             public int FarExpiryHandoffs { get; private set; }
             public int FarInactiveHandoffs { get; private set; }
             public int FarPushHandoffs { get; private set; }
@@ -56,7 +64,9 @@ namespace DeadlyJenga.CastlePrototype
                 $"farRestored={FlightsRestored} farActive={flights.Count} peakFar={PeakFlights} " +
                 $"peakHandoffs={PeakHandoffsPerStep} peakQueueAge={PeakQueueAge:F2} " +
                 $"farBoundary={FarBoundaryHandoffs} farExpiry={FarExpiryHandoffs} " +
-                $"farInactive={FarInactiveHandoffs} farPush={FarPushHandoffs}" : "far=off";
+                $"farInactive={FarInactiveHandoffs} farPush={FarPushHandoffs} " +
+                $"farActor={FarActorHandoffs} farShore={FarShoreHandoffs} farNativeContact={FarNativeContactHandoffs} " +
+                $"farQueryFull={FarQueryFullHandoffs} farExtended={FarExtendedFlights} farNativeReturns={FarNativeReturns}" : "far=off";
 
             void AdvanceFarMotion()
             {
@@ -74,17 +84,36 @@ namespace DeadlyJenga.CastlePrototype
                     }
                     var body = entry.block.body;
                     bool inactive = !body || !entry.bodyObject || !entry.bodyObject.activeInHierarchy;
-                    bool expired = now >= entry.flightBegan + FlightTimeLimit;
-                    if (inactive || expired ||
-                        !TryFlightStep(entry, entry.flightVelocity, dt, out var position, out var rotation))
+                    float age = now - entry.flightBegan;
+                    bool expired = now >= entry.flightBegan + (boundedFarFlight ? ClearFlightSafetyLimit : FlightTimeLimit);
+                    var position = default(Vector3);
+                    var rotation = default(Quaternion);
+                    var obstruction = inactive || expired ? FlightObstruction.None :
+                        FlightStep(entry, entry.flightVelocity, dt, out position, out rotation);
+                    if (inactive || expired || obstruction != FlightObstruction.None)
                     {
                         if (inactive) FarInactiveHandoffs++;
                         else if (expired) FarExpiryHandoffs++;
-                        else FarBoundaryHandoffs++;
+                        else
+                        {
+                            FarBoundaryHandoffs++;
+                            switch (obstruction)
+                            {
+                                case FlightObstruction.ActorGuard: FarActorHandoffs++; break;
+                                case FlightObstruction.Shore: FarShoreHandoffs++; break;
+                                case FlightObstruction.NativeContact: FarNativeContactHandoffs++; break;
+                                case FlightObstruction.QueryFull: FarQueryFullHandoffs++; break;
+                            }
+                        }
                         RestoreFlight(entry, keepKinematic: false);
                         flights.RemoveAt(i);
                         handoffs++;
                         continue;
+                    }
+                    if (boundedFarFlight && !entry.flightExtended && age >= FlightTimeLimit)
+                    {
+                        entry.flightExtended = true;
+                        FarExtendedFlights++;
                     }
                     body.Move(position, rotation);
                     entry.flightVelocity += Physics.gravity * dt;
@@ -120,7 +149,7 @@ namespace DeadlyJenga.CastlePrototype
                 var launch = entry.requestedVelocity;
                 var spin = Vector3.Cross(Vector3.up, launch) * .16f;
                 entry.flightSpin = Vector3.ClampMagnitude(spin, 1.8f);
-                if (!TryFlightStep(entry, launch, dt, out _, out _))
+                if (FlightStep(entry, launch, dt, out _, out _) != FlightObstruction.None)
                 {
                     FlightsRejected++;
                     return false;
@@ -143,10 +172,12 @@ namespace DeadlyJenga.CastlePrototype
                     castleBlock.SetVisualDebris(true);
                 flights.Add(entry);
                 FlightsStarted++;
+                if (boundedFarFlight && launch.sqrMagnitude > .000001f)
+                    GameEvents.RaisePushed(entry.bodyObject, launch);
                 return true;
             }
 
-            bool TryFlightStep(ActivationEntry entry, Vector3 velocity, float dt,
+            FlightObstruction FlightStep(ActivationEntry entry, Vector3 velocity, float dt,
                 out Vector3 next, out Quaternion rotation)
             {
                 var block = entry.block;
@@ -168,15 +199,15 @@ namespace DeadlyJenga.CastlePrototype
                 var transit = new Bounds(centre, half * 2);
                 transit.Encapsulate(new Bounds(targetCentre, half * 2));
                 float nearWater = Mathf.Max(world.WaterHeight(centre), world.WaterHeight(targetCentre));
-                if (transit.min.y <= nearWater + .35f) return false;
+                if (transit.min.y <= nearWater + .35f) return FlightObstruction.Shore;
                 var guard = transit;
                 var guardHalf = Vector3.one * (block.halfSize.magnitude + block.shapeCenter.magnitude);
                 guard.Encapsulate(new Bounds(projected, guardHalf * 2));
-                if (TouchesForeground(guard)) return false;
+                if (TouchesForeground(guard)) return FlightObstruction.ActorGuard;
 
                 int count = physics.OverlapBox(transit.center, transit.extents, flightHits,
                     Quaternion.identity, FlightSolids, QueryTriggerInteraction.Ignore);
-                bool clear = count < flightHits.Length;
+                bool blocked = false;
                 for (int i = 0; i < count; i++)
                 {
                     var hit = flightHits[i];
@@ -190,9 +221,10 @@ namespace DeadlyJenga.CastlePrototype
                          other.staged && other.queued && !foreground.Contains(other.cell) &&
                          Time.fixedTime - other.queuedAt >= FlightDebtSeconds))
                         continue;
-                    clear = false;
+                    blocked = true;
                 }
-                return clear;
+                if (count == flightHits.Length) return FlightObstruction.QueryFull;
+                return blocked ? FlightObstruction.NativeContact : FlightObstruction.None;
             }
 
             bool TouchesForeground(Bounds bounds)
@@ -224,6 +256,7 @@ namespace DeadlyJenga.CastlePrototype
                 body.interpolation = keepKinematic ? RigidbodyInterpolation.None : block.interpolation;
                 if (!keepKinematic && body.gameObject.activeInHierarchy)
                 {
+                    FarNativeReturns++;
                     body.linearVelocity = entry.flightVelocity;
                     body.angularVelocity = entry.flightSpin;
                 }
@@ -245,7 +278,10 @@ namespace DeadlyJenga.CastlePrototype
             return false;
         }
 
+        public bool WalledBoundedFarFlightWitnessed => walledActivation is
+            { FarExtendedFlights: > 0, FarExpiryHandoffs: 0, FarNativeReturns: < 1166, PeakHandoffsPerStep: <= 26 };
+
         public bool WalledFarMotionWitnessed => walledActivation is
-            { FlightsStarted: > 0, FlightsMoved: > 0, PeakQueueAge: <= 2.25f, StopReason: null };
+            { FlightsStarted: > 0, FlightsMoved: > 0, PeakQueueAge: <= 2.25f, MaxQueueSeconds: <= 2.25f, StopReason: null };
     }
 }

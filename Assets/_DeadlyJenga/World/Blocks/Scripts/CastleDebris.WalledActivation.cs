@@ -19,7 +19,7 @@ namespace DeadlyJenga.CastlePrototype
             public Vector3 supportPosition;
             public Quaternion supportRotation;
             public Vector3 requestedVelocity;
-            public bool staged, queued, airborne, flightMoved;
+            public bool staged, queued, airborne, flightMoved, flightExtended;
             public float flightBegan;
             public WalledFarColliderOverride farColliderOverride;
             public Vector3 flightVelocity, flightSpin;
@@ -88,11 +88,12 @@ namespace DeadlyJenga.CastlePrototype
             }
             public string StopReason { get; private set; }
 
-            public WalledActivation(CastleDebris owner, IWorldQuery world, bool farMotion, bool solidFarShape)
+            public WalledActivation(CastleDebris owner, IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight)
             {
                 this.owner = owner;
                 this.farMotion = farMotion;
                 this.solidFarShape = solidFarShape;
+                this.boundedFarFlight = boundedFarFlight;
                 this.world = world;
                 physics = owner.gameObject.scene.GetPhysicsScene();
                 foreach (var block in owner.blocks)
@@ -176,6 +177,7 @@ namespace DeadlyJenga.CastlePrototype
                     {
                         entry.flightVelocity = Vector3.ClampMagnitude(entry.flightVelocity + velocity, MaxQueuedVelocity);
                         block.velocity = entry.flightVelocity;
+                        if (boundedFarFlight) GameEvents.RaisePushed(block.body.gameObject, velocity);
                         return true;
                     }
                     FarPushHandoffs++;
@@ -422,10 +424,10 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         WalledActivation walledActivation;
-        internal bool EnableWalledActivation(IWorldQuery world, bool farMotion, bool solidFarShape)
+        internal bool EnableWalledActivation(IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight)
         {
             if (!Authoritative || groups || world == null || Services.Session?.Multiplayer != null) return false;
-            walledActivation ??= new WalledActivation(this, world, farMotion, solidFarShape);
+            walledActivation ??= new WalledActivation(this, world, farMotion, solidFarShape, boundedFarFlight);
             return true;
         }
 
