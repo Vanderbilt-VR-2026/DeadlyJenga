@@ -181,7 +181,8 @@ namespace DeadlyJenga.CandyAudio
                 if(voice.looping)continue;
                 if(!voice.source)continue;
                 if(voice.cue==null||!voice.source.isPlaying){if(free==null)free=voice;continue;}
-                if(voice.cue==cue)same++;
+                if(voice.cue==cue && ++same>=cue.maxVoices){Culled++;return false;}
+                if(free!=null)continue;
                 float importance=Importance(voice.gain,voice.cue,voice.source.priority);
                 if(importance<weakest){weakest=importance;steal=voice;}
             }
