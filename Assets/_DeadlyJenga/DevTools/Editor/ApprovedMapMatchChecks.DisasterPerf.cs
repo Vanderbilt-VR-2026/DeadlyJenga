@@ -131,7 +131,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier,
-            bool progressiveCastle = false, bool farCastleMotion = false, bool solidFarShape = false, bool boundedFarFlight = false, bool budgetRubble = false)
+            bool progressiveCastle = false, bool farCastleMotion = false, bool solidFarShape = false, bool boundedFarFlight = false, bool budgetRubble = false, bool budgetCohorts = false)
         {
             var world = Services.World;
             var bounds = world.PlayableBounds;
@@ -154,7 +154,7 @@ namespace DeadlyJenga.DevTools.Editor
                 "Walled Castle started the default-off progressive activation path"))
                 yield break;
 
-            if (budgetRubble && !Check(world is CastleGenerator rubbleCastle && rubbleCastle.EnableWalledBudgetRubbleWitness(),
+            if (budgetRubble && !Check(world is CastleGenerator rubbleCastle && rubbleCastle.EnableWalledBudgetRubbleWitness(budgetCohorts),
                 "Walled Castle starts the default-off distant rubble budget"))
                 yield break;
 
@@ -237,6 +237,9 @@ namespace DeadlyJenga.DevTools.Editor
                     "distant rubble moved, sank and respected the queue, native and safe handoff gates");
                 Check(MovedShare(untouched, 1) >= .75f,
                     "budget rubble retains major skyline collapse by the common recovery cutoff");
+                if (budgetCohorts)
+                    Check(endRubbleCastle.Debris.WalledBudgetCohortWitnessed,
+                        "the debt contrast exercised a distant filtered pair or real movement of a late native adoption");
             }
             if (progressiveCastle && world is CastleGenerator castle)
                 Check(castle.Debris.WalledActivationWitnessed,

@@ -79,7 +79,7 @@ namespace DeadlyJenga.CastlePrototype
                 $"knownSandOverlaps={budgetKnownSandOverlaps} knownSandSweepHits={budgetKnownSandSweepHits} " +
                 $"wideFrontierProbes={budgetWideFrontierProbes} nativeSandTransfers={budgetNativeSandTransfers} " +
                 $"firstAdmission=[{budgetFirstAdmissionOverlap}] firstHandoff=[{budgetFirstHandoff}] " +
-                $"firstFrontier=[{budgetFirstFrontierProbe}]" :
+                $"firstFrontier=[{budgetFirstFrontierProbe}] {BudgetCohortEvidence()}" :
                 "off";
 
             public bool BudgetRubbleWitnessed => budgetRubble && FlightsMoved >= 128 && sandEntries > 0 &&
@@ -96,7 +96,8 @@ namespace DeadlyJenga.CastlePrototype
             bool CanStartBudgetRubble(ActivationEntry entry, Vector3 velocity, float dt)
             {
                 var body = entry.block.body;
-                if (Time.fixedTime < entry.rubbleNextClearance) return false;
+                bool blockerNowFar = budgetCohorts && IsBudgetCohortPeer(entry.rubbleLastBlocker, dt);
+                if (Time.fixedTime < entry.rubbleNextClearance && !blockerNowFar) return false;
                 var guard = BudgetGuard(entry, body.position, velocity, dt);
                 if (TouchesForeground(ExpandBudgetGuard(guard, BudgetAdmissionMargin)))
                 {
@@ -107,12 +108,15 @@ namespace DeadlyJenga.CastlePrototype
                 var overlap = CheckBudgetPose(entry, pose);
                 if (!overlap.Clear)
                 {
+                    if (budgetCohorts && TryBudgetPeerAdoption(entry, pose, overlap, dt)) return true;
+                    if (budgetCohorts) RecordBudgetQueueBlocker(entry, overlap);
                     if (budgetFirstAdmissionOverlap.Length == 0)
                         budgetFirstAdmissionOverlap = DescribeBudgetContact(entry, "admission", guard, overlap);
                     entry.rubbleNextClearance = Time.fixedTime + .12f;
                     budgetAdmissionOverlap++;
                     return false;
                 }
+                entry.rubbleLastBlocker = null;
                 CertifyBudgetPose(entry, pose);
                 return true;
             }
@@ -123,12 +127,12 @@ namespace DeadlyJenga.CastlePrototype
                 return bounds;
             }
 
-            Bounds BudgetGuard(ActivationEntry entry, Vector3 point, Vector3 speed, float dt)
+            Bounds BudgetGuard(ActivationEntry entry, Vector3 point, Vector3 speed, float dt, Vector3? angularVelocity = null)
             {
                 float lead = BudgetGuardLead + dt;
                 var block = entry.block;
                 var current = block.body.rotation;
-                var spin = entry.flightSpin;
+                var spin = angularVelocity ?? entry.flightSpin;
                 float angularSpeed = spin.magnitude;
                 var future = angularSpeed > .001f
                     ? Quaternion.AngleAxis(angularSpeed * Mathf.Rad2Deg * lead, spin / angularSpeed) * current
@@ -145,7 +149,7 @@ namespace DeadlyJenga.CastlePrototype
 
 
             BudgetOverlap CheckBudgetPose(ActivationEntry entry, Pose pose, Collider retirementSand = null,
-                Collider[] queryBuffer = null, bool supportOnly = false)
+                Collider[] queryBuffer = null, bool supportOnly = false, Collider filteredPeer = null)
             {
                 var hits = queryBuffer ?? handoffHits;
                 var block = entry.block;
@@ -159,7 +163,7 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     var other = hits[i];
                     hits[i] = null;
-                    if (!other || other.attachedRigidbody == block.body) continue;
+                    if (!other || other.attachedRigidbody == block.body || filteredPeer && other == filteredPeer) continue;
                     if (retirementSand && other == retirementSand)
                     {
                         budgetKnownSandOverlaps++;
@@ -436,14 +440,15 @@ namespace DeadlyJenga.CastlePrototype
                 PeakHandoffsPerStep = Mathf.Max(PeakHandoffsPerStep, handoffs);
                 PeakQueueAge = Mathf.Max(PeakQueueAge, OldestQueueSeconds);
 
+                if (budgetCohorts) AdoptDetachedBudgetBodies(now, dt);
+                int started = budgetCohorts ? StartOldestBudgetFlights(now, dt) : 0;
                 int attempts = Mathf.Min(BudgetRubbleScan, entries.Count);
-                for (int n = 0, started = 0; n < attempts && started < BudgetRubbleStarts; n++)
+                for (int n = 0; n < attempts && started < BudgetRubbleStarts; n++)
                 {
                     var entry = entries[flightCursor++];
                     if (flightCursor == entries.Count) flightCursor = 0;
-                    if (!entry.staged || !entry.queued || !TryStartFlight(entry, now, dt)) continue;
-                    entry.rubbleGroundedAt = entry.rubbleSinkAt = entry.rubbleGroundWaitAt = float.NaN;
-                    started++;
+                    if (!entry.staged || !entry.queued || budgetCohorts && budgetOldestIds.Contains(entry.index)) continue;
+                    if (LaunchBudgetQueued(entry, now, dt)) started++;
                 }
                 PeakFlights = Mathf.Max(PeakFlights, flights.Count);
             }
@@ -536,7 +541,18 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     entry.flightMoved = true;
                     FlightsMoved++;
+                    if (entry.rubbleLateNative) budgetLateMoved++;
                 }
+                return true;
+            }
+
+            bool LaunchBudgetQueued(ActivationEntry entry, float now, float dt)
+            {
+                float age = now - entry.queuedAt;
+                if (!TryStartFlight(entry, now, dt)) return false;
+                entry.rubbleGroundedAt = entry.rubbleSinkAt = entry.rubbleGroundWaitAt = float.NaN;
+                entry.rubbleEverUsed = true;
+                if (budgetCohorts) RecordBudgetLaunchAge(age);
                 return true;
             }
 
@@ -566,5 +582,6 @@ namespace DeadlyJenga.CastlePrototype
 
         public string WalledBudgetRubbleEvidence() => walledActivation?.BudgetRubbleEvidence() ?? "off";
         public bool WalledBudgetRubbleWitnessed => walledActivation != null && walledActivation.BudgetRubbleWitnessed;
+        public bool WalledBudgetCohortWitnessed => walledActivation != null && walledActivation.BudgetCohortWitnessed;
     }
 }

@@ -33,9 +33,10 @@ namespace DeadlyJenga.CastlePrototype
         public bool EnableWalledProgressiveActivation(bool farMotion, bool solidFarShape, bool boundedFarFlight) =>
             Application.isPlaying && settings.layoutPreset == WalledCastleLayout.Preset &&
             Debris && Debris.EnableWalledActivation(this, farMotion, solidFarShape, boundedFarFlight && farMotion && solidFarShape);
-        public bool EnableWalledBudgetRubbleWitness() =>
+        public bool EnableWalledBudgetRubbleWitness(bool cohorts = false) =>
             Application.isPlaying && settings.layoutPreset == WalledCastleLayout.Preset && Debris &&
-            Debris.EnableWalledActivation(this, farMotion: true, solidFarShape: true, boundedFarFlight: false, budgetRubble: true);
+            Debris.EnableWalledActivation(this, farMotion: true, solidFarShape: true, boundedFarFlight: false, budgetRubble: true,
+                budgetCohorts: cohorts);
 
         MagneticStructure breakawaySupports;
         public CastlePhysicsGroups PhysicsGroups { get; private set; }

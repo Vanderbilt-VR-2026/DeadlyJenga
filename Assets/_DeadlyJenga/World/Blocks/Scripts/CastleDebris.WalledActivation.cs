@@ -23,6 +23,8 @@ namespace DeadlyJenga.CastlePrototype
             public float flightBegan;
             public Collider rubbleSand;
             public float rubbleGround, rubbleGroundedAt, rubbleSinkAt, rubbleGroundWaitAt, rubbleNextClearance;
+            public bool rubbleEverUsed, rubbleLateNative, rubbleCohortPaired;
+            public Collider rubbleLastBlocker;
             public Pose rubbleClearPose;
             public float rubbleClearAt;
             public WalledFarColliderOverride farColliderOverride;
@@ -92,13 +94,14 @@ namespace DeadlyJenga.CastlePrototype
             }
             public string StopReason { get; private set; }
 
-            public WalledActivation(CastleDebris owner, IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight, bool budgetRubble)
+            public WalledActivation(CastleDebris owner, IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight, bool budgetRubble, bool budgetCohorts)
             {
                 this.owner = owner;
                 this.farMotion = farMotion;
                 this.solidFarShape = solidFarShape;
                 this.boundedFarFlight = boundedFarFlight;
                 this.budgetRubble = budgetRubble;
+                this.budgetCohorts = budgetCohorts;
                 this.world = world;
                 physics = owner.gameObject.scene.GetPhysicsScene();
                 foreach (var block in owner.blocks)
@@ -451,10 +454,11 @@ namespace DeadlyJenga.CastlePrototype
 
         WalledActivation walledActivation;
         internal bool EnableWalledActivation(IWorldQuery world, bool farMotion, bool solidFarShape, bool boundedFarFlight,
-            bool budgetRubble = false)
+            bool budgetRubble = false, bool budgetCohorts = false)
         {
             if (!Authoritative || groups || world == null || Services.Session?.Multiplayer != null) return false;
-            walledActivation ??= new WalledActivation(this, world, farMotion, solidFarShape, boundedFarFlight, budgetRubble);
+            walledActivation ??= new WalledActivation(this, world, farMotion, solidFarShape, boundedFarFlight, budgetRubble,
+                budgetCohorts && budgetRubble && farMotion && solidFarShape);
             return true;
         }
 
