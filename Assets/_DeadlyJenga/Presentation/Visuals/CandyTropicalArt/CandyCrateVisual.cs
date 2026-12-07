@@ -21,14 +21,17 @@ namespace DeadlyJenga.CandyArt
         float lastBevel,lastDepth;
         bool lastButtons;
         int lastDetail = -1;
-        float nextRefresh;
         static Camera view;
         static float nextCameraCheck;
+        static int viewFrame = -1;
+        static Vector3 viewPosition;
+        static float viewScale;
+        static bool viewReady;
         static Mesh cargoMesh;
         static bool triedCargoMesh;
         bool inGameScene;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetView() { view = null; nextCameraCheck = 0; cargoMesh = null; triedCargoMesh = false; }
+        static void ResetView() { view = null; nextCameraCheck = 0; cargoMesh = null; triedCargoMesh = false; viewFrame = -1; }
         void OnEnable()
         {
             inGameScene = gameObject.scene.name == "Game";
@@ -39,34 +42,52 @@ namespace DeadlyJenga.CandyArt
         internal Mesh Mesh => filter ? filter.sharedMesh : null;
         internal MeshRenderer Renderer => meshRenderer ? meshRenderer : meshRenderer=GetComponent<MeshRenderer>();
         internal bool Distant => lastDetail > 0;
+#if UNITY_EDITOR
         void Update()
         {
-            if (Application.isPlaying && Time.unscaledTime < nextRefresh) return;
-            nextRefresh = Time.unscaledTime + .22f + (GetInstanceID() & 31) * .004f;
-            Refresh();
+            if (!Application.isPlaying) Refresh();
         }
-        int Detail(Vector3 size)
+#endif
+        int Detail(Vector3 size, float now)
         {
-            if (!Application.isPlaying) return 0;
-            if (Time.unscaledTime >= nextCameraCheck)
-            { view = Camera.main; nextCameraCheck = Time.unscaledTime + .25f; }
-            if (!view || !view.isActiveAndEnabled) return 0;
-            float distance = Vector3.Distance(view.transform.position, transform.position);
+            if (Time.frameCount != viewFrame)
+            {
+                viewFrame = Time.frameCount;
+                if (now >= nextCameraCheck)
+                {
+                    view = Camera.main;
+                    nextCameraCheck = now + .25f;
+                }
+                viewReady = view && view.isActiveAndEnabled;
+                if (viewReady)
+                {
+                    viewPosition = view.transform.position;
+                    viewScale = Mathf.Tan(view.fieldOfView * Mathf.Deg2Rad * .5f) / .57735f;
+                }
+            }
+            if (!viewReady) return 0;
+            float distance = Vector3.Distance(viewPosition, transform.position) * viewScale;
             // Match detail to projected size, including unusually scaled blocks and narrower views.
-            distance *= Mathf.Tan(view.fieldOfView * Mathf.Deg2Rad * .5f) / .57735f;
             distance /= Mathf.Max(1, size.magnitude / 6.63325f);
             float near = lastDetail == 0 ? 34 : 28, far = lastDetail == 2 ? 80 : 95;
             return distance < near ? 0 : distance < far ? 1 : 2;
         }
         public void Refresh()
         {
+            bool playing = Application.isPlaying;
+            if (playing) viewFrame = -1;
+            RefreshGeometry(playing, playing ? Time.unscaledTime : 0f);
+        }
+        internal void RefreshScheduled(float now) => RefreshGeometry(true, now);
+        void RefreshGeometry(bool playing, float now)
+        {
             if (!profile) return;
             if (!filter) filter = GetComponent<MeshFilter>();
             Vector3 size = transform.lossyScale;
             size = new Vector3(Mathf.Max(.01f,Mathf.Abs(size.x)),Mathf.Max(.01f,Mathf.Abs(size.y)),Mathf.Max(.01f,Mathf.Abs(size.z)));
-            int detail = Detail(size);
+            int detail = playing ? Detail(size, now) : 0;
             // Cargo keeps its crate design at every distance (336 triangles, instanced when distant).
-            if (inGameScene && Application.isPlaying && !authoredNearMesh && MatchChoices.MapId == "castle")
+            if (inGameScene && playing && !authoredNearMesh && MatchChoices.MapId == "castle")
             {
                 if (!triedCargoMesh)
                 {
@@ -84,7 +105,7 @@ namespace DeadlyJenga.CandyArt
                 }
             }
             // The authored crate replaces the close procedural crate, which costs about the same.
-            if (authoredNearMesh && (!Application.isPlaying || detail == 0))
+            if (authoredNearMesh && (!playing || detail == 0))
             {
                 if (filter.sharedMesh != authoredNearMesh) filter.sharedMesh = authoredNearMesh;
                 ApplyFastenerPalette(true);

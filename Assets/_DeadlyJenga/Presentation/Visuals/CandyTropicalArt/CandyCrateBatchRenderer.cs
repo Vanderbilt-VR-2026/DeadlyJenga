@@ -20,6 +20,7 @@ namespace DeadlyJenga.CandyArt
             public Batch batch;
             public float refreshAt;
             public float refreshStagger;
+            public float visualRefreshAt;
             public bool hidden;
             public Transform transform;
             public Matrix4x4 matrix;
@@ -49,6 +50,7 @@ namespace DeadlyJenga.CandyArt
                 var go=new GameObject("Candy crate artwork batches");
                 go.hideFlags=HideFlags.DontSave;
                 instance=go.AddComponent<CandyCrateBatchRenderer>();
+                go.AddComponent<CandyCrateVisualUpdates>();
             }
             var renderer=visual.Renderer;
             instance.visuals[visual]=new Entry
@@ -59,6 +61,16 @@ namespace DeadlyJenga.CandyArt
         }
         internal static void Unregister(CandyCrateVisual visual)
         {if(instance)instance.visuals.Remove(visual);}
+        internal static void RefreshVisuals(float now)
+        {
+            if (!instance) return;
+            foreach (var entry in instance.visuals.Values)
+            {
+                if (now < entry.visualRefreshAt) continue;
+                entry.visualRefreshAt = now + .22f + entry.refreshStagger;
+                entry.visual.RefreshScheduled(now);
+            }
+        }
         void Awake(){supported=SystemInfo.supportsInstancing;}
         void Refresh(Entry entry)
         {
