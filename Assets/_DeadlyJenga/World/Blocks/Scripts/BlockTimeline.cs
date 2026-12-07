@@ -68,6 +68,12 @@ namespace DeadlyJenga.CastlePrototype
                 f.active[i] = b.gameObject.activeSelf;
                 f.velocity[i] = kinematic ? Vector3.zero : b.linearVelocity;
                 f.spin[i] = kinematic ? Vector3.zero : b.angularVelocity;
+                if (kinematic && debris && debris.TryGetWalledFlightMotion(b, out var flight, out var flightSpin))
+                {
+                    f.held[i] = false;
+                    f.velocity[i] = flight;
+                    f.spin[i] = flightSpin;
+                }
             }
             head = (head + 1) % frames.Length;
             count = Mathf.Min(count + 1, frames.Length);

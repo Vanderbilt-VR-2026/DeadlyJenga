@@ -19,7 +19,9 @@ namespace DeadlyJenga.CastlePrototype
             public Vector3 supportPosition;
             public Quaternion supportRotation;
             public Vector3 requestedVelocity;
-            public bool staged, queued;
+            public bool staged, queued, airborne, flightMoved;
+            public float flightBegan;
+            public Vector3 flightVelocity, flightSpin;
             public float queuedAt;
         }
 
@@ -34,7 +36,7 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         // Only the first release of an untouched distant support is budgeted.
-        sealed class WalledActivation
+        sealed partial class WalledActivation
         {
             const float CellSize = 6;
             const int NearCells = 2, HandCells = 3;
@@ -78,9 +80,10 @@ namespace DeadlyJenga.CastlePrototype
             }
             public string StopReason { get; private set; }
 
-            public WalledActivation(CastleDebris owner, IWorldQuery world)
+            public WalledActivation(CastleDebris owner, IWorldQuery world, bool farMotion)
             {
                 this.owner = owner;
+                this.farMotion = farMotion;
                 this.world = world;
                 physics = owner.gameObject.scene.GetPhysicsScene();
                 foreach (var block in owner.blocks)
@@ -155,7 +158,20 @@ namespace DeadlyJenga.CastlePrototype
             public bool TryPush(Block block, Vector3 velocity, GameObject source)
             {
                 var entry = block?.activation;
-                if (stopped || entry == null || !entry.staged) return false;
+                if (stopped || entry == null) return false;
+                if (entry.airborne)
+                {
+                    if (SupportedHazardSource(source) && Services.Session?.Multiplayer == null &&
+                        !IsForeground(block.body.position))
+                    {
+                        entry.flightVelocity = Vector3.ClampMagnitude(entry.flightVelocity + velocity, MaxQueuedVelocity);
+                        block.velocity = entry.flightVelocity;
+                        return true;
+                    }
+                    RestoreFlight(entry, keepKinematic: false);
+                    return false;
+                }
+                if (!entry.staged) return false;
                 if (!SupportedHazardSource(source) || foreground.Contains(entry.cell) ||
                     Services.Session?.Multiplayer != null)
                 {
@@ -210,6 +226,7 @@ namespace DeadlyJenga.CastlePrototype
                 for (int n = 0; n < StagePerStep && cursor < entries.Count; n++, cursor++)
                     TryStage(entries[cursor]);
 
+                AdvanceFarMotion();
                 BackgroundSampled = Pending > 0;
                 if (!BackgroundSampled)
                 {
@@ -368,6 +385,9 @@ namespace DeadlyJenga.CastlePrototype
                 if (stopped) return;
                 stopped = true;
                 StopReason = reason;
+                foreach (var entry in flights)
+                    RestoreFlight(entry, keepKinematic);
+                flights.Clear();
                 foreach (var entry in entries)
                     Release(entry, keepKinematic, applyPressure: replayPressure);
                 pending.Clear();
@@ -378,10 +398,10 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         WalledActivation walledActivation;
-        internal bool EnableWalledActivation(IWorldQuery world)
+        internal bool EnableWalledActivation(IWorldQuery world, bool farMotion)
         {
             if (!Authoritative || groups || world == null || Services.Session?.Multiplayer != null) return false;
-            walledActivation ??= new WalledActivation(this, world);
+            walledActivation ??= new WalledActivation(this, world, farMotion);
             return true;
         }
 
@@ -407,7 +427,7 @@ namespace DeadlyJenga.CastlePrototype
                 $"peakSampledBackgroundAwake={budget.PeakBackgroundAwake} " +
                 $"deferredReleases={budget.DeferredReleases} oldestPendingSeconds={budget.OldestQueueSeconds:F2} " +
                 $"immediateReleases={budget.ImmediateReleases} maxQueueSeconds={budget.MaxQueueSeconds:F2} " +
-                $"stop={budget.StopReason ?? "none"}";
+                $"stop={budget.StopReason ?? "none"} {budget.FlightEvidence()}";
         }
     }
 }

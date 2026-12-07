@@ -131,7 +131,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier,
-            bool progressiveCastle = false)
+            bool progressiveCastle = false, bool farCastleMotion = false)
         {
             var world = Services.World;
             var bounds = world.PlayableBounds;
@@ -150,7 +150,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (!Check(allowed.Length > 0, "at least one requested hazard is offered by the map catalog")) yield break;
             if (mapId == "castle") Check(allowed.Length == MixedHazardIds.Length, "Cargo control offers all three hazards");
 
-            if (progressiveCastle && !Check(world is CastleGenerator stagedCastle && stagedCastle.EnableWalledProgressiveActivation(),
+            if (progressiveCastle && !Check(world is CastleGenerator stagedCastle && stagedCastle.EnableWalledProgressiveActivation(farCastleMotion),
                 "Walled Castle started the default-off progressive activation path"))
                 yield break;
 
@@ -223,6 +223,13 @@ namespace DeadlyJenga.DevTools.Editor
             if (progressiveCastle && world is CastleGenerator castle)
                 Check(castle.Debris.WalledActivationWitnessed,
                     "Castle staged and progressively released original bodies under real hazards without the fallback");
+            if (farCastleMotion && world is CastleGenerator farCastle)
+            {
+                Check(farCastle.Debris.WalledFarMotionWitnessed,
+                    "far motion moved real pieces and the oldest queue stayed within 2.25 simulated seconds");
+                Check(MovedShare(untouched, 1) >= .75f,
+                    "far-motion candidate retains major skyline collapse by the common recovery cutoff");
+            }
         }
 
         static void NoteRecoveryMotion(string mapId, string phase, IWorldQuery world,
