@@ -122,6 +122,10 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMixedDisastersCargo() => StartMixed(MapDisasterTier.Low, new[] { "castle" });
         public static void RunMixedDisastersEgyptian() => StartMixed(MapDisasterTier.Low, new[] { "mode-sphinx-junction" });
 
+        public static void RunWalledWaterShieldControl() => Start("mode-walled-castle::mixed-low");
+        public static void RunWalledWaterShieldBatch() => Start("mode-walled-castle::mixed-low-water-batch");
+        public static void RunWalledWaterShieldCompare() => Start("mode-walled-castle::mixed-low-water-compare");
+
         static void StartMixed(MapDisasterTier tier, string[] maps)
         {
             if (!new HashSet<string>(MixedMapGroups.SelectMany(group => group)).SetEquals(PlayApprovedMaps.Ids))
@@ -198,6 +202,15 @@ namespace DeadlyJenga.DevTools.Editor
             Note($"MIXED {mapId} recovery awake={settle.EndAwake} of {world.Blocks.Count} " +
                  $"movedOver1m={MovedShare(untouched, 1):P1}{SandNote(world)}{RelaxNote(world)}");
             NoteRecoveryMotion(mapId, "settled", world, untouched, aftermath);
+            if (CastleGenerator.ProbeWalledWaterBatch && world is CastleGenerator castle)
+            {
+                Check(castle.WaterShieldBatchRaycasts > 0,
+                    $"water shields used {castle.WaterShieldBatchRaycasts} same-step batched rays");
+                if (CastleGenerator.VerifyWalledWaterBatch)
+                    Check(castle.WaterShieldProbeComparisons >= 32 && castle.WaterShieldProbeMismatches == 0,
+                        $"serial and batch agreed on shield ownership for {castle.WaterShieldProbeComparisons} rays, " +
+                        $"{castle.WaterShieldProbeMismatches} mismatches");
+            }
         }
 
         static void NoteRecoveryMotion(string mapId, string phase, IWorldQuery world,

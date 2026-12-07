@@ -208,7 +208,7 @@ namespace DeadlyJenga.DevTools.Editor
             var map = catalog.maps[mapIndex];
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
-            bool mixedPerf = scope is "mixed-low" or "mixed-high";
+            bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-low-water-batch" or "mixed-low-water-compare";
             var selected = mixedPerf
                 ? supported.FirstOrDefault(item => item.id == "demo")
                 : mode == null
@@ -447,8 +447,20 @@ namespace DeadlyJenga.DevTools.Editor
             else if (scope == "perf")
                 yield return MeasureDisasterPerf(session, mapId);
             else if (mixedPerf)
-                yield return MeasureMixedDisasterPerf(session, mapId,
-                    scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low);
+            {
+                CastleGenerator.ProbeWalledWaterBatch = scope is "mixed-low-water-batch" or "mixed-low-water-compare";
+                CastleGenerator.VerifyWalledWaterBatch = scope == "mixed-low-water-compare";
+                try
+                {
+                    yield return MeasureMixedDisasterPerf(session, mapId,
+                        scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low);
+                }
+                finally
+                {
+                    CastleGenerator.ProbeWalledWaterBatch = false;
+                    CastleGenerator.VerifyWalledWaterBatch = false;
+                }
+            }
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")
