@@ -23,6 +23,7 @@ namespace DeadlyJenga.CandyArt
         float sprayCredit,foamCredit;
         int emissionSeed;
         Vector3 sprayShapeScale;
+        const int CapSamples = 128;
         static readonly ProfilerMarker VisualUpdateMarker = new("DJ.TsunamiVisuals");
 
         // Breaking-wave shape exported from Blender (World owns Resources/TsunamiProfile.json; gameplay reads
@@ -82,12 +83,19 @@ namespace DeadlyJenga.CandyArt
             material.SetTexture("_FoamDetail",foamDetail);
             water.sharedMaterial = material;
             water.shadowCastingMode = ShadowCastingMode.Off; water.receiveShadows = false;
-            var vertices=new List<Vector3>();var triangles=new List<int>();
-            AddSurface(vertices,triangles,128,128,0);
-            AddSurface(vertices,triangles,128,128,2);
-            AddSurface(vertices,triangles,80,32,1);
-            AddWaveCap(vertices,triangles,false);AddWaveCap(vertices,triangles,true);
-            mesh=new Mesh{name="Thick rolling swell, curling face and whitewater",vertices=vertices.ToArray(),triangles=triangles.ToArray()};
+            const int swell = 128, undersideColumns = 80, undersideRows = 32;
+            const int capVertices = CapSamples * 2 + 1;
+            const int vertexCount = 2 * (swell + 1) * (swell + 1) + (undersideColumns + 1) * (undersideRows + 1) + 2 * capVertices;
+            const int triangleCount = 2 * (2 * swell * swell + undersideColumns * undersideRows) + 2 * (capVertices - 2);
+            var vertices = new List<Vector3>(vertexCount);
+            var triangles = new List<int>(triangleCount * 3);
+            AddSurface(vertices, triangles, swell, swell, 0);
+            AddSurface(vertices, triangles, swell, swell, 2);
+            AddSurface(vertices, triangles, undersideColumns, undersideRows, 1);
+            AddWaveCaps(vertices, triangles);
+            mesh = new Mesh { name = "Thick rolling swell, curling face and whitewater" };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
             filter.sharedMesh = mesh;
             var sprayObject = new GameObject("Crest spray (pooled)"); sprayObject.transform.SetParent(visual.transform, false);
             spray = sprayObject.AddComponent<ParticleSystem>(); spray.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -168,11 +176,27 @@ namespace DeadlyJenga.CandyArt
             return new Vector2(v*v*v*-1.6f*.45f+3*v*v*t*-.45f*.45f+3*v*t*t*.65f+t*t*t*tip.x,3*v*v*t*1.5f+3*v*t*t*1.32f+t*t*t*tip.y);
         }
         static float CapCross(Vector2 a,Vector2 b,Vector2 c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
-        static void AddWaveCap(List<Vector3> vertices,List<int> triangles,bool right)
+        static void AddWaveCaps(List<Vector3> vertices, List<int> triangles)
         {
-            const int samples=128;int first=vertices.Count;var outline=new List<Vector2>(samples*2+1);var remaining=new List<int>(samples*2+1);
-            for(int i=0;i<=samples;i++){float t=i/(float)samples;vertices.Add(new Vector3(t,right?4:3,0));outline.Add(CapProfile(t,false));}
-            for(int i=samples-1;i>=0;i--){float t=i/(float)samples;vertices.Add(new Vector3(t,right?4:3,1));outline.Add(CapProfile(t,true));}
+            int firstVertex = vertices.Count, firstIndex = triangles.Count;
+            AddWaveCap(vertices, triangles);
+            int endVertex = vertices.Count, endIndex = triangles.Count;
+            int capVertices = endVertex - firstVertex;
+            // Both sides use the same outline and winding. The shader uses Y to select the side.
+            for (int i = firstVertex; i < endVertex; i++)
+            {
+                var vertex = vertices[i];
+                vertex.y = 4;
+                vertices.Add(vertex);
+            }
+            for (int i = firstIndex; i < endIndex; i++) triangles.Add(triangles[i] + capVertices);
+        }
+
+        static void AddWaveCap(List<Vector3> vertices,List<int> triangles)
+        {
+            int first=vertices.Count;var outline=new List<Vector2>(CapSamples*2+1);var remaining=new List<int>(CapSamples*2+1);
+            for(int i=0;i<=CapSamples;i++){float t=i/(float)CapSamples;vertices.Add(new Vector3(t,3,0));outline.Add(CapProfile(t,false));}
+            for(int i=CapSamples-1;i>=0;i--){float t=i/(float)CapSamples;vertices.Add(new Vector3(t,3,1));outline.Add(CapProfile(t,true));}
             float area=0;for(int i=0;i<outline.Count;i++){var a=outline[i];var b=outline[(i+1)%outline.Count];area+=a.x*b.y-b.x*a.y;remaining.Add(i);}
             if(area<0)remaining.Reverse();
             while(remaining.Count>3)
