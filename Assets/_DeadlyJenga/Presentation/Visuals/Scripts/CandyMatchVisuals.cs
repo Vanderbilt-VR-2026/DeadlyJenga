@@ -403,6 +403,11 @@ namespace DeadlyJenga.Presentation
         public static bool SuppressForProfiling {get;set;}
         public static int ProfileSpawnCount {get;private set;}
 #endif
+#if UNITY_EDITOR
+        public static bool VerifyParallelDeformation { get; set; }
+        public bool VerifiedParallelDeformation => ragdoll?.CheckedParallelDeformation == true;
+#endif
+        public bool UsedParallelDeformation => ragdoll?.UsedParallelDeformation == true;
         static readonly ProfilerMarker meltSpawnMarker=new ProfilerMarker("DJ.Death.MeltSpawn");
         public static void Spawn(Transform visual,Color color,float floor)
         {
@@ -476,8 +481,10 @@ namespace DeadlyJenga.Presentation
             driver.meltShader=shader;
             driver.Present();
         }
+        static readonly ProfilerMarker BakeSnapshotMarker = new("DJ.Death.BakeSnapshot");
         static Mesh BakeSnapshot(SkinnedMeshRenderer renderer)
         {
+            using var sample = BakeSnapshotMarker.Auto();
             var source=renderer.sharedMesh;if(!source)return null;
             if(!source.isReadable||source.blendShapeCount>0)
             {var fallback=new Mesh();renderer.BakeMesh(fallback);fallback.RecalculateBounds();return fallback;}
@@ -486,9 +493,10 @@ namespace DeadlyJenga.Presentation
             if(weights.Length!=vertices.Length||bones.Length==0||bindposes.Length!=bones.Length)
             {var fallback=new Mesh();renderer.BakeMesh(fallback);fallback.RecalculateBounds();return fallback;}
             var pose=new Matrix4x4[bones.Length];var normalPose=new Matrix4x4[bones.Length];
+            var worldToLocal = renderer.transform.worldToLocalMatrix;
             for(int i=0;i<bones.Length;i++)
             {
-                pose[i]=bones[i]?renderer.transform.worldToLocalMatrix*bones[i].localToWorldMatrix*bindposes[i]:Matrix4x4.identity;
+                pose[i]=bones[i]?worldToLocal*bones[i].localToWorldMatrix*bindposes[i]:Matrix4x4.identity;
                 normalPose[i]=pose[i].inverse.transpose;
             }
             // CPU skin in an explicit coordinate space. Native BakeMesh can fold a scaled
@@ -496,6 +504,13 @@ namespace DeadlyJenga.Presentation
             for(int i=0;i<vertices.Length;i++)
             {
                 var w=weights[i];var original=vertices[i];var normal=i<normals.Length?normals[i]:Vector3.up;
+                if (w.weight0 == 1 && w.weight1 == 0 && w.weight2 == 0 && w.weight3 == 0 &&
+                    (uint)w.boneIndex0 < (uint)pose.Length)
+                {
+                    vertices[i] = pose[w.boneIndex0].MultiplyPoint3x4(original);
+                    if (i < normals.Length) normals[i] = normalPose[w.boneIndex0].MultiplyVector(normal).normalized;
+                    continue;
+                }
                 float total=w.weight0+w.weight1+w.weight2+w.weight3;if(total<.0001f)continue;
                 Vector3 p=Vector3.zero,n=Vector3.zero;
                 void Add(int index,float strength)
@@ -720,7 +735,7 @@ namespace DeadlyJenga.Presentation
                 if(stepped)ragdoll.Present();
                 if(Age>=RagdollSeconds&&(ragdoll.Settled||Age>=5))
                 {
-                    meltAt=Age;EndRagdollCount();var body=ragdoll.Bounds;
+                    meltAt=Age;EndRagdollCount();ragdoll.ReleaseDeformation();var body=ragdoll.Bounds;
                     var center=new Vector3(body.center.x,ragdoll.GroundHeight,body.center.z);
                     CreatePuddle(ref center);
                     meltCenter=center;
@@ -736,6 +751,6 @@ namespace DeadlyJenga.Presentation
             }
             Present();
         }
-        void OnDestroy(){EndRagdollCount();if(counted){counted=false;alive--;}foreach(var m in owned)if(m)Destroy(m);foreach(var mesh in meshes)if(mesh)Destroy(mesh);}
+        void OnDestroy(){ragdoll?.ReleaseDeformation();EndRagdollCount();if(counted){counted=false;alive--;}foreach(var m in owned)if(m)Destroy(m);foreach(var mesh in meshes)if(mesh)Destroy(mesh);}
     }
 }

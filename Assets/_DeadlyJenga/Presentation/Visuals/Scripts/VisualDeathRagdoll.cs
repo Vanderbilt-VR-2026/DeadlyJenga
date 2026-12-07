@@ -29,6 +29,7 @@ namespace DeadlyJenga.Presentation
             public Quaternion initialRotation;
             public Bounds bounds;
             public int nearest;
+            public VisualSkinDeformation deformation;
         }
         readonly List<Joint> joints=new List<Joint>();
         readonly List<Skin> skins=new List<Skin>();
@@ -45,6 +46,10 @@ namespace DeadlyJenga.Presentation
         public float GroundHeight {get;private set;}
         public Collider SupportCollider {get;private set;}
         public Vector3 SupportPoint => supportWorld;
+        public bool UsedParallelDeformation { get; private set; }
+#if UNITY_EDITOR
+        public bool CheckedParallelDeformation { get; private set; }
+#endif
 
         public VisualDeathRagdoll(Transform visual,Bounds bounds)
         {
@@ -115,20 +120,35 @@ namespace DeadlyJenga.Presentation
             for(int i=0;i<joints.Count;i++){float d=(joints[i].origin-source.bounds.center).sqrMagnitude;if(d<best){best=d;skin.nearest=i;}}
             if(source is SkinnedMeshRenderer rig&&rig.sharedMesh)
             {
-                skin.weights=rig.sharedMesh.boneWeights;skin.bones=new int[rig.bones.Length];
-                for(int i=0;i<rig.bones.Length;i++)skin.bones[i]=rig.bones[i]&&indices.TryGetValue(rig.bones[i],out int index)?index:skin.nearest;
+                var rigBones = rig.bones;
+                skin.weights=rig.sharedMesh.boneWeights;skin.bones=new int[rigBones.Length];
+                for(int i=0;i<rigBones.Length;i++)skin.bones[i]=rigBones[i]&&indices.TryGetValue(rigBones[i],out int index)?index:skin.nearest;
                 if(skin.weights.Length!=mesh.vertexCount||mesh.vertexCount==0)skin.weights=null;
             }
             if(skin.weights!=null)
             {
                 mesh.MarkDynamic();var vertices=mesh.vertices;var normals=mesh.normals;
-                skin.origin=new Vector3[vertices.Length];skin.normal=new Vector3[vertices.Length];skin.vertices=vertices;skin.normals=new Vector3[vertices.Length];skin.single=new int[vertices.Length];
+                skin.origin=new Vector3[vertices.Length];skin.normal=new Vector3[vertices.Length];skin.single=new int[vertices.Length];
                 skin.localPoses=new Matrix4x4[joints.Count];skin.normalPoses=new Matrix4x4[joints.Count];
+                var localToWorld = target.localToWorldMatrix;
+                var rotation = target.rotation;
                 for(int i=0;i<vertices.Length;i++)
                 {
-                    skin.origin[i]=target.TransformPoint(vertices[i]);skin.normal[i]=i<normals.Length?target.TransformDirection(normals[i]):Vector3.up;
+                    skin.origin[i]=localToWorld.MultiplyPoint3x4(vertices[i]);skin.normal[i]=i<normals.Length?rotation*normals[i]:Vector3.up;
                     var w=skin.weights[i];float total=w.weight0+w.weight1+w.weight2+w.weight3;
                     skin.single[i]=total<=.001f?skin.nearest:w.weight1==0&&w.weight2==0&&w.weight3==0?skin.bones[w.boneIndex0]:-1;
+                }
+                if (vertices.Length >= 512)
+                {
+                    skin.deformation = new VisualSkinDeformation(skin.origin, skin.normal, skin.weights, skin.bones, skin.single, joints.Count);
+                    skin.origin = skin.normal = null;
+                    skin.weights = null;
+                    skin.bones = skin.single = null;
+                }
+                else
+                {
+                    skin.vertices = vertices;
+                    skin.normals = new Vector3[vertices.Length];
                 }
             }
             skins.Add(skin);
@@ -202,6 +222,14 @@ namespace DeadlyJenga.Presentation
             }
         }
         public void Present()=>Deform();
+        public void ReleaseDeformation()
+        {
+            foreach (var skin in skins)
+            {
+                skin.deformation?.Dispose();
+                skin.deformation = null;
+            }
+        }
         bool Scenery(RaycastHit hit)
         {
             if(!hit.collider||hit.collider.isTrigger)return false;
@@ -233,7 +261,7 @@ namespace DeadlyJenga.Presentation
             Vector3 minimum=Vector3.one*float.PositiveInfinity,maximum=Vector3.one*float.NegativeInfinity;
             foreach(var skin in skins)
             {
-                if(skin.weights==null)
+                if(skin.weights==null && skin.deformation==null)
                     skin.transform.SetPositionAndRotation(Point(skin.nearest,skin.initialPosition),joints[skin.nearest].rotation*skin.initialRotation);
                 else
                 {
@@ -241,30 +269,42 @@ namespace DeadlyJenga.Presentation
                     var inverseRotation=Quaternion.Inverse(skin.transform.rotation);
                     for(int j=0;j<joints.Count;j++)
                     {skin.localPoses[j]=inverse*poses[j];skin.normalPoses[j]=Matrix4x4.Rotate(inverseRotation*joints[j].rotation);}
-                    Vector3 localMin=Vector3.one*float.PositiveInfinity,localMax=Vector3.one*float.NegativeInfinity;
-                    for(int i=0;i<skin.vertices.Length;i++)
+                    if (skin.deformation != null)
                     {
-                        Vector3 p,n;
-                        int single=skin.single[i];
-                        if(single>=0)
-                        {p=skin.localPoses[single].MultiplyPoint3x4(skin.origin[i]);n=skin.normalPoses[single].MultiplyVector(skin.normal[i]);}
-                        else
-                        {
-                            var w=skin.weights[i];float total=w.weight0+w.weight1+w.weight2+w.weight3;
-                            p=n=Vector3.zero;
-                            Weighted(skin,i,w.boneIndex0,w.weight0,ref p,ref n);Weighted(skin,i,w.boneIndex1,w.weight1,ref p,ref n);
-                            Weighted(skin,i,w.boneIndex2,w.weight2,ref p,ref n);Weighted(skin,i,w.boneIndex3,w.weight3,ref p,ref n);p/=total;
-                        }
-                        skin.vertices[i]=p;skin.normals[i]=n.normalized;
-                        localMin=Vector3.Min(localMin,p);localMax=Vector3.Max(localMax,p);
+                        skin.bounds = skin.deformation.Present(skin.localPoses, skin.normalPoses, skin.mesh);
+                        UsedParallelDeformation = true;
+#if UNITY_EDITOR
+                        CheckedParallelDeformation |= skin.deformation.ReferenceCompared;
+#endif
                     }
-                    skin.bounds=new Bounds((localMin+localMax)*.5f,localMax-localMin);
-                    skin.mesh.vertices=skin.vertices;skin.mesh.normals=skin.normals;skin.mesh.bounds=skin.bounds;
+                    else DeformSmallSkin(skin);
                     skin.renderer.localBounds=new Bounds(skin.bounds.center,skin.bounds.size+Vector3.one*radius*24);
                 }
                 var world=WorldBounds(skin.bounds,skin.transform);minimum=Vector3.Min(minimum,world.min);maximum=Vector3.Max(maximum,world.max);
             }
             if(skins.Count>0)Bounds=new Bounds((minimum+maximum)*.5f,maximum-minimum);
+        }
+        void DeformSmallSkin(Skin skin)
+        {
+            Vector3 localMin=Vector3.one*float.PositiveInfinity,localMax=Vector3.one*float.NegativeInfinity;
+            for(int i=0;i<skin.vertices.Length;i++)
+            {
+                Vector3 p,n;
+                int single=skin.single[i];
+                if(single>=0)
+                {p=skin.localPoses[single].MultiplyPoint3x4(skin.origin[i]);n=skin.normalPoses[single].MultiplyVector(skin.normal[i]);}
+                else
+                {
+                    var w=skin.weights[i];float total=w.weight0+w.weight1+w.weight2+w.weight3;
+                    p=n=Vector3.zero;
+                    Weighted(skin,i,w.boneIndex0,w.weight0,ref p,ref n);Weighted(skin,i,w.boneIndex1,w.weight1,ref p,ref n);
+                    Weighted(skin,i,w.boneIndex2,w.weight2,ref p,ref n);Weighted(skin,i,w.boneIndex3,w.weight3,ref p,ref n);p/=total;
+                }
+                skin.vertices[i]=p;skin.normals[i]=n.normalized;
+                localMin=Vector3.Min(localMin,p);localMax=Vector3.Max(localMax,p);
+            }
+            skin.bounds=new Bounds((localMin+localMax)*.5f,localMax-localMin);
+            skin.mesh.vertices=skin.vertices;skin.mesh.normals=skin.normals;skin.mesh.bounds=skin.bounds;
         }
     }
 }
