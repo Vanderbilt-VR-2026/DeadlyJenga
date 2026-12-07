@@ -69,7 +69,9 @@ namespace DeadlyJenga.CandyArt
         }
         public static Mesh Create(int resolution,float size,float extent)
         {
-            var vertices=new List<Vector3>();var indices=new List<int>();
+            int edgeVertices = resolution + 1;
+            var vertices = new List<Vector3>(edgeVertices * (edgeVertices + 8));
+            var indices = new List<int>(6 * resolution * (resolution + 4));
             float inner=extent/size;
             for(int z=0;z<=resolution;z++)for(int x=0;x<=resolution;x++)vertices.Add(new Vector3(Mathf.Lerp(-inner,inner,(float)x/resolution),0,Mathf.Lerp(-inner,inner,(float)z/resolution)));
             for(int z=0;z<resolution;z++)for(int x=0;x<resolution;x++)
