@@ -65,6 +65,8 @@ namespace DeadlyJenga.CastlePrototype
             BuildExpansion();
             var tar=new GameObject("Lethal tar contact"); tar.transform.SetParent(structure,false);
             var trigger=tar.AddComponent<BoxCollider>(); trigger.isTrigger=true;
+            // FossilTar ignores block contacts. Filter them before generating trigger callbacks.
+            trigger.excludeLayers = 1 << Layers.Block;
             trigger.center=new Vector3(0,-6,0);trigger.size=new Vector3(200,12,200);
             var sensor=tar.AddComponent<Rigidbody>();sensor.isKinematic=true;sensor.useGravity=false;
             tar.AddComponent<FossilTar>().map=this;
