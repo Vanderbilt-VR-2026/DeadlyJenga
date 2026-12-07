@@ -8,7 +8,7 @@ namespace DeadlyJenga.CastlePrototype
     [DefaultExecutionOrder(-200)]
     public sealed partial class CastleDebris : MonoBehaviour
     {
-        sealed class Block
+        internal sealed class Block
         {
             public Rigidbody body;
             public Collider shape, sand;
@@ -60,7 +60,7 @@ namespace DeadlyJenga.CastlePrototype
                     block.compound = body.GetComponentsInChildren<Collider>();
                     block.height = BlockBounds(block).size.y;
                 }
-                blocks.Add(block);lookup.Add(body,block);body.GetComponent<CastleBlock>()?.RegisterDebris(this);
+                blocks.Add(block);lookup.Add(body,block);body.GetComponent<CastleBlock>()?.RegisterDebris(this, block);
             }
         }
         bool Authoritative => !replica && Services.Rewind?.Rewinding != true &&

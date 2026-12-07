@@ -210,7 +210,7 @@ namespace DeadlyJenga.World.Hazards
                     {
                         float carried = body.isKinematic ? 0 : Mathf.Clamp01(Vector3.Dot(body.linearVelocity, direction) / Mathf.Max(1, Wave.speed));
                         float weight = 1 - carried;
-                        if (weight > .15f) MarkShelter(along, lateral, Vector3.Dot(bounds.extents, alongExtents), Vector3.Dot(bounds.extents, acrossExtents), weight, bounds.max.y);
+                        if (weight > .15f) MarkShelter(along, lateral, hA, hX, weight, bounds.max.y);
                     }
                 }
             }
@@ -225,20 +225,24 @@ namespace DeadlyJenga.World.Hazards
             using var sample = ApplyForcesMarker.Auto();
             float step = Time.fixedDeltaTime;
             var acceleration = direction * pushAcceleration + Vector3.up * liftAcceleration;
+            var source = gameObject;
             foreach (var entry in wetTargets)
             {
                 var (target, submerged) = entry.Value;
-                var body = target.body;
-                float resistance = target.resistance?.WaterResistance ??
-                    (body ? body.mass / blockReferenceMass : 1);
-                resistance = Mathf.Max(.1f, resistance);
-                Vector3 velocity = target.motion?.HazardVelocity ?? (body ? body.linearVelocity : Vector3.zero);
-                float force = forceScale * submerged * step / resistance;
-                if (shelterOn) force *= 1 - obstacleShelter * Shelter(entry.Key);
-                float carried = new Vector2(Mathf.Max(0, Vector3.Dot(velocity, direction)), Mathf.Max(0, velocity.y)).magnitude;
-                var push = Vector3.ClampMagnitude(acceleration * force, Mathf.Max(0, maximumCarriedSpeed - carried));
-                if (push.sqrMagnitude > .000001f) target.push?.Push(push, gameObject);
-                if (damagePerSecond > 0) target.damage?.Damage(damagePerSecond * forceScale * submerged * step, gameObject);
+                if (target.push != null)
+                {
+                    var body = target.body;
+                    float resistance = target.resistance?.WaterResistance ??
+                        (body ? body.mass / blockReferenceMass : 1);
+                    resistance = Mathf.Max(.1f, resistance);
+                    Vector3 velocity = target.motion?.HazardVelocity ?? (body ? body.linearVelocity : Vector3.zero);
+                    float force = forceScale * submerged * step / resistance;
+                    if (shelterOn) force *= 1 - obstacleShelter * Shelter(entry.Key);
+                    float carried = new Vector2(Mathf.Max(0, Vector3.Dot(velocity, direction)), Mathf.Max(0, velocity.y)).magnitude;
+                    var push = Vector3.ClampMagnitude(acceleration * force, Mathf.Max(0, maximumCarriedSpeed - carried));
+                    if (push.sqrMagnitude > .000001f) target.push.Push(push, source);
+                }
+                if (damagePerSecond > 0) target.damage?.Damage(damagePerSecond * forceScale * submerged * step, source);
             }
         }
 
@@ -272,6 +276,8 @@ namespace DeadlyJenga.World.Hazards
                 int y = front - k;
                 if (y < 0) break;
                 float fade = 1 - k / (float)(reach + 1);
+                // Weight is at most one. Later rows cannot beat this upper bound.
+                if (fade <= best) break;
                 for (int x = x0; x <= x1; x++)
                 {
                     int i = y * ShelterX + x;

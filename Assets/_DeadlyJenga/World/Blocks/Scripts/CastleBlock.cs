@@ -96,12 +96,13 @@ namespace DeadlyJenga.CastlePrototype
 
         internal void RegisterMagnet(MagneticBlock value) { magnet = value; }
         internal void RegisterPhysicsGroup(CastlePhysicsGroups value) { physicsGroups = value; }
-        internal void RegisterDebris(CastleDebris value) { debris = value; }
+        CastleDebris.Block debrisBlock;
+        internal void RegisterDebris(CastleDebris value, CastleDebris.Block block) { debris = value; debrisBlock = block; }
         internal void SetGroupedSurface(bool grouped) { groupedSurface=grouped; if(surface)surface.enabled=traversalEnabled && !visualDebris && !grouped; }
         internal void RestingImpact(Collision collision) { if(debris)debris.Impact(Body,collision); }
         internal void SetVisualDebris(bool value)
         {visualDebris=value;if(surface){RefreshTraversal();}if(!value)SyncSurface();}
-        public Vector3 HazardVelocity => cityDebris&&cityDebris.IsVisual(Body)?cityDebris.Velocity(Body):physicsGroups && physicsGroups.IsDormant(Body) ? physicsGroups.Velocity(Body) : debris?debris.Velocity(Body):Body.linearVelocity;
+        public Vector3 HazardVelocity => cityDebris&&cityDebris.IsVisual(Body)?cityDebris.Velocity(Body):physicsGroups && physicsGroups.IsDormant(Body) ? physicsGroups.Velocity(Body) : debris && debrisBlock.visual ? debrisBlock.velocity : Body.linearVelocity;
 
         // IPushable
         public void Push(Vector3 force, GameObject source)
@@ -109,7 +110,7 @@ namespace DeadlyJenga.CastlePrototype
             if(cityDebris&&cityDebris.TryPush(Body,force)){GameEvents.RaisePushed(gameObject,force);return;}
             if (physicsGroups && physicsGroups.TryPush(Body,force,source)) { GameEvents.RaisePushed(gameObject,force); return; }
             physicsGroups?.Disturb(Body);
-            if ((!debris || !debris.TryPush(Body,force)) && (!magnet || !magnet.TryPush(force, source))) Body.AddForce(force, ForceMode.VelocityChange);
+            if ((!debris || !debris.TryPush(debrisBlock,force)) && (!magnet || !magnet.TryPush(force, source))) Body.AddForce(force, ForceMode.VelocityChange);
             GameEvents.RaisePushed(gameObject, force);
         }
 
