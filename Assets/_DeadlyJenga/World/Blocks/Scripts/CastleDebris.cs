@@ -11,13 +11,13 @@ namespace DeadlyJenga.CastlePrototype
         sealed class Block
         {
             public Rigidbody body;
-            public Collider shape;
+            public Collider shape, sand;
             public Collider[] compound;
             public Vector3 origin;
             public Quaternion rotation;
             public CollisionDetectionMode detection;
             public float height, ground, began;
-            public bool sinking;
+            public bool sinking, dynamicSink;
             public bool visual;
             public Vector3 velocity, spin, halfSize, shapeCenter;
             public RigidbodyInterpolation interpolation;
@@ -28,7 +28,7 @@ namespace DeadlyJenga.CastlePrototype
         CastlePhysicsGroups groups;
         Collider sandFloor;
         System.Predicate<Rigidbody> canSink;
-        bool replica;
+        bool replica, drySandOnly;
         int cursor;
         float nextScan, born;
         public bool SinkDebris = true, ShatterOnImpact = true;
@@ -42,11 +42,12 @@ namespace DeadlyJenga.CastlePrototype
             lookup.TryGetValue(body, out var entry) && entry.sinking;
 
         public void Initialize(IReadOnlyList<Rigidbody> bodies, CastlePhysicsGroups physicsGroups,
-            Collider sandFloor = null, System.Predicate<Rigidbody> canSink = null)
+            Collider sandFloor = null, System.Predicate<Rigidbody> canSink = null, bool drySandOnly = true)
         {
             groups=physicsGroups;born=Time.time;
             this.sandFloor = sandFloor;
             this.canSink = canSink;
+            this.drySandOnly = drySandOnly;
             foreach(var body in bodies)
             {
                 if(!body)continue;
@@ -54,7 +55,7 @@ namespace DeadlyJenga.CastlePrototype
                 var box=shape as BoxCollider;
                 var scale=body.transform.lossyScale;scale=new Vector3(Mathf.Abs(scale.x),Mathf.Abs(scale.y),Mathf.Abs(scale.z));
                 var block=new Block{body=body,shape=shape,origin=body.position,rotation=body.rotation,detection=body.collisionDetectionMode,height=shape.bounds.size.y,interpolation=body.interpolation,trigger=shape.isTrigger,halfSize=box?Vector3.Scale(box.size,scale)*.5f:shape.bounds.extents,shapeCenter=box?Vector3.Scale(box.center,scale):Vector3.zero};
-                if (sandFloor)
+                if (canSink != null)
                 {
                     block.compound = body.GetComponentsInChildren<Collider>();
                     block.height = BlockBounds(block).size.y;
@@ -88,14 +89,15 @@ namespace DeadlyJenga.CastlePrototype
 
         bool FindSand(Bounds bounds, out RaycastHit hit)
         {
-            var ray = new Ray(bounds.center + Vector3.up * .5f, Vector3.down);
-            float distance = bounds.extents.y + 1;
+            var ray = new Ray(new Vector3(bounds.center.x, bounds.max.y + .5f, bounds.center.z), Vector3.down);
+            float distance = bounds.size.y + 1;
             if (sandFloor)
             {
-                // Circuit's beach mesh includes the submerged channels. They are not dry sand.
                 if (!sandFloor.Raycast(ray, out hit, distance)) return false;
                 var world = Services.World;
-                return world == null || hit.point.y > world.WaterHeight(hit.point);
+                // Circuit's mesh includes channels. Waterpark's authored sand collider
+                // deliberately sits a few centimeters below its nominal water plane.
+                return !drySandOnly || world == null || hit.point.y > world.WaterHeight(hit.point);
             }
             return Physics.Raycast(ray, out hit, distance, 1 << 0, QueryTriggerInteraction.Ignore) && !hit.rigidbody;
         }
@@ -103,9 +105,12 @@ namespace DeadlyJenga.CastlePrototype
         {
             for(int i=visual.Count-1;i>=0;i--)Restore(visual[i],value);
             visual.Clear();
+            if(value)
+            {
+                foreach(var block in sinking) ReleaseSand(block, true);
+                sinking.Clear();
+            }
             replica=value;
-            if(!value)foreach(var block in sinking)if(block.body && block.body.gameObject.activeSelf)
-            {block.body.collisionDetectionMode=CollisionDetectionMode.Discrete;block.body.isKinematic=true;}
         }
         public void Impact(Rigidbody body, Collision collision)
         {
@@ -122,31 +127,57 @@ namespace DeadlyJenga.CastlePrototype
         void FixedUpdate()
         {
             if(!Authoritative)return;
-            if(HazardActive)
-            {
-                RestoreVisuals();
-                foreach(var block in sinking)
-                {
-                    block.sinking=false;
-                    if(!block.body || !block.body.gameObject.activeSelf)continue;
-                    block.body.isKinematic=false;
-                    block.body.collisionDetectionMode=block.detection;
-                }
-                sinking.Clear();
-                return;
-            }
+            bool hazard = HazardActive;
+            if(hazard) RestoreVisuals();
             for(int i=sinking.Count-1;i>=0;i--)
             {
                 var block=sinking[i];
-                if(!block.body || !block.body.gameObject.activeSelf){sinking.RemoveAt(i);continue;}
-                // Quicksand: a slow, slightly uneven sink with a gentle rocking tilt as the sand gives way.
-                float age=Time.time-block.began;
-                float pace=Mathf.Max(.1f,SinkSpeed)*QuicksandPace*(.75f+.25f*Mathf.Sin(age*2.3f+block.ground*7));
-                var rock=Quaternion.Euler(Mathf.Sin(age*1.7f)*.35f,0,Mathf.Cos(age*1.3f)*.35f);
-                block.body.MoveRotation(rock*block.body.rotation);
-                block.body.MovePosition(block.body.position+Vector3.down*pace*Time.fixedDeltaTime);
-                if(BlockBounds(block).max.y<block.ground-.2f || age>QuicksandSeconds)
-                {block.body.gameObject.SetActive(false);sinking.RemoveAt(i);SunkCount++;}
+                if(!block.body || !block.body.gameObject.activeInHierarchy)
+                {
+                    ReleaseSand(block, false);
+                    sinking.RemoveAt(i);
+                    continue;
+                }
+                var bounds = BlockBounds(block);
+                float age = Time.time - block.began;
+                if (bounds.max.y < block.ground - .2f || age > QuicksandSeconds)
+                {
+                    ReleaseSand(block, false);
+                    block.body.gameObject.SetActive(false);
+                    sinking.RemoveAt(i);
+                    SunkCount++;
+                    continue;
+                }
+                float pace = Mathf.Max(.1f, SinkSpeed) * QuicksandPace *
+                    (.75f + .25f * Mathf.Sin(age * 2.3f + block.ground * 7));
+                if (!block.sand)
+                {
+                    ReleaseSand(block, false);
+                    sinking.RemoveAt(i);
+                    continue;
+                }
+                if (hazard || block.dynamicSink)
+                {
+                    EnableDynamicSand(block);
+                    var velocity = block.body.linearVelocity;
+                    // The sand only limits downward speed. Upward and sideways
+                    // hazard impulses still act on a real rigidbody.
+                    if (bounds.min.y > block.ground + .45f ||
+                        !block.sand.bounds.Contains(new Vector3(bounds.center.x, block.sand.bounds.center.y, bounds.center.z)))
+                    {
+                        ReleaseSand(block, false);
+                        sinking.RemoveAt(i);
+                        continue;
+                    }
+                    if (velocity.y <= 0) velocity.y = -pace;
+                    block.body.linearVelocity = velocity;
+                }
+                else
+                {
+                    var rock = Quaternion.Euler(Mathf.Sin(age*1.7f)*.35f, 0, Mathf.Cos(age*1.3f)*.35f);
+                    block.body.MoveRotation(rock * block.body.rotation);
+                    block.body.MovePosition(block.body.position + Vector3.down * pace * Time.fixedDeltaTime);
+                }
             }
             if((!SinkDebris && !VisualFastDebris) || Time.time-born<2 || Time.time<nextScan || blocks.Count==0)return;
             nextScan=Time.time+.1f;
@@ -163,18 +194,47 @@ namespace DeadlyJenga.CastlePrototype
                 var bounds = BlockBounds(block);
                 if (!FindSand(bounds, out var hit) || bounds.min.y > hit.point.y + .35f) continue;
                 groups?.Disturb(body);
-                block.ground=hit.point.y;block.began=Time.time;block.sinking=true;
-                body.collisionDetectionMode=CollisionDetectionMode.Discrete;body.isKinematic=true;
+                block.ground=hit.point.y;block.sand=hit.collider;block.began=Time.time;block.sinking=true;
+                if (hazard) EnableDynamicSand(block);
+                else {body.collisionDetectionMode=CollisionDetectionMode.Discrete;body.isKinematic=true;}
                 sinking.Add(block);
             }
             if(cursor>100000000)cursor=0;
         }
+        static void SetSandCollision(Block block, bool ignore)
+        {
+            if (!block.sand || !block.sand.gameObject.activeInHierarchy) return;
+            if (block.compound == null) Physics.IgnoreCollision(block.shape, block.sand, ignore);
+            else foreach (var part in block.compound)
+                if (part && part.enabled && !part.isTrigger && part.attachedRigidbody == block.body)
+                    Physics.IgnoreCollision(part, block.sand, ignore);
+        }
+
+        static void EnableDynamicSand(Block block)
+        {
+            if (block.dynamicSink) return;
+            block.body.isKinematic = false;
+            block.body.collisionDetectionMode = block.detection;
+            SetSandCollision(block, true);
+            block.dynamicSink = true;
+        }
+
+        static void ReleaseSand(Block block, bool keepKinematic)
+        {
+            if (block.body && block.body.gameObject.activeInHierarchy)
+            {
+                if (block.dynamicSink) SetSandCollision(block, false);
+                block.body.isKinematic = keepKinematic;
+                block.body.collisionDetectionMode = keepKinematic ? CollisionDetectionMode.Discrete : block.detection;
+            }
+            block.sinking = block.dynamicSink = false;
+            block.sand = null;
+        }
+
         void OnDisable()
         {
             RestoreVisuals();
-            if(replica)return;
-            foreach(var block in sinking)if(block.body)
-            {block.body.isKinematic=false;block.body.collisionDetectionMode=block.detection;}
+            foreach(var block in sinking) ReleaseSand(block, replica);
             sinking.Clear();
         }
     }
