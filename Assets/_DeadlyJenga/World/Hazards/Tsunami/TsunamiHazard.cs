@@ -215,20 +215,30 @@ namespace DeadlyJenga.World.Hazards
                 }
             }
             LastTargetCount = wetTargets.Count;
-            foreach (var (target, submerged) in wetTargets.Values)
+            ApplyWetTargets(shelterOn);
+        }
+
+        static readonly ProfilerMarker ApplyForcesMarker = new("DJ.Tsunami.ApplyForces");
+
+        void ApplyWetTargets(bool shelterOn)
+        {
+            using var sample = ApplyForcesMarker.Auto();
+            float step = Time.fixedDeltaTime;
+            var acceleration = direction * pushAcceleration + Vector3.up * liftAcceleration;
+            foreach (var entry in wetTargets)
             {
+                var (target, submerged) = entry.Value;
                 var body = target.body;
                 float resistance = target.resistance?.WaterResistance ??
                     (body ? body.mass / blockReferenceMass : 1);
                 resistance = Mathf.Max(.1f, resistance);
                 Vector3 velocity = target.motion?.HazardVelocity ?? (body ? body.linearVelocity : Vector3.zero);
-                float force = forceScale * submerged * Time.fixedDeltaTime / resistance;
-                if (shelterOn) force *= 1 - obstacleShelter * Shelter(target.push != null ? target.push : target.damage);
+                float force = forceScale * submerged * step / resistance;
+                if (shelterOn) force *= 1 - obstacleShelter * Shelter(entry.Key);
                 float carried = new Vector2(Mathf.Max(0, Vector3.Dot(velocity, direction)), Mathf.Max(0, velocity.y)).magnitude;
-                var push = Vector3.ClampMagnitude((direction * pushAcceleration + Vector3.up * liftAcceleration) * force,
-                    Mathf.Max(0, maximumCarriedSpeed - carried));
+                var push = Vector3.ClampMagnitude(acceleration * force, Mathf.Max(0, maximumCarriedSpeed - carried));
                 if (push.sqrMagnitude > .000001f) target.push?.Push(push, gameObject);
-                if (damagePerSecond > 0) target.damage?.Damage(damagePerSecond * forceScale * submerged * Time.fixedDeltaTime, gameObject);
+                if (damagePerSecond > 0) target.damage?.Damage(damagePerSecond * forceScale * submerged * step, gameObject);
             }
         }
 

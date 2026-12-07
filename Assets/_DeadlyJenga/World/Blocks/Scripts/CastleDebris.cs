@@ -114,21 +114,29 @@ namespace DeadlyJenga.CastlePrototype
         }
         public void Impact(Rigidbody body, Collision collision)
         {
-            if(!Authoritative || !ShatterOnImpact || Time.time-born<2 || collision.contactCount==0 || !lookup.TryGetValue(body,out var block) || block.sinking || !body.gameObject.activeSelf)return;
+            if (!ShatterOnImpact) return;
+            var relativeVelocity = collision.relativeVelocity;
+            float minimumSpeed = Mathf.Max(8, ImpactSpeed);
+            // Normal speed cannot exceed the total relative speed. Keep the exact
+            // contact test at the threshold and skip quiet contacts before map lookups.
+            if (relativeVelocity.sqrMagnitude < minimumSpeed * minimumSpeed * .9999f) return;
+            if(!Authoritative || Time.time-born<2 || collision.contactCount==0 || !lookup.TryGetValue(body,out var block) || block.sinking || !body.gameObject.activeSelf)return;
             var contact=collision.GetContact(0);
-            float speed=Mathf.Abs(Vector3.Dot(collision.relativeVelocity,contact.normal));
-            float impulse=collision.impulse.magnitude/Mathf.Max(1,body.mass);
-            if(speed<Mathf.Max(8,ImpactSpeed) || impulse<6)return;
+            float speed=Mathf.Abs(Vector3.Dot(relativeVelocity,contact.normal));
+            if (speed < minimumSpeed || collision.impulse.magnitude / Mathf.Max(1, body.mass) < 6) return;
             groups?.Disturb(body);
             GameEvents.RaiseBlockHit(contact.point,speed);
             ShatteredCount++;
             body.gameObject.SetActive(false);
         }
+        static readonly Unity.Profiling.ProfilerMarker StepMarker = new("DJ.CastleDebris.Step");
+
         void FixedUpdate()
         {
             if(!Authoritative)return;
+            using var sample = StepMarker.Auto();
             bool hazard = HazardActive;
-            if(hazard) RestoreVisuals();
+            if(hazard && visual.Count != 0) RestoreVisuals();
             for(int i=sinking.Count-1;i>=0;i--)
             {
                 var block=sinking[i];
@@ -162,8 +170,9 @@ namespace DeadlyJenga.CastlePrototype
                     var velocity = block.body.linearVelocity;
                     // The sand only limits downward speed. Upward and sideways
                     // hazard impulses still act on a real rigidbody.
+                    var sandBounds = block.sand.bounds;
                     if (bounds.min.y > block.ground + .45f ||
-                        !block.sand.bounds.Contains(new Vector3(bounds.center.x, block.sand.bounds.center.y, bounds.center.z)))
+                        !sandBounds.Contains(new Vector3(bounds.center.x, sandBounds.center.y, bounds.center.z)))
                     {
                         ReleaseSand(block, false);
                         sinking.RemoveAt(i);
@@ -189,8 +198,9 @@ namespace DeadlyJenga.CastlePrototype
                 var delta=body.position-block.origin;
                 float displaced=Mathf.Max(.75f,block.height*.5f);
                 if(delta.x*delta.x+delta.z*delta.z<displaced*displaced && delta.y>-block.height*.75f && Quaternion.Angle(body.rotation,block.rotation)<30)continue;
-                if(TryConvert(block,body.linearVelocity))continue;
-                if(!SinkDebris || canSink?.Invoke(body) == false || body.linearVelocity.y > 1)continue;
+                var velocity = body.linearVelocity;
+                if(TryConvert(block, velocity, hazardActive: hazard))continue;
+                if(!SinkDebris || canSink?.Invoke(body) == false || velocity.y > 1)continue;
                 var bounds = BlockBounds(block);
                 if (!FindSand(bounds, out var hit) || bounds.min.y > hit.point.y + .35f) continue;
                 groups?.Disturb(body);

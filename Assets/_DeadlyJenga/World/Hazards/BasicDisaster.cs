@@ -95,7 +95,7 @@ namespace DeadlyJenga.World.Hazards
         {
             EnsureValues();world=map;area=bounds;strength=intensity;age=nextTick=0;started=false;cached=null;capturedAt=-1;
             earthquakeCursor=earthquakeWakeCount=earthquakeHeld=earthquakeHeldLast=earthquakeTick=0;earthquakeFrame=-1;iceRevision=iceBlockCount=-1;
-            if(Kind=="Tornado"){tornadoCursor=0;tornadoBudgetFrame=-1;tornadoPushAt.Clear();BeginTornadoRoute();}
+            if(Kind=="Tornado"){tornadoCursor=0;tornadoBudgetFrame=-1;ClearTornadoTargets();BeginTornadoRoute();}
             DisasterStates.Active.Add(this);
             if(Kind=="Vampire")GameEvents.Eliminated+=ResetSunlight;
         }
@@ -186,9 +186,19 @@ namespace DeadlyJenga.World.Hazards
         static readonly ProfilerMarker TornadoForces=new ProfilerMarker("DJ.Tornado.Forces");
         sealed class TornadoTarget
         {
-            public Collider[] shapes;public int cursor;public float pushedAt=-1;
+            public int shapeStart, shapeCount, cursor;
+            public float pushedAt = -1;
         }
         readonly Dictionary<Rigidbody,TornadoTarget> tornadoPushAt=new Dictionary<Rigidbody,TornadoTarget>();
+        readonly List<Collider> tornadoShapes = new();
+        readonly List<Collider> tornadoShapeScratch = new();
+
+        void ClearTornadoTargets()
+        {
+            tornadoPushAt.Clear();
+            tornadoShapes.Clear();
+            tornadoShapeScratch.Clear();
+        }
         int tornadoCursor,tornadoBudgetFrame=-1,tornadoFrameScans,tornadoFramePushes,tornadoFrameWakes,tornadoFrameShapes,tornadoFrameDiscoveries;
 
         Vector3 TornadoImpulse(Vector3 center,Vector3 position,float radius,float height,float force)
@@ -232,18 +242,20 @@ namespace DeadlyJenga.World.Hazards
                     // Discovery also walks a hierarchy. Defer this body when its separate budget is spent.
                     if(discoveries>=8||tornadoFrameDiscoveries>=16){tornadoCursor--;break;}
                     discoveries++;tornadoFrameDiscoveries++;
-                    target=new TornadoTarget{shapes=body.GetComponentsInChildren<Collider>()};
-                    tornadoPushAt.Add(body,target);
+                    body.GetComponentsInChildren(false, tornadoShapeScratch);
+                    target = new TornadoTarget { shapeStart = tornadoShapes.Count, shapeCount = tornadoShapeScratch.Count };
+                    tornadoShapes.AddRange(tornadoShapeScratch);
+                    tornadoPushAt.Add(body, target);
                 }
                 Vector3 point=body.worldCenterOfMass;
                 var acceleration=TornadoImpulse(center,point,radius,height,force);
                 // A long compound can cross the funnel even when its center is outside.
                 if(acceleration.sqrMagnitude<.0001f)
                 {
-                    for(int j=0;j<Mathf.Min(8,target.shapes.Length)&&shapes<256&&tornadoFrameShapes<512;j++)
+                    for(int j=0;j<Mathf.Min(8,target.shapeCount)&&shapes<256&&tornadoFrameShapes<512;j++)
                     {
-                        if(target.cursor>=target.shapes.Length)target.cursor=0;
-                        var shape=target.shapes[target.cursor++];shapes++;tornadoFrameShapes++;
+                        if(target.cursor>=target.shapeCount)target.cursor=0;
+                        var shape=tornadoShapes[target.shapeStart+target.cursor++];shapes++;tornadoFrameShapes++;
                         if(!shape||!shape.enabled||shape.isTrigger||shape.attachedRigidbody!=body)continue;
                         var bounds=shape.bounds;
                         if(bounds.max.y<center.y-2||bounds.min.y>center.y+height)continue;
@@ -355,8 +367,10 @@ namespace DeadlyJenga.World.Hazards
         // wake budget. About HeldBudget of them are shaken per step, each with its push scaled up by how rarely it
         // is reached, so a big pinned map wears down at a steady rate instead of almost never (Quest playtest Q04).
         const int HeldBudget=64;const float HeldShare=.15f;
+        static readonly ProfilerMarker EarthquakeForces = new("DJ.Earthquake.Forces");
         void TickEarthquake(float dt)
         {
+            using var sample = EarthquakeForces.Auto();
             float phase=(age-V("warning"))*V("frequency")*Mathf.PI*2;
             var impulse=new Vector3(Mathf.Sin(phase),Mathf.Sin(phase*1.31f)*V("vertical"),Mathf.Cos(phase*.83f))*V("force")*dt;
             var blocks=world.Blocks;
@@ -372,9 +386,8 @@ namespace DeadlyJenga.World.Hazards
             earthquakeHeldLast=earthquakeHeld;
             earthquakeHeld=0;
             int stride=Mathf.Max(1,Mathf.CeilToInt(earthquakeHeldLast/(float)HeldBudget));
-            for(int i=0;i<count;i++)
+            for(int i=0,index=start;i<count;i++,index=index+1==count?0:index+1)
             {
-                int index=(start+i)%count;
                 var body=blocks[index];
                 if(!body||!body.gameObject.activeInHierarchy)continue;
                 if(body.isKinematic)
@@ -437,7 +450,7 @@ namespace DeadlyJenga.World.Hazards
         {
             if(Kind=="Fire")foreach(int id in burning)Scorch(id);
             GameEvents.Eliminated-=ResetSunlight;
-            DisasterStates.Active.Remove(this);sunlight.Clear();expiredSunlight.Clear();if(Kind=="Tornado")tornadoPushAt.Clear();
+            DisasterStates.Active.Remove(this);sunlight.Clear();expiredSunlight.Clear();if(Kind=="Tornado")ClearTornadoTargets();
             foreach(var pair in originals)if(pair.Key&&pair.Key.sharedMaterial==ice)pair.Key.sharedMaterial=pair.Value;
             originals.Clear();if(ice)Destroy(ice);ice=null;meteors.Clear();burning.Clear();heat.Clear();lastContact.Clear();lastFireDamage.Clear();blockIds.Clear();ignited.Clear();fireStarted.Clear();fireScars=null;meteorClock=0;launched=false;basinMeteorSites=null;
         }
