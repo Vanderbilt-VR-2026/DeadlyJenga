@@ -12,6 +12,7 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<List<int>> neighbors = new List<List<int>>();
         readonly Queue<int> queue = new Queue<int>();
         readonly List<Pose> rest = new List<Pose>();
+        readonly List<float> authoredExposure = new List<float>();
         readonly List<CollisionDetectionMode> collisionModes = new List<CollisionDetectionMode>();
         readonly Queue<MagneticBlock> releases = new Queue<MagneticBlock>();
         readonly List<Vector3> releaseVelocity = new List<Vector3>();
@@ -94,10 +95,17 @@ namespace DeadlyJenga.CastlePrototype
         {
             lastHazard = Time.time;
             if (!measured) Measure();
-            var p = rest[block.Index].position;
-            float high = (p.y - bottom) / height;
-            float outer = new Vector2(p.x - center.x, p.z - center.z).magnitude / reach;
-            float exposure = Mathf.Clamp01((high + outer) * .6f);
+            int index = block.Index;
+            float exposure = authoredExposure[index];
+            if (float.IsNaN(exposure))
+            {
+                // Rest bounds and positions are fixed; the map's wear tunings are still live.
+                var p = rest[index].position;
+                float high = (p.y - bottom) / height;
+                float outer = new Vector2(p.x - center.x, p.z - center.z).magnitude / reach;
+                exposure = Mathf.Clamp01((high + outer) * .6f);
+                authoredExposure[index] = exposure;
+            }
             return hazardWear * Mathf.Lerp(shelteredWear, 1, exposure);
         }
 
@@ -145,6 +153,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 releaseVelocity.Add(Vector3.zero);
                 rest.Add(new Pose(block.Body.position, block.Body.rotation));
+                authoredExposure.Add(float.NaN);
                 collisionModes.Add(block.Body.collisionDetectionMode);
             }
         }
