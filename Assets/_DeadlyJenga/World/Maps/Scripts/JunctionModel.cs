@@ -62,9 +62,49 @@ namespace DeadlyJenga.CastlePrototype
             var size = bounds.size;
             volume += size.x * size.y * size.z * .45f;
         }
+        // A convex hull containing all eight corners of its axis-aligned bounds
+        // is a box. Keep the original mesh collider for every other shape.
+        bool TryBakedBox(Vector3[] points)
+        {
+            if (points.Length < 8) return false;
+
+            Vector3 minimum = points[0];
+            Vector3 maximum = minimum;
+            foreach (Vector3 point in points)
+            {
+                minimum = Vector3.Min(minimum, point);
+                maximum = Vector3.Max(maximum, point);
+            }
+            Vector3 size = maximum - minimum;
+            if (size.x <= 0 || size.y <= 0 || size.z <= 0) return false;
+
+            int corners = 0;
+            foreach (Vector3 point in points)
+            {
+                if (point.x != minimum.x && point.x != maximum.x ||
+                    point.y != minimum.y && point.y != maximum.y ||
+                    point.z != minimum.z && point.z != maximum.z) continue;
+
+                int corner = point.x == maximum.x ? 1 : 0;
+                if (point.y == maximum.y) corner |= 2;
+                if (point.z == maximum.z) corner |= 4;
+                corners |= 1 << corner;
+            }
+            if (corners != 0xff) return false;
+
+            var collider = root.AddComponent<BoxCollider>();
+            collider.center = minimum + size * .5f;
+            collider.size = size;
+            collider.includeLayers = 1 << DeadlyJenga.Core.Layers.Survivor;
+            collider.layerOverridePriority = 12;
+            return true;
+        }
+
+
         // A designed collider: solid, but the drawn stone beside it keeps its seams.
         void HiddenHull(Vector3[] points, JunctionStructure.Part part)
         {
+            if (!part.Concave && TryBakedBox(points)) return;
             var hull = new Mesh { name = root.name + " bearing hull" };
             hull.SetVertices(points);
             var indices = new int[part.Triangles.Length * 3];
