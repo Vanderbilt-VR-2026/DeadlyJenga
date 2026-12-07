@@ -16,11 +16,8 @@ namespace DeadlyJenga.CandyArt
         sealed class Gull { public CreaturePose pose; public Transform root, leftArm, rightArm, leftHand, rightHand; public float radius, height, angle, speed, phase; }
 
         bool marina, authored;
-        void Call(BeachCall call, Vector3 at)
-        {
-            if(marina && Services.Session is ILobbyControls)
-                DeadlyJenga.CandyAudio.CandyWildlifeAudio.PlayBeach(call,at,GetInstanceID());
-        }
+        static void Call(BeachCall call, Vector3 at, Transform emitter)
+            => DeadlyJenga.CandyAudio.CandyWildlifeAudio.PlayBeach(call, at, emitter.GetInstanceID());
         float WhaleLength => marina ? 40 : 34;
         float DolphinLength => marina ? 9 : 7;
         public Transform CallingGull(int index)=>gulls.Count==0?null:gulls[index%gulls.Count].root;
@@ -311,23 +308,14 @@ namespace DeadlyJenga.CandyArt
                 var d = dolphins[i];
                 var offset = side * ((i - 1) * Spacing) + dolphinDir * (i == 1 ? 2.5f : 0);
                 float launchTime=dolphinStart+i*.28f;
-                if(pod[i] && previousPodTime<launchTime-BreachLead[i] && time>=launchTime-BreachLead[i])
+                bool voiced = pod[i] && pod[i].Voiced;
+                if(voiced && previousPodTime<launchTime-BreachLead[i] && time>=launchTime-BreachLead[i])
                     pod[i].WaterSound(WaterSound.Breach,World(dolphinFrom+offset));
-                if(pod[i] && i==podCaller && previousPodTime<launchTime+Duration*.48f && time>=launchTime+Duration*.48f)
-                    pod[i].WaterSound(WaterSound.Call,World(dolphinFrom+offset+dolphinDir*(Length*.48f)+Vector3.up*Height));
-                // The beach calls keep their timing: the path's launch (t = 0) and landing (t = 1).
-                float landTime=launchTime+Duration;
-                if(previousPodTime<launchTime && time>=launchTime)
+                if(i==podCaller && previousPodTime<launchTime+Duration*.48f && time>=launchTime+Duration*.48f)
                 {
-                    var at=World(dolphinFrom+offset);
-                    if(i==1) Call(BeachCall.DolphinBreach,at);
-                    if(i==0) Call(BeachCall.DolphinCall,at);
-                }
-                if(previousPodTime<landTime && time>=landTime)
-                {
-                    var at=World(dolphinFrom+offset+dolphinDir*Length);
-                    if(i==1) Call(BeachCall.DolphinLanding,at);
-                    if(pod[i]) pod[i].WaterSound(WaterSound.Splash,at);
+                    var at = World(dolphinFrom + offset + dolphinDir * (Length * .48f) + Vector3.up * Height);
+                    if (voiced) pod[i].WaterSound(WaterSound.Call, at);
+                    else Call(BeachCall.DolphinCall, at, d);
                 }
                 bool airborne = t >= -Lead && t <= 1 + Lead;
                 if (airborne != d.gameObject.activeSelf) { d.gameObject.SetActive(airborne); podCrossing[i].has = false; }
@@ -347,7 +335,14 @@ namespace DeadlyJenga.CandyArt
                     d.position += World(point) - pod[i].BodyCentre;
                 }
                 else d.localRotation = Quaternion.LookRotation(velocity.normalized);
-                Track(ref podCrossing[i], World(point), DolphinName(i), DolphinAction(i), transform.TransformDirection(dolphinDir), DolphinLength, false);
+                int crossing = Track(ref podCrossing[i], World(point), DolphinName(i), DolphinAction(i),
+                    transform.TransformDirection(dolphinDir), DolphinLength, false);
+                if (crossing == 1 && !voiced) Call(BeachCall.DolphinBreach, crossingPoint, d);
+                else if (crossing == 2)
+                {
+                    if (voiced) pod[i].WaterSound(WaterSound.Splash, crossingPoint);
+                    else Call(BeachCall.DolphinLanding, crossingPoint, d);
+                }
             }
             previousPodTime=time;
             if (!anyAirborne)
@@ -414,9 +409,9 @@ namespace DeadlyJenga.CandyArt
             // The swell: the sea boils white just before the launch.
             if (Crossed(0)) splash.Foam(launch, .13f * L, 5, .21f * L, 4.8f);
 
-            if(Crossed(Swell)) Call(BeachCall.WhaleBlow,launch);
-            if(Crossed(Swell+Air)) Call(BeachCall.WhaleImpact,hit);
-            if(Crossed(Swell+Air*1.28f)) Call(BeachCall.WhaleSubmerge,hit);
+            var emitter = activeWhale ? activeWhale.transform : whale?.Root;
+            if (emitter && !(activeWhale && activeWhale.Voiced) && Crossed(Swell + Air * 1.28f))
+                Call(BeachCall.WhaleSubmerge, hit, emitter);
             bool inView = f > -.25f && f < 1.4f;
             if(activeWhale)
             {
@@ -424,7 +419,6 @@ namespace DeadlyJenga.CandyArt
                 float riseLead=activeWhale==greatWhales[0]?1.1f:1.5f;
                 if(Crossed(Mathf.Max(0,surfaceAt-riseLead)))activeWhale.WaterSound(WaterSound.Rise,launch);
                 if(Crossed(surfaceAt-.05f))activeWhale.WaterSound(WaterSound.Blow,launch);
-                if(Crossed(impactAt-.06f))activeWhale.WaterSound(WaterSound.Slap,hit);
                 if(Crossed(impactAt+.48f))activeWhale.WaterSound(WaterSound.Dive,hit);
                 if (inView != activeWhale.gameObject.activeSelf) { activeWhale.gameObject.SetActive(inView); whaleCrossing.has = false; }
                 if(inView)
@@ -472,7 +466,17 @@ namespace DeadlyJenga.CandyArt
 
         void WhaleCrossing(Vector3 body, string animal, string action, Vector3 dir, float L, float time)
         {
-            if (Track(ref whaleCrossing, body, animal, action, dir, L, true) == 2) { whaleHit = crossingPoint; whaleEnteredAt = time; }
+            int crossing = Track(ref whaleCrossing, body, animal, action, dir, L, true);
+            var emitter = activeWhale ? activeWhale.transform : whale.Root;
+            bool voiced = activeWhale && activeWhale.Voiced;
+            if (crossing == 1 && !voiced) Call(BeachCall.WhaleBlow, crossingPoint, emitter);
+            else if (crossing == 2)
+            {
+                whaleHit = crossingPoint;
+                whaleEnteredAt = time;
+                if (voiced) activeWhale.WaterSound(WaterSound.Slap, whaleHit);
+                else Call(BeachCall.WhaleImpact, whaleHit, emitter);
+            }
         }
 
         // Compares the body's middle with the waterline. Returns 1 when it just came out, 2 when it just went in.

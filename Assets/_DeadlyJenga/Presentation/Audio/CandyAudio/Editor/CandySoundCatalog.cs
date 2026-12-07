@@ -147,7 +147,7 @@ namespace DeadlyJenga.CandyAudio.Editor
             foreach(CandyWildlifeAudio.BeachCall call in Enum.GetValues(typeof(CandyWildlifeAudio.BeachCall)))
                 entries.Add(new CandySoundEntry { id=(CandySound)(920+(int)call), title=call.ToString(),
                     category="Wildlife / Marina",symbol="CandyWildlifeAudio.PlayBeach",
-                    trigger=call==CandyWildlifeAudio.BeachCall.Panda?"Near the resident beach panda":"Synchronized Marina sea life animation",
+                    trigger=call==CandyWildlifeAudio.BeachCall.Panda?"Near the resident beach panda":"Spatial call or water crossing on the active ocean",
                     fallback=()=>CandyWildlifeAudio.BeachCue(call) });
             var ninja = new[] {
                 ("Rain", "rain", "Steady rain in Ninja Temple", true),

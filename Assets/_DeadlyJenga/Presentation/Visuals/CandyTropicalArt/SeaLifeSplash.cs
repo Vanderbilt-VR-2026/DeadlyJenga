@@ -163,6 +163,9 @@ namespace DeadlyJenga.CandyArt
         // The narrow takeoff sheds in the direction of travel. A landing spreads from the impact.
         public void Breach(Vector3 at, Vector3 along, float size, float speed, bool entry, bool big, float actionWeight)
         {
+            // Particles start above the visual chop rather than inside the water mesh.
+            // The caller still records the physical crossing on the true waterline.
+            at.y += .35f;
             along.y = 0;
             along = along.sqrMagnitude > 1e-4f ? along.normalized : Vector3.forward;
             var side = Vector3.Cross(Vector3.up, along);

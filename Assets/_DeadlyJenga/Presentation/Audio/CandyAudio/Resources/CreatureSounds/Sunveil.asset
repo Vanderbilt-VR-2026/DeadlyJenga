@@ -26,8 +26,8 @@ MonoBehaviour:
     cooldown: 5
     maxVoices: 2
     priority: 162
-    minDistance: 6
-    maxDistance: 160
+    minDistance: 85
+    maxDistance: 440
     loop: 0
     output: {fileID: 0}
   - sound: 38068
@@ -43,8 +43,8 @@ MonoBehaviour:
     cooldown: 0
     maxVoices: 2
     priority: 162
-    minDistance: 8
-    maxDistance: 150
+    minDistance: 85
+    maxDistance: 440
     loop: 0
     output: {fileID: 0}
   - sound: 38069
@@ -60,8 +60,8 @@ MonoBehaviour:
     cooldown: 0
     maxVoices: 2
     priority: 162
-    minDistance: 15
-    maxDistance: 240
+    minDistance: 85
+    maxDistance: 440
     loop: 0
     output: {fileID: 0}
   - sound: 38070
@@ -77,7 +77,7 @@ MonoBehaviour:
     cooldown: 0
     maxVoices: 2
     priority: 162
-    minDistance: 8
-    maxDistance: 140
+    minDistance: 85
+    maxDistance: 440
     loop: 0
     output: {fileID: 0}
