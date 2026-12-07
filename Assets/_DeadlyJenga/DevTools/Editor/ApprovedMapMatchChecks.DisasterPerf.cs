@@ -130,7 +130,8 @@ namespace DeadlyJenga.DevTools.Editor
             Start(maps.Select(id => id + (tier == MapDisasterTier.High ? "::mixed-high" : "::mixed-low")).ToArray());
         }
 
-        static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier)
+        static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier,
+            CollisionDetectionMode? ccdMode = null)
         {
             var world = Services.World;
             var bounds = world.PlayableBounds;
@@ -166,6 +167,9 @@ namespace DeadlyJenga.DevTools.Editor
             Check(idle.Completed && untouched.Count > 0 && MovedShare(untouched, .25f) < .03f,
                 $"untouched structures stand ({MovedShare(untouched, .25f):P1} displaced >25 cm, joints {jointsAtRest}->{CountJoints(world)})");
 
+            using var ccd = ccdMode.HasValue && mapId == "mode-walled-castle"
+                ? new WalledCcdContrast(world, ccdMode.Value)
+                : null;
             var hazards = new MixedHazards(prefabs, bounds);
             try
             {
@@ -195,6 +199,7 @@ namespace DeadlyJenga.DevTools.Editor
                      $"peakWaveTargets={hazards.PeakWaveTargets} joints={jointsAtRest}->{CountJoints(world)} " +
                      $"movedOver1m={MovedShare(untouched, 1):P1}{SandNote(world)}{RelaxNote(world)}");
                 Check(MovedShare(untouched, 1) > 0, "the authored structure reacts and at least one piece moves by over a metre");
+                ccd?.Observe("overlap-end");
             }
             finally
             {
@@ -209,6 +214,7 @@ namespace DeadlyJenga.DevTools.Editor
             Note($"MIXED {mapId} recovery awake={settle.EndAwake} of {world.Blocks.Count} " +
                  $"movedOver1m={MovedShare(untouched, 1):P1}{SandNote(world)}{RelaxNote(world)}");
             NoteRecoveryMotion(mapId, "settled", world, untouched, aftermath);
+            ccd?.Observe("after-stop");
         }
 
         static void NoteRecoveryMotion(string mapId, string phase, IWorldQuery world,
