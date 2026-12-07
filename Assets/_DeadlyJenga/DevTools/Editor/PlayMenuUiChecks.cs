@@ -65,6 +65,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunAutoplayResultHandoff() => Begin("auto-result-handoff", false);
         public static void RunAutoPvp() => Begin("auto-pvp", false);
         public static void RunAutoSurvival() => Begin("auto-survival", false);
+        public static void RunCoastalGulls() => Begin("coastal-gulls", false);
         public static void RunTerminalAudio() => Begin("terminal-audio", false);
         public static void RunLobbySocial() => Begin("lobby-social", false);
         public static void RunPublicBotMotion() => Begin("public-bot-motion", false);
@@ -207,6 +208,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return EnterPlayLobby(xr);
             switch (Stage)
             {
+                case "coastal-gulls": yield return CoastalGulls(); break;
                 case "terminal-audio": yield return TerminalAudio(); break;
                 case "lobby-tablet": yield return LobbyTablet(); break;
                 case "lobby-social": yield return LobbySocial(); break;
@@ -504,6 +506,49 @@ namespace DeadlyJenga.DevTools.Editor
         {
             lobby.SendMessage("OnApplicationFocus", true);
             screen.SendMessage("OnApplicationFocus", true);
+        }
+
+        static IEnumerator CoastalGulls()
+        {
+            var choices = new[] { "harbor", "pier-gull-real", "rooftop-reply" };
+            var bank = Resources.Load<CandyAudioBank>("CreatureSounds/Harbor gull");
+            var cue = bank.cues.Single(item => item.sound == CandyDirectAudio.Gulls);
+            Check(cue.variants.Select(clip => clip.name).OrderBy(name => name).SequenceEqual(choices),
+                "The published coasts use exactly the three approved gull recordings");
+
+            AudioSource lobbyCall = null;
+            yield return Hear("Marina", source => lobbyCall = source);
+            Play.StartPlay("survival", "castle");
+            yield return PlayMatch("play:survival/castle", "Cargo coastal audio");
+            yield return Hear("Cargo", source =>
+                Check(source != lobbyCall && (!lobbyCall || !lobbyCall.isPlaying),
+                    "Cargo starts its own call after the retained Marina emitter has stopped"));
+            yield return EndMatchToLobby("Cargo coastal audio", false);
+            yield return Hear("returned Marina", source =>
+                Check(source == lobbyCall, "Marina resumes the same emitter on return"));
+
+            IEnumerator Hear(string where, Action<AudioSource> check)
+            {
+                float deadline = Time.realtimeSinceStartup + 45;
+                while (Time.realtimeSinceStartup < deadline)
+                {
+                    var sources = Object.FindObjectsByType<MarinaGullAmbience>(FindObjectsSortMode.None)
+                        .Select(ambience => ambience.transform.Find("Coastal gull calls"))
+                        .Where(emitter => emitter).Select(emitter => emitter.GetComponent<AudioSource>())
+                        .Where(source => source && source.isPlaying).ToArray();
+                    if (sources.Length > 1) Require(false, where + " overlaps coastal call emitters");
+                    if (sources.Length == 1)
+                    {
+                        var source = sources[0];
+                        Check(source.volume > 0 && source.spatialBlend == 1 && choices.Contains(source.clip.name),
+                            where + " plays the spatial recording " + source.clip.name);
+                        check(source);
+                        yield break;
+                    }
+                    yield return null;
+                }
+                Require(false, where + " never started the production gull emitter");
+            }
         }
 
         static IEnumerator TerminalAudio()

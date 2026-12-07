@@ -122,7 +122,7 @@ namespace DeadlyJenga.CandyArt
         public void TestSplash(Vector3 at, Vector3 along, float size, float speed, bool entry, bool big) =>
             Splash("Test", "Test", at, at + Vector3.up, at - Vector3.up, along, size, speed, entry, big);
 
-        public void Build(float nearRadius, float farRadius, bool keepSouth = false, Transform hideWhenInactive = null, bool marinaBeach=false, int gullCount=OffshoreGulls, bool? authoredPoses = null)
+        public void Build(float nearRadius, float farRadius, bool keepSouth = false, Transform hideWhenInactive = null, bool marinaBeach=false, int gullCount=OffshoreGulls, bool? authoredPoses = null, bool sharedGullCalls = false)
         {
             marina=marinaBeach; authored=authoredPoses ?? (!marina && CandyEnvironment.ApprovedTropicalCoast); near = nearRadius; far = farRadius; southOnly = keepSouth; hideWith = hideWhenInactive;
             var lit = Shader.Find("Universal Render Pipeline/Lit");
@@ -138,7 +138,7 @@ namespace DeadlyJenga.CandyArt
             };
             bool localBirds = !marina && !keepSouth && MatchChoices.MapId is ("mode-needlefrost-keep" or "mode-sphinx-junction" or "mode-twin-caldera" or "mode-gingerbread-kingdom");
             int flock = Mathf.Clamp(gullCount, 0, MaxGulls);
-            for (int i = 0; !localBirds && i < flock; i++) gulls.Add(MakeGull(i, gullBody, gullArm, gullHand, gullPaint));
+            for (int i = 0; !localBirds && i < flock; i++) gulls.Add(MakeGull(i, gullBody, gullArm, gullHand, gullPaint, sharedGullCalls));
 
             var dolphinMesh = Keep(SeaLifeShapes.Dolphin(DolphinLength));
             var dolphinPaint = new[] { Paint(lit, new Color(.40f, .47f, .55f), .85f), Paint(lit, new Color(.86f, .89f, .92f), .8f), Paint(lit, new Color(.03f, .03f, .05f), .9f) };
@@ -182,7 +182,7 @@ namespace DeadlyJenga.CandyArt
             return go.transform;
         }
 
-        Gull MakeGull(int index, Mesh body, Mesh arm, Mesh hand, Material[] paint)
+        Gull MakeGull(int index, Mesh body, Mesh arm, Mesh hand, Material[] paint, bool sharedGullCalls)
         {
             var root = Shape("Seagull " + (index + 1), transform, body, paint, true, false);
             root.localScale = Vector3.one * (marina?1.75f:1.25f);
@@ -202,8 +202,8 @@ namespace DeadlyJenga.CandyArt
             // instead of the hand-built one, which costs a draw per wing part.
             bool extraLobbyGull = marina && index >= OffshoreGulls;
             var pose=authored || extraLobbyGull ? CreaturePose.Create("Harbor gull",root,1.75f) : null;
-            // The lobby has its own gull ambience; elsewhere only the first few gulls call.
-            if(pose && (marina || index >= VoicedGulls)) pose.Silence();
+            // The dedicated ambience schedules one call for the active coast.
+            if(pose && (marina || sharedGullCalls || index >= VoicedGulls)) pose.Silence();
             if(pose)
             {
                 root.GetComponent<Renderer>().enabled=false;

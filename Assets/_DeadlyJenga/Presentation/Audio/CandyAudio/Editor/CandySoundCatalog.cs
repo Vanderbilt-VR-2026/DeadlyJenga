@@ -43,7 +43,8 @@ namespace DeadlyJenga.CandyAudio.Editor
             foreach(var species in Resources.LoadAll<CandyAudioBank>("CreatureSounds"))
                 foreach(var cue in species.cues)
                     entries.Add(new CandySoundEntry { id=cue.sound, title=cue.displayName, category=cue.category,
-                        trigger=cue.triggerNotes, symbol="CreatureSoundRig.Sample", fallback=()=>cue });
+                        trigger=cue.triggerNotes, symbol=cue.sound==CandyDirectAudio.Gulls?"MarinaGullAmbience":"CreatureSoundRig.Sample",
+                        direct=cue.sound==CandyDirectAudio.Gulls, fallback=()=>cue });
             foreach (var cue in EgyptianCowboySoundscape.CreateCues().Append(EgyptianCowboySoundscape.CreateScore()))
                 entries.Add(new CandySoundEntry { id = cue.sound, title = cue.displayName, category = cue.category,
                     trigger = cue.triggerNotes, symbol = "EgyptianCowboySoundscape", fallback = () => cue });
@@ -51,8 +52,6 @@ namespace DeadlyJenga.CandyAudio.Editor
                 "Loops while the home screen is active; stops when the home screen closes.", "CandyMenuMusic/Shorebreak-Home");
             AddDirect(entries, CandyDirectAudio.Lobby, "Lobby / Ready Set Splash", "Music / Menus", "CandyLobbyMusic",
                 "Loops while the local player is present in the lobby. Pauses when the player leaves for the match.", "CandyMenuMusic/ReadySetSplash-Lobby");
-            AddDirect(entries, CandyDirectAudio.Gulls, "Marina gull calls", "Map ambience / Marina", "MarinaGullAmbience",
-                "Marina-only calls from four positions. First call after 5 seconds, then roughly every 13–21 seconds while the local player is in the lobby.", "CandyAudio/MarinaGullCalls", CandyBus.Ambience, false);
             AddDirect(entries, CandyDirectAudio.Mariachi, "Marina mariachi set", "Map ambience / Marina", "MarinaResidentAudio",
                 "3D from the trumpet player each time the three musicians perform their set (about every 40 seconds in the Marina lobby). Full volume at the stand, leads the plaza, faint at the map's far edge; the lobby music steps back nearby while it plays.", "MarinaFoley/MariachiSet", CandyBus.Music, false);
             entries.Add(new CandySoundEntry {

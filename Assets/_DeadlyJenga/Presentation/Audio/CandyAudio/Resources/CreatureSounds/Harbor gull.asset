@@ -13,6 +13,25 @@ MonoBehaviour:
   m_Name: Harbor gull
   m_EditorClassIdentifier:
   cues:
+  - sound: 712
+    displayName: Marina and island gull calls
+    category: Map ambience / Coastal gulls
+    triggerNotes: One occasional recorded call follows a visible gull in the active lobby or tropical island.
+    enabled: 1
+    variants:
+    - {fileID: 8300000, guid: 0ea7197dae79502fa85b47a5ffc174fe, type: 3}
+    - {fileID: 8300000, guid: b911ffd5c35c55eb97a699e092b23aed, type: 3}
+    - {fileID: 8300000, guid: 05080778039b54cab3c7f5d9f9113484, type: 3}
+    bus: 2
+    volume: 0.8
+    pitch: {x: 0.98, y: 1.02}
+    cooldown: 13
+    maxVoices: 1
+    priority: 140
+    minDistance: 9
+    maxDistance: 110
+    loop: 0
+    output: {fileID: 0}
   - sound: 38034
     displayName: Harbor gull / Call
     category: Wildlife / Harbor gull
