@@ -120,6 +120,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMixedDisastersIslandsHigh() => StartMixed(MapDisasterTier.High, MixedMapGroups[1]);
         public static void RunMixedDisastersCustomHigh() => StartMixed(MapDisasterTier.High, MixedMapGroups[2]);
         public static void RunMixedDisastersCargo() => StartMixed(MapDisasterTier.Low, new[] { "castle" });
+        public static void RunMixedDisastersWalled() => StartMixed(MapDisasterTier.Low, new[] { "mode-walled-castle" });
         public static void RunMixedDisastersEgyptian() => StartMixed(MapDisasterTier.Low, new[] { "mode-sphinx-junction" });
 
         static void StartMixed(MapDisasterTier tier, string[] maps)
@@ -149,6 +150,14 @@ namespace DeadlyJenga.DevTools.Editor
             if (mapId == "castle") Check(allowed.Length == MixedHazardIds.Length, "Cargo control offers all three hazards");
 
             var untouched = Snapshot(world);
+            if (mapId == "mode-walled-castle")
+            {
+                var impactListener = typeof(CastleBlock).Assembly.GetType("DeadlyJenga.CastlePrototype.CastleBlockCollision");
+                Check(impactListener != null && untouched.Count == 4183 &&
+                    untouched.All(entry => entry.body.GetComponent<BoxCollider>() is { enabled: true, isTrigger: false } &&
+                        !entry.body.GetComponent(impactListener)),
+                    "all 4183 native Walled Castle boxes are solid and need no managed impact listeners");
+            }
             int jointsAtRest = CountJoints(world);
             var idle = new MixedPhase();
             yield return SampleMixedPhase(mapId, "untouched", world, 3, 35, idle);
@@ -402,7 +411,9 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var handle in handles)
             {
                 var d = ProfilerRecorderHandle.GetDescription(handle);
-                bool timing = d.Name == "Physics.Simulate" || d.Name == "FixedBehaviourUpdate" || d.Name.StartsWith("DJ.", StringComparison.Ordinal) || d.Name == "Physics.ProcessReports" || d.Name == "Physics.FetchResults";
+                bool timing = d.Name == "Physics.Simulate" || d.Name == "FixedBehaviourUpdate" ||
+                    d.Name.StartsWith("DJ.", StringComparison.Ordinal) ||
+                    d.Name is "Physics.ProcessReports" or "Physics.SendContactEvents" or "Physics.FetchResults";
                 bool counter = d.Category == ProfilerCategory.Physics && d.UnitType == ProfilerMarkerDataUnit.Count;
                 bool frameDetails = includeFrameDetails && (d.Name is "Main Thread" or "Render Thread" or
                     "GC.Collect" or "Draw Calls Count" or "SetPass Calls Count" or "Triangles Count");

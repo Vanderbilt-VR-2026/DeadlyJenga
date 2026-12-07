@@ -95,9 +95,18 @@ namespace DeadlyJenga.CastlePrototype
         public Transform Visual => visualRoot;
 
         internal void RegisterMagnet(MagneticBlock value) { magnet = value; }
-        internal void RegisterPhysicsGroup(CastlePhysicsGroups value) { physicsGroups = value; }
+        internal void RegisterPhysicsGroup(CastlePhysicsGroups value)
+        {
+            physicsGroups = value;
+            if (physicsGroups) EnsureCollisionListener();
+        }
         CastleDebris.Block debrisBlock;
         internal void RegisterDebris(CastleDebris value, CastleDebris.Block block) { debris = value; debrisBlock = block; }
+        internal void EnsureCollisionListener()
+        {
+            if (!TryGetComponent<CastleBlockCollision>(out _))
+                gameObject.AddComponent<CastleBlockCollision>().Block = this;
+        }
         internal void SetGroupedSurface(bool grouped) { groupedSurface=grouped; if(surface)surface.enabled=traversalEnabled && !visualDebris && !grouped; }
         internal void RestingImpact(Collision collision) { if(debris)debris.Impact(Body,collision); }
         internal void SetVisualDebris(bool value)
@@ -191,7 +200,7 @@ namespace DeadlyJenga.CastlePrototype
             transform.hasChanged = false;
         }
         void Update() { if (!physicsGroups || !physicsGroups.IsDormant(body) || transform.hasChanged) SyncSurface(); RefreshAppearance(); }
-        void OnCollisionEnter(Collision collision)
+        internal void HandleCollision(Collision collision)
         {
             if (debris) { debris.Impact(Body,collision); if (!gameObject.activeSelf) return; }
             if (!physicsGroups || !physicsGroups.IsDormant(body) || !collision.rigidbody || collision.rigidbody.isKinematic || collision.relativeVelocity.sqrMagnitude<.01f) return;
