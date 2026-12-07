@@ -123,6 +123,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMixedDisastersWalled() => StartMixed(MapDisasterTier.Low, new[] { "mode-walled-castle" });
         public static void RunMixedDisastersEgyptian() => StartMixed(MapDisasterTier.Low, new[] { "mode-sphinx-junction" });
 
+        public static void RunWalledWaterShieldControl() => Start("mode-walled-castle::mixed-low");
+        public static void RunWalledWaterShieldBatch() => Start("mode-walled-castle::mixed-low-water-batch");
+        public static void RunWalledWaterShieldCompare() => Start("mode-walled-castle::mixed-low-water-compare");
+        public static void RunWalledMixedOriginalBoxes() => Start("mode-walled-castle::mixed-low-original-boxes");
+        public static void RunWalledMixedBothProbes() => Start("mode-walled-castle::mixed-low-both-probes");
+
         static void StartMixed(MapDisasterTier tier, string[] maps)
         {
             if (!new HashSet<string>(MixedMapGroups.SelectMany(group => group)).SetEquals(PlayApprovedMaps.Ids))
@@ -159,6 +165,14 @@ namespace DeadlyJenga.DevTools.Editor
                     untouched.All(entry => entry.body.GetComponent<BoxCollider>() is { enabled: true, isTrigger: false } &&
                         !entry.body.GetComponent(impactListener)),
                     "all 4183 native Walled Castle boxes are solid and need no managed impact listeners");
+                bool originals = CastleGenerator.ProbeWalledOriginalTraversal;
+                Check(world is ITraversalCollisionWorld traversal &&
+                    traversal.UsesOriginalColliders == originals,
+                    $"Walled Castle loaded the requested traversal path (originals={originals})");
+                if (originals)
+                    Check(untouched.All(entry => Climbables.TryGet(entry.body.GetComponent<BoxCollider>(), out var climb) &&
+                            climb.Body == entry.body),
+                        "Walled Castle native boxes are registered as climbable on their actual body");
             }
             int jointsAtRest = CountJoints(world);
             var idle = new MixedPhase();
@@ -215,6 +229,20 @@ namespace DeadlyJenga.DevTools.Editor
             Note($"MIXED {mapId} recovery awake={settle.EndAwake} of {world.Blocks.Count} " +
                  $"movedOver1m={MovedShare(untouched, 1):P1}{SandNote(world)}{RelaxNote(world)}");
             NoteRecoveryMotion(mapId, "settled", world, untouched, aftermath);
+            if (CastleGenerator.ProbeWalledWaterBatch && world is CastleGenerator castle)
+            {
+                Check(castle.WaterShieldBatchRaycasts > 0,
+                    $"water shields used {castle.WaterShieldBatchRaycasts} same-step batched rays");
+                if (CastleGenerator.VerifyWalledWaterBatch)
+                {
+                    Check(castle.WaterShieldProbeComparisons >= 32 && castle.WaterShieldProbeMismatches == 0,
+                        $"serial and batch agreed on shield ownership for {castle.WaterShieldProbeComparisons} rays, " +
+                        $"{castle.WaterShieldProbeMismatches} mismatches");
+                    Check(castle.WaterShieldProbeClearRays > 0 && castle.WaterShieldProbeGroundRays > 0,
+                        $"water parity sampled both clear rays outside ground and solid shoreline shields " +
+                        $"({castle.WaterShieldProbeClearRays} clear, {castle.WaterShieldProbeGroundRays} ground)");
+                }
+            }
         }
 
         static void NoteRecoveryMotion(string mapId, string phase, IWorldQuery world,

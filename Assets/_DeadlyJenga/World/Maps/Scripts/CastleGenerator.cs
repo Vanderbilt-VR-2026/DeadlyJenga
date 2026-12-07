@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Collections;
 using Unity.Profiling;
 using UnityEngine;
 using DeadlyJenga.Core;
@@ -74,12 +75,39 @@ namespace DeadlyJenga.CastlePrototype
         const float WaterLinearDrag = 3.2f, WaterAngularDrag = 2.2f;
         const float EntrySpeed = .85f, EntryDepth = .025f, RetireDepth = 3f;
         const int WaterGroundMask = ~((1 << Layers.Block) | (1 << Layers.Survivor) | (1 << Layers.Surface));
+        public static bool ProbeWalledWaterBatch, VerifyWalledWaterBatch;
+        public int WaterShieldBatchRaycasts { get; private set; }
+        public int WaterShieldProbeComparisons { get; private set; }
+        public int WaterShieldProbeMismatches { get; private set; }
+        public int WaterShieldProbeClearRays { get; private set; }
+        public int WaterShieldProbeGroundRays { get; private set; }
+        static readonly ProfilerMarker WaterShieldBatchMarker = new("DJ.CastleWaterShieldBatch");
+        readonly List<WaterContact> pendingWater = new();
+        NativeArray<RaycastCommand> waterCommands;
+        NativeArray<RaycastHit> waterResults;
+        int waterRayCount, waterProbeOffset;
+
+        struct WaterContact
+        {
+            public Rigidbody body;
+            public Vector3 velocity;
+            public float water, gap, top;
+            public int ray;
+            public bool wet, restoreOnly;
+        }
 
         void UpdateBlockWaterContact()
         {
             if (Services.Session is IWorldAuthority authority && !authority.HasWorldAuthority) return;
             float step = Time.fixedDeltaTime;
             float gravityY = Physics.gravity.y;
+            // Water writes affect only the Block layer here; the shield query excludes it.
+            // Keep grouped bodies and other maps on the serial query.
+            bool batch = ProbeWalledWaterBatch && settings.layoutPreset == WalledCastleLayout.Preset &&
+                !PhysicsGroups && !BlenderCastle && Bodies.Count > 0;
+            if (batch) EnsureWaterBuffers();
+            var parameters = batch ? new QueryParameters(WaterGroundMask, false,
+                QueryTriggerInteraction.Ignore, Physics.queriesHitBackfaces) : default;
 
             foreach (var body in Bodies)
             {
@@ -114,13 +142,13 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 if (!body.gameObject.activeInHierarchy || body.isKinematic)
                 {
-                    if (wet) RestoreDryDamping(body);
+                    if (wet) ScheduleWaterRestore(body, batch);
                     continue;
                 }
 
                 if (!TryBlockWaterBounds(body, wet, shape, out var bounds))
                 {
-                    if (wet) RestoreDryDamping(body);
+                    if (wet) ScheduleWaterRestore(body, batch);
                     continue;
                 }
                 float water = WaterHeight(bounds.center);
@@ -128,53 +156,134 @@ namespace DeadlyJenga.CastlePrototype
                 if (!sampledMotion) fall = PredictWaterFall(body, step, gravityY, out velocity);
                 if (gap > fall)
                 {
-                    if (wet) RestoreDryDamping(body);
+                    if (wet) ScheduleWaterRestore(body, batch);
                     continue;
                 }
 
-                // Solid ground at the water line takes the impact instead of water.
+                var contact = new WaterContact
+                {
+                    body = body, velocity = velocity, water = water, gap = gap, top = bounds.max.y, wet = wet, ray = -1
+                };
                 if (gap >= -.35f || wet)
                 {
+                    // Solid ground at the water line takes the impact instead of water.
                     float rayStart = Mathf.Max(water + .05f, bounds.min.y + .05f);
                     var aboveSurface = new Vector3(bounds.center.x, rayStart, bounds.center.z);
-                    if (Physics.Raycast(aboveSurface, Vector3.down, out var hit, rayStart - water + .3f,
-                            WaterGroundMask, QueryTriggerInteraction.Ignore) && !hit.rigidbody)
+                    float distance = rayStart - water + .3f;
+                    if (batch)
+                    {
+                        contact.ray = waterRayCount++;
+                        waterCommands[contact.ray] = new RaycastCommand(aboveSurface, Vector3.down, parameters, distance);
+                    }
+                    else if (WaterShielded(aboveSurface, distance))
                     {
                         if (wet) RestoreDryDamping(body);
                         continue;
                     }
                 }
+                if (batch) pendingWater.Add(contact);
+                else ApplyWaterContact(contact, step);
+            }
+            if (batch) CompleteWaterBatch(step);
+        }
 
-                if (!wet)
+        static bool WaterShielded(Vector3 origin, float distance) =>
+            Physics.Raycast(origin, Vector3.down, out var hit, distance, WaterGroundMask,
+                QueryTriggerInteraction.Ignore) && !hit.rigidbody;
+
+        void ScheduleWaterRestore(Rigidbody body, bool batch)
+        {
+            if (batch) pendingWater.Add(new WaterContact { body = body, restoreOnly = true, ray = -1 });
+            else RestoreDryDamping(body);
+        }
+
+        void ApplyWaterContact(WaterContact contact, float step)
+        {
+            var body = contact.body;
+            var velocity = contact.velocity;
+            if (!contact.wet)
+            {
+                if (contact.gap > 0)
                 {
-                    if (gap > 0)
+                    // Resolve the surface crossing next step, even for a thin, fast block.
+                    float crossingSpeed = -(contact.gap + EntryDepth) / step;
+                    if (velocity.y < crossingSpeed)
                     {
-                        // Resolve the surface crossing next step, even for a thin, fast block.
-                        float crossingSpeed = -(gap + EntryDepth) / step;
-                        if (velocity.y < crossingSpeed)
-                        {
-                            velocity.y = crossingSpeed;
-                            body.linearVelocity = velocity;
-                        }
-                        continue;
-                    }
-
-                    dryDamping.Add(body, (body.linearDamping, body.angularDamping));
-                    body.linearDamping = WaterLinearDrag;
-                    body.angularDamping = WaterAngularDrag;
-                    if (velocity.y < -EntrySpeed)
-                    {
-                        velocity.y = -EntrySpeed;
+                        velocity.y = crossingSpeed;
                         body.linearVelocity = velocity;
                     }
+                    return;
                 }
 
-                if (bounds.max.y <= water - RetireDepth)
+                dryDamping.Add(body, (body.linearDamping, body.angularDamping));
+                body.linearDamping = WaterLinearDrag;
+                body.angularDamping = WaterAngularDrag;
+                if (velocity.y < -EntrySpeed)
                 {
-                    RestoreDryDamping(body);
-                    body.gameObject.SetActive(false);
+                    velocity.y = -EntrySpeed;
+                    body.linearVelocity = velocity;
                 }
             }
+            if (contact.top <= contact.water - RetireDepth)
+            {
+                RestoreDryDamping(body);
+                body.gameObject.SetActive(false);
+            }
+        }
+
+        void EnsureWaterBuffers()
+        {
+            int capacity = Bodies.Count;
+            if (waterCommands.IsCreated)
+            {
+                if (waterCommands.Length >= capacity) return;
+                waterCommands.Dispose();
+                waterResults.Dispose();
+            }
+            pendingWater.Capacity = Mathf.Max(pendingWater.Capacity, capacity);
+            waterCommands = new NativeArray<RaycastCommand>(capacity, Allocator.Persistent);
+            waterResults = new NativeArray<RaycastHit>(capacity, Allocator.Persistent);
+        }
+
+        void CompleteWaterBatch(float step)
+        {
+            if (waterRayCount > 0)
+            {
+                using var sample = WaterShieldBatchMarker.Auto();
+                var commands = waterCommands.GetSubArray(0, waterRayCount);
+                var results = waterResults.GetSubArray(0, waterRayCount);
+                RaycastCommand.ScheduleBatch(commands, results, 32, 1).Complete();
+                WaterShieldBatchRaycasts += waterRayCount;
+            }
+            waterProbeOffset = (waterProbeOffset + 17) & 63;
+            foreach (var contact in pendingWater)
+            {
+                bool shielded = false;
+                if (contact.ray >= 0)
+                {
+                    var hit = waterResults[contact.ray];
+                    shielded = hit.colliderInstanceID != 0 && !hit.rigidbody;
+                    if (VerifyWalledWaterBatch && (contact.ray & 63) == waterProbeOffset)
+                    {
+                        var command = waterCommands[contact.ray];
+                        bool hasHit = Physics.Raycast(command.from, Vector3.down, out var serialHit,
+                            command.distance, WaterGroundMask, QueryTriggerInteraction.Ignore);
+                        bool serial = hasHit && !serialHit.rigidbody;
+                        WaterShieldProbeComparisons++;
+                        if (!hasHit) WaterShieldProbeClearRays++;
+                        if (serial) WaterShieldProbeGroundRays++;
+                        if (shielded != serial) WaterShieldProbeMismatches++;
+                        shielded = serial;
+                    }
+                }
+                if (contact.restoreOnly || shielded)
+                {
+                    if (contact.restoreOnly || contact.wet) RestoreDryDamping(contact.body);
+                }
+                else ApplyWaterContact(contact, step);
+            }
+            pendingWater.Clear();
+            waterRayCount = 0;
         }
 
         bool TryBlockWaterBounds(Rigidbody body, bool wet, Collider shape, out Bounds bounds)
@@ -252,6 +361,12 @@ namespace DeadlyJenga.CastlePrototype
             dryDamping.Clear();
             waterGeometry.Clear();
             restingWaterChecks.Clear();
+            pendingWater.Clear();
+            waterRayCount = waterProbeOffset = 0;
+            WaterShieldBatchRaycasts = WaterShieldProbeComparisons = WaterShieldProbeMismatches = 0;
+            WaterShieldProbeClearRays = WaterShieldProbeGroundRays = 0;
+            if (waterCommands.IsCreated) waterCommands.Dispose();
+            if (waterResults.IsCreated) waterResults.Dispose();
         }
 
         void Start() { if (generateOnStart) Rebuild(); }

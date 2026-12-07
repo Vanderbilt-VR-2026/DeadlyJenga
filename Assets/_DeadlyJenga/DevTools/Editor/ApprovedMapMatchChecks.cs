@@ -140,6 +140,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (state != PlayModeStateChange.EnteredEditMode) return;
             CastleGenerator.ProbeWalledOriginalTraversal = false;
+            CastleGenerator.ProbeWalledWaterBatch = false;
+            CastleGenerator.VerifyWalledWaterBatch = false;
             Application.logMessageReceived -= CaptureError;
             SessionState.SetBool(Key, false);
             ValidationRunGate.Release(Key);
@@ -224,8 +226,10 @@ namespace DeadlyJenga.DevTools.Editor
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
             bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render"
+                or "mixed-low-water-batch" or "mixed-low-water-compare" or "mixed-low-original-boxes" or "mixed-low-both-probes"
                 or ExtinctionSolverBaseline or ExtinctionSolverDetached;
-            var selected = mixedPerf
+            bool boxContact = scope is "box-contact-control" or "box-contact-original";
+            var selected = mixedPerf || boxContact
                 ? supported.FirstOrDefault(item => item.id == "demo")
                 : mode == null
                     ? supported.FirstOrDefault(item => item.id == map.recommendedMode) ?? supported.FirstOrDefault()
@@ -271,7 +275,8 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             }
             room.ConfigureSetup(setup);
-            if (scope == "box-contact-original") CastleGenerator.ProbeWalledOriginalTraversal = true;
+            CastleGenerator.ProbeWalledOriginalTraversal = scope is "box-contact-original" or
+                "mixed-low-original-boxes" or "mixed-low-both-probes";
             yield return null;
             room.Launch();
 
@@ -394,9 +399,8 @@ namespace DeadlyJenga.DevTools.Editor
                     !string.IsNullOrWhiteSpace(report.Title) && report.Rows.Count > 0,
                     "live results have a winner or draw and a populated match report");
             }
-            else if (scope is "box-contact-control" or "box-contact-original")
+            else if (boxContact)
             {
-                CastleGenerator.ProbeWalledOriginalTraversal = false;
                 Check(world is ITraversalCollisionWorld traversal &&
                     traversal.UsesOriginalColliders == (scope == "box-contact-original"),
                     "Castle loaded the requested survivor collision path");
@@ -487,8 +491,22 @@ namespace DeadlyJenga.DevTools.Editor
             else if (scope is ExtinctionSolverBaseline or ExtinctionSolverDetached)
                 yield return MeasureExtinctionSolverContrast(session, mapId, scope == ExtinctionSolverDetached);
             else if (mixedPerf)
-                yield return MeasureMixedDisasterPerf(session, mapId,
-                    scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low);
+            {
+                CastleGenerator.ProbeWalledWaterBatch = scope is "mixed-low-water-batch" or
+                    "mixed-low-water-compare" or "mixed-low-both-probes";
+                CastleGenerator.VerifyWalledWaterBatch = scope == "mixed-low-water-compare";
+                try
+                {
+                    yield return MeasureMixedDisasterPerf(session, mapId,
+                        scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low);
+                }
+                finally
+                {
+                    CastleGenerator.ProbeWalledOriginalTraversal = false;
+                    CastleGenerator.ProbeWalledWaterBatch = false;
+                    CastleGenerator.VerifyWalledWaterBatch = false;
+                }
+            }
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")
