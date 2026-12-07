@@ -208,7 +208,7 @@ namespace DeadlyJenga.DevTools.Editor
             var map = catalog.maps[mapIndex];
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
-            bool mixedPerf = scope is "mixed-low" or "mixed-high";
+            bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-render";
             var selected = mixedPerf
                 ? supported.FirstOrDefault(item => item.id == "demo")
                 : mode == null
@@ -446,6 +446,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "perf")
                 yield return MeasureDisasterPerf(session, mapId);
+            else if (scope == "mixed-render")
+                yield return MeasureRenderedMixedDisasterPerf(session, mapId);
             else if (mixedPerf)
                 yield return MeasureMixedDisasterPerf(session, mapId,
                     scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low);
