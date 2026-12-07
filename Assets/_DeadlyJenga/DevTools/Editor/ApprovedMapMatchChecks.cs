@@ -31,6 +31,8 @@ namespace DeadlyJenga.DevTools.Editor
             "mode-tycoon::marina", "mode-walled-castle::marina", "mode-twin-caldera::marina",
             "mode-gingerbread-kingdom::marina", "mode-shrine-city::marina");
 
+        public static void RunMixedDisastersIceCastle() => Start("mode-needlefrost-keep::mixed-low");
+        public static void RunDeathDeformationParity() => Start("castle:demo:death-deformation");
         public static void RunMixedDisastersCircuitLow() => Start("tidal-circuit::mixed-low");
         public static void RunMixedDisastersCircuitHigh() => Start("tidal-circuit::mixed-high");
         public static void RunMixedDisastersWalledReference() => Start("mode-walled-castle::mixed-low");
@@ -302,6 +304,14 @@ namespace DeadlyJenga.DevTools.Editor
                 $"initial survivor spawn found footing: {initialSpawn} to {player.FootPosition}, " +
                 $"surface={player.StandingSurface}, frames={Time.frameCount - arrivalFrame}, " +
                 $"game={Time.time - arrivalGameStart:F2}s wall={Time.realtimeSinceStartup - arrivalWallStart:F2}s");
+
+            if (scope == "death-deformation")
+            {
+                Check(session.Modes.Rules.mode == MatchModeRuntime.ParseMode("demo"), "demo rules reached the live match");
+                yield return MeltControlChecks.Play(session, (pass, message) => Check(pass, message));
+                yield return ReturnFromMatch(session);
+                yield break;
+            }
 
             if (mode != null)
             {
