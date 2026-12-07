@@ -37,6 +37,19 @@ namespace DeadlyJenga.CastlePrototype
         {
             "Draw Calls Count", "Batches Count", "Triangles Count", "SetPass Calls Count"
         };
+        static readonly HashSet<string> DetailedPerformanceNames = new(StringComparer.Ordinal)
+        {
+            "FixedBehaviourUpdate", "Physics.FetchResults", "Physics.ProcessReports",
+            "Physics.SendContactEvents", "Physics.InvokeOnCollisionEvents", "Physics.ContactEvent",
+            "DJ.CastleWaterContact", "DJ.CastleDebris.Step", "DJ.TraversalSurfaceSync",
+            "DJ.Tsunami", "DJ.Tsunami.Overlap", "DJ.Tsunami.CollectTargets",
+            "DJ.Tsunami.ApplyForces", "DJ.Tsunami.BearingForecast",
+            "DJ.Tornado.Forces", "DJ.Earthquake.Forces", "DJ.Magnet.Release", "DJ.Magnet.Recompute",
+            "DJ.Sphinx.SeatsTrain", "DJ.Sphinx.SandCatch", "DJ.Sphinx.SandMove",
+            "DJ.Sphinx.Seams", "DJ.Sphinx.Cleanup", "DJ.Sphinx.Sand",
+            "DJ.CrateBatches", "DJ.CrateVisualRefresh", "DJ.CrateMeshBuild", "DJ.StructureBatches",
+            "DJ.WetEffects", "DJ.TsunamiVisuals", "DJ.Feedback.AudioTrigger", "DJ.Feedback.PlayCue",
+        };
         readonly List<(string name, ProfilerRecorder recorder)> recorders = new();
         string path;
         int count;
@@ -47,7 +60,7 @@ namespace DeadlyJenga.CastlePrototype
         int[] recorderCounts;
         long[,] values;
         double began, previous, delay, enteredGame = -1;
-        bool finished, soloMixed, matchHoldTruncated;
+        bool finished, soloMixed, detailedPerformance, matchHoldTruncated;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Launch()
@@ -64,6 +77,7 @@ namespace DeadlyJenga.CastlePrototype
             var probe = root.AddComponent<CrossProcessFrameEvidence>();
             probe.matchHold=args.Contains("--dj-frame-profile-match-hold");
             probe.soloMixed = args.Contains("--dj-mixed-stack-solo");
+            probe.detailedPerformance = args.Contains("--dj-frame-profile-detailed");
             if(probe.matchHold)holdProbe=probe;
             if (delayArg != null && int.TryParse(delayArg.Substring(delayPrefix.Length), out int seconds))
                 probe.delay = Mathf.Clamp(seconds, 0, 600);
@@ -73,6 +87,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 admissionProbe=root.AddComponent<CrossProcessFrameEvidence>();
                 admissionProbe.admission=true;
+                admissionProbe.detailedPerformance = probe.detailedPerformance;
                 admissionProbe.path=Path.Combine(Path.GetDirectoryName(probe.path),
                     role.Substring("--dj-smoke=".Length)+"-admission-frame-profile.csv");
             }
@@ -174,7 +189,9 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var handle in handles)
             {
                 var description = ProfilerRecorderHandle.GetDescription(handle);
-                if (!Names.Contains(description.Name) && (!soloMixed || !SoloRenderCounters.Contains(description.Name))) continue;
+                string name = description.Name;
+                if (!Names.Contains(name) && !(soloMixed && SoloRenderCounters.Contains(name)) &&
+                    !(detailedPerformance && DetailedPerformanceNames.Contains(name))) continue;
                 var recorder = ProfilerRecorder.StartNew(description.Category, description.Name, Capacity,
                     ProfilerRecorderOptions.SumAllSamplesInFrame | ProfilerRecorderOptions.StartImmediately);
                 if (recorder.Valid) recorders.Add((description.Name + " [" + description.UnitType + "]", recorder));
