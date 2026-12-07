@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using DeadlyJenga.Core;
+using Unity.Profiling;
 using UnityEngine;
 
 namespace DeadlyJenga.CandyArt
@@ -11,6 +12,7 @@ namespace DeadlyJenga.CandyArt
         public CandyArtProfile profile;
         [SerializeField] Mesh authoredNearMesh;
         [SerializeField] bool tintAuthoredFasteners;
+        static readonly ProfilerMarker MeshBuildMarker = new ProfilerMarker("DJ.CrateMeshBuild");
         static readonly Dictionary<string, Mesh> Cache = new Dictionary<string, Mesh>();
         static readonly Dictionary<Material, Material[]> FastenerPalettes = new();
         List<Material> currentSlots;
@@ -113,7 +115,12 @@ namespace DeadlyJenga.CandyArt
                 lastDetail = 0;
                 return;
             }
-            if(size==lastSize && detail==lastDetail && profile.bevel==lastBevel && profile.panelDepth==lastDepth && profile.cornerButtons==lastButtons && filter.sharedMesh && filter.sharedMesh!=authoredNearMesh)return;
+            if (size == lastSize && detail == lastDetail && profile.bevel == lastBevel &&
+                profile.panelDepth == lastDepth && profile.cornerButtons == lastButtons)
+            {
+                var currentMesh = filter.sharedMesh;
+                if (currentMesh && currentMesh != authoredNearMesh) return;
+            }
             string key = size.ToString("F3") + ":" + profile.bevel.ToString("F3") + ":" + profile.panelDepth.ToString("F3") + ":" + profile.cornerButtons + ":" + detail;
             if (key == lastKey && filter.sharedMesh) return;
             if (!Cache.TryGetValue(key,out var mesh) || !mesh)
@@ -170,8 +177,17 @@ namespace DeadlyJenga.CandyArt
 
         static Mesh Build(Vector3 size,CandyArtProfile p,int detail)
         {
-            var vertices = new List<Vector3>(); var normals = new List<Vector3>();
-            var uv = new List<Vector2>(); var triangles = new List<int>();
+            using var measurement = MeshBuildMarker.Auto();
+            const int Faces = 6;
+            int crateResolution = detail == 2 ? 4 : 6;
+            int panelCount = detail == 0 ? 6 : 0;
+            int buttonCount = detail == 0 && p.cornerButtons ? 24 : 0;
+            int vertexCount = Faces * (crateResolution * crateResolution + panelCount * 36 + buttonCount * 4);
+            int indexCount = Faces * 6 * ((crateResolution - 1) * (crateResolution - 1) + panelCount * 25 + buttonCount);
+            var vertices = new List<Vector3>(vertexCount);
+            var normals = new List<Vector3>(vertexCount);
+            var uv = new List<Vector2>(vertexCount);
+            var triangles = new List<int>(indexCount);
             float smallest = Mathf.Min(size.x,Mathf.Min(size.y,size.z));
             float r = Mathf.Min(p.bevel,smallest*.15f), depth = Mathf.Min(p.panelDepth,smallest*.025f);
             void Box(Vector3 center,Vector3 dimensions,float radius,int resolution)
@@ -190,8 +206,15 @@ namespace DeadlyJenga.CandyArt
                     {
                         if(resolution==2) return i==0?-extent:extent;
                         if(resolution==4) return i==0?-extent:i==1?-extent+radius:i==2?extent-radius:extent;
-                        float[] values={-extent,-extent+radius*.293f,-extent+radius,extent-radius,extent-radius*.293f,extent};
-                        return values[i];
+                        return i switch
+                        {
+                            0 => -extent,
+                            1 => -extent + radius * .293f,
+                            2 => -extent + radius,
+                            3 => extent - radius,
+                            4 => extent - radius * .293f,
+                            _ => extent
+                        };
                     }
                     int start=vertices.Count;
                     for(int y=0;y<resolution;y++) for(int x=0;x<resolution;x++)
@@ -208,7 +231,7 @@ namespace DeadlyJenga.CandyArt
                     {int a=start+y*resolution+x,b=a+1,c=a+resolution,d=c+1; triangles.Add(a);triangles.Add(b);triangles.Add(c);triangles.Add(b);triangles.Add(d);triangles.Add(c);}
                 }
             }
-            Box(Vector3.zero,size-Vector3.one*(detail==0?depth*2+.012f:.012f),r,detail==2?4:6);
+            Box(Vector3.zero,size-Vector3.one*(detail==0?depth*2+.012f:.012f),r,crateResolution);
             // Shallow molded panels on every face. All details remain inside the unit collider bounds.
             if(detail==0)for(int axis=0;axis<3;axis++)for(int sign=-1;sign<=1;sign+=2)
             {
