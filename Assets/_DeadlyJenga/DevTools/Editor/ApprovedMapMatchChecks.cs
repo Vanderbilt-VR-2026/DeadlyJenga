@@ -36,6 +36,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMixedDisastersCircuitLow() => Start("tidal-circuit::mixed-low");
         public static void RunMixedDisastersCircuitHigh() => Start("tidal-circuit::mixed-high");
         public static void RunMixedDisastersWalledReference() => Start("mode-walled-castle::mixed-low");
+        public static void RunWalledActivationRewind() => Start("mode-walled-castle::walled-activation-rewind");
         public static void RunMixedDisastersWalledProgressive() => Start("mode-walled-castle::mixed-walled-progressive");
         public static void RunMixedDisastersWalledRubbleSolver() => Start("mode-walled-castle::mixed-walled-rubble");
 
@@ -216,7 +217,7 @@ namespace DeadlyJenga.DevTools.Editor
             var map = catalog.maps[mapIndex];
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
-            bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render" or "mixed-walled-progressive"
+            bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render" or "mixed-walled-progressive" or "walled-activation-rewind"
                 or ExtinctionSolverBaseline or ExtinctionSolverDetached;
             var selected = mixedPerf
                 ? supported.FirstOrDefault(item => item.id == "demo")
@@ -463,6 +464,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "perf")
                 yield return MeasureDisasterPerf(session, mapId);
+            else if (scope == "walled-activation-rewind")
+                yield return CheckWalledActivationRewind(world);
             else if (scope == "mixed-walled-rubble")
                 yield return MeasureWalledRubbleSolver(session, mapId, world, player.ViewCamera);
             else if (scope == "mixed-render")
