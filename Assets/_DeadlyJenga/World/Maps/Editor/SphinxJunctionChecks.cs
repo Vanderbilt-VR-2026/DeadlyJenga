@@ -32,6 +32,45 @@ namespace DeadlyJenga.CastlePrototype.Editor
             if(who==bot && source==map.gameObject)sandEliminated=true;
         }
         static Vector3[] initial;
+        static SandSinkTrace coachSink, pierSink;
+
+        struct SandSinkTrace
+        {
+            int observations;
+            float firstTime, lastTime, slowStartTime, slowStartY, slowLastY;
+            bool observedSlowPhase;
+
+            public void Sample(SphinxJunctionMap world, Rigidbody body)
+            {
+                if (!body || !body.gameObject.activeSelf || !body.isKinematic || !world.IsSinkingInSand(body))
+                    return;
+
+                float now = Time.fixedTime;
+                if (observations > 0 && now == lastTime) return;
+                if (observations == 0) firstTime = now;
+                observations++;
+                lastTime = now;
+                if (now - firstTime < .5f) return;
+
+                float y = body.position.y;
+                if (!observedSlowPhase)
+                {
+                    slowStartTime = now;
+                    slowStartY = y;
+                    observedSlowPhase = true;
+                }
+                slowLastY = y;
+            }
+
+            public bool ObservedSlowDescent =>
+                SlowSeconds >= .3f && SlowDrop >= .06f && SlowDrop <= .5f * SlowSeconds + .04f;
+
+            float SlowSeconds => observedSlowPhase ? lastTime - slowStartTime : 0;
+            float SlowDrop => observedSlowPhase ? slowStartY - slowLastY : 0;
+
+            public string Summary =>
+                $"samples={observations} slowSeconds={SlowSeconds:F3} slowDrop={SlowDrop:F3}m";
+        }
         public static void Run() => Start(false, false);
 
         public static event Action<SphinxJunctionMap,Action<bool,string>> Traverse;
@@ -119,6 +158,11 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     began=Time.fixedTime;phase++;return;
                 }
                 float elapsed=Time.fixedTime-began;
+                if (phase is 32 or 35)
+                {
+                    coachSink.Sample(map, coach);
+                    pierSink.Sample(map, releasedPier);
+                }
                 if (SessionState.GetBool(Key+".AudioReview",false))
                 {
                     if (elapsed < (phase == 1 ? 6 : 1.4f)) return;
@@ -432,17 +476,20 @@ namespace DeadlyJenga.CastlePrototype.Editor
                     var obstructions=Physics.RaycastAll(drop+Vector3.up*2,Vector3.down,35,~0,QueryTriggerInteraction.Ignore);
                     Log("Open-sand drop column: "+string.Join(", ",obstructions.Where(h=>h.rigidbody!=coach)
                         .Select(h=>h.collider.name+" at y="+h.point.y.ToString("F2"))));
+                    coachSink = default;
+                    pierSink = default;
                     began=Time.fixedTime;phase=32;
                 }
                 else if(phase==32 && elapsed>3.2f)
                 {
-                    // Q75: the sand now catches falling debris and swallows it slowly.
-                    Check(coach.gameObject.activeSelf && map.IsSinkingInSand(coach),"Derailed coach is caught by the open sand and sinks slowly");
-                    Check(releasedPier.gameObject.activeSelf && map.IsSinkingInSand(releasedPier),"Unseated foundation is caught by the open sand and sinks slowly");
                     began=Time.fixedTime;phase=35;
                 }
                 else if(phase==35 && (elapsed>28 || !coach.gameObject.activeSelf && !releasedPier.gameObject.activeSelf))
                 {
+                    // Short debris can finish sinking before the old fixed snapshot.
+                    Log($"Open sand sink witness: coach {coachSink.Summary}, foundation {pierSink.Summary}");
+                    Check(coachSink.ObservedSlowDescent, "Derailed coach is caught by the open sand and sinks slowly");
+                    Check(pierSink.ObservedSlowDescent, "Unseated foundation is caught by the open sand and sinks slowly");
                     var endPosition=coach.transform.position;
                     Log($"Sand drop: active={coach.gameObject.activeSelf}, position={endPosition:F2}, sand={map.WaterHeight(endPosition):F2}, cleanup={map.Center.y-14:F2}");
                     Check(!coach.gameObject.activeSelf && endPosition.y<map.WaterHeight(endPosition),
