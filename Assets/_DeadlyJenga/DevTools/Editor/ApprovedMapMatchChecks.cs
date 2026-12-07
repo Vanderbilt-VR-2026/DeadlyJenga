@@ -31,6 +31,8 @@ namespace DeadlyJenga.DevTools.Editor
             "mode-tycoon::marina", "mode-walled-castle::marina", "mode-twin-caldera::marina",
             "mode-gingerbread-kingdom::marina", "mode-shrine-city::marina");
 
+        public static void RunMixedDisastersCircuitLow() => Start("tidal-circuit::mixed-low");
+        public static void RunMixedDisastersCircuitHigh() => Start("tidal-circuit::mixed-high");
         public static void RunMixedDisastersWalledReference() => Start("mode-walled-castle::mixed-low");
         public static void RunMixedDisastersWalledRubbleSolver() => Start("mode-walled-castle::mixed-walled-rubble");
 
