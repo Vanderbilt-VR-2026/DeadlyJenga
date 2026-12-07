@@ -498,6 +498,9 @@ namespace DeadlyJenga.DevTools.Editor
         static string SandNote(IWorldQuery world) =>
             world is SphinxJunctionMap sphinx ? $" sinking={sphinx.SinkingInSand} sunk={sphinx.SunkInSand}" : "";
 
+        const string ActiveConstraints = "Active Constraints";
+        const string ActiveConstraintsRaw = "Active Constraints (raw)";
+
         static readonly string[] NativePhysicsSeries =
         {
             "Physics.Processing", "Physics.Simulate", "Physics.SyncTransforms",
@@ -521,7 +524,15 @@ namespace DeadlyJenga.DevTools.Editor
                     "GC.Collect" or "Draw Calls Count" or "SetPass Calls Count" or "Triangles Count");
                 bool nativeDetails = includeFrameDetails && d.UnitType == ProfilerMarkerDataUnit.TimeNanoseconds &&
                     IsNativePhysicsSeries(d.Name);
-                if (timing || counter || frameDetails || nativeDetails || d.Name == "GC Allocated In Frame")
+                if (includeFrameDetails && counter && d.Name == ActiveConstraints)
+                {
+                    const ProfilerRecorderOptions rawOptions = ProfilerRecorderOptions.StartImmediately |
+                        ProfilerRecorderOptions.WrapAroundWhenCapacityReached;
+                    list.Add((d.Name, d.UnitType, new ProfilerRecorder(handle, 8192,
+                        rawOptions | ProfilerRecorderOptions.SumAllSamplesInFrame)));
+                    list.Add((ActiveConstraintsRaw, d.UnitType, new ProfilerRecorder(handle, 8192, rawOptions)));
+                }
+                else if (timing || counter || frameDetails || nativeDetails || d.Name == "GC Allocated In Frame")
                     list.Add((d.Name, d.UnitType, ProfilerRecorder.StartNew(d.Category, d.Name, 8192)));
             }
             return list;
@@ -535,6 +546,9 @@ namespace DeadlyJenga.DevTools.Editor
                     if (!list.Any(entry => entry.name == name && entry.unit == ProfilerMarkerDataUnit.TimeNanoseconds))
                         Note($"NATIVE PHYSICS {mapId} {id} [{name}] state=unregistered");
 
+            if (includeNativeDetails && !list.Any(entry => entry.name == ActiveConstraintsRaw))
+                Note($"PHYSICS COUNTER {mapId} {id} [{ActiveConstraints}] state=unregistered");
+
             var samples = new List<ProfilerRecorderSample>();
             foreach (var (name, unit, recorder) in list)
             {
@@ -545,7 +559,9 @@ namespace DeadlyJenga.DevTools.Editor
                     samples.Clear();
                     recorder.CopyTo(samples);
                     if (nativeSeries) ReportNativePhysicsSeries(mapId, id, name, samples);
-                    if (samples.Count > 0 && samples.Any(s => s.Value != 0))
+                    if (includeNativeDetails && name is ActiveConstraints or ActiveConstraintsRaw)
+                        ReportConstraintCounter(mapId, id, name, samples, recorder.WrappedAround);
+                    if (name != ActiveConstraintsRaw && samples.Count > 0 && samples.Any(s => s.Value != 0))
                     {
                         long calls = samples.Sum(s => (long)s.Count);
                         double total = samples.Sum(s => (double)s.Value);
@@ -566,8 +582,27 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else if (nativeSeries)
                     Note($"NATIVE PHYSICS {mapId} {id} [{name}] state=recorder-invalid");
+                if (!recorder.Valid && includeNativeDetails && name is ActiveConstraints or ActiveConstraintsRaw)
+                    Note($"PHYSICS COUNTER {mapId} {id} [{name}] state=recorder-invalid");
                 recorder.Dispose();
             }
+        }
+
+        static void ReportConstraintCounter(string mapId, string phase, string name,
+            List<ProfilerRecorderSample> samples, bool wrapped)
+        {
+            string label = $"PHYSICS COUNTER {mapId} {phase} [{name}]";
+            if (samples.Count == 0)
+            {
+                Note($"{label} state=no-samples");
+                return;
+            }
+            long max = samples.Max(sample => sample.Value);
+            long emissions = samples.Sum(sample => sample.Count);
+            string state = max > 0 ? "observed" : "observed-zero";
+            Note($"{label} state={state} samples={samples.Count} emissions={emissions} " +
+                 $"maxEmissionsPerSample={samples.Max(sample => sample.Count)} " +
+                 $"sampleMean/Max={samples.Average(sample => sample.Value):F0}/{max} wrapped={wrapped}");
         }
 
         static void ReportNativePhysicsSeries(string mapId, string phase, string name, List<ProfilerRecorderSample> samples)
