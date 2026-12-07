@@ -24,6 +24,7 @@ namespace DeadlyJenga.CastlePrototype
             int sandEntries, sandRetired, waterRetired, dryRetired, nearReturns;
             int budgetNativeNearAtStart, budgetAdmissionGuard, budgetAdmissionOverlap, budgetCertified;
             int budgetImmediateSupport, budgetReturnedByNudge, budgetReturnedByCertificate;
+            int budgetKnownSandOverlaps, budgetKnownSandSweepHits;
             string budgetFirstAdmissionOverlap = "", budgetFirstHandoff = "";
 
             readonly struct BudgetOverlap
@@ -49,6 +50,7 @@ namespace DeadlyJenga.CastlePrototype
                 $"nativeStartBand={budgetNativeNearAtStart} admissionGuard={budgetAdmissionGuard} " +
                 $"admissionOverlap={budgetAdmissionOverlap} certified={budgetCertified} earlySupport={budgetImmediateSupport} " +
                 $"nudged={budgetReturnedByNudge} recoveredPose={budgetReturnedByCertificate} " +
+                $"knownSandOverlaps={budgetKnownSandOverlaps} knownSandSweepHits={budgetKnownSandSweepHits} " +
                 $"firstAdmission=[{budgetFirstAdmissionOverlap}] firstHandoff=[{budgetFirstHandoff}]" :
                 "off";
 
@@ -113,7 +115,8 @@ namespace DeadlyJenga.CastlePrototype
                 return path;
             }
 
-            BudgetOverlap CheckBudgetPose(ActivationEntry entry, Pose pose)
+
+            BudgetOverlap CheckBudgetPose(ActivationEntry entry, Pose pose, Collider retirementSand = null)
             {
                 var block = entry.block;
                 var center = pose.position + pose.rotation * block.shapeCenter;
@@ -127,6 +130,11 @@ namespace DeadlyJenga.CastlePrototype
                     var other = handoffHits[i];
                     handoffHits[i] = null;
                     if (!other || other.attachedRigidbody == block.body) continue;
+                    if (retirementSand && other == retirementSand)
+                    {
+                        budgetKnownSandOverlaps++;
+                        continue;
+                    }
                     if (!Physics.ComputePenetration(block.shape, pose.position, pose.rotation, other,
                             other.transform.position, other.transform.rotation, out var separation, out float depth) ||
                         depth <= maximum) continue;
@@ -166,6 +174,7 @@ namespace DeadlyJenga.CastlePrototype
                     $"half={entry.block.halfSize:F2} velocity={entry.flightVelocity:F2} forecast={reach.min:F2}->{reach.max:F2} " +
                     $"guardCell={touched} camera={(actorCamera ? actorCamera.transform.position.ToString("F2") : "none")} " +
                     $"blocker={obstacle} depth={overlap.depth:F4}m separation={overlap.separation:F3} full={overlap.full} " +
+                    $"sinkSurface={(entry.rubbleSand ? entry.rubbleSand.name : "none")} " +
                     $"certificate={entry.rubbleClearPose.position:F2}/age{Time.fixedTime - entry.rubbleClearAt:F2}s";
             }
 
@@ -236,10 +245,14 @@ namespace DeadlyJenga.CastlePrototype
                 var block = entry.block;
                 var body = block.body;
                 var pose = new Pose(body.position, body.rotation);
-                var clear = CheckBudgetPose(entry, pose);
+                // An active sink deliberately passes through the exact surface recorded at entry.
+                // Only this frontier probe may exclude that surface. Native actor/direct restoration cannot.
+                var sand = entry.rubbleSand;
+                if (!sand || !sand.enabled || !sand.gameObject.activeInHierarchy) sand = null;
+                var clear = CheckBudgetPose(entry, pose, sand);
                 if (!clear.Clear)
                     return clear.full || IsBudgetNativeSupport(clear.blocker, body);
-                CertifyBudgetPose(entry, pose);
+                if (!sand) CertifyBudgetPose(entry, pose);
                 var travel = entry.flightVelocity * (dt * 2) + Physics.gravity * (dt * dt * 2);
                 float distance = travel.magnitude;
                 if (distance <= .001f) return false;
@@ -248,7 +261,9 @@ namespace DeadlyJenga.CastlePrototype
                 bool blocked = count == handoffSweep.Length;
                 for (int i = 0; i < count; i++)
                 {
-                    blocked |= IsBudgetNativeSupport(handoffSweep[i].collider, body);
+                    var target = handoffSweep[i].collider;
+                    if (sand && target == sand) budgetKnownSandSweepHits++;
+                    else blocked |= IsBudgetNativeSupport(target, body);
                     handoffSweep[i] = default;
                 }
                 return blocked;
