@@ -24,6 +24,7 @@ namespace DeadlyJenga.DevTools.Editor
             CandyMelt melt=null;var motor=player as CastleSurvivor;
             bool batchMirror=Application.isBatchMode&&!session.IsVR&&motor;
             var savedMode=motor?motor.controlMode:ControlMode.Auto;
+            bool verify = CandyMelt.VerifyParallelDeformation;
             try
             {
                 // A batch editor cannot acquire desktop mouse capture. The session correctly reopens
@@ -37,6 +38,7 @@ namespace DeadlyJenga.DevTools.Editor
                 inspection.End();
                 if(batchMirror){motor.controlMode=savedMode;motor.RefreshMode();yield return null;}
                 var existing=Object.FindObjectsByType<CandyMelt>(FindObjectsSortMode.None);
+                CandyMelt.VerifyParallelDeformation = true;
                 CandyMelt.Spawn(avatar.Rig.transform,Color.cyan,player.transform.position.y+100);
                 melt=Object.FindObjectsByType<CandyMelt>(FindObjectsSortMode.None).FirstOrDefault(m=>!existing.Contains(m));
                 check(melt,"A detached cosmetic death snapshot is created");if(!melt)yield break;
@@ -53,6 +55,8 @@ namespace DeadlyJenga.DevTools.Editor
                 capture?.Invoke(melt,"Death-Full-Size");
                 yield return new WaitForSecondsRealtime(.55f);
                 check(melt&&melt.MeltProgress==0,"The body ragdolls before liquefaction begins");
+                check(melt && melt.UsedParallelDeformation && melt.VerifiedParallelDeformation,
+                    "The real skinned death pose used the parallel kernel and agrees with scalar positions, normals and bounds");
                 if(melt)
                 {
                     var body=melt.CurrentBodyBounds;var birth=melt.SnapshotBounds;
@@ -77,6 +81,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
+                CandyMelt.VerifyParallelDeformation = verify;
                 if(melt)Object.Destroy(melt.gameObject);
                 for(int i=0;i<original.Length;i++)if(original[i])original[i].forceRenderingOff=hidden[i];
                 session.Player?.ThirdPerson?.End();
