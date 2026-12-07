@@ -113,12 +113,18 @@ namespace DeadlyJenga.CastleBots
         // Call after editing mesh vertices in place; replacement meshes and collider edits are detected automatically.
         public static void Invalidate(Mesh mesh){MeshRevision++;if(mesh){meshSamples.Remove(mesh);}foreach(var e in cache.Values){e.states.Clear();e.dirty=true;}}
         public static int Version(Rigidbody body)=>cache.TryGetValue(body,out var entry)?entry.version:0;
-        static ShapeState State(Collider shape,Rigidbody body)
+        static ShapeState State(Collider shape,Rigidbody body,ref Transform lastTransform,ref Matrix4x4 lastMatrix)
         {
             var state=new ShapeState{shape=shape};
             if(!shape)return state;
             state.active=shape.enabled&&!shape.isTrigger&&shape.gameObject.activeInHierarchy&&shape.attachedRigidbody==body;
-            state.matrix=shape.transform.localToWorldMatrix;
+            var anchor = shape.transform;
+            if (anchor != lastTransform)
+            {
+                lastTransform = anchor;
+                lastMatrix = anchor.localToWorldMatrix;
+            }
+            state.matrix = lastMatrix;
             if(shape is BoxCollider box){state.center=box.center;state.size=box.size;}
             if(shape is MeshCollider collider&&collider.sharedMesh){state.mesh=collider.sharedMesh;state.vertices=state.mesh.vertexCount;state.meshBounds=state.mesh.bounds;}
             return state;
@@ -146,9 +152,12 @@ namespace DeadlyJenga.CastleBots
         static BodySamples Refresh(Rigidbody body)
         {
             var entry=Entry(body);bool changed=entry.dirty||entry.states.Count!=entry.shapes.Length;
+            // Shapes on the same GameObject share a matrix during this synchronous read.
+            Transform lastTransform = null;
+            Matrix4x4 lastMatrix = default;
             for(int i=0;i<entry.shapes.Length;i++)
             {
-                var state=State(entry.shapes[i],body);
+                var state=State(entry.shapes[i],body,ref lastTransform,ref lastMatrix);
                 if(i>=entry.states.Count){entry.states.Add(state);changed=true;}
                 else if(!entry.states[i].Same(state))
                 {
