@@ -530,8 +530,16 @@ namespace DeadlyJenga.DevTools.Editor
             IEnumerator Hear(string where, Action<AudioSource> check)
             {
                 float deadline = Time.realtimeSinceStartup + 45;
+                bool focused = false;
                 while (Time.realtimeSinceStartup < deadline)
                 {
+                    if (!focused)
+                    {
+                        var emitters = Object.FindObjectsByType<MarinaGullAmbience>(FindObjectsSortMode.None);
+                        foreach (var emitter in emitters)
+                            emitter.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
+                        focused = emitters.Length > 0;
+                    }
                     var sources = Object.FindObjectsByType<MarinaGullAmbience>(FindObjectsSortMode.None)
                         .Select(ambience => ambience.transform.Find("Coastal gull calls"))
                         .Where(emitter => emitter).Select(emitter => emitter.GetComponent<AudioSource>())
@@ -546,6 +554,11 @@ namespace DeadlyJenga.DevTools.Editor
                         yield break;
                     }
                     yield return null;
+                }
+                foreach (var ambience in Object.FindObjectsByType<MarinaGullAmbience>(FindObjectsSortMode.None))
+                {
+                    var source = ambience.GetComponentInChildren<AudioSource>();
+                    Note($"INFO {where} object={ambience.name} enabled={ambience.enabled} clip={source?.clip?.name} gain={source?.volume} AudioListener.pause={AudioListener.pause}");
                 }
                 Require(false, where + " never started the production gull emitter");
             }

@@ -72,9 +72,13 @@ namespace DeadlyJenga.CandyAudio
                 return;
             }
             if (Time.unscaledTime < nextCall || source.volume <= .001f) return;
-            if (!flock) flock = GetComponentInChildren<CandySeaLife>();
+            if (island == null && (!flock || flock.VisibleGullCount == 0))
+            {
+                flock = GetComponentsInChildren<CandySeaLife>()
+                    .FirstOrDefault(coast => coast.VisibleGullCount > 0);
+            }
             caller = flock ? flock.CallingGull(call) : null;
-            if (caller && !caller.gameObject.activeInHierarchy) return;
+            if (caller && !caller.gameObject.activeInHierarchy) caller = null;
             var variants = cue.variants is { Length: > 0 } ? cue.variants : approved.variants;
             int selected = Random.Range(0, variants.Length);
             if (variants.Length > 1 && selected == previousClip) selected = (selected + 1) % variants.Length;
