@@ -434,8 +434,11 @@ namespace DeadlyJenga.CastlePrototype
         internal bool TryStageWalledPush(Block block, Vector3 force, GameObject source) =>
             walledActivation != null && Authoritative && walledActivation.TryPush(block, force, source);
 
-        internal void PrepareWalledActivationRewind() =>
+        internal void PrepareWalledActivationRewind()
+        {
+            walledLiveCompounds?.Stop();
             walledActivation?.Stop("rewind playback", keepKinematic: false);
+        }
 
         public bool IsWalledActivationStaged(Rigidbody body) => walledActivation != null && body &&
             lookup.TryGetValue(body, out var entry) && entry.activation is { staged: true };

@@ -74,6 +74,14 @@ namespace DeadlyJenga.CastlePrototype
                     f.velocity[i] = flight;
                     f.spin[i] = flightSpin;
                 }
+                else if (kinematic && debris && debris.HasWalledLiveCompoundWitness &&
+                    b.TryGetComponent<CastleBlock>(out var block) &&
+                    block.TryGetDetachedMotion(out var groupVelocity, out var groupSpin))
+                {
+                    f.held[i] = false;
+                    f.velocity[i] = groupVelocity;
+                    f.spin[i] = groupSpin;
+                }
             }
             head = (head + 1) % frames.Length;
             count = Mathf.Min(count + 1, frames.Length);

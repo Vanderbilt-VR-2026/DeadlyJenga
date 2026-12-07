@@ -131,7 +131,8 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier,
-            bool progressiveCastle = false, bool farCastleMotion = false, bool solidFarShape = false, bool boundedFarFlight = false)
+            bool progressiveCastle = false, bool farCastleMotion = false, bool solidFarShape = false, bool boundedFarFlight = false,
+            bool liveCompound = false)
         {
             var world = Services.World;
             var bounds = world.PlayableBounds;
@@ -152,6 +153,10 @@ namespace DeadlyJenga.DevTools.Editor
 
             if (progressiveCastle && !Check(world is CastleGenerator stagedCastle && stagedCastle.EnableWalledProgressiveActivation(farCastleMotion, solidFarShape, boundedFarFlight),
                 "Walled Castle started the default-off progressive activation path"))
+                yield break;
+
+            if (liveCompound && !Check(world is CastleGenerator armedCompoundCastle && armedCompoundCastle.EnableWalledLiveCompoundWitness(),
+                "Walled Castle started the default-off detached compound comparison"))
                 yield break;
 
             var bodyProfile = new MixedBodyProfile(world);
@@ -226,6 +231,14 @@ namespace DeadlyJenga.DevTools.Editor
             Note($"MIXED {mapId} recovery awake={settle.EndAwake} of {world.Blocks.Count} " +
                  $"movedOver1m={MovedShare(untouched, 1):P1}{SandNote(world)}{RelaxNote(world)}");
             NoteRecoveryMotion(mapId, "settled", world, untouched, aftermath);
+            if (liveCompound && world is CastleGenerator liveCastle)
+            {
+                Note($"WALLED LIVE COMPOUND recovery {liveCastle.Debris.WalledLiveCompoundEvidence()}");
+                Check(liveCastle.Debris.WalledLiveCompoundWitnessed,
+                    "detached compounds saved at least two simultaneous dynamic bodies and traveled 25 cm with original query rights");
+                Check(MovedShare(untouched, 1) >= .75f,
+                    "live compounds preserve major original collapse by the common recovery cutoff");
+            }
             if (progressiveCastle && world is CastleGenerator castle)
                 Check(castle.Debris.WalledActivationWitnessed,
                     "Castle staged and progressively released original bodies under real hazards without the fallback");
@@ -519,6 +532,9 @@ namespace DeadlyJenga.DevTools.Editor
 
             if (world is CastleGenerator castle && castle.Debris && castle.Debris.HasWalledActivation)
                 Note($"WALLED ACTIVATION {phase} {castle.Debris.WalledActivationEvidence()}");
+            if (world is CastleGenerator liveCastle && liveCastle.Debris &&
+                liveCastle.Debris.WalledLiveCompoundEvidence() is not "off" and var liveEvidence)
+                Note($"WALLED LIVE COMPOUND {phase} {liveEvidence}");
             double elapsed = Time.fixedTimeAsDouble - start;
             result.Completed = elapsed >= simulationLimit || (stop?.Invoke() ?? false);
             result.EndAwake = CountAwakeBodies(world);

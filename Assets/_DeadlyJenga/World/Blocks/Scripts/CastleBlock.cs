@@ -53,6 +53,12 @@ namespace DeadlyJenga.CastlePrototype
         bool visualDebris;
         WalledDetachedCompound detachedCompound;
         internal bool HasDetachedCompound => detachedCompound != null;
+        internal bool TryGetDetachedMotion(out Vector3 velocity, out Vector3 spin)
+        {
+            velocity = detachedCompound != null ? detachedCompound.VelocityAt(this) : Vector3.zero;
+            spin = detachedCompound != null ? detachedCompound.AngularVelocity : Vector3.zero;
+            return detachedCompound != null;
+        }
         internal void SetDetachedCompound(WalledDetachedCompound compound)
         {
             detachedCompound = compound;

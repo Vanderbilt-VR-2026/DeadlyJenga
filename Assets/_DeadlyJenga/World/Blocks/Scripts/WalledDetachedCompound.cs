@@ -6,7 +6,7 @@ using UnityEngine.SceneManagement;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    // An isolated mechanism witness. The live match must keep independent bodies.
+    // Original members retain their query bodies while this diagnostic owns native contact.
     public sealed class WalledDetachedCompound : IDisposable
     {
         const int ProxyLayer = 2; // Built-in Ignore Raycast.
@@ -28,13 +28,20 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         public Rigidbody Body => aggregate;
+        internal int MemberCount => members.Count;
 
         public static WalledDetachedCompound TryCreate(Scene scene, IReadOnlyList<CastleBlock> blocks,
+            Bounds protectedArea) => scene.GetPhysicsScene() != Physics.defaultPhysicsScene
+                ? TryCreateCompound(scene, blocks, protectedArea) : null;
+
+        internal static WalledDetachedCompound TryCreateLive(Scene scene, IReadOnlyList<CastleBlock> blocks)
+            => scene.GetPhysicsScene() == Physics.defaultPhysicsScene ? TryCreateCompound(scene, blocks, default) : null;
+
+        static WalledDetachedCompound TryCreateCompound(Scene scene, IReadOnlyList<CastleBlock> blocks,
             Bounds protectedArea)
         {
             var physics = scene.GetPhysicsScene();
-            if (physics == Physics.defaultPhysicsScene || blocks == null || blocks.Count < 2 || blocks.Count > 4 ||
-                InteractionRequiresNative()) return null;
+            if (blocks == null || blocks.Count < 2 || blocks.Count > 4 || InteractionRequiresNative()) return null;
 
             var shapes = new List<BoxCollider>(blocks.Count);
             var occupied = default(Bounds);
@@ -73,7 +80,8 @@ namespace DeadlyJenga.CastlePrototype
                 shapes.Add(box);
             }
             if (occupied.size.x > MaxSpan || occupied.size.y > MaxSpan || occupied.size.z > MaxSpan ||
-                occupied.Intersects(protectedArea) || !Connected(shapes) || HasOtherContact(physics, shapes))
+                (protectedArea.extents != Vector3.zero && occupied.Intersects(protectedArea)) ||
+                !Connected(shapes) || HasOtherContact(physics, shapes))
                 return null;
 
             var compound = new WalledDetachedCompound();
@@ -81,7 +89,7 @@ namespace DeadlyJenga.CastlePrototype
             return compound;
         }
 
-        static bool InteractionRequiresNative()
+        internal static bool InteractionRequiresNative()
         {
             if (Services.Session?.Multiplayer != null) return true;
             foreach (var hand in Tracked.Flyers)
@@ -106,7 +114,7 @@ namespace DeadlyJenga.CastlePrototype
             return reached.Count == shapes.Count;
         }
 
-        static bool ShareFace(Bounds a, Bounds b)
+        internal static bool ShareFace(Bounds a, Bounds b)
         {
             for (int axis = 0; axis < 3; axis++)
             {
@@ -237,7 +245,8 @@ namespace DeadlyJenga.CastlePrototype
                 forecast.center += aggregate.GetPointVelocity(position) * leadSeconds +
                     Physics.gravity * (.5f * leadSeconds * leadSeconds);
                 envelope.Encapsulate(forecast);
-                if (envelope.min.y <= waterHeight || envelope.Intersects(protectedArea))
+                if (envelope.min.y <= waterHeight ||
+                    protectedArea.extents != Vector3.zero && envelope.Intersects(protectedArea))
                 {
                     Split();
                     return false;
@@ -249,12 +258,51 @@ namespace DeadlyJenga.CastlePrototype
             return true;
         }
 
+        internal Bounds Forecast(float seconds)
+        {
+            var bounds = new Bounds(aggregate.position, Vector3.zero);
+            foreach (var member in members)
+            {
+                if (!member.block || !member.box) continue;
+                var position = GetWorldPosition(member);
+                var body = member.block.Body;
+                var shape = member.box.bounds;
+                float reach = shape.extents.magnitude + (shape.center - body.position).magnitude;
+                var around = new Bounds(position, Vector3.one * (reach * 2));
+                bounds.Encapsulate(around);
+                around.center += aggregate.GetPointVelocity(position) * seconds +
+                    Physics.gravity * (.5f * seconds * seconds);
+                bounds.Encapsulate(around);
+            }
+            return bounds;
+        }
+
+        internal bool Owns(BoxCollider box)
+        {
+            foreach (var member in members)
+                if (member.box == box) return true;
+            return false;
+        }
+
+        internal bool MatchesOriginalQueries()
+        {
+            foreach (var member in members)
+                if (!member.box || !member.box.enabled || member.box.isTrigger ||
+                    member.box.gameObject.layer != Layers.Block || member.box.excludeLayers.value != ~0 ||
+                    member.box.layerOverridePriority != int.MaxValue) return false;
+            return true;
+        }
+
         Vector3 GetWorldPosition(Member member) => aggregate.position + aggregate.rotation * member.localPosition;
 
         internal Vector3 VelocityAt(CastleBlock block) => aggregate ? aggregate.GetPointVelocity(block.Body.position) :
             block.Body.linearVelocity;
 
-        public void Split()
+        internal Vector3 AngularVelocity => aggregate ? aggregate.angularVelocity : Vector3.zero;
+
+        public void Split() => Split(keepKinematic: false);
+
+        internal void Split(bool keepKinematic)
         {
             if (!aggregate) return;
             var proxy = aggregate;
@@ -274,11 +322,14 @@ namespace DeadlyJenga.CastlePrototype
                 body.position = position;
                 body.rotation = angle;
                 member.filter.Restore(member.box);
-                body.isKinematic = false;
-                body.collisionDetectionMode = member.detection;
-                body.interpolation = member.interpolation;
-                body.linearVelocity = linear + Vector3.Cross(spin, body.worldCenterOfMass - center);
-                body.angularVelocity = spin;
+                body.isKinematic = keepKinematic;
+                body.collisionDetectionMode = keepKinematic ? CollisionDetectionMode.Discrete : member.detection;
+                body.interpolation = keepKinematic ? RigidbodyInterpolation.None : member.interpolation;
+                if (!keepKinematic)
+                {
+                    body.linearVelocity = linear + Vector3.Cross(spin, body.worldCenterOfMass - center);
+                    body.angularVelocity = spin;
+                }
                 member.block.SetDetachedCompound(null);
             }
             aggregate = null;

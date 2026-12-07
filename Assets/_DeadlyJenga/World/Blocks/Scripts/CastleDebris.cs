@@ -126,7 +126,11 @@ namespace DeadlyJenga.CastlePrototype
         }
         public void SetReplica(bool value)
         {
-            if (value) walledActivation?.Stop("replica", keepKinematic: true);
+            if (value)
+            {
+                walledActivation?.Stop("replica", keepKinematic: true);
+                walledLiveCompounds?.Stop(keepKinematic: true);
+            }
             for(int i=visual.Count-1;i>=0;i--)Restore(visual[i],value);
             visual.Clear();
             if(value)
@@ -161,9 +165,11 @@ namespace DeadlyJenga.CastlePrototype
             if (!Authoritative)
             {
                 walledActivation?.Stop("authority lost", keepKinematic: true);
+                walledLiveCompounds?.Stop(keepKinematic: true);
                 return;
             }
             walledActivation?.Step();
+            walledLiveCompounds?.Step(admit: true);
             using var sample = StepMarker.Auto();
             // The inspector can change the serialized field without going through its property.
             if (ShatterOnImpact && !impactListenersAttached) EnsureImpactListeners();
@@ -277,6 +283,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void OnDisable()
         {
+            walledLiveCompounds?.Stop(keepKinematic: replica);
             walledActivation?.Stop("disabled", keepKinematic: replica);
             RestoreVisuals();
             foreach(var block in sinking) ReleaseSand(block, replica);

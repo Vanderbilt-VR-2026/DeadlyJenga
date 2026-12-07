@@ -112,6 +112,7 @@ namespace DeadlyJenga.CastlePrototype
         {foreach(var block in visual)Restore(block,replica);visual.Clear();}
         void Update()
         {
+            walledLiveCompounds?.Step(admit: false);
             if(!Authoritative)return;
             if(!VisualFastDebris || !ShatterOnImpact || HazardActive){RestoreVisuals();return;}
             float dt=Time.deltaTime;if(dt<=0)return;
