@@ -86,7 +86,7 @@ namespace DeadlyJenga.CandyArt
             // The authored crate replaces the close procedural crate, which costs about the same.
             if (authoredNearMesh && (!Application.isPlaying || detail == 0))
             {
-                filter.sharedMesh = authoredNearMesh;
+                if (filter.sharedMesh != authoredNearMesh) filter.sharedMesh = authoredNearMesh;
                 ApplyFastenerPalette(true);
                 lastKey = null;
                 lastDetail = 0;

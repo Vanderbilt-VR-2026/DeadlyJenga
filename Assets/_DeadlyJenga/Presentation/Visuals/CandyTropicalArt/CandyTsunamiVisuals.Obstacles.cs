@@ -23,7 +23,7 @@ namespace DeadlyJenga.CandyArt
         RenderTexture rippleA, rippleB;
         Material rippleMaterial;
         float nextScan, rippleClock;
-        bool rippleFailed;
+        bool rippleFailed, rippleDirty;
         readonly Dictionary<Rigidbody, Collider> blockColliders = new Dictionary<Rigidbody, Collider>();
         readonly Vector3[] contactPoint = new Vector3[MaxContacts];
         readonly float[] contactStrength = new float[MaxContacts];
@@ -42,6 +42,9 @@ namespace DeadlyJenga.CandyArt
                 { name = "Tsunami obstacles", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
             obstaclePixels = new Color32[GridX * GridY];
             rippleA = NewRipple("Tsunami ripple A"); rippleB = NewRipple("Tsunami ripple B");
+            rippleMaterial.SetTexture(RippleObstaclesId, obstacleTexture);
+            rippleMaterial.SetFloat("_Damping", .982f);
+            rippleMaterial.SetFloat("_Speed", .2f);
             Shader.SetGlobalTexture(ObstaclesId, obstacleTexture);
             return true;
         }
@@ -58,15 +61,13 @@ namespace DeadlyJenga.CandyArt
         {
             if (!shown || !BuildRipple()) { Shader.SetGlobalFloat(RippleReadyId, 0); if (shown == false) ClearRipple(); return; }
             if (Time.time >= nextScan) { nextScan = Time.time + .05f; ScanObstacles(); EmitContacts(); }
-            rippleMaterial.SetTexture(RippleObstaclesId, obstacleTexture);
-            rippleMaterial.SetFloat("_Damping", .982f);
-            rippleMaterial.SetFloat("_Speed", .2f);
             rippleMaterial.SetFloat("_Force", .11f * Mathf.Clamp01(wave.height / 8f));
             rippleClock = Mathf.Min(rippleClock + Time.deltaTime, 3 / 60f);
             while (rippleClock >= 1 / 60f)
             {
                 rippleClock -= 1 / 60f;
                 Graphics.Blit(rippleA, rippleB, rippleMaterial);
+                rippleDirty = true;
                 (rippleA, rippleB) = (rippleB, rippleA);
             }
             Shader.SetGlobalTexture(RippleId, rippleA);
@@ -75,10 +76,15 @@ namespace DeadlyJenga.CandyArt
 
         void ClearRipple()
         {
-            if (!rippleA) return;
+            // Only the wave simulation writes these buffers after creation.
+            if (!rippleDirty || !rippleA) return;
             var previous = RenderTexture.active;
-            foreach (var texture in new[] { rippleA, rippleB }) { RenderTexture.active = texture; GL.Clear(false, true, Color.clear); }
+            RenderTexture.active = rippleA;
+            GL.Clear(false, true, Color.clear);
+            RenderTexture.active = rippleB;
+            GL.Clear(false, true, Color.clear);
             RenderTexture.active = previous;
+            rippleDirty = false;
         }
 
         // Highest water (fraction of wave height) at a normalised wave-space point.
@@ -111,7 +117,8 @@ namespace DeadlyJenga.CandyArt
                 {
                     var body = blocks[i];
                     if (!body) continue;
-                    Vector3 offset = body.position - wave.center;
+                    Vector3 position = body.position;
+                    Vector3 offset = position - wave.center;
                     float along = Vector3.Dot(offset, forward) / wave.depth, lateral = Vector3.Dot(offset, across) / wave.width;
                     if (along < -.55f || along > .55f || lateral < -.55f || lateral > .55f) continue;
                     if (!blockColliders.TryGetValue(body, out var collider)) blockColliders[body] = collider = body.GetComponentInChildren<Collider>();
@@ -142,7 +149,7 @@ namespace DeadlyJenga.CandyArt
                     float strength = weight * Mathf.Clamp01((water - bounds.min.y) / 2f) * Mathf.Clamp01(1.2f - Mathf.Abs(along - .3f) * 1.4f);
                     if (strength > .12f)
                     {
-                        var face = body.position - forward * halfAlong;   // upstream face, at the water line
+                        var face = position - forward * halfAlong;   // upstream face, at the water line
                         face.y = Mathf.Min(water, bounds.max.y);
                         AddContact(face, strength);
                     }

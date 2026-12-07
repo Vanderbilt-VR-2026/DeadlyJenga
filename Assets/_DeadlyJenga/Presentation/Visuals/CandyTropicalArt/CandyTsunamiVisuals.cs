@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -21,6 +22,8 @@ namespace DeadlyJenga.CandyArt
         WaveFrame wave;
         float sprayCredit,foamCredit;
         int emissionSeed;
+        Vector3 sprayShapeScale;
+        static readonly ProfilerMarker VisualUpdateMarker = new("DJ.TsunamiVisuals");
 
         // Breaking-wave shape exported from Blender (World owns Resources/TsunamiProfile.json; gameplay reads
         // the same file). Uploaded as two small shader globals so the wave, ocean and contact shaders agree.
@@ -195,10 +198,17 @@ namespace DeadlyJenga.CandyArt
 
         void LateUpdate()
         {
+            using var measurement = VisualUpdateMarker.Auto();
             if (!environment || !environment.waterRenderer) return;
             if (properties == null) properties = new MaterialPropertyBlock();
             wave = default;
-            foreach (var source in Tracked.Waves) if (source.Wave.active) { wave = source.Wave; break; }
+            foreach (var source in Tracked.Waves)
+            {
+                var sample = source.Wave;
+                if (!sample.active) continue;
+                wave = sample;
+                break;
+            }
             if (wave.active && !initialized) Build();
             var ocean=environment.waterRenderer.GetComponent<CandyOceanSurface>();
             if(ocean)ocean.Refresh();
@@ -211,10 +221,11 @@ namespace DeadlyJenga.CandyArt
             water.enabled = shown;
             UpdateRipple(shown);
             if (!shown) { spray.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear); return; }
-            material.CopyPropertiesFromMaterial(environment.waterRenderer.sharedMaterial);
+            var oceanMaterial = environment.waterRenderer.sharedMaterial;
+            material.CopyPropertiesFromMaterial(oceanMaterial);
             material.SetTexture("_FoamDetail",foamDetail);
             ApplySkin();
-            material.renderQueue = environment.waterRenderer.sharedMaterial.renderQueue + 1;
+            material.renderQueue = oceanMaterial.renderQueue + 1;
             sprayMaterial.renderQueue=material.renderQueue+1;
             visual.transform.SetPositionAndRotation(wave.center, Quaternion.LookRotation(wave.direction));
             visual.transform.localScale = Vector3.one;
@@ -222,8 +233,18 @@ namespace DeadlyJenga.CandyArt
             water.SetPropertyBlock(properties);
             spray.transform.localPosition = Vector3.zero;
             spray.transform.localRotation = Quaternion.identity;
-            var shape = spray.shape; shape.scale = new Vector3(wave.width * .8f, .1f, .5f);
-            if(spindrift){var mistShape=spindrift.shape;mistShape.scale=shape.scale;}
+            var nextShapeScale = new Vector3(wave.width * .8f, .1f, .5f);
+            if (!sprayShapeScale.Equals(nextShapeScale))
+            {
+                var shape = spray.shape;
+                shape.scale = nextShapeScale;
+                if (spindrift)
+                {
+                    var mistShape = spindrift.shape;
+                    mistShape.scale = shape.scale;
+                }
+                sprayShapeScale = nextShapeScale;
+            }
             var camera = Services.Session?.ActiveCamera; if (!camera) camera = Camera.main;
             sprayMaterial.SetFloat(SoftDepthId, CameraHasDepth(camera) ? 1 : 0);
             bool close = camera && Vector3.Distance(camera.transform.position, visual.transform.position) < Mathf.Max(160,wave.width*2);
@@ -263,12 +284,17 @@ namespace DeadlyJenga.CandyArt
             // Spindrift (foam) streams up and BACK off the crest top; spray falls off the lip tip. Emitting further
             // round the path put the puffs inside the barrel, where they showed through the face as dots.
             float t=profile!=null?(foam?.33f+FoamJitter(seed,2,7)*.07f:.47f+FoamJitter(seed,2,7)*.1f):.86f+FoamJitter(seed,2,7)*.14f;
-            Vector3 local=Lip(across,t),tangent=(Lip(across,Mathf.Min(1,t+.005f))-Lip(across,t-.005f)).normalized;
+            Vector3 local=Lip(across,t);
             var particle=new ParticleSystem.EmitParams();
             particle.position=visual.transform.TransformPoint(local);
-            Vector3 drift=profile!=null&&foam
-                ?new Vector3((FoamJitter(seed,4,8)-.5f)*3,4+FoamJitter(seed,3,6)*5,-(5+FoamJitter(seed,8,5)*8))
-                :tangent*(foam?7:10)+Vector3.up*(1+FoamJitter(seed,3,6)*3)+new Vector3((FoamJitter(seed,4,8)-.5f)*3,0,3);
+            Vector3 drift;
+            if (profile != null && foam)
+                drift = new Vector3((FoamJitter(seed,4,8)-.5f)*3,4+FoamJitter(seed,3,6)*5,-(5+FoamJitter(seed,8,5)*8));
+            else
+            {
+                var tangent = (Lip(across,Mathf.Min(1,t+.005f))-Lip(across,t-.005f)).normalized;
+                drift = tangent*(foam?7:10)+Vector3.up*(1+FoamJitter(seed,3,6)*3)+new Vector3((FoamJitter(seed,4,8)-.5f)*3,0,3);
+            }
             particle.velocity=visual.transform.TransformDirection(drift);
             particle.startLifetime=1.2f+FoamJitter(seed,5,2)*1.2f;
             particle.startSize=foam?1f+FoamJitter(seed,6,3)*2f:.1f+FoamJitter(seed,6,3)*.5f;
