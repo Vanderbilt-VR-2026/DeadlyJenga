@@ -51,6 +51,13 @@ namespace DeadlyJenga.CastlePrototype
         CastlePhysicsGroups physicsGroups;
         CastleDebris debris;
         bool visualDebris;
+        WalledDetachedCompound detachedCompound;
+        internal bool HasDetachedCompound => detachedCompound != null;
+        internal void SetDetachedCompound(WalledDetachedCompound compound)
+        {
+            detachedCompound = compound;
+            SetVisualDebris(compound != null);
+        }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetRuntime() { collisionLayersConfigured = false; }
 
@@ -82,7 +89,7 @@ namespace DeadlyJenga.CastlePrototype
             SyncSurface();
         }
         void OnEnable() { if (surface) surface.gameObject.SetActive(true); }
-        void OnDisable() { physicsGroups?.Disturb(body,true); if (surface) surface.gameObject.SetActive(false); }
+        void OnDisable() { detachedCompound?.Split(); physicsGroups?.Disturb(body,true); if (surface) surface.gameObject.SetActive(false); }
         void OnDestroy() { if(traversalMesh)Destroy(traversalMesh); if(sourceBox)Climbables.Unregister(sourceBox); if (surface) {UnregisterSurfaces();Destroy(surface.gameObject);} if(surfaceGroup)surfaceGroup.Release(); }
         // IClimbable
         bool traversalEnabled = true;
@@ -111,11 +118,12 @@ namespace DeadlyJenga.CastlePrototype
         internal void RestingImpact(Collision collision) { if(debris)debris.Impact(Body,collision); }
         internal void SetVisualDebris(bool value)
         {visualDebris=value;if(surface){RefreshTraversal();}if(!value)SyncSurface();}
-        public Vector3 HazardVelocity => cityDebris&&cityDebris.IsVisual(Body)?cityDebris.Velocity(Body):physicsGroups && physicsGroups.IsDormant(Body) ? physicsGroups.Velocity(Body) : debris && debrisBlock.visual ? debrisBlock.velocity : Body.linearVelocity;
+        public Vector3 HazardVelocity => detachedCompound != null ? detachedCompound.VelocityAt(this) : cityDebris&&cityDebris.IsVisual(Body)?cityDebris.Velocity(Body):physicsGroups && physicsGroups.IsDormant(Body) ? physicsGroups.Velocity(Body) : debris && debrisBlock.visual ? debrisBlock.velocity : Body.linearVelocity;
 
         // IPushable
         public void Push(Vector3 force, GameObject source)
         {
+            detachedCompound?.Split();
             if(cityDebris&&cityDebris.TryPush(Body,force)){GameEvents.RaisePushed(gameObject,force);return;}
             if (debris && debris.TryStageWalledPush(debrisBlock, force, source)) return;
             if (physicsGroups && physicsGroups.TryPush(Body,force,source)) { GameEvents.RaisePushed(gameObject,force); return; }

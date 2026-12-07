@@ -1,0 +1,291 @@
+using System;
+using System.Collections.Generic;
+using DeadlyJenga.Core;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace DeadlyJenga.CastlePrototype
+{
+    // An isolated mechanism witness. The live match must keep independent bodies.
+    public sealed class WalledDetachedCompound : IDisposable
+    {
+        const int ProxyLayer = 2; // Built-in Ignore Raycast.
+        const int ContactLayers = (1 << ProxyLayer) | (1 << Layers.Block) | 1;
+        const float MaxSpan = 4f;
+        const float PositionTolerance = .002f;
+        readonly List<Member> members = new();
+        Rigidbody aggregate;
+
+        sealed class Member
+        {
+            public CastleBlock block;
+            public BoxCollider box;
+            public Vector3 localPosition;
+            public Quaternion localRotation;
+            public CastleDebris.WalledFarColliderOverride filter;
+            public CollisionDetectionMode detection;
+            public RigidbodyInterpolation interpolation;
+        }
+
+        public Rigidbody Body => aggregate;
+
+        public static WalledDetachedCompound TryCreate(Scene scene, IReadOnlyList<CastleBlock> blocks,
+            Bounds protectedArea)
+        {
+            var physics = scene.GetPhysicsScene();
+            if (physics == Physics.defaultPhysicsScene || blocks == null || blocks.Count < 2 || blocks.Count > 4 ||
+                InteractionRequiresNative()) return null;
+
+            var shapes = new List<BoxCollider>(blocks.Count);
+            var occupied = default(Bounds);
+            float mass = 0, density = 0;
+            Vector3 center = Vector3.zero, momentum = Vector3.zero;
+            foreach (var block in blocks)
+            {
+                if (!block || block.gameObject.scene != scene || !block.isActiveAndEnabled ||
+                    block.HasDetachedCompound || !block.TryGetComponent<BoxCollider>(out var box) ||
+                    !box.enabled || box.isTrigger || box.gameObject.layer != Layers.Block || shapes.Contains(box)) return null;
+                var body = block.Body;
+                if (!body || body.isKinematic || body.IsSleeping() || !body.useGravity ||
+                    body.constraints != RigidbodyConstraints.None || body.linearVelocity.y >= -.4f ||
+                    body.angularVelocity.sqrMagnitude > .01f || block.TryGetComponent<Joint>(out _)) return null;
+                var bounds = box.bounds;
+                var size = Vector3.Scale(box.size, box.transform.lossyScale);
+                float currentDensity = body.mass / Mathf.Abs(size.x * size.y * size.z);
+                if (!float.IsFinite(currentDensity)) return null;
+                if (shapes.Count == 0)
+                {
+                    density = currentDensity;
+                    occupied = bounds;
+                }
+                else
+                {
+                    var first = blocks[0].Body;
+                    if (!Mathf.Approximately(currentDensity, density) || box.sharedMaterial != shapes[0].sharedMaterial ||
+                        Quaternion.Angle(body.rotation, first.rotation) > .01f ||
+                        (body.linearVelocity - first.linearVelocity).sqrMagnitude > .016f ||
+                        body.linearDamping != first.linearDamping || body.angularDamping != first.angularDamping) return null;
+                    occupied.Encapsulate(bounds);
+                }
+                center += body.mass * body.worldCenterOfMass;
+                momentum += body.mass * body.linearVelocity;
+                mass += body.mass;
+                shapes.Add(box);
+            }
+            if (occupied.size.x > MaxSpan || occupied.size.y > MaxSpan || occupied.size.z > MaxSpan ||
+                occupied.Intersects(protectedArea) || !Connected(shapes) || HasOtherContact(physics, shapes))
+                return null;
+
+            var compound = new WalledDetachedCompound();
+            compound.Create(scene, blocks, shapes, center / mass, momentum / mass, mass);
+            return compound;
+        }
+
+        static bool InteractionRequiresNative()
+        {
+            if (Services.Session?.Multiplayer != null) return true;
+            foreach (var hand in Tracked.Flyers)
+                if (hand.Interactive) return true;
+            return false;
+        }
+
+        static bool Connected(List<BoxCollider> shapes)
+        {
+            var reached = new HashSet<BoxCollider> { shapes[0] };
+            for (int round = 0; round < shapes.Count; round++)
+            foreach (var shape in shapes)
+            {
+                if (reached.Contains(shape)) continue;
+                foreach (var other in shapes)
+                {
+                    if (!reached.Contains(other) || !ShareFace(shape.bounds, other.bounds)) continue;
+                    reached.Add(shape);
+                    break;
+                }
+            }
+            return reached.Count == shapes.Count;
+        }
+
+        static bool ShareFace(Bounds a, Bounds b)
+        {
+            for (int axis = 0; axis < 3; axis++)
+            {
+                if (Mathf.Min(Mathf.Abs(a.max[axis] - b.min[axis]), Mathf.Abs(b.max[axis] - a.min[axis])) >
+                    PositionTolerance) continue;
+                int u = (axis + 1) % 3, v = (axis + 2) % 3;
+                float overlapU = Mathf.Min(a.max[u], b.max[u]) - Mathf.Max(a.min[u], b.min[u]);
+                float overlapV = Mathf.Min(a.max[v], b.max[v]) - Mathf.Max(a.min[v], b.min[v]);
+                float smallerFace = Mathf.Min(a.size[u] * a.size[v], b.size[u] * b.size[v]);
+                if (overlapU > 0 && overlapV > 0 && overlapU * overlapV >= smallerFace * .5f) return true;
+            }
+            return false;
+        }
+
+        static bool HasOtherContact(PhysicsScene physics, List<BoxCollider> shapes)
+        {
+            var hits = new Collider[32];
+            foreach (var shape in shapes)
+            {
+                var bounds = shape.bounds;
+                int count = physics.OverlapBox(bounds.center, bounds.extents + Vector3.one * .02f, hits,
+                    Quaternion.identity, ContactLayers, QueryTriggerInteraction.Ignore);
+                if (count == hits.Length) return true;
+                for (int i = 0; i < count; i++)
+                    if (hits[i] && !(hits[i] is BoxCollider box && shapes.Contains(box))) return true;
+            }
+            return false;
+        }
+
+        void Create(Scene scene, IReadOnlyList<CastleBlock> blocks, List<BoxCollider> shapes,
+            Vector3 center, Vector3 velocity, float mass)
+        {
+            var root = new GameObject("Walled detached compound witness") { layer = ProxyLayer };
+            SceneManager.MoveGameObjectToScene(root, scene);
+            var first = blocks[0].Body;
+            root.transform.SetPositionAndRotation(center, first.rotation);
+            aggregate = root.AddComponent<Rigidbody>();
+            aggregate.mass = mass;
+            aggregate.linearDamping = first.linearDamping;
+            aggregate.angularDamping = first.angularDamping;
+            aggregate.solverIterations = first.solverIterations;
+            aggregate.solverVelocityIterations = first.solverVelocityIterations;
+            aggregate.collisionDetectionMode = first.collisionDetectionMode;
+
+            Vector3 angularMomentum = Vector3.zero;
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                var block = blocks[i];
+                var body = block.Body;
+                var box = shapes[i];
+                Quaternion inertiaFrame = body.rotation * body.inertiaTensorRotation;
+                angularMomentum += inertiaFrame * Vector3.Scale(body.inertiaTensor,
+                    Quaternion.Inverse(inertiaFrame) * body.angularVelocity);
+                angularMomentum += Vector3.Cross(body.worldCenterOfMass - center, body.mass * body.linearVelocity);
+                var member = new Member
+                {
+                    block = block, box = box, localPosition = root.transform.InverseTransformPoint(body.position),
+                    localRotation = Quaternion.Inverse(root.transform.rotation) * body.rotation,
+                    detection = body.collisionDetectionMode, interpolation = body.interpolation
+                };
+                var child = new GameObject("Exact contact box") { layer = ProxyLayer };
+                SceneManager.MoveGameObjectToScene(child, scene);
+                child.transform.SetParent(root.transform, false);
+                child.transform.SetPositionAndRotation(box.transform.TransformPoint(box.center), body.rotation);
+                var contact = child.AddComponent<BoxCollider>();
+                var scale = box.transform.lossyScale;
+                contact.size = Vector3.Scale(box.size, new Vector3(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z)));
+                contact.sharedMaterial = box.sharedMaterial;
+                contact.contactOffset = box.contactOffset;
+                contact.excludeLayers = ~ContactLayers;
+                contact.layerOverridePriority = int.MaxValue - 1;
+                member.filter = new CastleDebris.WalledFarColliderOverride(box);
+                members.Add(member);
+                body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                body.interpolation = RigidbodyInterpolation.None;
+                body.isKinematic = true;
+                block.SetDetachedCompound(this);
+            }
+            aggregate.centerOfMass = Vector3.zero;
+            aggregate.ResetInertiaTensor();
+            aggregate.linearVelocity = velocity;
+            Quaternion frame = aggregate.rotation * aggregate.inertiaTensorRotation;
+            Vector3 localAngular = Quaternion.Inverse(frame) * angularMomentum;
+            Vector3 tensor = aggregate.inertiaTensor;
+            aggregate.angularVelocity = frame * new Vector3(localAngular.x / tensor.x, localAngular.y / tensor.y,
+                localAngular.z / tensor.z);
+        }
+
+        public void ApplyDistantImpulse(CastleBlock block, Vector3 deltaVelocity)
+        {
+            if (!aggregate || InteractionRequiresNative())
+            {
+                Split();
+                if (block) block.Push(deltaVelocity, null);
+                return;
+            }
+            foreach (var member in members)
+            {
+                if (member.block != block) continue;
+                aggregate.AddForceAtPosition(deltaVelocity * block.Body.mass, GetWorldPosition(member), ForceMode.Impulse);
+                GameEvents.RaisePushed(block.gameObject, deltaVelocity);
+                break;
+            }
+        }
+
+        public bool SyncOrSplit(Bounds protectedArea, float waterHeight, float leadSeconds)
+        {
+            if (!aggregate) return false;
+            if (InteractionRequiresNative())
+            {
+                Split();
+                return false;
+            }
+            foreach (var member in members)
+            {
+                if (!member.block || !member.box || !member.block.isActiveAndEnabled)
+                {
+                    Split();
+                    return false;
+                }
+                var body = member.block.Body;
+                var position = GetWorldPosition(member);
+                var rotation = aggregate.rotation * member.localRotation;
+                var bounds = member.box.bounds;
+                float radius = bounds.extents.magnitude + (bounds.center - body.position).magnitude;
+                var envelope = new Bounds(position, Vector3.one * (radius * 2));
+                var forecast = envelope;
+                forecast.center += aggregate.GetPointVelocity(position) * leadSeconds +
+                    Physics.gravity * (.5f * leadSeconds * leadSeconds);
+                envelope.Encapsulate(forecast);
+                if (envelope.min.y <= waterHeight || envelope.Intersects(protectedArea))
+                {
+                    Split();
+                    return false;
+                }
+                body.transform.SetPositionAndRotation(position, rotation);
+                body.position = position;
+                body.rotation = rotation;
+            }
+            return true;
+        }
+
+        Vector3 GetWorldPosition(Member member) => aggregate.position + aggregate.rotation * member.localPosition;
+
+        internal Vector3 VelocityAt(CastleBlock block) => aggregate ? aggregate.GetPointVelocity(block.Body.position) :
+            block.Body.linearVelocity;
+
+        public void Split()
+        {
+            if (!aggregate) return;
+            var proxy = aggregate;
+            var origin = proxy.position;
+            var rotation = proxy.rotation;
+            var center = proxy.worldCenterOfMass;
+            var linear = proxy.linearVelocity;
+            var spin = proxy.angularVelocity;
+            proxy.gameObject.SetActive(false);
+            foreach (var member in members)
+            {
+                if (!member.block || !member.box) continue;
+                var body = member.block.Body;
+                var position = origin + rotation * member.localPosition;
+                var angle = rotation * member.localRotation;
+                body.transform.SetPositionAndRotation(position, angle);
+                body.position = position;
+                body.rotation = angle;
+                member.filter.Restore(member.box);
+                body.isKinematic = false;
+                body.collisionDetectionMode = member.detection;
+                body.interpolation = member.interpolation;
+                body.linearVelocity = linear + Vector3.Cross(spin, body.worldCenterOfMass - center);
+                body.angularVelocity = spin;
+                member.block.SetDetachedCompound(null);
+            }
+            aggregate = null;
+            members.Clear();
+            UnityEngine.Object.Destroy(proxy.gameObject);
+        }
+
+        public void Dispose() => Split();
+    }
+}
