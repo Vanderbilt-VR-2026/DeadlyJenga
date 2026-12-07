@@ -104,6 +104,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (finish.name == "SB Shell cream") { finish.glow = new[] { 1f, .94f, .80f }; finish.strength = ShellSignStrength; }
                 if (finish.name == "SB Sea glass teal") { finish.glow = new[] { .25f, .85f, .85f }; finish.strength = SeaGlassSignStrength; }
                 var material = StudioMaterial(finish, string.IsNullOrEmpty(finish.normal) ? glossy : texturedGloss);
+                if (finish.name.StartsWith("SS ", StringComparison.Ordinal)) TuneShopFinish(material);
                 extraMaterials.Add(material);
                 studioMaterials[finish.name] = material;
                 if (finish.name == "LB Wood") mesh.StudioBark = material;
@@ -121,8 +122,14 @@ namespace DeadlyJenga.CandyArt.Marina
                     }
                     continue;
                 }
+                bool roof = finish.name is "SB Sailcloth cream" or "SB Sailcloth teal";
                 var meshPart = ReadStudioBatch(reader, finish.name, dropPottedPalms: true,
-                    replaceShopCentre: approvedShop != null && finish.name.StartsWith("SS "));
+                    replaceShopCentre: approvedShop != null && finish.name.StartsWith("SS "), keepReadable: roof);
+                if (roof)
+                {
+                    mesh.SolidSurface(meshPart);
+                    meshPart.UploadMeshData(true);
+                }
                 extraMeshes.Add(meshPart);
                 if (meshPart.GetIndexCount(0) == 0) continue;
                 var go = new GameObject(finish.name, typeof(MeshFilter), typeof(MeshRenderer));
@@ -137,14 +144,17 @@ namespace DeadlyJenga.CandyArt.Marina
             DressStudio(root,recipe.displays);
             foreach (var lamp in studio.lights)
             {
-                var light = Accent(lamp.name, Position(lamp.p), Tint(lamp.color), Mathf.Sqrt(lamp.watts) * .20f,
-                    lamp.name.StartsWith("Ship lantern") ? 2.5f : 5f);
-                if (lamp.name.StartsWith("Display spot"))
+                bool outdoor = lamp.name.StartsWith("Ship lantern", StringComparison.Ordinal);
+                bool display = lamp.name.StartsWith("Display spot", StringComparison.Ordinal);
+                float gain = outdoor ? .20f : display ? .13f : .105f;
+                var light = Accent(lamp.name, Position(lamp.p), Tint(lamp.color), Mathf.Sqrt(lamp.watts) * gain,
+                    outdoor ? 2.5f : display ? 4.6f : 5f);
+                if (display)
                 {
                     light.type = LightType.Spot;
                     light.transform.localRotation = Quaternion.LookRotation(Position(lamp.aim), Vector3.forward);
-                    light.spotAngle = 90;
-                    light.innerSpotAngle = 45;
+                    light.spotAngle = 70;
+                    light.innerSpotAngle = 38;
                 }
             }
             var panorama = Resources.Load<Cubemap>(StudioPath + "StudioReflection");
@@ -167,7 +177,30 @@ namespace DeadlyJenga.CandyArt.Marina
 
         public static readonly Color SunLeafTint = new(1.18f, 1.06f, .58f, 1);
 
-        static Mesh ReadStudioBatch(BinaryReader reader, string name, Action<byte[]> reshape = null, bool dropPottedPalms = false, Func<Vector3, Vector3> move = null, bool replaceShopCentre = false)
+        static void TuneShopFinish(Material material)
+        {
+            material.SetFloat("_Smoothness", Mathf.Min(material.GetFloat("_Smoothness"), .72f));
+            if (material.HasProperty("_ClearCoatMask"))
+            {
+                material.SetFloat("_ClearCoatMask", Mathf.Min(material.GetFloat("_ClearCoatMask"), .42f));
+                material.SetFloat("_ClearCoatSmoothness", Mathf.Min(material.GetFloat("_ClearCoatSmoothness"), .70f));
+            }
+
+            float emissionCap = material.name switch
+            {
+                "SS Bulb" => 4f,
+                "SS Warm LED" => 2f,
+                "SS Mint glow" => 1.5f,
+                _ => 0
+            };
+            if (emissionCap <= 0) return;
+            var emission = material.GetColor("_EmissionColor");
+            if (emission.maxColorComponent > emissionCap)
+                material.SetColor("_EmissionColor", emission * (emissionCap / emission.maxColorComponent));
+        }
+
+        static Mesh ReadStudioBatch(BinaryReader reader, string name, Action<byte[]> reshape = null, bool dropPottedPalms = false,
+            Func<Vector3, Vector3> move = null, bool replaceShopCentre = false, bool keepReadable = false)
         {
             int vertices = reader.ReadInt32(), indices = reader.ReadInt32();
             var mesh = new Mesh { name = name };
@@ -189,7 +222,7 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.SetSubMesh(0, new SubMeshDescriptor(0, indices));
             mesh.RecalculateBounds();
             mesh.RecalculateTangents();
-            mesh.UploadMeshData(true);
+            mesh.UploadMeshData(!keepReadable);
             return mesh;
         }
 
@@ -324,6 +357,11 @@ namespace DeadlyJenga.CandyArt.Marina
                 else
                     mesh.SolidBox(shape.name.StartsWith("Surfboard") ? center + BeachGearShift : center, size);
             }
+            // These fixed shelf cases and the cupola are baked into render batches, not the box recipe.
+            var shelfSize = new Vector3(.225f, 1.15f, 1.5f);
+            mesh.SolidBox(new Vector3(16.4775f, 2.45f, .0975f), shelfSize);
+            mesh.SolidBox(new Vector3(16.4775f, 2.45f, 8.094f), shelfSize);
+            mesh.SolidBox(new Vector3(13.35f, 8.54f, 4.1f), new Vector3(1.3f, 1.22f, 1.3f));
             HeroVault(floor, 90, false);
             GiftShopDressing(floor);
             GiftShopProps();

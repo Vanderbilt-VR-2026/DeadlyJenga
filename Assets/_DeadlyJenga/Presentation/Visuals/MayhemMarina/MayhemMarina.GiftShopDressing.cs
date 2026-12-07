@@ -14,6 +14,7 @@ namespace DeadlyJenga.CandyArt.Marina
     {
         // Emission strengths for the gable signs (Quest may have no bloom, so the letters themselves must be bright).
         public const float NeonSignStrength = 5.5f, ShellSignStrength = 2.4f, SeaGlassSignStrength = .7f;
+        const float AnnexRoofThickness = .09f;
         // The rear cashier window in the studio shop (lobby coordinates).
         public static readonly Vector3 CashierWindowCenter = new(16.78f, 4.085f, 4.1f);
         public static readonly Vector3 CashierWindowSize = new(.02f, 2.06f, 4.42f);
@@ -240,7 +241,7 @@ namespace DeadlyJenga.CandyArt.Marina
             var eave = Outline(eaveOff);
             for (int i = 0; i + 1 < cap.Count; i++)
                 mesh.WalkQuad(A(eave[i].p, eaveY), A(eave[i+1].p, eaveY),
-                    A(cap[i].p, topY), A(cap[i+1].p, topY));
+                    A(cap[i].p, topY), A(cap[i+1].p, topY), AnnexRoofThickness);
             for (int i = 0; i + 1 < cap.Count / 2; i++)
             {
                 int j = cap.Count - 1 - i;
@@ -249,7 +250,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 var c = A(cap[j - 1].p, topY);
                 var d = A(cap[j].p, topY);
                 thatch.Quad(a, b, c, d, cap[i].p, cap[i + 1].p, cap[j - 1].p, cap[j].p, Vector3.up);
-                mesh.WalkQuad(a, b, d, c);
+                mesh.WalkQuad(a, b, d, c, AnnexRoofThickness);
             }
             // Ridge roll: a fat straw bundle round the cap's edge.
             var ridge = Outline(topOff - .02f);

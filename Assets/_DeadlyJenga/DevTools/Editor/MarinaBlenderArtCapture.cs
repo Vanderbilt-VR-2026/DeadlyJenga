@@ -488,7 +488,8 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 Check(parts.Any(p=>p.sharedMesh && p.sharedMesh.name=="Sculpted shore Sand" &&
                     p.GetComponent<Renderer>().sharedMaterial.GetTexture("_ShoreDetail")),"Sand scanned slope and roughness bound");
-                Check(visual.Find("Carving inlay and tool marks")?.childCount==2,"Tiki incisions and shell inlay loaded");
+                Check(!visual.Find("Carving inlay and tool marks") && marina.TikiPoses.Count == 3,
+                    "Live tiki paint uses the carved surfaces without the old world-space trim");
                 Check(visual.Find("Terminal cabinet finishes")?.childCount>0 && visual.Find("Resort stonework and signage")?.childCount==8,
                     "Cabinet and resort finish batches active");
                 ShopView(new(-24.9f,2.25f,-25.5f),new(-18.6f,1.32f,-25.5f),27,"physical-dock.png");

@@ -89,6 +89,15 @@ namespace DeadlyJenga.CandyArt.Marina
             }
         }
 
+        public void SolidSurface(Mesh surface)
+        {
+            int first = collision.vertices.Count;
+            foreach (var position in surface.vertices)
+                collision.Vertex(position, Vector3.zero, Vector2.zero);
+            foreach (int index in surface.triangles)
+                collision.indices.Add(first + index);
+        }
+
         public void SolidDisk(Vector3 center, float radius, float height)
         {
             var up = Vector3.up * height;
@@ -303,8 +312,13 @@ namespace DeadlyJenga.CandyArt.Marina
         public void WalkStrip(Vector3 from,Vector3 to,Vector3 halfWidth)
         {WalkQuad(from-halfWidth,to-halfWidth,from+halfWidth,to+halfWidth);}
 
-        public void WalkQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
-        {Quad(collision, a, b, c, d, Vector3.up);}
+        public void WalkQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float thickness = 0)
+        {
+            Quad(collision, a, b, c, d, Vector3.up);
+            if (thickness <= 0) return;
+            var drop = Vector3.up * thickness;
+            Quad(collision, a - drop, b - drop, c - drop, d - drop, Vector3.down);
+        }
 
         public void Disk(Vector3 center,float radius,float height,MarinaFinish finish,bool solid=true,int sides=48)
         {ArcSlab(center,Vector2.zero,Vector2.one*radius,height,0,360,finish,solid,sides);}
