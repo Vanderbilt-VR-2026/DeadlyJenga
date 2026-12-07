@@ -149,6 +149,8 @@ namespace DeadlyJenga.DevTools.Editor
             if (!Check(allowed.Length > 0, "at least one requested hazard is offered by the map catalog")) yield break;
             if (mapId == "castle") Check(allowed.Length == MixedHazardIds.Length, "Cargo control offers all three hazards");
 
+            var bodyProfile = new MixedBodyProfile(world);
+            bodyProfile.ReportInventory(mapId);
             var untouched = Snapshot(world);
             if (mapId == "mode-walled-castle")
             {
@@ -160,7 +162,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             int jointsAtRest = CountJoints(world);
             var idle = new MixedPhase();
-            yield return SampleMixedPhase(mapId, "untouched", world, 3, 35, idle);
+            yield return SampleMixedPhase(mapId, "untouched", world, 3, 35, idle, bodyProfile);
             Check(idle.Completed && untouched.Count > 0 && MovedShare(untouched, .25f) < .03f,
                 $"untouched structures stand ({MovedShare(untouched, .25f):P1} displaced >25 cm, joints {jointsAtRest}->{CountJoints(world)})");
 
@@ -172,7 +174,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (!Check(hazards.Start(session, 0, tier), "launch authored tsunami through the live hazard runtime")) yield break;
                     // Give the tornado nearshore time to spiral into the map before the crest arrives.
                     var approach = new MixedPhase();
-                    yield return SampleMixedPhase(mapId, "wave-approach", world, 70, 135, approach, hazards.WaveNearMap);
+                    yield return SampleMixedPhase(mapId, "wave-approach", world, 70, 135, approach, bodyProfile, hazards.WaveNearMap);
                     if (!Check(hazards.WaveNearMap(), "wave approaches the playable footprint before the wall-clock cap")) yield break;
                 }
 
@@ -181,7 +183,7 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(hazards.Start(session, i, tier), $"launch authored {MixedHazardIds[i]} through the live hazard runtime");
 
                 var overlap = new MixedPhase();
-                yield return SampleMixedPhase(mapId, "overlap", world, 12, 135, overlap, hazards: hazards);
+                yield return SampleMixedPhase(mapId, "overlap", world, 12, 135, overlap, bodyProfile, hazards: hazards);
                 Check(overlap.Completed, "completed the mixed-hazard timing window");
                 Check(hazards.EffectiveSamples >= 2,
                     $"all offered hazards executed together in {hazards.EffectiveSamples} samples");
@@ -202,7 +204,7 @@ namespace DeadlyJenga.DevTools.Editor
             var aftermath = Snapshot(world);
             NoteRecoveryMotion(mapId, "stop", world, untouched, aftermath);
             var settle = new MixedPhase();
-            yield return SampleMixedPhase(mapId, "after-stop", world, 6, 55, settle);
+            yield return SampleMixedPhase(mapId, "after-stop", world, 6, 55, settle, bodyProfile);
             Check(settle.Completed && hazards.AllEnded, "post-hazard measurement completes and the hazard instances stop");
             Note($"MIXED {mapId} recovery awake={settle.EndAwake} of {world.Blocks.Count} " +
                  $"movedOver1m={MovedShare(untouched, 1):P1}{SandNote(world)}{RelaxNote(world)}");
@@ -333,14 +335,114 @@ namespace DeadlyJenga.DevTools.Editor
             public int EndAwake;
         }
 
+        sealed class MixedBodyProfile
+        {
+            const int ShapeThreshold = 16;
+            const int MaxTrackedBodies = 12;
+            readonly (Rigidbody body, string name, int shapeCount, int index)[] tracked;
+            readonly int bodyCount;
+            readonly int colliderCount;
+            readonly int peakShapes;
+
+            public MixedBodyProfile(IWorldQuery world)
+            {
+                var candidates = new List<(Rigidbody body, string name, int shapeCount, int index)>();
+                var colliders = new List<Collider>();
+                for (int index = 0; index < world.Blocks.Count; index++)
+                {
+                    var body = world.Blocks[index];
+                    if (!body) continue;
+                    bodyCount++;
+                    colliders.Clear();
+                    body.GetComponentsInChildren(false, colliders);
+                    int count = 0;
+                    foreach (var shape in colliders)
+                        if (shape.enabled && !shape.isTrigger && shape.attachedRigidbody == body) count++;
+                    colliderCount += count;
+                    peakShapes = Mathf.Max(peakShapes, count);
+                    if (count >= ShapeThreshold) candidates.Add((body, body.name, count, index));
+                }
+
+                tracked = candidates.OrderByDescending(item => item.shapeCount).ThenBy(item => item.index)
+                    .Take(MaxTrackedBodies).ToArray();
+            }
+
+            public void ReportInventory(string mapId)
+            {
+                Note($"HEAVY BODIES {mapId} inventory bodies={bodyCount} startEnabledOwnedShapes={colliderCount} " +
+                     $"maxShapesPerBody={peakShapes} threshold={ShapeThreshold} tracked={tracked.Length}");
+                for (int i = 0; i < tracked.Length; i++)
+                {
+                    var entry = tracked[i];
+                    Note($"HEAVY BODIES {mapId} rank={i + 1} index={entry.index} name=[{entry.name}] initialShapes={entry.shapeCount}");
+                }
+            }
+
+            public Phase NewPhase() => new(this);
+
+            public sealed class Phase
+            {
+                readonly MixedBodyProfile profile;
+                readonly int[] awake;
+                readonly int[] kinematic;
+                readonly int[] active;
+                int count, peakAwakeOwners, peakAwakeShapes, peakKinematicShapes;
+
+                public Phase(MixedBodyProfile profile)
+                {
+                    this.profile = profile;
+                    awake = new int[profile.tracked.Length];
+                    kinematic = new int[awake.Length];
+                    active = new int[awake.Length];
+                }
+
+                public void Observe()
+                {
+                    if (awake.Length == 0) return;
+                    count++;
+                    int awakeOwners = 0, awakeShapes = 0, kinematicShapes = 0;
+                    for (int i = 0; i < awake.Length; i++)
+                    {
+                        var (body, _, shapeCount, _) = profile.tracked[i];
+                        if (!body || !body.gameObject.activeInHierarchy) continue;
+                        active[i]++;
+                        if (body.isKinematic)
+                        {
+                            kinematic[i]++;
+                            kinematicShapes += shapeCount;
+                        }
+                        else if (!body.IsSleeping())
+                        {
+                            awake[i]++;
+                            awakeOwners++;
+                            awakeShapes += shapeCount;
+                        }
+                    }
+                    peakAwakeOwners = Mathf.Max(peakAwakeOwners, awakeOwners);
+                    peakAwakeShapes = Mathf.Max(peakAwakeShapes, awakeShapes);
+                    peakKinematicShapes = Mathf.Max(peakKinematicShapes, kinematicShapes);
+                }
+
+                public void Report(string mapId, string id)
+                {
+                    if (awake.Length == 0) return;
+                    Note($"HEAVY BODIES {mapId} {id} samples={count} peakAwakeOwners={peakAwakeOwners} " +
+                         $"peakInitialShapesOnAwakeOwners={peakAwakeShapes} peakInitialShapesOnKinematicOwners={peakKinematicShapes}");
+                    for (int i = 0; i < awake.Length; i++)
+                        Note($"HEAVY BODIES {mapId} {id} rank={i + 1} active={active[i]} awake={awake[i]} kinematic={kinematic[i]}");
+                }
+            }
+        }
+
         static IEnumerator SampleMixedPhase(string mapId, string phase, IWorldQuery world, float simulationLimit,
-            float wallLimit, MixedPhase result, Func<bool> stop = null, MixedHazards hazards = null)
+            float wallLimit, MixedPhase result, MixedBodyProfile bodyProfile, Func<bool> stop = null, MixedHazards hazards = null)
         {
             var frames = new List<double>(8192);
             var probe = new GameObject("Mixed disaster perf probe");
             var early = probe.AddComponent<DisasterPerfStepStart>();
             var late = probe.AddComponent<DisasterPerfStepEnd>();
             late.start = early;
+            var bodyExposure = bodyProfile.NewPhase();
             var recorders = StartPerfRecorders(includeFrameDetails: true);
             double start = Time.fixedTimeAsDouble, wall = Time.realtimeSinceStartupAsDouble, previous = wall, nextBodySample = start;
             int peakAwake = 0;
@@ -356,6 +458,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (Time.fixedTimeAsDouble < nextBodySample) continue;
                     nextBodySample = Time.fixedTimeAsDouble + .15;
                     peakAwake = Mathf.Max(peakAwake, CountAwakeBodies(world));
+                    bodyExposure.Observe();
                     hazards?.Observe();
                 }
             }
@@ -363,7 +466,8 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 probe.SetActive(false);
                 Object.Destroy(probe);
-                StopPerfRecorders(mapId, phase, recorders);
+                StopPerfRecorders(mapId, phase, recorders, includeNativeDetails: true);
+                bodyExposure.Report(mapId, phase);
             }
 
             double elapsed = Time.fixedTimeAsDouble - start;
@@ -403,6 +507,15 @@ namespace DeadlyJenga.DevTools.Editor
         static string SandNote(IWorldQuery world) =>
             world is SphinxJunctionMap sphinx ? $" sinking={sphinx.SinkingInSand} sunk={sphinx.SunkInSand}" : "";
 
+        static readonly string[] NativePhysicsSeries =
+        {
+            "Physics.Processing", "Physics.Simulate", "Physics.SyncTransforms",
+            "Physics.ProcessReports", "Physics.FetchResults", "ScScene", "Pxs"
+        };
+
+        static bool IsNativePhysicsSeries(string name) => NativePhysicsSeries.Contains(name) ||
+            name.StartsWith("ScScene", StringComparison.Ordinal) || name.StartsWith("Pxs", StringComparison.Ordinal);
+
         static List<(string name, ProfilerMarkerDataUnit unit, ProfilerRecorder recorder)> StartPerfRecorders(bool includeFrameDetails = false)
         {
             var handles = new List<ProfilerRecorderHandle>();
@@ -417,21 +530,32 @@ namespace DeadlyJenga.DevTools.Editor
                 bool counter = d.Category == ProfilerCategory.Physics && d.UnitType == ProfilerMarkerDataUnit.Count;
                 bool frameDetails = includeFrameDetails && (d.Name is "Main Thread" or "Render Thread" or
                     "GC.Collect" or "Draw Calls Count" or "SetPass Calls Count" or "Triangles Count");
-                if (timing || counter || frameDetails || d.Name == "GC Allocated In Frame")
+                bool nativeDetails = includeFrameDetails && d.UnitType == ProfilerMarkerDataUnit.TimeNanoseconds &&
+                    IsNativePhysicsSeries(d.Name);
+                if (timing || counter || frameDetails || nativeDetails || d.Name == "GC Allocated In Frame")
                     list.Add((d.Name, d.UnitType, ProfilerRecorder.StartNew(d.Category, d.Name, 8192)));
             }
             return list;
         }
 
-        static void StopPerfRecorders(string mapId, string id, List<(string name, ProfilerMarkerDataUnit unit, ProfilerRecorder recorder)> list)
+        static void StopPerfRecorders(string mapId, string id,
+            List<(string name, ProfilerMarkerDataUnit unit, ProfilerRecorder recorder)> list, bool includeNativeDetails = false)
         {
+            if (includeNativeDetails)
+                foreach (string name in NativePhysicsSeries)
+                    if (!list.Any(entry => entry.name == name && entry.unit == ProfilerMarkerDataUnit.TimeNanoseconds))
+                        Note($"NATIVE PHYSICS {mapId} {id} [{name}] state=unregistered");
+
             var samples = new List<ProfilerRecorderSample>();
             foreach (var (name, unit, recorder) in list)
             {
+                bool nativeSeries = includeNativeDetails && unit == ProfilerMarkerDataUnit.TimeNanoseconds &&
+                    IsNativePhysicsSeries(name);
                 if (recorder.Valid)
                 {
                     samples.Clear();
                     recorder.CopyTo(samples);
+                    if (nativeSeries) ReportNativePhysicsSeries(mapId, id, name, samples);
                     if (samples.Count > 0 && samples.Any(s => s.Value != 0))
                     {
                         long calls = samples.Sum(s => (long)s.Count);
@@ -451,8 +575,25 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                 }
+                else if (nativeSeries)
+                    Note($"NATIVE PHYSICS {mapId} {id} [{name}] state=recorder-invalid");
                 recorder.Dispose();
             }
+        }
+
+        static void ReportNativePhysicsSeries(string mapId, string phase, string name, List<ProfilerRecorderSample> samples)
+        {
+            if (samples.Count == 0)
+            {
+                Note($"NATIVE PHYSICS {mapId} {phase} [{name}] state=no-samples");
+                return;
+            }
+            var values = samples.Select(sample => sample.Value).OrderBy(value => value).ToArray();
+            long calls = samples.Sum(sample => sample.Count);
+            string state = values[^1] > 0 ? "observed" : "observed-zero";
+            double p95 = values[(int)Math.Ceiling(values.Length * .95) - 1] * 1e-6;
+            Note($"NATIVE PHYSICS {mapId} {phase} [{name}] state={state} frames={values.Length} calls={calls} " +
+                 $"frameMean/P95/MaxMs={values.Average() * 1e-6:F3}/{p95:F3}/{values[^1] * 1e-6:F3}");
         }
 
     }
