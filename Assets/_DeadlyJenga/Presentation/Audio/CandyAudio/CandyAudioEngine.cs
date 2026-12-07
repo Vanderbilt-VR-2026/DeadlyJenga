@@ -21,6 +21,7 @@ namespace DeadlyJenga.CandyAudio
         const float FeedbackReserve = 5;
         const float FeedbackReserveRefill = 12;
         float feedbackTokens, duckUntil, backgroundGain=1;
+        float pushImpactBudgetExhaustedAt = float.NegativeInfinity;
         sealed class Voice
         {
             public AudioSource source;public AudioLowPassFilter filter;public CandyAudioCue cue;
@@ -85,6 +86,7 @@ namespace DeadlyJenga.CandyAudio
             }
             tokens=bank.eventsPerSecond;tokenAt=Time.unscaledTime;
             feedbackTokens=FeedbackReserve;
+            pushImpactBudgetExhaustedAt=float.NegativeInfinity;
             duckUntil=0;backgroundGain=1;
         }
         public bool TryGetCue(CandySound sound,out CandyAudioCue cue)=>cues.TryGetValue(sound,out cue);
@@ -131,6 +133,18 @@ namespace DeadlyJenga.CandyAudio
             using var measurement = FeedbackMarker.Auto();
             return PlayResolvedCue(cue,position,intensity,owner,pitch,local,0);
         }
+        internal void PlayPushImpact(GameObject target, Vector3 force)
+        {
+            // Tokens cannot refill within the same clock tick. Remote listening has its own
+            // admission and voice-stealing side effects, so it still takes the normal path.
+            if (Time.unscaledTime == pushImpactBudgetExhaustedAt && !RemoteLive)
+            {
+                Culled++;
+                return;
+            }
+            Play(CandySound.PushImpact, target.transform.position, Mathf.Clamp01(force.magnitude/8), target.GetInstanceID());
+        }
+
         static readonly Unity.Profiling.ProfilerMarker FeedbackMarker = new("DJ.Feedback.PlayCue");
         public bool PlayCue(CandyAudioCue cue,Vector3 position,float intensity=1,int owner=0,float pitch=1,bool local=false)
             =>PlayCueFrom(cue,position,intensity,owner,pitch,local,0);
@@ -149,12 +163,18 @@ namespace DeadlyJenga.CandyAudio
             long key=((long)owner<<32)^(uint)cue.sound;float now=Time.unscaledTime;
             if(cooldowns.TryGetValue(key,out float until)&&now<until){Culled++;return false;}
             float elapsed=now-tokenAt;
+            if(elapsed!=0)pushImpactBudgetExhaustedAt=float.NegativeInfinity;
             tokens=Mathf.Min(bank.eventsPerSecond,tokens+elapsed*bank.eventsPerSecond);
             feedbackTokens=Mathf.Min(FeedbackReserve,feedbackTokens+elapsed*FeedbackReserveRefill);
             tokenAt=now;
             bool feedback=CandySoundSuite.Contains(cue.sound);
             bool useReserve=tokens<1&&feedback&&feedbackTokens>=(local?1:2);
-            if(!useReserve&&(tokens<1||cue.bus==CandyBus.World&&tokens<4)){Culled++;return false;}
+            if(!useReserve&&(tokens<1||cue.bus==CandyBus.World&&tokens<4))
+            {
+                if (cue.sound == CandySound.PushImpact && !remote) pushImpactBudgetExhaustedAt = now;
+                Culled++;
+                return false;
+            }
             int same=0;Voice free=null,steal=null;float weakest=float.PositiveInfinity;
             foreach(var voice in voices)
             {

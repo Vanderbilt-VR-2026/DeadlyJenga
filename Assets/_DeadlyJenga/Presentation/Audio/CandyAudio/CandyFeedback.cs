@@ -50,7 +50,12 @@ namespace DeadlyJenga.CandyAudio
         void OnEnable(){GameEvents.BlockHit+=Rubble;GameEvents.Pushed+=Push;GameEvents.Damaged+=Damage;GameEvents.Eliminated+=Death;}
         void OnDisable(){GameEvents.BlockHit-=Rubble;GameEvents.Pushed-=Push;GameEvents.Damaged-=Damage;GameEvents.Eliminated-=Death;}
         static bool Local(GameObject who)=>who&&Services.Session?.Player!=null&&who.transform.root==Services.Session.Player.transform.root;
-        void Push(GameObject who,Vector3 force){var e=CandyAudioEngine.Instance;if(e&&who)e.Play(CandySound.PushImpact,who.transform.position,Mathf.Clamp01(force.magnitude/8),who.GetInstanceID());if(Local(who))Pulse(.5f);}
+        void Push(GameObject who, Vector3 force)
+        {
+            var engine = CandyAudioEngine.Instance;
+            if (engine && who) engine.PlayPushImpact(who, force);
+            if (Local(who)) Pulse(.5f);
+        }
         void Damage(GameObject who,float amount)
         {
             if(amount<=0||!Local(who))return;
