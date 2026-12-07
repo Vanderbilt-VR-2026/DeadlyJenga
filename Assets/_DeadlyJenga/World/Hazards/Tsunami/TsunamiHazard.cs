@@ -50,6 +50,7 @@ namespace DeadlyJenga.World.Hazards
         // all its wet colliders: along span, across span (metres) and its lowest point.
         const int ShelterX = 128, ShelterY = 48;
         readonly float[] shelterWeight = new float[ShelterX * ShelterY], shelterTop = new float[ShelterX * ShelterY];
+        readonly float[] shelterRowWeight = new float[ShelterY], shelterRowTop = new float[ShelterY];
         struct WetPlace { public float alongMin, alongMax, acrossMin, acrossMax, bottom; }
         readonly Dictionary<object, WetPlace> wetPlaces = new();
         sealed class Target
@@ -182,7 +183,13 @@ namespace DeadlyJenga.World.Hazards
         {
             using var sample = CollectMarker.Auto();
             wetTargets.Clear(); wetPlaces.Clear();
-            if (shelterOn) { System.Array.Clear(shelterWeight, 0, shelterWeight.Length); System.Array.Clear(shelterTop, 0, shelterTop.Length); }
+            if (shelterOn)
+            {
+                System.Array.Clear(shelterWeight, 0, shelterWeight.Length);
+                System.Array.Clear(shelterTop, 0, shelterTop.Length);
+                System.Array.Clear(shelterRowWeight, 0, shelterRowWeight.Length);
+                System.Array.Clear(shelterRowTop, 0, shelterRowTop.Length);
+            }
             float maximumSurface = water + Wave.height;
             for (int i = 0; i < count; i++)
             {
@@ -277,13 +284,19 @@ namespace DeadlyJenga.World.Hazards
         {
             int y0 = Mathf.Max(0, Mathf.FloorToInt(((along - halfAlong) / depth + .5f) * ShelterY)), y1 = Mathf.Min(ShelterY - 1, Mathf.FloorToInt(((along + halfAlong) / depth + .5f) * ShelterY));
             int x0 = Mathf.Max(0, Mathf.FloorToInt(((lateral - halfAcross) / width + .5f) * ShelterX)), x1 = Mathf.Min(ShelterX - 1, Mathf.FloorToInt(((lateral + halfAcross) / width + .5f) * ShelterX));
+            if (x0 > x1) return;
             for (int y = y0; y <= y1; y++)
+            {
+                if (weight > shelterRowWeight[y]) shelterRowWeight[y] = weight;
+                if (top > shelterRowTop[y]) shelterRowTop[y] = top;
+                int row = y * ShelterX;
                 for (int x = x0; x <= x1; x++)
                 {
-                    int i = y * ShelterX + x;
+                    int i = row + x;
                     shelterWeight[i] = Mathf.Max(shelterWeight[i], weight);
                     shelterTop[i] = Mathf.Max(shelterTop[i], top);
                 }
+            }
         }
 
         // 0..1: how much an intact obstacle upstream (and at least as tall) blocks the water reaching this receiver.
@@ -298,6 +311,7 @@ namespace DeadlyJenga.World.Hazards
             int x1 = Mathf.Min(ShelterX - 1, Mathf.FloorToInt(((place.acrossMax - inset) / width + .5f) * ShelterX));
             if (x1 < x0) x0 = x1 = Mathf.Clamp(Mathf.FloorToInt(((place.acrossMin + place.acrossMax) * .5f / width + .5f) * ShelterX), 0, ShelterX - 1);
             float best = 0;
+            float minimumTop = place.bottom + .3f;
             for (int k = 0; k < reach; k++)
             {
                 int y = front - k;
@@ -305,10 +319,13 @@ namespace DeadlyJenga.World.Hazards
                 float fade = 1 - k / (float)(reach + 1);
                 // Weight is at most one. Later rows cannot beat this upper bound.
                 if (fade <= best) break;
+                // Neither bound needs to be from the same cell. Rows that pass still use the original cell test.
+                if (shelterRowTop[y] <= minimumTop || shelterRowWeight[y] * fade <= best) continue;
+                int row = y * ShelterX;
                 for (int x = x0; x <= x1; x++)
                 {
-                    int i = y * ShelterX + x;
-                    if (shelterWeight[i] > 0 && shelterTop[i] > place.bottom + .3f) best = Mathf.Max(best, shelterWeight[i] * fade);
+                    int i = row + x;
+                    if (shelterWeight[i] > 0 && shelterTop[i] > minimumTop) best = Mathf.Max(best, shelterWeight[i] * fade);
                 }
             }
             return best;
