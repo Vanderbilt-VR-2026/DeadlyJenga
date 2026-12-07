@@ -29,22 +29,37 @@ namespace DeadlyJenga.CastlePrototype.Editor
             catch(Exception e){results.Add("FAIL "+e);throw;}
             finally{Directory.CreateDirectory("Logs/Validation");File.WriteAllLines("Logs/Validation/ModeRounds.txt",results);}
         }
-        public static void RunVip()
+        public static void RunVip() => CheckVipRound(false);
+
+        public static void RunVipAndPlayPolicy() => CheckVipRound(true);
+
+        static void CheckVipRound(bool checkPlayPolicy)
         {
             results.Clear();
-            try { Vip(); RotatingVip(); }
-            catch (Exception error) { results.Add("FAIL " + error); throw; }
-            finally
+            int code = 0;
+            try
             {
-                Directory.CreateDirectory("Logs/Validation");
-                File.WriteAllLines("Logs/Validation/VipRound.txt", results);
-                if (!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", "")))
-                {
-                    Directory.CreateDirectory("Logs/Warm");
-                    File.WriteAllText("Logs/Warm/exit.txt", results.Exists(line => line.StartsWith("FAIL ")) ? "2" : "0");
-                }
+                Vip();
+                RotatingVip();
+                if (checkPlayPolicy)
+                    Check(EditorTools.PlayMenuChecks.RunChecks() == 0, "Public playlists and Medium disaster policy");
             }
+            catch (Exception error)
+            {
+                code = 2;
+                results.Add("FAIL " + error);
+            }
+            Directory.CreateDirectory("Logs/Validation");
+            File.WriteAllLines("Logs/Validation/VipRound.txt", results);
+            if (!string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", "")))
+            {
+                Directory.CreateDirectory("Logs/Warm");
+                File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
+            }
+            else if (Application.isBatchMode) EditorApplication.Exit(code);
+            else if (code != 0) UnityEngine.Debug.LogError(results[results.Count - 1]);
         }
+
         static void RotatingVip()
         {
             var rules = ModeSimulation.Defaults(GameModeKind.Vip);
