@@ -230,6 +230,9 @@ namespace DeadlyJenga.DevTools.Editor
             Append($"OBSERVE {label} frame {Time.frameCount} inputFrames {SimRig.seenUpdates} sight {sight} modelPalm {Local(palm)} modelSupport {Local(supportPalm)} modelIndexDistal {Local(finger)} " +
                 $"worldWrist {palm.position:F4} elbow {elbow.position:F4} shoulder {shoulder.position:F4} wristTwist {palm.rotation.eulerAngles:F1} " +
                 $"eyeMuzzle {Vector3.Distance(eye, muzzle.position):F3} axisAngle {Vector3.Angle(view.transform.forward, forward):F2}");
+            if (label.EndsWith("-low", StringComparison.Ordinal))
+                Require(Vector3.Angle(tracked.rotation * Vector3.forward, forward) < 15f,
+                    label + " one-handed muzzle follows the tracked grip axes");
             Require(Vector3.Dot(muzzle.position - eye, view.transform.forward) > view.nearClipPlane,
                 label + " muzzle remains beyond the actual eye near plane");
             Require(Vector3.Distance(elbow.position, palm.position) > .05f && Vector3.Distance(shoulder.position, elbow.position) > .05f,

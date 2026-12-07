@@ -170,7 +170,8 @@ namespace DeadlyJenga.CandyPlayers
         Pose TrackedCarry(CandyHandPose tracked, EquipmentState state, bool handLeft)
         {
             var kind = state.kind;
-            var controllerRight = tracked.rotation * Vector3.right;
+            var gripRotation = tracked.rotation;
+            var controllerRight = gripRotation * Vector3.right;
             tracked.rotation = avatar.WristRotation(tracked, handLeft);
             var weapon = CandyWeaponVisual.DrawnPose(kind, tracked, handLeft, Scale);
             if (kind == EquipmentKind.ChainGun) weapon = ChainGunVrGrip(weapon, tracked.position, handLeft);
@@ -183,8 +184,9 @@ namespace DeadlyJenga.CandyPlayers
             if (kind == EquipmentKind.LaserAxe || kind == EquipmentKind.PoweredArmor)
                 return weapon;
             bool melee = EquipmentSpecifications.Get(kind).melee && !(kind == EquipmentKind.Chainsaw && state.shotgun);
-            Quaternion adjusted = kind == EquipmentKind.GrenadeLauncher &&
-                avatar.tracking.TryControllerAim(handLeft, out var pointer) ? pointer.rotation : weapon.rotation;
+            // The grenade launcher follows the grip axes, not the independently posed menu ray.
+            Quaternion adjusted = kind == EquipmentKind.GrenadeLauncher && !tracked.skeletonTracked
+                ? gripRotation : weapon.rotation;
             if (melee && kind != EquipmentKind.Chainsaw && kind != EquipmentKind.MurderSword && kind != EquipmentKind.BoxingGlove && kind != EquipmentKind.LaserClaws)
                 adjusted *= Quaternion.Euler(0, 0, 90f);
             var angles = avatar.vrGunRotation;
