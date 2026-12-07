@@ -127,8 +127,9 @@ namespace DeadlyJenga.CandyAudio
         }
         public bool Play(CandySound sound,Vector3 position,float intensity=1,int owner=0,float pitch=1,bool local=false)
         {
-            if(!bank||!FindCue(sound,out var cue)){Culled++;return false;}
-            return PlayCue(cue,position,intensity,owner,pitch,local);
+            if(!bank||!cues.TryGetValue(sound,out var cue)){Culled++;return false;}
+            using var measurement = FeedbackMarker.Auto();
+            return PlayResolvedCue(cue,position,intensity,owner,pitch,local,0);
         }
         static readonly Unity.Profiling.ProfilerMarker FeedbackMarker = new("DJ.Feedback.PlayCue");
         public bool PlayCue(CandyAudioCue cue,Vector3 position,float intensity=1,int owner=0,float pitch=1,bool local=false)
@@ -137,8 +138,13 @@ namespace DeadlyJenga.CandyAudio
         {
             using var measurement = FeedbackMarker.Auto();
             if(cue!=null&&cues.TryGetValue(cue.sound,out var authored))cue=authored;
-            if(!bank||cue==null||!cue.enabled||cue.variants==null||cue.variants.Length==0||!Audible(cue,position,local)){Culled++;return false;}
+            return PlayResolvedCue(cue,position,intensity,owner,pitch,local,startSeconds);
+        }
+        bool PlayResolvedCue(CandyAudioCue cue,Vector3 position,float intensity,int owner,float pitch,bool local,float startSeconds)
+        {
+            if(!bank||cue==null||!cue.enabled||cue.variants==null||cue.variants.Length==0){Culled++;return false;}
             bool remote=!local&&!NearListener(cue.maxDistance,position);
+            if(remote&&!HeardRemotely(cue.maxDistance,position)){Culled++;return false;}
             if(remote&&(RemoteDistanceGain(cue,position)<.03f||!RemoteRoomFor(false)&&!StealRemote(cue,intensity)||!TakeRemoteToken())){Culled++;return false;}
             long key=((long)owner<<32)^(uint)cue.sound;float now=Time.unscaledTime;
             if(cooldowns.TryGetValue(key,out float until)&&now<until){Culled++;return false;}

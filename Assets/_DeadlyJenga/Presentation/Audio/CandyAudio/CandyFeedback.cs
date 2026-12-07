@@ -80,21 +80,31 @@ namespace DeadlyJenga.CandyAudio
         }
         void Rubble(Vector3 point,float strength)
         {
-            var camera=Services.Session?.ActiveCamera;if(!camera)return;
-            float distanceSquared=(camera.transform.position-point).sqrMagnitude;
+            if(strength<6)return;
+            float now=Time.unscaledTime;
             bool mobile=Application.isMobilePlatform;
-            float heavyRange=mobile?32f:65f;
-            var engine=CandyAudioEngine.Instance;
-            bool heard=distanceSquared<heavyRange*heavyRange||engine&&engine.RemoteLive&&engine.Hears(point,heavyRange);
-            if(strength>=(mobile?20f:12f)&&heard&&Time.unscaledTime>=nextHeavyImpact)
+            bool heavy=strength>=(mobile?20f:12f)&&now>=nextHeavyImpact;
+            var session=Services.Session;
+            bool haptic=now>=nextRubble&&session?.IsVR==true;
+            if(!heavy&&!haptic)return;
+
+            var camera=session?.ActiveCamera;
+            if(!camera)return;
+            float distanceSquared=(camera.transform.position-point).sqrMagnitude;
+            if(heavy)
             {
-                nextHeavyImpact=Time.unscaledTime+(mobile?.75f:.34f);
-                CandyAudioEngine.Instance?.Play(CandySound.BlockSmash,point,
-                    Mathf.Clamp(strength/45,.2f,mobile?.57f:.76f),GetInstanceID());
+                float heavyRange=mobile?32f:65f;
+                var engine=CandyAudioEngine.Instance;
+                if(distanceSquared<heavyRange*heavyRange||engine&&engine.RemoteLive&&engine.Hears(point,heavyRange))
+                {
+                    nextHeavyImpact=now+(mobile?.75f:.34f);
+                    engine?.Play(CandySound.BlockSmash,point,
+                        Mathf.Clamp(strength/45,.2f,mobile?.57f:.76f),GetInstanceID());
+                }
             }
-            if(strength<6||Time.unscaledTime<nextRubble||Services.Session?.IsVR!=true||distanceSquared>196)return;
+            if(!haptic||distanceSquared>196)return;
             float distance=Mathf.Sqrt(distanceSquared);
-            nextRubble=Time.unscaledTime+.14f;
+            nextRubble=now+.14f;
             Pulse(Mathf.Clamp01((strength-3)/24)*(1-distance/14)*.32f,.10f);
         }
         void Update()
