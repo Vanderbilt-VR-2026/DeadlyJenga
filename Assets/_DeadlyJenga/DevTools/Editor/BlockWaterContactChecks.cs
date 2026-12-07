@@ -441,16 +441,16 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator IslandSandChecks()
         {
             var fixedStep = new WaitForFixedUpdate();
-            foreach (string asset in new[] { "Block Spires Twin Island", "Mode_tycoon" })
+            string originalMap = MatchSetup.MapId;
+            foreach (string mapId in new[] { "block-spires", "mode-tycoon" })
             {
-                var prefab = Resources.Load<GameObject>("ModeMaps/" + asset);
-                if (!prefab) throw new InvalidOperationException("Missing map " + asset);
-                var root = Object.Instantiate(prefab);
+                MatchSetup.MapId = mapId;
+                MatchSetup.ApplyMap();
+                var map = Services.World as CastleGenerator;
+                string asset = MatchSetup.SelectedMap?.title ?? mapId;
                 var hazard = new HazardFixture();
-                Vector3 untouchedOrigin = Vector3.zero;
                 try
                 {
-                    var map = root.GetComponent<CastleGenerator>();
                     float deadline = Time.time + 8;
                     while (map && !map.Debris && Time.time < deadline) yield return fixedStep;
                     if (!map || !map.Debris) throw new InvalidOperationException(asset + " has no production sand cleanup");
@@ -460,7 +460,7 @@ namespace DeadlyJenga.DevTools.Editor
                     var untouched = map.Bodies.Find(body => body && body.TryGetComponent<MagneticBlock>(out var support) &&
                         support.Supported && support.foundationAnchor);
                     if (!floor || !sample || !untouched) throw new InvalidOperationException(asset + " is missing sand or held blocks");
-                    untouchedOrigin = untouched.position;
+                    Vector3 untouchedOrigin = untouched.position;
                     var shape = sample.GetComponent<Collider>();
                     Vector3 size = shape.bounds.extents;
                     Vector3 drop = Vector3.zero;
@@ -509,7 +509,8 @@ namespace DeadlyJenga.DevTools.Editor
                 finally
                 {
                     DisasterStates.Active.Remove(hazard);
-                    Object.Destroy(root);
+                    if (map) Object.Destroy(map.gameObject);
+                    MatchSetup.MapId = originalMap;
                 }
                 yield return null;
             }
