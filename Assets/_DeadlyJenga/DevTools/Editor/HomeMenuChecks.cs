@@ -1011,7 +1011,9 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     player.InputSuspended=false; // The no-headset editor pauses its XR input.
                     float scopeScale=Mathf.Abs(rifle.lossyScale.z);
-                    camera.SetPositionAndRotation(rifle.position-rifle.forward*(.10f*scopeScale),rifle.rotation);
+                    // Eye relief is a physical headset distance, even when the avatar is miniaturized.
+                    float relief = Mathf.Max(.12f, player.ViewCamera.nearClipPlane + .04f);
+                    camera.SetPositionAndRotation(rifle.position - rifle.forward * relief, rifle.rotation);
                     tick.Invoke(sight,null);
                     var lens=(GameObject)lensField.GetValue(sight);
                     string diagnostic=$"VR={session.IsVR} sameCamera={session.ActiveCamera==player.ViewCamera} suspended={player.InputSuspended} menu={session.MenuOpen} mode={equipment.Equipment.shotgun} stereo={player.ViewCamera.stereoEnabled} scale={scopeScale} optic={typeof(CandyGunSights).GetField("optic",flags).GetValue(sight)}";
