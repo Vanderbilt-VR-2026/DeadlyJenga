@@ -20,6 +20,12 @@ namespace DeadlyJenga.CastlePrototype
         public bool TryPush(Rigidbody body,Vector3 force)
         {
             if(!Authoritative || !lookup.TryGetValue(body,out var block))return false;
+            return ApplyPush(block, force);
+        }
+        internal bool TryPush(Block block, Vector3 force) => Authoritative && ApplyPush(block, force);
+
+        bool ApplyPush(Block block, Vector3 force)
+        {
             if(block.sinking)
             {
                 if (!HazardActive && !block.dynamicSink) return true;
@@ -32,7 +38,7 @@ namespace DeadlyJenga.CastlePrototype
             // conversion for each repeated force from overlapping disasters.
             if (!VisualFastDebris || !ShatterOnImpact || HazardActive) return false;
             float threshold=VisualSpeed;
-            var predicted=body.linearVelocity+force;
+            var predicted=block.body.linearVelocity+force;
             if(force.sqrMagnitude>=AccelerationThreshold*AccelerationThreshold*Time.fixedDeltaTime*Time.fixedDeltaTime)
                 threshold=Mathf.Max(ImpactSpeed,VisualSpeed*.9f);
             return predicted.sqrMagnitude>=threshold*threshold && TryConvert(block, predicted, threshold, hazardActive: false);
