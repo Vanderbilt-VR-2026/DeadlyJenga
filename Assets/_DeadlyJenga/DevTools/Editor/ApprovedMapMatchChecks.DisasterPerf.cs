@@ -190,11 +190,50 @@ namespace DeadlyJenga.DevTools.Editor
                 DemoDisasters.StopAll(session);
             }
 
+            var aftermath = Snapshot(world);
+            NoteRecoveryMotion(mapId, "stop", world, untouched, aftermath);
             var settle = new MixedPhase();
             yield return SampleMixedPhase(mapId, "after-stop", world, 6, 55, settle);
             Check(settle.Completed && hazards.AllEnded, "post-hazard measurement completes and the hazard instances stop");
             Note($"MIXED {mapId} recovery awake={settle.EndAwake} of {world.Blocks.Count} " +
                  $"movedOver1m={MovedShare(untouched, 1):P1}{SandNote(world)}{RelaxNote(world)}");
+            NoteRecoveryMotion(mapId, "settled", world, untouched, aftermath);
+        }
+
+        static void NoteRecoveryMotion(string mapId, string phase, IWorldQuery world,
+            List<(Rigidbody body, Vector3 position)> authored, List<(Rigidbody body, Vector3 position)> aftermath)
+        {
+            var debris = (world as CastleGenerator)?.Debris;
+            var positionsAtStop = aftermath.ToDictionary(entry => entry.body, entry => entry.position);
+            int asleep = 0, nearAuthored = 0, displaced = 0, inactive = 0, kinematic = 0;
+            int quiet = 0, quietNearAuthored = 0, quietStill = 0, rapid = 0, sinking = 0;
+            foreach (var (body, original) in authored)
+            {
+                if (!body || !body.gameObject.activeInHierarchy) { inactive++; continue; }
+                if (debris && debris.IsSinking(body)) sinking++;
+                if (body.isKinematic) { kinematic++; continue; }
+                if (body.IsSleeping()) { asleep++; continue; }
+
+                var position = body.position;
+                bool close = (position - original).sqrMagnitude <= .0625f;
+                if (close) nearAuthored++;
+                if ((position - original).sqrMagnitude > 1f) displaced++;
+                float linear = body.linearVelocity.sqrMagnitude;
+                float angular = body.angularVelocity.sqrMagnitude;
+                // Observed motion bands are independent of the configured sleep threshold.
+                if (linear <= .01f && angular <= .04f)
+                {
+                    quiet++;
+                    if (close) quietNearAuthored++;
+                    if (positionsAtStop.TryGetValue(body, out var atStop) && (position - atStop).sqrMagnitude <= .0025f)
+                        quietStill++;
+                }
+                if (linear >= 1f || angular >= 1f) rapid++;
+            }
+            Note($"RECOVERY MOTION {mapId} {phase} dynamicAsleep={asleep} inactive={inactive} kinematic={kinematic} " +
+                 $"awakeWithin25cm={nearAuthored} awakeDisplacedOver1m={displaced} awakeQuiet={quiet} " +
+                 $"awakeQuietWithin25cm={quietNearAuthored} awakeQuietWithin5cmOfStop={quietStill} " +
+                 $"awakeRapid={rapid} sinking={sinking} sunk={debris?.SunkCount ?? -1}");
         }
 
         sealed class MixedHazards
@@ -390,11 +429,21 @@ namespace DeadlyJenga.DevTools.Editor
                             ? $"perCall={total / Math.Max(1, calls) * 1e-6:F3}ms perFrame={total / samples.Count * 1e-6:F3}ms calls={calls}"
                             : $"mean={total / samples.Count:F0} max={samples.Max(s => s.Value)}";
                         Note($"PERF {mapId} {id} counter {name} {value}");
+                        if (name == "Physics.Simulate" && id == "after-stop")
+                        {
+                            var active = samples.Where(sample => sample.Value > 0)
+                                .Select(sample => sample.Value).OrderBy(nanoseconds => nanoseconds).ToArray();
+                            if (active.Length != 0)
+                                Note($"PERF {mapId} {id} native Physics.Simulate " +
+                                     $"activeFrameP95={active[(int)Math.Ceiling(active.Length * .95) - 1] * 1e-6:F3}ms " +
+                                     $"activeFrameMax={active[^1] * 1e-6:F3}ms frames={active.Length} calls={calls}");
+                        }
                     }
                 }
                 recorder.Dispose();
             }
         }
+
     }
 
     internal struct PerfStep { public double scriptMs, physicsMs; public long scriptBytes, physicsBytes; }
