@@ -34,15 +34,58 @@ namespace DeadlyJenga.CandyArt
             public RenderParams parameters;
             public readonly Matrix4x4[] matrices = new Matrix4x4[256];
             public int count;
-            public void Flush()
+            public int Flush()
             {
-                if(count==0)return;
-                if(mesh&&parameters.material)Graphics.RenderMeshInstanced(parameters,mesh,0,matrices,count);
+                if(count==0)return 0;
+                int submitted=0;
+                if(mesh&&parameters.material)
+                {
+                    Graphics.RenderMeshInstanced(parameters,mesh,0,matrices,count);
+                    submitted=count;
+                }
                 count=0;
+                return submitted;
             }
         }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        const float ProfileCellSize = 24f;
+        readonly Dictionary<(Batch materialGroup, Vector3Int cell), Batch> spatialBatches = new();
+        readonly List<Batch> spatialPool = new();
+        bool profileBatches, profileSpatial;
+        int profileDraws, profileInstances;
+
+        public static (int frame, int draws, int instances) LastProfiledBatchFrame { get; private set; } = (-1, -1, -1);
+
+        Batch SpatialBatch(Batch original, Matrix4x4 matrix)
+        {
+            var cell = new Vector3Int(Mathf.FloorToInt(matrix.m03 / ProfileCellSize),
+                Mathf.FloorToInt(matrix.m13 / ProfileCellSize), Mathf.FloorToInt(matrix.m23 / ProfileCellSize));
+            var key = (original, cell);
+            if (spatialBatches.TryGetValue(key, out var group)) return group;
+            int index = spatialBatches.Count;
+            if (index == spatialPool.Count) spatialPool.Add(new Batch());
+            group = spatialPool[index];
+            group.mesh = original.mesh;
+            group.parameters = original.parameters;
+            spatialBatches.Add(key, group);
+            return group;
+        }
+
+        void RecordSubmission(int count)
+        {
+            if (!profileBatches || count == 0) return;
+            profileDraws++;
+            profileInstances += count;
+        }
+#endif
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetRuntime() { instance=null; }
+        static void ResetRuntime()
+        {
+            instance = null;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            LastProfiledBatchFrame = (-1, -1, -1);
+#endif
+        }
         internal static void Register(CandyCrateVisual visual)
         {
             if(!instance)
@@ -71,7 +114,15 @@ namespace DeadlyJenga.CandyArt
                 entry.visual.RefreshScheduled(now);
             }
         }
-        void Awake(){supported=SystemInfo.supportsInstancing;}
+        void Awake()
+        {
+            supported = SystemInfo.supportsInstancing;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            var args = System.Environment.GetCommandLineArgs();
+            profileBatches = System.Array.IndexOf(args, "--dj-crate-batch-profile") >= 0;
+            profileSpatial = profileBatches && System.Array.IndexOf(args, "--dj-crate-batch-spatial") >= 0;
+#endif
+        }
         void Refresh(Entry entry)
         {
             entry.batch=null;
@@ -100,6 +151,9 @@ namespace DeadlyJenga.CandyArt
         {
             using var measurement = DJCrateBatchesMarker.Auto();
             float now=Time.unscaledTime;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            profileDraws = profileInstances = 0;
+#endif
             foreach(var entry in visuals.Values)
             {
                 if(now>=entry.refreshAt)
@@ -116,10 +170,34 @@ namespace DeadlyJenga.CandyArt
                     entry.matrix=entry.renderer.localToWorldMatrix;entry.hasMatrix=true;
                     entry.transform.hasChanged=false;
                 }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                if (profileSpatial) group = SpatialBatch(group, entry.matrix);
+#endif
                 group.matrices[group.count++]=entry.matrix;
-                if(group.count==group.matrices.Length)group.Flush();
+                if (group.count == group.matrices.Length) Submit(group);
             }
-            foreach(var group in batches.Values)group.Flush();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (profileSpatial)
+            {
+                // Unity culls each cell's combined bounds, including off-camera shadow work.
+                foreach (var group in spatialBatches.Values) Submit(group);
+                spatialBatches.Clear();
+            }
+            else
+#endif
+            {
+                foreach (var group in batches.Values) Submit(group);
+            }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (profileBatches) LastProfiledBatchFrame = (Time.frameCount, profileDraws, profileInstances);
+#endif
+        }
+        void Submit(Batch group)
+        {
+            int count = group.Flush();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            RecordSubmission(count);
+#endif
         }
         void OnDisable()
         {foreach(var entry in visuals.Values)if(entry.renderer){entry.renderer.forceRenderingOff=false;entry.hidden=false;}}

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using DeadlyJenga.CandyArt;
 using Unity.Profiling;
 using Unity.Profiling.LowLevel.Unsafe;
 using UnityEngine;
@@ -35,13 +36,15 @@ namespace DeadlyJenga.CastlePrototype
 
         static readonly HashSet<string> SoloRenderCounters = new HashSet<string>(StringComparer.Ordinal)
         {
-            "Draw Calls Count", "Batches Count", "Triangles Count", "SetPass Calls Count"
+            "Draw Calls Count", "Batches Count", "Triangles Count", "SetPass Calls Count",
+            "DJ.CrateBatches", "DJ.CrateVisualRefresh"
         };
         readonly List<(string name, ProfilerRecorder recorder)> recorders = new();
         string path;
         int count;
         int[] frames;
         int[] sceneIndices;
+        (int frame, int draws, int instances)[] crateBatches;
         double[] wall;
         long[] utc;
         int[] recorderCounts;
@@ -64,6 +67,8 @@ namespace DeadlyJenga.CastlePrototype
             var probe = root.AddComponent<CrossProcessFrameEvidence>();
             probe.matchHold=args.Contains("--dj-frame-profile-match-hold");
             probe.soloMixed = args.Contains("--dj-mixed-stack-solo");
+            if (probe.soloMixed && args.Contains("--dj-crate-batch-profile"))
+                probe.crateBatches = new (int, int, int)[probe.Capacity];
             if(probe.matchHold)holdProbe=probe;
             if (delayArg != null && int.TryParse(delayArg.Substring(delayPrefix.Length), out int seconds))
                 probe.delay = Mathf.Clamp(seconds, 0, 600);
@@ -146,6 +151,7 @@ namespace DeadlyJenga.CastlePrototype
         void Sample(double now,double elapsedMilliseconds)
         {
             frames[count] = Time.frameCount;
+            if (crateBatches != null) crateBatches[count] = CandyCrateBatchRenderer.LastProfiledBatchFrame;
             if(admission)sceneIndices[count]=SceneManager.GetActiveScene().buildIndex;
             utc[count] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             wall[count] = elapsedMilliseconds;
@@ -198,12 +204,18 @@ namespace DeadlyJenga.CastlePrototype
                 using var output = new StreamWriter(path);
                 output.Write(matchHold ? "observer_frame,utc_ms,match_wall_ms" : admission ?
                     "observer_frame,utc_ms,admission_wall_ms,scene_build_index,buffer_capacity" : "observer_frame,utc_ms,lateupdate_wall_ms");
+                if (crateBatches != null) output.Write(",crate_batch_source_frame,crate_submissions,crate_submitted_instances");
                 foreach (var row in recorders) output.Write("," + row.name);
                 output.WriteLine();
                 for (int row = 0; row < count; row++)
                 {
                     output.Write(FormattableString.Invariant($"{frames[row]},{utc[row]},{wall[row]:F3}"));
                     if(admission)output.Write(FormattableString.Invariant($",{sceneIndices[row]},{Capacity}"));
+                    if (crateBatches != null)
+                    {
+                        var batch = crateBatches[row];
+                        output.Write(FormattableString.Invariant($",{batch.frame},{batch.draws},{batch.instances}"));
+                    }
                     for (int i = 0; i < recorders.Count; i++)
                     {
                         output.Write(',');

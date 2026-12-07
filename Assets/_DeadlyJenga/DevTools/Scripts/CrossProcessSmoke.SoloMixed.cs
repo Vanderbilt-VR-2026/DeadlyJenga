@@ -114,7 +114,8 @@ namespace DeadlyJenga.CastlePrototype
             File.AppendAllText(Report,
                 $"SOLO map={StackMap} tier={StackTier} bots={bots} {Application.unityVersion} " +
                 $"fixture={GetType().Assembly.ManifestModule.ModuleVersionId} gfx={SystemInfo.graphicsDeviceType} " +
-                $"screen={Screen.width}x{Screen.height} targetFrameRate={Application.targetFrameRate} vSync={QualitySettings.vSyncCount}\n");
+                $"screen={Screen.width}x{Screen.height} targetFrameRate={Application.targetFrameRate} vSync={QualitySettings.vSyncCount} " +
+                $"crateBatchExperiment={CrateBatchExperiment(args)}\n");
             yield return CheckMixedStack(room, session, bots, SampleBots, () => roster.Keys, solo: true);
             CheckStackOutcome(sameCohort && (bots == 0 || moved.Count > 0),
                 $"Original solo roster stayed present and {moved.Count}/{bots} bots moved", solo: true);
@@ -124,6 +125,12 @@ namespace DeadlyJenga.CastlePrototype
                 NetworkActors.Alive(IslandLobby.Current.Player) && !FindFirstObjectByType<CastlePlaySession>() &&
                 !room.Connected, "Native player returned to the usable local Lobby", 90);
             Require(soloStackPassed, "All standalone mixed-disaster phase gates passed");
+        }
+
+        static string CrateBatchExperiment(string[] args)
+        {
+            if (!args.Contains("--dj-crate-batch-profile")) return "off";
+            return args.Contains("--dj-crate-batch-spatial") ? "spatial-24m" : "control";
         }
 
         sealed class SoloStackCameraEvidence : IDisposable
