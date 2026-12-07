@@ -87,7 +87,19 @@ namespace DeadlyJenga.CandyAudio
             return false;
         }
 
-        protected void ObserveCollisionEnter(Collision collision)
+        bool TryOtherAudio(Rigidbody otherBody, out CandyBlockAudioPose other)
+        {
+            other = null;
+            if (!otherBody) return false;
+#if UNITY_EDITOR
+            if (this is not CandyBlockAudio) return otherBody.TryGetComponent(out other);
+#endif
+            if (!otherBody.TryGetComponent<CandyBlockAudio>(out var ordinary)) return false;
+            other = ordinary;
+            return true;
+        }
+
+        internal void ObserveCollisionEnter(Collision collision)
         {
             int cycle=CandyFeedback.ActiveLowGravityCycle;
             bool returning=CandyFeedback.IsLowGravityLanding(driftingGravityCycle);
@@ -96,8 +108,7 @@ namespace DeadlyJenga.CandyAudio
             if(landed){driftingGravityCycle=0;risingInLowGravity=false;}
             var engine=CandyAudioEngine.Instance;if(!engine||!body||Time.time-born<1.5f||Time.time<nextImpact||!CandyAudioWorld.Near(transform.position)||submerged||collision.contactCount==0)return;
             // Both blocks receive the callback; only one produces a sound.
-            CandyBlockAudio other=null;
-            bool hitBlock=collision.rigidbody&&collision.rigidbody.TryGetComponent(out other);
+            bool hitBlock=TryOtherAudio(collision.rigidbody,out var other);
             bool duplicate=hitBlock&&other.GetInstanceID()<GetInstanceID();
             if(duplicate&&!returning)return;
             var contact=collision.GetContact(0);float normal=Mathf.Abs(Vector3.Dot(collision.relativeVelocity,contact.normal));
@@ -120,12 +131,12 @@ namespace DeadlyJenga.CandyAudio
             float size=shape?Mathf.Pow(Mathf.Max(1,shape.bounds.size.magnitude)/6,-.18f):1;
             engine.Play(cue,contact.point,Mathf.Lerp(.15f,1,strength)*resonance,GetInstanceID(),size*Mathf.Lerp(1.08f,.9f,patch));nextImpact=Time.time+.07f;
         }
-        protected void ObserveCollisionStay(Collision collision)
+        internal void ObserveCollisionStay(Collision collision)
         {
             if(CandyFeedback.ActiveLowGravityCycle!=0)ObserveGravitySupport(collision);
             if(Time.time<nextScrape||!body||body.IsSleeping()||submerged||Time.time-born<1.5f||!CandyAudioWorld.Near(transform.position)||collision.contactCount==0)return;
             nextScrape=Time.time+.15f;
-            if(collision.rigidbody&&collision.rigidbody.TryGetComponent<CandyBlockAudio>(out var other)&&other.GetInstanceID()<GetInstanceID())return;
+            if(TryOtherAudio(collision.rigidbody,out var other)&&other.GetInstanceID()<GetInstanceID())return;
             var contact=collision.GetContact(0);float speed=Vector3.ProjectOnPlane(collision.relativeVelocity,contact.normal).magnitude;
             if(speed>.25f&&collision.impulse.magnitude>1)CandyAudioEngine.Instance.Loop(CandySound.BlockScrape,transform,Mathf.Clamp01(speed/4),false,Mathf.Lerp(.8f,1.25f,Mathf.Clamp01(speed/6)));
         }

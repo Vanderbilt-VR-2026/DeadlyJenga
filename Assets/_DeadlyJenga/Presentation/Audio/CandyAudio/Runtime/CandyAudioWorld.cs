@@ -19,12 +19,40 @@ namespace DeadlyJenga.CandyAudio
         float nextGust, ropeAt;
         ISessionInfo countdownSession;
         int countdownKind, countdownSecond = int.MaxValue;
+#if UNITY_EDITOR
+        CandyWalledAudioBubble walledBubble;
+        public static bool NearWalledCollisionListenerForDiagnostics { get; set; }
+        public string WalledAudioBubbleDiagnostics => walledBubble?.Report ?? "unavailable";
+        public bool WalledAudioBubbleReady => walledBubble is { Scans: > 0 } && walledBubble.ScannedBodies == (Services.World?.Blocks.Count ?? 0);
+        public int WalledAudioBubbleAttached => walledBubble?.Attached ?? 0;
+        public bool WalledAudioBubbleIsNear => walledBubble?.IsNear == true;
+        void UpdateWalledAudioBubble(CandyAudioEngine engine)
+        {
+            if (walledBubble == null && !NearWalledCollisionListenerForDiagnostics) return;
+            var map = Services.World;
+            bool walled = map != null && MatchChoices.MapId == "mode-walled-castle";
+            if (walledBubble != null && (!walled || !ReferenceEquals(map, walledBubble.Map)))
+            {
+                walledBubble.Dispose();
+                walledBubble = null;
+            }
+            if (walled && NearWalledCollisionListenerForDiagnostics)
+                walledBubble ??= new CandyWalledAudioBubble(map);
+            walledBubble?.Update(engine, Services.Session, NearWalledCollisionListenerForDiagnostics);
+        }
+#endif
         public bool PolarActive => polarMap && polarMap.isActiveAndEnabled;
         public float PolarSeaHeight => polarMap.transform.TransformPoint(Vector3.up*.08f).y;
         ISessionInfo session;CandyOceanSurface ocean;float scanAt,windAt,exposure=1,tension;
         readonly System.Collections.Generic.Dictionary<Vector3Int,float> leanCells=new System.Collections.Generic.Dictionary<Vector3Int,float>();
         readonly System.Collections.Generic.Dictionary<Vector3Int,float> splashCells=new System.Collections.Generic.Dictionary<Vector3Int,float>();
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]static void ResetStatics(){Instance=null;}
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]static void ResetStatics()
+        {
+            Instance=null;
+#if UNITY_EDITOR
+            NearWalledCollisionListenerForDiagnostics = false;
+#endif
+        }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
         {
@@ -83,7 +111,11 @@ namespace DeadlyJenga.CandyAudio
 
         void Update()
         {
-            var engine=CandyAudioEngine.Instance;if(!engine||!engine.bank)return;
+            var engine=CandyAudioEngine.Instance;
+#if UNITY_EDITOR
+            UpdateWalledAudioBubble(engine);
+#endif
+            if(!engine||!engine.bank)return;
             UpdateCountdown(Services.Session);
             if(Time.time>=scanAt)
             {
@@ -109,11 +141,20 @@ namespace DeadlyJenga.CandyAudio
 #endif
                 foreach (var body in map.Blocks)
                 {
-                    if (!body || body.TryGetComponent<CandyBlockAudioPose>(out _)) continue;
-#if UNITY_EDITOR
-                    if (sampleWithoutContact)
+                    if (!body) continue;
+                    if (body.TryGetComponent<CandyBlockAudioPose>(out var existingPose))
                     {
-                        body.gameObject.AddComponent<CandyBlockAudioPose>();
+#if UNITY_EDITOR
+                        if (walledBubble != null && existingPose is not CandyBlockAudio)
+                            walledBubble.Add(body.transform, existingPose);
+#endif
+                        continue;
+                    }
+#if UNITY_EDITOR
+                    if (sampleWithoutContact || walledBubble != null)
+                    {
+                        var pose = body.gameObject.AddComponent<CandyBlockAudioPose>();
+                        walledBubble?.Add(body.transform, pose);
                         continue;
                     }
 #endif
@@ -219,6 +260,12 @@ namespace DeadlyJenga.CandyAudio
             }
             CandyAudioEngine.Instance.Play(player?CandySound.PlayerSplash:CandySound.BlockSplash,position,strength,owner,Mathf.Lerp(1.15f,.8f,strength));
         }
-        void OnDestroy(){if(Instance==this)Instance=null;if(ownedBank)Destroy(ownedBank);}
+        void OnDestroy()
+        {
+#if UNITY_EDITOR
+            walledBubble?.Dispose();
+#endif
+            if(Instance==this)Instance=null;if(ownedBank)Destroy(ownedBank);
+        }
     }
 }
