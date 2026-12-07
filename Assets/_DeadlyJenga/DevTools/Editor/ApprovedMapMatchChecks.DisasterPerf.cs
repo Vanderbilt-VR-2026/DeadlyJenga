@@ -166,24 +166,29 @@ namespace DeadlyJenga.DevTools.Editor
             Check(idle.Completed && untouched.Count > 0 && MovedShare(untouched, .25f) < .03f,
                 $"untouched structures stand ({MovedShare(untouched, .25f):P1} displaced >25 cm, joints {jointsAtRest}->{CountJoints(world)})");
 
+            using var circuitLoads = world is TidalCircuitMap circuit ? new CircuitLoadWitness(circuit) : null;
             var hazards = new MixedHazards(prefabs, bounds);
             try
             {
                 if (prefabs[0])
                 {
+                    circuitLoads?.Begin("wave-approach");
                     if (!Check(hazards.Start(session, 0, tier), "launch authored tsunami through the live hazard runtime")) yield break;
                     // Give the tornado nearshore time to spiral into the map before the crest arrives.
                     var approach = new MixedPhase();
                     yield return SampleMixedPhase(mapId, "wave-approach", world, 70, 135, approach, bodyProfile, hazards.WaveNearMap);
+                    circuitLoads?.End();
                     if (!Check(hazards.WaveNearMap(), "wave approaches the playable footprint before the wall-clock cap")) yield break;
                 }
 
+                circuitLoads?.Begin("overlap");
                 for (int i = 1; i < prefabs.Length; i++)
                     if (prefabs[i])
                         Check(hazards.Start(session, i, tier), $"launch authored {MixedHazardIds[i]} through the live hazard runtime");
 
                 var overlap = new MixedPhase();
                 yield return SampleMixedPhase(mapId, "overlap", world, 12, 135, overlap, bodyProfile, hazards: hazards);
+                circuitLoads?.End();
                 Check(overlap.Completed, "completed the mixed-hazard timing window");
                 Check(hazards.EffectiveSamples >= 2,
                     $"all offered hazards executed together in {hazards.EffectiveSamples} samples");
@@ -198,6 +203,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
+                circuitLoads?.End();
                 DemoDisasters.StopAll(session);
             }
 
