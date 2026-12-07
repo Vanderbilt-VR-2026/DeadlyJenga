@@ -41,6 +41,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunApprovedMapScores() => Start("block-spires::score", "tidal-circuit::score", "castle::score", "mode-walled-castle::score");
         public static void RunCastleCargoScores() => Start("mode-walled-castle::score", "castle::score");
         public static void RunWalledCastle() => Start("mode-walled-castle");
+        public static void RunWalledBoxControlInteractions() => Start("mode-walled-castle::box-contact-control");
+        public static void RunWalledOriginalBoxInteractions() => Start("mode-walled-castle::box-contact-original");
         public static void RunWalledCastleHazards() => Start("mode-walled-castle::hazards");
         public static void RunCastleArrivalAndRespawn() => Start("mode-walled-castle::arrival");
         public static void RunCastleCrateRendering() => Start("mode-walled-castle::crate-rendering");
@@ -125,6 +127,7 @@ namespace DeadlyJenga.DevTools.Editor
                 driver.AddComponent<ApprovedMapMatchDriver>().StartCoroutine(RunMaps());
             }
             if (state != PlayModeStateChange.EnteredEditMode) return;
+            CastleGenerator.ProbeWalledOriginalTraversal = false;
             Application.logMessageReceived -= CaptureError;
             SessionState.SetBool(Key, false);
             ValidationRunGate.Release(Key);
@@ -252,6 +255,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             }
             room.ConfigureSetup(setup);
+            if (scope == "box-contact-original") CastleGenerator.ProbeWalledOriginalTraversal = true;
             yield return null;
             room.Launch();
 
@@ -365,6 +369,15 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(!string.IsNullOrWhiteSpace(result.winner) && report != null &&
                     !string.IsNullOrWhiteSpace(report.Title) && report.Rows.Count > 0,
                     "live results have a winner or draw and a populated match report");
+            }
+            else if (scope is "box-contact-control" or "box-contact-original")
+            {
+                CastleGenerator.ProbeWalledOriginalTraversal = false;
+                Check(world is ITraversalCollisionWorld traversal &&
+                    traversal.UsesOriginalColliders == (scope == "box-contact-original"),
+                    "Castle loaded the requested survivor collision path");
+                yield return GameplayChecks(session, selected.id, world, player, true);
+                yield return ObserveWalledMovingBox(session, world, player);
             }
             else if (scope == "solver-contrast")
                 yield return CompareBushidoSolver(world as CastleGenerator, player);
@@ -1042,6 +1055,111 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return ExerciseHazard(session, world, player, prefab);
         }
 
+        static IEnumerator ObserveWalledMovingBox(CastlePlaySession session, IWorldQuery world, CastleSurvivor player)
+        {
+            // Use a real loaded map crate and motor. Isolate the crate in empty air so
+            // other impacts cannot be mistaken for an impulse from the survivor.
+            var body = world.Blocks.FirstOrDefault(candidate => candidate && !candidate.isKinematic &&
+                candidate.TryGetComponent<BoxCollider>(out var shape) &&
+                shape.bounds.size.x >= 1.4f && shape.bounds.size.z >= 1.4f && shape.bounds.size.y >= 1.4f);
+            if (!Check(body, "authored Castle crate is available for the moving contact probe")) yield break;
+            var collider = body.GetComponent<BoxCollider>();
+            var pose = new Pose(body.position, body.rotation);
+            var previousVelocity = body.linearVelocity;
+            var previousSpin = body.angularVelocity;
+            bool wasSleeping = body.IsSleeping();
+            bool usedGravity = body.useGravity;
+            var home = player.FootPosition;
+            var homeRotation = player.transform.rotation;
+            bool driven = player.externallyDriven, suspended = player.InputSuspended;
+            var viewRotation = player.viewCamera.transform.localRotation;
+
+            try
+            {
+                body.useGravity = false;
+                body.linearVelocity = body.angularVelocity = Vector3.zero;
+                var isolated = new Vector3(world.Center.x, world.PlayableBounds.max.y + 12, world.Center.z);
+                body.position = isolated;
+                body.rotation = Quaternion.identity;
+                body.transform.SetPositionAndRotation(isolated, Quaternion.identity);
+                Physics.SyncTransforms();
+                yield return null;
+                var bounds = collider.bounds;
+                player.Teleport(new Vector3(bounds.center.x, bounds.max.y + .08f, bounds.center.z), Quaternion.identity);
+                yield return Wait(.25f);
+                bool Owns(Collider surface) => surface && Climbables.TryGet(surface, out var owner) && owner.Body == body;
+                Check(player.Alive && player.Grounded && Owns(player.StandingSurface),
+                    "real survivor grounds on the isolated dynamic Castle crate");
+
+                body.linearVelocity = Vector3.right * 1.2f;
+                yield return Wait(.24f);
+                Check(player.Grounded && Owns(player.StandingSurface) && body.position.x > isolated.x + .16f,
+                    "real survivor retains footing as the crate translates");
+                Check(Vector3.Distance(body.linearVelocity, Vector3.right * 1.2f) < .15f && body.angularVelocity.magnitude < .15f,
+                    $"standing does not impart velocity or torque to the moving crate ({body.linearVelocity}, {body.angularVelocity})");
+
+                player.externallyDriven = true;
+                player.RefreshMode();
+                player.InputSuspended = false;
+                player.viewCamera.transform.localRotation = Quaternion.identity;
+                bounds = collider.bounds;
+                var approach = new Vector3(bounds.center.x, bounds.min.y + .08f, bounds.min.z - .34f);
+                player.Teleport(approach, Quaternion.identity);
+                body.linearVelocity = Vector3.right * .4f;
+                float deadline = Time.realtimeSinceStartup + 15;
+                bool climbed = false;
+                while (Time.realtimeSinceStartup < deadline && !climbed)
+                {
+                    for (int i = 0; i < 3; i++) player.Simulate(Vector2.up, false, 1f / 60f, true);
+                    climbed = player.Climbing && player.FootPosition.y > approach.y + .12f;
+                    if (!climbed) yield return null;
+                }
+                Check(climbed, "real survivor climbs the translating crate");
+                Check(Vector3.Distance(body.linearVelocity, Vector3.right * .4f) < .15f && body.angularVelocity.magnitude < .15f,
+                    $"climbing does not impart velocity or torque to the moving crate ({body.linearVelocity}, {body.angularVelocity})");
+
+                body.linearVelocity = Vector3.zero;
+                bool given = session.Modes.GiveEquipment(EquipmentKind.Blaster);
+                yield return Wait(.65f);
+                bounds = collider.bounds;
+                var muzzle = bounds.center - Vector3.forward * (bounds.extents.z + 2f);
+                player.Teleport(muzzle - Vector3.up * (player.StandingHeight * .7f), Quaternion.identity);
+                bool aim = Physics.Raycast(muzzle, Vector3.forward, out var hit, 5, 1 << Layers.Block,
+                    QueryTriggerInteraction.Ignore) && hit.rigidbody == body &&
+                    HitAbilities.Get<IPushable>(hit.collider) != null;
+                int pushes = 0;
+                void OnPush(GameObject who, Vector3 force) { if (who == body.gameObject && force.sqrMagnitude > 0) pushes++; }
+                GameEvents.Pushed += OnPush;
+                try
+                {
+                    bool fired = given && aim && session.Modes.RequestEquipmentAttack(new Pose(muzzle, Quaternion.identity));
+                    Check(fired, "the normal weapon path accepts an aimed shot at the authored crate");
+                    yield return Wait(.4f);
+                    Check(pushes > 0, "the live projectile applies its push to the aimed crate");
+                }
+                finally { GameEvents.Pushed -= OnPush; }
+            }
+            finally
+            {
+                player.externallyDriven = driven;
+                player.RefreshMode();
+                player.InputSuspended = suspended;
+                player.viewCamera.transform.localRotation = viewRotation;
+                player.Teleport(home, homeRotation);
+                if (body)
+                {
+                    body.useGravity = usedGravity;
+                    body.position = pose.position;
+                    body.rotation = pose.rotation;
+                    body.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                    body.linearVelocity = previousVelocity;
+                    body.angularVelocity = previousSpin;
+                    if (wasSleeping) body.Sleep();
+                }
+                Physics.SyncTransforms();
+            }
+        }
+
         static IEnumerator Wait(float seconds)
         {
             float started = Time.realtimeSinceStartup;
@@ -1265,8 +1383,9 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                 }
                 bool twinSpire = world is CastleGenerator generator && generator.settings.layoutPreset == BlockSpiresTwinLayout.Preset;
-                var bushidoProxies = world is CastleGenerator castle &&
-                    (twinSpire || castle.settings.layoutPreset == ShrineCityLayout.Preset)
+                var bushidoProxies = world is CastleGenerator castle && !castle.UsesOriginalColliders &&
+                    (twinSpire || castle.settings.layoutPreset == ShrineCityLayout.Preset ||
+                     castle.settings.layoutPreset == "walled-castle")
                     ? Object.FindObjectsByType<CastleSurfaceGroup>(FindObjectsSortMode.None)
                         .SelectMany(group => group.GetComponentsInChildren<Collider>())
                         .Select(shape => (shape, body: Climbables.TryGet(shape, out var owner) ? owner.Body : null))
