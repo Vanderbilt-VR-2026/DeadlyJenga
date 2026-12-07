@@ -351,6 +351,8 @@ namespace DeadlyJenga.DevTools.Editor
             readonly int bodyCount;
             readonly int colliderCount;
             readonly int peakShapes;
+            public int OwnedShapes => colliderCount;
+            public int LargestCompound => peakShapes;
 
             public MixedBodyProfile(IWorldQuery world)
             {

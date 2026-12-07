@@ -104,8 +104,9 @@ namespace DeadlyJenga.CandyAudio
                     !park.Root.TryGetComponent<WaterparkSoundscape>(out _))
                     park.Root.gameObject.AddComponent<WaterparkSoundscape>();
 #if UNITY_EDITOR
-                bool sampleWithoutContact = CandyBlockAudio.SkipWalledCollisionListenerForDiagnostics &&
-                    MatchChoices.MapId == "mode-walled-castle";
+                bool sampleWithoutContact =
+                    CandyBlockAudio.SkipWalledCollisionListenerForDiagnostics && MatchChoices.MapId == "mode-walled-castle" ||
+                    CandyBlockAudio.SkipEgyptianCollisionListenerForDiagnostics && MatchChoices.MapId == "mode-sphinx-junction";
 #endif
                 foreach (var body in map.Blocks)
                 {

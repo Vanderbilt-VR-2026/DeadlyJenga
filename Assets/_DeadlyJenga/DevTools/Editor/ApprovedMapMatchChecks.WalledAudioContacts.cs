@@ -8,9 +8,14 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class ApprovedMapMatchChecks
     {
-        static IEnumerator MeasureWalledAudioContacts(CastlePlaySession session, bool suppress)
+        static IEnumerator MeasureBlockAudioContacts(CastlePlaySession session, string mapId, bool suppress)
         {
-            var blocks = Services.World.Blocks;
+            var world = Services.World;
+            bool egyptian = mapId == "mode-sphinx-junction";
+            if (egyptian && !Check(MatchChoices.MapId == mapId && world is SphinxJunctionMap,
+                $"loaded the exact {mapId} audio-attribution map")) yield break;
+            var blocks = world.Blocks;
+            int expectedBodies = egyptian ? 856 : 4183;
             int sampled = 0, listeners = 0;
             float deadline = Time.realtimeSinceStartup + 10;
             do
@@ -26,13 +31,22 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return new WaitForSecondsRealtime(.25f);
             } while (Time.realtimeSinceStartup < deadline);
 
-            Note($"WALLED AUDIO CONTACT LISTENERS suppressed={suppress} blocks={blocks.Count} " +
+            string name = egyptian ? "EGYPTIAN" : "WALLED";
+            Note($"{name} AUDIO CONTACT LISTENERS suppressed={suppress} blocks={blocks.Count} " +
                  $"poseSamplers={sampled} collisionListeners={listeners}");
-            if (!Check(blocks.Count == 4183 && sampled == blocks.Count && listeners == (suppress ? 0 : blocks.Count),
+            if (!Check(blocks.Count == expectedBodies && sampled == blocks.Count && listeners == (suppress ? 0 : blocks.Count),
                 "all original audio pose samplers are active and collision-listener registration matches the requested arm"))
                 yield break;
 
-            yield return MeasureMixedDisasterPerf(session, "mode-walled-castle", MapDisasterTier.Low);
+            if (egyptian)
+            {
+                var inventory = new MixedBodyProfile(world);
+                inventory.ReportInventory(mapId);
+                if (!Check(inventory.OwnedShapes == 8787 && inventory.LargestCompound == 2206,
+                    "Egyptian full compound collider roster present before timing")) yield break;
+            }
+
+            yield return MeasureMixedDisasterPerf(session, mapId, MapDisasterTier.Low);
         }
     }
 }

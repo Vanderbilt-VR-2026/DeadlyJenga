@@ -7,6 +7,7 @@ namespace DeadlyJenga.CandyAudio
     {
 #if UNITY_EDITOR
         public static bool SkipWalledCollisionListenerForDiagnostics { get; set; }
+        public static bool SkipEgyptianCollisionListenerForDiagnostics { get; set; }
 #endif
 
         void OnCollisionEnter(Collision collision) => ObserveCollisionEnter(collision);
