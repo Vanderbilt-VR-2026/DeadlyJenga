@@ -27,9 +27,9 @@ namespace DeadlyJenga.CastlePrototype
         public static bool RestWalledCastleAtSpawn = true;
         public static bool UseWalledProgressiveActivation;
 
-        public bool EnableWalledProgressiveActivation(bool farMotion = false) =>
+        public bool EnableWalledProgressiveActivation(bool farMotion = false, bool solidFarShape = false) =>
             Application.isPlaying && settings.layoutPreset == WalledCastleLayout.Preset &&
-            Debris && Debris.EnableWalledActivation(this, farMotion);
+            Debris && Debris.EnableWalledActivation(this, farMotion, solidFarShape);
         MagneticStructure breakawaySupports;
         public CastlePhysicsGroups PhysicsGroups { get; private set; }
         [Header("Debris cleanup")]

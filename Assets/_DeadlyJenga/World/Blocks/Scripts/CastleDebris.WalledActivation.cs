@@ -21,6 +21,7 @@ namespace DeadlyJenga.CastlePrototype
             public Vector3 requestedVelocity;
             public bool staged, queued, airborne, flightMoved;
             public float flightBegan;
+            public WalledFarColliderOverride farColliderOverride;
             public Vector3 flightVelocity, flightSpin;
             public float queuedAt;
         }
@@ -65,6 +66,13 @@ namespace DeadlyJenga.CastlePrototype
             public bool BackgroundSampled { get; private set; }
             public int DeferredReleases { get; private set; }
             public int ImmediateReleases { get; private set; }
+            public int GuardSweepReleases { get; private set; }
+            public int GuardPushReleases { get; private set; }
+            public int DirectPushReleases { get; private set; }
+            public int UnknownHazardReleases { get; private set; }
+            public int TransportPushReleases { get; private set; }
+            public int FailOpenBodies { get; private set; }
+            public int CancellationBodies { get; private set; }
             public int PeakStaged { get; private set; }
             public int PeakBackgroundAwake { get; private set; }
             public float MaxQueueSeconds { get; private set; }
@@ -80,10 +88,11 @@ namespace DeadlyJenga.CastlePrototype
             }
             public string StopReason { get; private set; }
 
-            public WalledActivation(CastleDebris owner, IWorldQuery world, bool farMotion)
+            public WalledActivation(CastleDebris owner, IWorldQuery world, bool farMotion, bool solidFarShape)
             {
                 this.owner = owner;
                 this.farMotion = farMotion;
+                this.solidFarShape = solidFarShape;
                 this.world = world;
                 physics = owner.gameObject.scene.GetPhysicsScene();
                 foreach (var block in owner.blocks)
@@ -158,31 +167,42 @@ namespace DeadlyJenga.CastlePrototype
             public bool TryPush(Block block, Vector3 velocity, GameObject source)
             {
                 var entry = block?.activation;
-                if (stopped || entry == null) return false;
+                if (stopped || entry == null || !entry.staged && !entry.airborne) return false;
+                bool hasTransport = Services.Session?.Multiplayer != null;
                 if (entry.airborne)
                 {
-                    if (SupportedHazardSource(source) && Services.Session?.Multiplayer == null &&
-                        !IsForeground(block.body.position))
+                    bool supported = SupportedHazardSource(source);
+                    if (supported && !hasTransport && !IsForeground(block.body.position))
                     {
                         entry.flightVelocity = Vector3.ClampMagnitude(entry.flightVelocity + velocity, MaxQueuedVelocity);
                         block.velocity = entry.flightVelocity;
                         return true;
                     }
+                    FarPushHandoffs++;
+                    RecordImmediatePush(source, supported, hasTransport);
                     RestoreFlight(entry, keepKinematic: false);
                     return false;
                 }
-                if (!entry.staged) return false;
-                if (!SupportedHazardSource(source) || foreground.Contains(entry.cell) ||
-                    Services.Session?.Multiplayer != null)
+                bool supportedHazard = SupportedHazardSource(source);
+                if (!supportedHazard || foreground.Contains(entry.cell) || hasTransport)
                 {
                     Release(entry, keepKinematic: false, applyPressure: true);
-                    ImmediateReleases++;
+                    RecordImmediatePush(source, supportedHazard, hasTransport);
                     return false;
                 }
 
                 entry.requestedVelocity = Vector3.ClampMagnitude(entry.requestedVelocity + velocity, MaxQueuedVelocity);
                 Queue(entry);
                 return true;
+            }
+
+            void RecordImmediatePush(GameObject source, bool supportedHazard, bool transport)
+            {
+                ImmediateReleases++;
+                if (transport) TransportPushReleases++;
+                else if (supportedHazard) GuardPushReleases++;
+                else if (source && source.GetComponent<IHazard>() != null) UnknownHazardReleases++;
+                else DirectPushReleases++;
             }
 
             void Queue(ActivationEntry entry)
@@ -279,7 +299,9 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     bool active = entry.bodyObject && entry.bodyObject.activeInHierarchy;
                     Release(entry, keepKinematic: false, applyPressure: active);
-                    if (active) ImmediateReleases++;
+                    if (!active) continue;
+                    ImmediateReleases++;
+                    GuardSweepReleases++;
                 }
                 promotions.Clear();
             }
@@ -385,6 +407,8 @@ namespace DeadlyJenga.CastlePrototype
                 if (stopped) return;
                 stopped = true;
                 StopReason = reason;
+                if (replayPressure) FailOpenBodies = Staged + flights.Count;
+                else CancellationBodies = Staged + flights.Count;
                 foreach (var entry in flights)
                     RestoreFlight(entry, keepKinematic);
                 flights.Clear();
@@ -398,10 +422,10 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         WalledActivation walledActivation;
-        internal bool EnableWalledActivation(IWorldQuery world, bool farMotion)
+        internal bool EnableWalledActivation(IWorldQuery world, bool farMotion, bool solidFarShape)
         {
             if (!Authoritative || groups || world == null || Services.Session?.Multiplayer != null) return false;
-            walledActivation ??= new WalledActivation(this, world, farMotion);
+            walledActivation ??= new WalledActivation(this, world, farMotion, solidFarShape);
             return true;
         }
 
@@ -426,7 +450,11 @@ namespace DeadlyJenga.CastlePrototype
                 $"awakeBackground={(budget.BackgroundSampled ? budget.BackgroundAwake.ToString() : "unsampled")} " +
                 $"peakSampledBackgroundAwake={budget.PeakBackgroundAwake} " +
                 $"deferredReleases={budget.DeferredReleases} oldestPendingSeconds={budget.OldestQueueSeconds:F2} " +
-                $"immediateReleases={budget.ImmediateReleases} maxQueueSeconds={budget.MaxQueueSeconds:F2} " +
+                $"immediateReleases={budget.ImmediateReleases} guardSweep={budget.GuardSweepReleases} " +
+                $"guardPush={budget.GuardPushReleases} directPush={budget.DirectPushReleases} " +
+                $"unknownHazardPush={budget.UnknownHazardReleases} transportPush={budget.TransportPushReleases} " +
+                $"failOpenBodies={budget.FailOpenBodies} cancellationBodies={budget.CancellationBodies} " +
+                $"maxQueueSeconds={budget.MaxQueueSeconds:F2} " +
                 $"stop={budget.StopReason ?? "none"} {budget.FlightEvidence()}";
         }
     }

@@ -7,6 +7,26 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class CastleDebris
     {
+        public readonly struct WalledFarColliderOverride
+        {
+            readonly LayerMask excludeLayers;
+            readonly int priority;
+
+            public WalledFarColliderOverride(Collider collider)
+            {
+                excludeLayers = collider.excludeLayers;
+                priority = collider.layerOverridePriority;
+                collider.layerOverridePriority = int.MaxValue;
+                collider.excludeLayers = ~0;
+            }
+
+            public void Restore(Collider collider)
+            {
+                collider.excludeLayers = excludeLayers;
+                collider.layerOverridePriority = priority;
+            }
+        }
+
         sealed partial class WalledActivation
         {
             const int FlightLimit = 512, AttemptsPerStep = 72, StartsPerStep = 14;
@@ -15,21 +35,28 @@ namespace DeadlyJenga.CastlePrototype
             static readonly ProfilerMarker FarMarker = new("DJ.Walled.FarMotion");
             readonly Collider[] flightHits = new Collider[48];
             readonly List<ActivationEntry> flights = new();
-            readonly bool farMotion;
+            readonly bool farMotion, solidFarShape;
             int flightCursor;
 
             public int FlightsStarted { get; private set; }
             public int FlightsMoved { get; private set; }
             public int FlightsRejected { get; private set; }
             public int FlightsRestored { get; private set; }
+            public int FarBoundaryHandoffs { get; private set; }
+            public int FarExpiryHandoffs { get; private set; }
+            public int FarInactiveHandoffs { get; private set; }
+            public int FarPushHandoffs { get; private set; }
             public int PeakFlights { get; private set; }
             public int PeakHandoffsPerStep { get; private set; }
             public float PeakQueueAge { get; private set; }
 
             public string FlightEvidence() => farMotion ?
+                $"farCollider={(solidFarShape ? "solid-filtered" : "trigger")} " +
                 $"farStarted={FlightsStarted} farMoved={FlightsMoved} farRejected={FlightsRejected} " +
                 $"farRestored={FlightsRestored} farActive={flights.Count} peakFar={PeakFlights} " +
-                $"peakHandoffs={PeakHandoffsPerStep} peakQueueAge={PeakQueueAge:F2}" : "far=off";
+                $"peakHandoffs={PeakHandoffsPerStep} peakQueueAge={PeakQueueAge:F2} " +
+                $"farBoundary={FarBoundaryHandoffs} farExpiry={FarExpiryHandoffs} " +
+                $"farInactive={FarInactiveHandoffs} farPush={FarPushHandoffs}" : "far=off";
 
             void AdvanceFarMotion()
             {
@@ -46,10 +73,14 @@ namespace DeadlyJenga.CastlePrototype
                         continue;
                     }
                     var body = entry.block.body;
-                    if (!body || !entry.bodyObject.activeInHierarchy ||
-                        now >= entry.flightBegan + FlightTimeLimit ||
+                    bool inactive = !body || !entry.bodyObject || !entry.bodyObject.activeInHierarchy;
+                    bool expired = now >= entry.flightBegan + FlightTimeLimit;
+                    if (inactive || expired ||
                         !TryFlightStep(entry, entry.flightVelocity, dt, out var position, out var rotation))
                     {
+                        if (inactive) FarInactiveHandoffs++;
+                        else if (expired) FarExpiryHandoffs++;
+                        else FarBoundaryHandoffs++;
                         RestoreFlight(entry, keepKinematic: false);
                         flights.RemoveAt(i);
                         handoffs++;
@@ -105,7 +136,8 @@ namespace DeadlyJenga.CastlePrototype
                 entry.flightVelocity = launch;
                 block.velocity = launch;
                 body.interpolation = RigidbodyInterpolation.Interpolate;
-                block.shape.isTrigger = true;
+                if (solidFarShape) entry.farColliderOverride = new WalledFarColliderOverride(block.shape);
+                else block.shape.isTrigger = true;
                 block.visual = true;
                 if (entry.bodyObject && entry.bodyObject.TryGetComponent<CastleBlock>(out var castleBlock))
                     castleBlock.SetVisualDebris(true);
@@ -153,9 +185,10 @@ namespace DeadlyJenga.CastlePrototype
                     // Two already queued and distant crates may cross in this diagnostic.
                     if (hit.attachedRigidbody &&
                         owner.lookup.TryGetValue(hit.attachedRigidbody, out var neighbor) &&
-                        neighbor.activation is { staged: true, queued: true } other &&
-                        !foreground.Contains(other.cell) &&
-                        Time.fixedTime - other.queuedAt >= FlightDebtSeconds)
+                        neighbor.activation is { } other &&
+                        (solidFarShape && other.airborne && !IsForeground(other.block.body.position) ||
+                         other.staged && other.queued && !foreground.Contains(other.cell) &&
+                         Time.fixedTime - other.queuedAt >= FlightDebtSeconds))
                         continue;
                     clear = false;
                 }
@@ -181,7 +214,11 @@ namespace DeadlyJenga.CastlePrototype
                 var body = block.body;
                 FlightsRestored++;
                 if (!body) return;
-                if (block.shape) block.shape.isTrigger = block.trigger;
+                if (block.shape)
+                {
+                    if (solidFarShape) entry.farColliderOverride.Restore(block.shape);
+                    else block.shape.isTrigger = block.trigger;
+                }
                 body.isKinematic = keepKinematic;
                 body.collisionDetectionMode = keepKinematic ? CollisionDetectionMode.Discrete : block.detection;
                 body.interpolation = keepKinematic ? RigidbodyInterpolation.None : block.interpolation;
