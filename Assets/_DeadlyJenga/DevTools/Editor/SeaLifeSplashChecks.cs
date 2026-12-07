@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.CandyArt;
+using DeadlyJenga.CandyAudio;
 using DeadlyJenga.CastlePrototype;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -88,6 +89,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Time.captureDeltaTime = 0;
             CandySeaLife.Splashed -= Record;
+            CandyAudioEngine.OneShotPlayed -= RecordAudio;
             Log($"COMPLETE checks={checks} failures={failures} {(failures > 0 ? "FAIL" : "PASS")}");
             SessionState.SetBool(Key + "Failed", failures > 0);
             EditorApplication.ExitPlaymode();
@@ -97,6 +99,12 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly List<Seen> seen = new(256);
         static void Record(CandySeaLife sea, CandySeaLife.SplashRecord r) =>
             seen.Add(new Seen { sea = sea, record = r, rings = sea.LiveRings, sheets = sea.LiveSheets, patches = sea.LivePatches });
+
+        static readonly List<int> played = new();
+        static void RecordAudio(int owner, CandySound sound, AudioClip clip)
+        {
+            if (clip) played.Add((int)sound);
+        }
 
         static IEnumerator Checks()
         {
@@ -135,6 +143,8 @@ namespace DeadlyJenga.DevTools.Editor
             while (flocks.Any(s => s.DolphinsBusy || s.WhaleBusy) && Time.realtimeSinceStartup < deadline) yield return null;
 
             CandySeaLife.Splashed -= Record; CandySeaLife.Splashed += Record;
+            CandyAudioEngine.OneShotPlayed -= RecordAudio;
+            CandyAudioEngine.OneShotPlayed += RecordAudio;
             Time.captureDeltaTime = 1f / 72;
             var outward = (Vector3.forward + Vector3.right * .3f).normalized;
 
@@ -142,30 +152,49 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (var sea in new[] { beach, authored })
             {
                 seen.Clear();
-                var from = sea.transform.position + outward * 55;
+                played.Clear();
+                var from = sea.transform.position + outward * 145;
                 sea.LeapDolphins(from, Vector3.Cross(Vector3.up, outward));
                 yield return null;
                 yield return Watch(sea, sea.DolphinName(1), sea.Authored ? "authored-pod" : "marina-pod", outward, false);
                 for (int i = 0; i < 4; i++) Judge(sea, sea.DolphinName(i), sea.DolphinAction(i), sea.DolphinSize);
+                if (sea.Authored)
+                {
+                    var landing = new[] { 38057, 38060, 38063, 38066 };
+                    Check(landing.All(played.Contains), "At 145 m the live mixer accepted all four authored dolphin landing recordings");
+                }
+                else
+                {
+                    Check(played.Count(id => id == 921) == 4 && played.Count(id => id == 922) == 4,
+                        $"Hand-built dolphin contact mixer accepts four separate breaches and four landings (heard {played.Count(id => id == 921)}/{played.Count(id => id == 922)})");
+                    Check(played.Contains(920), "The hand-built pod also produces its vocal call");
+                }
             }
 
             // Whales: the humpback, then Sunveil and Polaris in each action.
             seen.Clear();
-            beach.BreachWhale(0, null, beach.transform.position + outward * 70, 90);
+            played.Clear();
+            beach.BreachWhale(0, null, beach.transform.position + outward * 165, 90);
             yield return null;
             yield return Watch(beach, "Humpback", "marina-humpback", outward, true);
             Judge(beach, "Humpback", "Breach and belly-flop", beach.WhaleSize);
+            Check(played.Contains(923) && played.Contains(924) && played.Contains(925),
+                "At 165 m the hand-built whale emits the blow, contact slap and submerge recordings");
             for (int whale = 0; whale < 2; whale++)
                 foreach (var action in CandySeaLife.WhaleActions)
                 {
                     seen.Clear();
-                    authored.BreachWhale(whale, action, authored.transform.position + outward * 70, 90);
+                    played.Clear();
+                    authored.BreachWhale(whale, action, authored.transform.position + outward * 165, 90);
                     yield return null;
                     string animal = whale == 0 ? "Sunveil" : "Polaris";
                     yield return Watch(authored, animal, animal.ToLowerInvariant() + "-" + action.ToLowerInvariant().Replace(",", "").Replace(' ', '-'), outward, true);
                     Judge(authored, animal, action, authored.WhaleSize);
+                    Check(played.Contains(whale == 0 ? 38069 : 38073),
+                        $"{animal} {action}: mixer accepts the authored landing splash at 165 m");
                 }
             CandySeaLife.Splashed -= Record;
+            CandyAudioEngine.OneShotPlayed -= RecordAudio;
             Time.captureDeltaTime = 0;
 
             Shaders(beach);

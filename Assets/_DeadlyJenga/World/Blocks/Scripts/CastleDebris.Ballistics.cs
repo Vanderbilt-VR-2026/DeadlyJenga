@@ -22,11 +22,9 @@ namespace DeadlyJenga.CastlePrototype
             if(!Authoritative || !lookup.TryGetValue(body,out var block))return false;
             if(block.sinking)
             {
-                if(!HazardActive)return true;
-                sinking.Remove(block);
-                block.sinking=false;
-                body.isKinematic=false;
-                body.collisionDetectionMode=block.detection;
+                if (!HazardActive && !block.dynamicSink) return true;
+                if (!block.sand) return false;
+                EnableDynamicSand(block);
                 return false;
             }
             if(block.visual){block.velocity+=force;return true;}

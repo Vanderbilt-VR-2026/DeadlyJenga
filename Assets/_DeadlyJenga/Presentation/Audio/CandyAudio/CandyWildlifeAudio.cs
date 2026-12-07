@@ -130,14 +130,15 @@ namespace DeadlyJenga.CandyAudio
             int index=(int)call;
             if(beachCues[index]!=null)return beachCues[index];
             bool pandaCall=call==BeachCall.Panda;
+            bool podSplash=call is BeachCall.DolphinBreach or BeachCall.DolphinLanding;
             var clips=System.Array.ConvertAll(recordings[index],name=>Resources.Load<AudioClip>("CandyAudio/"+name));
             return beachCues[index]=new CandyAudioCue {
                 sound=(CandySound)(920+index),bus=CandyBus.Ambience,variants=clips,
-                // Dolphins and whales surface 90-145 m out from the Marina; with the engine's linear
-                // rolloff a 155 m limit left them silent (Q29), so sea calls carry much further.
-                // The panda keeps its former, quieter close voice.
-                volume=pandaCall ? .48f : (call==BeachCall.WhaleImpact ? .7f : .56f), minDistance=pandaCall?3:45,
-                maxDistance=pandaCall?18:300,cooldown=.8f,maxVoices=1,priority=145
+                // Contact cues follow individual animals. They stay spatial and
+                // still use the shared token, voice and distance budgets.
+                volume=pandaCall ? .48f : (podSplash ? .44f : call==BeachCall.WhaleImpact ? .75f : .64f),
+                minDistance=pandaCall?3:75, maxDistance=pandaCall?18:440,
+                cooldown=.8f,maxVoices=podSplash?4:1,priority=145
             };
         }
         public static bool PlayBeach(BeachCall call,Vector3 at,int owner)

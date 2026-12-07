@@ -657,7 +657,10 @@ namespace DeadlyJenga.CastlePrototype
                 Debris.SinkDebris=sinkDisplacedDebris;Debris.ShatterOnImpact=false;
                 Debris.SinkSpeed=debrisSinkSpeed;Debris.ImpactSpeed=shatterImpactSpeed;
                 Debris.VisualFastDebris=visualFastDebris;Debris.VisualSpeed=visualDebrisSpeed;Debris.AccelerationThreshold=visualDebrisAcceleration;
-                Debris.Initialize(Bodies,PhysicsGroups);
+                bool authoredIsland = settings.layoutPreset == TycoonLayout.Preset ||
+                    BlockSpiresLayout.IsBlockSpires(settings.layoutPreset);
+                var sand = authoredIsland && foundation ? foundation.GetComponent<Collider>() : null;
+                Debris.Initialize(Bodies, PhysicsGroups, sand, drySandOnly: false);
             }
             // Other maps let gravity settle the tower naturally, so instability is not hidden.
             // Walled Castle's 4183 blocks were measured stable (nothing moved over 0.5 m while settling),

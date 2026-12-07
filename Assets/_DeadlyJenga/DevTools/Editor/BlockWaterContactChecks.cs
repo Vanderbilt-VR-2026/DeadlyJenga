@@ -30,6 +30,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void Run() => Begin("Water");
         public static void RunCheckedWater() => Begin("Water", true);
         public static void RunSand() => Begin("Sand", true);
+        public static void RunIslandSand() => Begin("IslandSand", true);
         public static void RunGameViews() => Begin("GameView");
         public static void RunCargoAppearance() => Begin("CargoAppearance");
 
@@ -130,6 +131,7 @@ namespace DeadlyJenga.DevTools.Editor
             var checks = Fixture switch
             {
                 "Sand" => SandChecks(),
+                "IslandSand" => IslandSandChecks(),
                 "GameView" => GameViewChecks(),
                 "CargoAppearance" => CargoAppearanceChecks(),
                 _ => Checks()
@@ -390,10 +392,17 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     var hazard = new HazardFixture();
                     DisasterStates.Active.Add(hazard);
-                    yield return fixedStep;
-                    Check(!left.isKinematic && !right.isKinematic && debris.SinkingCount == 0,
-                        "active hazard releases both sinking blocks to physics");
-                    DisasterStates.Active.Remove(hazard);
+                    try
+                    {
+                        yield return fixedStep;
+                        Check(!left.isKinematic && !right.isKinematic && debris.SinkingCount == 2,
+                            "a live hazard restores dynamic bodies without cancelling their sink");
+                        left.AddForce(Vector3.up * 4, ForceMode.VelocityChange);
+                        deadline = Time.fixedTime + .35f;
+                        while (Time.fixedTime < deadline && left.linearVelocity.y <= 1) yield return fixedStep;
+                        Check(left.linearVelocity.y > 1, "a real upward physics impulse can still lift the sinking block");
+                    }
+                    finally { DisasterStates.Active.Remove(hazard); }
                     left.gameObject.SetActive(false);
                     right.gameObject.SetActive(false);
                 }
@@ -427,6 +436,84 @@ namespace DeadlyJenga.DevTools.Editor
             Object.Destroy(profile);
             yield return null;
             Check(Services.World == null, "World registration released on fixture teardown");
+        }
+
+        static IEnumerator IslandSandChecks()
+        {
+            var fixedStep = new WaitForFixedUpdate();
+            string originalMap = MatchSetup.MapId;
+            foreach (string mapId in new[] { "block-spires", "mode-tycoon" })
+            {
+                MatchSetup.MapId = mapId;
+                MatchSetup.ApplyMap();
+                var map = Services.World as CastleGenerator;
+                string asset = MatchSetup.SelectedMap?.title ?? mapId;
+                var hazard = new HazardFixture();
+                try
+                {
+                    float deadline = Time.time + 8;
+                    while (map && !map.Debris && Time.time < deadline) yield return fixedStep;
+                    if (!map || !map.Debris) throw new InvalidOperationException(asset + " has no production sand cleanup");
+                    var floor = map.foundation.GetComponent<Collider>();
+                    var sample = map.Bodies.Find(body => body && body.TryGetComponent<MagneticBlock>(out var support) &&
+                        support.Supported && !support.foundationAnchor);
+                    var untouched = map.Bodies.Find(body => body && body.TryGetComponent<MagneticBlock>(out var support) &&
+                        support.Supported && support.foundationAnchor);
+                    if (!floor || !sample || !untouched) throw new InvalidOperationException(asset + " is missing sand or held blocks");
+                    Vector3 untouchedOrigin = untouched.position;
+                    var shape = sample.GetComponent<Collider>();
+                    Vector3 size = shape.bounds.extents;
+                    Vector3 drop = Vector3.zero;
+                    bool clear = false;
+                    var bounds = floor.bounds;
+                    for (int z = -3; z <= 3 && !clear; z++)
+                        for (int x = -3; x <= 3 && !clear; x++)
+                        {
+                            var ray = new Ray(bounds.center + new Vector3(x * bounds.extents.x * .23f,
+                                bounds.extents.y + 2, z * bounds.extents.z * .23f), Vector3.down);
+                            if (!floor.Raycast(ray, out var hit, bounds.size.y + 3) || hit.normal.y < .75f) continue;
+                            drop = hit.point + Vector3.up * (size.y + 2.5f);
+                            clear = !Physics.CheckBox(drop - Vector3.up, size + new Vector3(1, 2, 1),
+                                Quaternion.identity, 1 << Layers.Block, QueryTriggerInteraction.Ignore);
+                        }
+                    if (!clear) throw new InvalidOperationException(asset + " has no clear beach drop sample");
+
+                    sample.GetComponent<MagneticBlock>().Eliminate(null);
+                    deadline = Time.time + 5;
+                    while (sample.isKinematic && Time.time < deadline) yield return fixedStep;
+                    if (sample.isKinematic) throw new InvalidOperationException(asset + " did not break off its authored support");
+                    sample.position = drop;
+                    sample.rotation = Quaternion.identity;
+                    sample.linearVelocity = Vector3.down * 2;
+                    sample.angularVelocity = Vector3.zero;
+                    Physics.SyncTransforms();
+                    DisasterStates.Active.Add(hazard);
+                    deadline = Time.time + 10;
+                    while (!map.Debris.IsSinking(sample) && Time.time < deadline) yield return fixedStep;
+                    Check(map.Debris.IsSinking(sample) && !sample.isKinematic,
+                        $"{asset}: detached authored piece starts sinking through the real beach during a live hazard");
+                    if (!map.Debris.IsSinking(sample)) continue;
+
+                    float started = sample.position.y;
+                    deadline = Time.time + .75f;
+                    while (sample.gameObject.activeSelf && Time.time < deadline) yield return fixedStep;
+                    Check(sample.position.y < started - .1f, $"{asset}: the piece visibly descends before the hazard ends");
+                    deadline = Time.time + 21;
+                    while (sample.gameObject.activeSelf && Time.time < deadline) yield return fixedStep;
+                    Check(!sample.gameObject.activeSelf && map.Debris.SunkCount > 0,
+                        $"{asset}: complete burial retires the authored piece while the hazard is still active");
+                    Check(untouched.gameObject.activeSelf && !map.Debris.IsSinking(untouched) &&
+                        Vector3.Distance(untouched.position, untouchedOrigin) < .05f,
+                        $"{asset}: untouched authored foundation stays supported");
+                }
+                finally
+                {
+                    DisasterStates.Active.Remove(hazard);
+                    if (map) Object.Destroy(map.gameObject);
+                    MatchSetup.MapId = originalMap;
+                }
+                yield return null;
+            }
         }
 
         static float CutDepth(Vector3[] original, Vector3[] deformed, float x)
