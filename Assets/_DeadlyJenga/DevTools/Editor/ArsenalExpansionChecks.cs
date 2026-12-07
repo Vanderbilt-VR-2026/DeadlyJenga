@@ -2079,7 +2079,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var shot = new Pose(player.ViewPose.position + Vector3.forward * .6f, Quaternion.identity);
                 var plasmaView = session.GetComponent<DeadlyJenga.Presentation.CandyPlasmaView>();
                 bool physicsImpact = false, impactVisual = false;
-                for (int i = 0; i < 5; i++)
+                for (int i = 0; i < 10; i++)
                 {
                     Check(runtime.RequestEquipmentAttack(shot), "Authority accepts the Alien Blaster shot " + (i + 1));
                     if (i == 0)
@@ -2096,7 +2096,7 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                         Check(emitter && bolt, "The accepted shot renders the emitter collars and braided traveling bolt");
                     }
-                    float nextShot = Time.time + .49f;
+                    float nextShot = Time.time + .26f;
                     while (Time.time < nextShot)
                     {
                         yield return null;
