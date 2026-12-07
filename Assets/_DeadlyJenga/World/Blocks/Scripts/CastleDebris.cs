@@ -23,6 +23,7 @@ namespace DeadlyJenga.CastlePrototype
             public Vector3 velocity, spin, halfSize, shapeCenter;
             public RigidbodyInterpolation interpolation;
             public bool trigger;
+            public ActivationEntry activation;
         }
         readonly List<Block> blocks=new List<Block>(), sinking=new List<Block>();
         readonly Dictionary<Rigidbody,Block> lookup=new Dictionary<Rigidbody,Block>();
@@ -125,6 +126,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         public void SetReplica(bool value)
         {
+            if (value) walledActivation?.Stop("replica", keepKinematic: true);
             for(int i=visual.Count-1;i>=0;i--)Restore(visual[i],value);
             visual.Clear();
             if(value)
@@ -155,7 +157,12 @@ namespace DeadlyJenga.CastlePrototype
 
         void FixedUpdate()
         {
-            if(!Authoritative)return;
+            if (!Authoritative)
+            {
+                walledActivation?.Stop("authority or rewind", keepKinematic: replica);
+                return;
+            }
+            walledActivation?.Step();
             using var sample = StepMarker.Auto();
             // The inspector can change the serialized field without going through its property.
             if (ShatterOnImpact && !impactListenersAttached) EnsureImpactListeners();
@@ -269,6 +276,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void OnDisable()
         {
+            walledActivation?.Stop("disabled", keepKinematic: replica);
             RestoreVisuals();
             foreach(var block in sinking) ReleaseSand(block, replica);
             sinking.Clear();

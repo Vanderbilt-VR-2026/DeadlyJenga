@@ -117,6 +117,7 @@ namespace DeadlyJenga.CastlePrototype
         public void Push(Vector3 force, GameObject source)
         {
             if(cityDebris&&cityDebris.TryPush(Body,force)){GameEvents.RaisePushed(gameObject,force);return;}
+            if (debris && debris.TryStageWalledPush(debrisBlock, force, source)) return;
             if (physicsGroups && physicsGroups.TryPush(Body,force,source)) { GameEvents.RaisePushed(gameObject,force); return; }
             physicsGroups?.Disturb(Body);
             if ((!debris || !debris.TryPush(debrisBlock,force)) && (!magnet || !magnet.TryPush(force, source))) Body.AddForce(force, ForceMode.VelocityChange);

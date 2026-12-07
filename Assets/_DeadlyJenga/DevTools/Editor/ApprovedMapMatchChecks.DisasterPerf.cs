@@ -130,7 +130,8 @@ namespace DeadlyJenga.DevTools.Editor
             Start(maps.Select(id => id + (tier == MapDisasterTier.High ? "::mixed-high" : "::mixed-low")).ToArray());
         }
 
-        static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier)
+        static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier,
+            bool progressiveCastle = false)
         {
             var world = Services.World;
             var bounds = world.PlayableBounds;
@@ -148,6 +149,10 @@ namespace DeadlyJenga.DevTools.Editor
                  $"offered=[{string.Join(",", allowed)}] catalog_excluded=[{string.Join(",", excluded)}]");
             if (!Check(allowed.Length > 0, "at least one requested hazard is offered by the map catalog")) yield break;
             if (mapId == "castle") Check(allowed.Length == MixedHazardIds.Length, "Cargo control offers all three hazards");
+
+            if (progressiveCastle && !Check(world is CastleGenerator stagedCastle && stagedCastle.EnableWalledProgressiveActivation(),
+                "Walled Castle started the default-off progressive activation path"))
+                yield break;
 
             var bodyProfile = new MixedBodyProfile(world);
             bodyProfile.ReportInventory(mapId);
@@ -215,6 +220,9 @@ namespace DeadlyJenga.DevTools.Editor
             Note($"MIXED {mapId} recovery awake={settle.EndAwake} of {world.Blocks.Count} " +
                  $"movedOver1m={MovedShare(untouched, 1):P1}{SandNote(world)}{RelaxNote(world)}");
             NoteRecoveryMotion(mapId, "settled", world, untouched, aftermath);
+            if (progressiveCastle && world is CastleGenerator castle)
+                Check(castle.Debris.WalledActivationWitnessed,
+                    "Castle staged and progressively released original bodies under real hazards without the fallback");
         }
 
         static void NoteRecoveryMotion(string mapId, string phase, IWorldQuery world,
@@ -476,6 +484,8 @@ namespace DeadlyJenga.DevTools.Editor
                 bodyExposure.Report(mapId, phase);
             }
 
+            if (world is CastleGenerator castle && castle.Debris && castle.Debris.HasWalledActivation)
+                Note($"WALLED ACTIVATION {phase} {castle.Debris.WalledActivationEvidence()}");
             double elapsed = Time.fixedTimeAsDouble - start;
             result.Completed = elapsed >= simulationLimit || (stop?.Invoke() ?? false);
             result.EndAwake = CountAwakeBodies(world);

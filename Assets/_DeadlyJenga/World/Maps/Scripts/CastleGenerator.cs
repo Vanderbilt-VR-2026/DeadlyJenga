@@ -25,6 +25,11 @@ namespace DeadlyJenga.CastlePrototype
         [Min(1)] public int physicsGroupThreshold = 1500;
         // Measurement switch: false restores the old awake start on Walled Castle.
         public static bool RestWalledCastleAtSpawn = true;
+        public static bool UseWalledProgressiveActivation;
+
+        public bool EnableWalledProgressiveActivation() =>
+            Application.isPlaying && settings.layoutPreset == WalledCastleLayout.Preset &&
+            Debris && Debris.EnableWalledActivation(this);
         MagneticStructure breakawaySupports;
         public CastlePhysicsGroups PhysicsGroups { get; private set; }
         [Header("Debris cleanup")]
@@ -661,6 +666,7 @@ namespace DeadlyJenga.CastlePrototype
                     BlockSpiresLayout.IsBlockSpires(settings.layoutPreset);
                 var sand = authoredIsland && foundation ? foundation.GetComponent<Collider>() : null;
                 Debris.Initialize(Bodies, PhysicsGroups, sand, drySandOnly: false);
+                if (UseWalledProgressiveActivation) EnableWalledProgressiveActivation();
             }
             // Other maps let gravity settle the tower naturally, so instability is not hidden.
             // Walled Castle's 4183 blocks were measured stable (nothing moved over 0.5 m while settling),
