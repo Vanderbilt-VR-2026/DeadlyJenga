@@ -198,6 +198,7 @@ namespace DeadlyJenga.CastlePrototype
                 if (hazard) EnableDynamicSand(block);
                 else {body.collisionDetectionMode=CollisionDetectionMode.Discrete;body.isKinematic=true;}
                 sinking.Add(block);
+                GameEvents.RaiseBlockEnteredSand(body, block.shape, hit.point, bounds);
             }
             if(cursor>100000000)cursor=0;
         }
@@ -227,6 +228,7 @@ namespace DeadlyJenga.CastlePrototype
                 block.body.isKinematic = keepKinematic;
                 block.body.collisionDetectionMode = keepKinematic ? CollisionDetectionMode.Discrete : block.detection;
             }
+            if (block.body) GameEvents.RaiseBlockLeftSand(block.body);
             block.sinking = block.dynamicSink = false;
             block.sand = null;
         }

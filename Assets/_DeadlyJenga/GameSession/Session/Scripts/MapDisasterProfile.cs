@@ -93,7 +93,7 @@ namespace DeadlyJenga.CastlePrototype
             for(int i=0;i<values.Length&&i<parameters.Count;i++)
                 if(parameters[i].id.ToLowerInvariant().Contains("force"))values[i]=parameters[i].Clamp(values[i]*scale);
         }
-        public const MapDisasterTier AutomaticTier = MapDisasterTier.Medium;
+        public const MapDisasterTier AutomaticTier = MapDisasterTier.Low;
 
         public static void ApplyMatchTier(GameObject prefab, MapDisasterTier tier,
             IReadOnlyList<DisasterParameter> parameters, float[] values)

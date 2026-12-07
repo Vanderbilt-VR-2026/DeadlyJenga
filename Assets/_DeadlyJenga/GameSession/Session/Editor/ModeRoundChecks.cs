@@ -42,7 +42,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
                 Vip();
                 RotatingVip();
                 if (checkPlayPolicy)
-                    Check(EditorTools.PlayMenuChecks.RunChecks() == 0, "Public playlists and Medium disaster policy");
+                    Check(EditorTools.PlayMenuChecks.RunChecks() == 0, "Public playlists and Low disaster policy");
             }
             catch (Exception error)
             {

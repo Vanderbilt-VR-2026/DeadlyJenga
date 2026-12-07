@@ -60,8 +60,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
         public static void RunWaterparkWaveContacts() => Start("mode-tycoon::wave-1", "mode-tycoon::wave-2");
-        // Ice Castle Play Approved review (Q90): the demo match plus the two Play modes.
-        public static void RunNeedlefrost() => Start("mode-needlefrost-keep", "mode-needlefrost-keep:survival", "mode-needlefrost-keep:teamtickets");
+        // Ice Castle Play Approved review: developer demo and public Disaster Survival.
+        public static void RunNeedlefrost() => Start("mode-needlefrost-keep", "mode-needlefrost-keep:survival");
         // Q04: how much of each approved map the structural disasters break up (Cargo is the reference).
         public static void RunDisasterCollapse() => Start(CollapseMaps.Select(id => id + "::collapse").ToArray());
         public static void RunDisasterCollapseA() => Start(CollapseMaps.Skip(1).Take(4).Select(id => id + "::collapse").ToArray());
@@ -74,7 +74,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunRagnarokCrumbleCheck() => Start("castle::collapse-check", "mode-twin-caldera::collapse-check");
         // One editor run for both Q96 and Q90.
         public static void RunRagnarokAndIceCastle() => Start("castle::collapse-check", "mode-twin-caldera::collapse-check",
-            "mode-needlefrost-keep", "mode-needlefrost-keep:survival", "mode-needlefrost-keep:teamtickets");
+            "mode-needlefrost-keep", "mode-needlefrost-keep:survival");
         public static void RunEgyptianCowboy() => Start("mode-sphinx-junction", "mode-sphinx-junction:survival");
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);

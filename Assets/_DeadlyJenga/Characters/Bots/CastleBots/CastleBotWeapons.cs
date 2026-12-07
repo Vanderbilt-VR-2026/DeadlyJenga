@@ -36,7 +36,7 @@ namespace DeadlyJenga.CastleBots
         public static float BlastRadius(EquipmentKind kind) => kind switch
         {
             EquipmentKind.Blaster => 3.5f,
-            EquipmentKind.PoweredArmor => 2.5f,
+            EquipmentKind.PoweredArmor => 2.5f * EquipmentSpecifications.WeaponSplashBoost,
             _ => EquipmentSpecifications.Get(kind).blastRadius
         };
         public static Vector2 AimOffset(float seed,int cycle,float settled,float skill,float lateralSpeed,int shots)

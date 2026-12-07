@@ -24,7 +24,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             "castle", "block-spires", "mode-tycoon", "mode-walled-castle", "tidal-circuit",
             "fossil-basin", "mode-gingerbread-kingdom", "mode-twin-caldera", "mode-sphinx-junction",
-            "mode-shrine-city",
+            "mode-shrine-city", "mode-needlefrost-keep",
         };
 
         public static IEnumerable<string> SheetMaps => survivalMaps;
@@ -47,7 +47,9 @@ namespace DeadlyJenga.CastlePrototype
                 !string.Equals(mapId, "block-spires", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(mapId, "mode-tycoon", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(mapId, "mode-twin-caldera", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(mapId, "fossil-basin", StringComparison.OrdinalIgnoreCase);
+                !string.Equals(mapId, "fossil-basin", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(mapId, "mode-sphinx-junction", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(mapId, "mode-needlefrost-keep", StringComparison.OrdinalIgnoreCase);
         }
 
         // Whether Play offers this catalog pair: allowed above, the mode is on, and the map can load in this build.
@@ -55,7 +57,7 @@ namespace DeadlyJenga.CastlePrototype
             map != null && mode != null && mode.available && map.SupportsMode(mode.id) && Allows(map.id, mode.id) &&
             (map.mapPrefab || map.id == "castle") && SceneUtility.GetBuildIndexByScenePath(map.scenePath) >= 0;
 
-        // Auto Play draws in this order (Q102): main Auto Play picks PvP or Survival 50/50;
+        // Auto Play draws in this order (Q102): main Auto Play picks Survival 75% of the time and PvP 25%;
         // PvP then picks a PvP mode, then a map for that mode; Survival picks a map.
         // Family Auto Play skips the first step. The seed keeps the draw the same on every machine.
         public static T Pick<T>(IReadOnlyList<T> pairs, Func<T, string> map, Func<T, string> mode, string choice, string seed)
@@ -66,7 +68,7 @@ namespace DeadlyJenga.CastlePrototype
             var usable = pairs.Where(p => p != null && Family(mode(p)) != "" && (family == "" || Family(mode(p)) == family)).ToList();
             if (usable.Count == 0) return null;
             var families = usable.Select(p => Family(mode(p))).Distinct().OrderBy(f => f, StringComparer.Ordinal).ToList();
-            string chosen = families[Roll(seed + "/family", families.Count)];
+            string chosen = families.Count == 1 ? families[0] : Roll(seed + "/family", 4) == 0 ? Pvp : Survival;
             var inFamily = usable.Where(p => Family(mode(p)) == chosen).ToList();
             var modes = inFamily.Select(mode).Distinct().OrderBy(id => id, StringComparer.Ordinal).ToList();
             string modeId = modes[Roll(seed + "/mode", modes.Count)];

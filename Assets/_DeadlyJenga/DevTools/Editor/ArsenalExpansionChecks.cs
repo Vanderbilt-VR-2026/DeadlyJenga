@@ -1304,17 +1304,17 @@ namespace DeadlyJenga.DevTools.Editor
             Check(runtime.RequestEquipmentAttack(muzzle), "Alien Blaster fires at full charge");
             float firstHeat = runtime.EquipmentFor(id).charge;
             Check(firstHeat > 0 && firstHeat < .5f, "First accepted shot depletes only part of the charge");
-            yield return new WaitForSeconds(.90f);
+            yield return new WaitForSeconds(1.05f);
             Check(runtime.EquipmentFor(id).charge < firstHeat && runtime.EquipmentFor(id).reloadRemaining == 0,
                 "Partial charge refills during a pause without a forced vent");
             int sustainedShots = 0;
-            while (sustainedShots < 5 && runtime.EquipmentFor(id).reloadRemaining <= 0)
+            while (sustainedShots < 10 && runtime.EquipmentFor(id).reloadRemaining <= 0)
             {
                 Check(runtime.RequestEquipmentAttack(muzzle), "Sustained blaster shot " + (++sustainedShots));
                 if (runtime.EquipmentFor(id).reloadRemaining <= 0)
-                    yield return new WaitForSeconds(.48f);
+                    yield return new WaitForSeconds(.24f);
             }
-            Check(sustainedShots >= 4 && runtime.EquipmentFor(id).charge > .95f,
+            Check(sustainedShots == 10 && runtime.EquipmentFor(id).charge > .95f,
                 "Sustained fire overheats while preserving partially recovered heat");
             yield return new WaitForSeconds(.55f);
             Check(runtime.EquipmentFor(id).reloadRemaining > 0 &&

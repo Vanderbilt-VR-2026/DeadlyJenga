@@ -152,9 +152,9 @@ namespace DeadlyJenga.Modes
                 float damage=spec.damage;
                 if(spec.melee&&!(state.kind==EquipmentKind.LaserAxe&&state.shotgun))
                 {
-                    if(state.kind==EquipmentKind.Dagger)damage=target.MaxHealth*(target.Health>=target.MaxHealth-.01f?.34f:.5f);
-                    else if(state.kind==EquipmentKind.FlamingMarshmallow)damage=target.MaxHealth*.5f;
-                    else if(state.kind==EquipmentKind.SawStaff||state.kind==EquipmentKind.Chainsaw||state.kind==EquipmentKind.LaserAxe)damage=target.MaxHealth;
+                    if(state.kind==EquipmentKind.Dagger)damage=target.MaxHealth*(target.Health>=target.MaxHealth-.01f?.34f:.5f)*EquipmentSpecifications.WeaponDamageBoost;
+                    else if(state.kind==EquipmentKind.FlamingMarshmallow)damage=target.MaxHealth*.5f*EquipmentSpecifications.WeaponDamageBoost;
+                    else if(state.kind==EquipmentKind.SawStaff||state.kind==EquipmentKind.Chainsaw||state.kind==EquipmentKind.LaserAxe)damage=target.MaxHealth*EquipmentSpecifications.WeaponDamageBoost;
                 }
                 bool alive=target.Alive;bool accepted=ArsenalDamage(source,target,damage,direction*spec.push+Vector3.up*.4f,contactPoint,!spec.melee||state.kind==EquipmentKind.LaserAxe&&state.shotgun);
                 if(accepted)AnnounceEquipment(id,state,EquipmentAction.Impact,contactPoint);
@@ -165,6 +165,7 @@ namespace DeadlyJenga.Modes
                 }
             }
             else if(contact&&source!=null)AnnounceEquipment(id,state,EquipmentAction.Impact,contactPoint);
+            if (contact) ApplyContactSplash(source, spec.damage, contactPoint - direction * .05f, rangedHitscan, target);
             return true;
         }
         void RecordMeleeContact(string id, EquipmentState state, IModeActor target, Vector3 point, float duration)
@@ -249,6 +250,27 @@ namespace DeadlyJenga.Modes
             ApplyCombatImpact(source,target,damage,push,point,shot);
             return true;
         }
+        // A small secondary impact softens clean misses without turning ordinary shots or swings into grenades.
+        void ApplyContactSplash(IModeActor source, float damage, Vector3 point, bool shot,
+            IModeActor direct = null, Dictionary<IModeActor, (float damage, Vector3 point)> directHits = null)
+        {
+            if (MysteryActive) return;
+            const float reach = .8f * EquipmentSpecifications.WeaponSplashBoost;
+            const int cover = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+            foreach (var target in actors.Values)
+            {
+                if (!NetworkActors.Alive(target) || target == source || target == direct ||
+                    directHits?.ContainsKey(target) == true) continue;
+                var delta = target.transform.position + Vector3.up * EquipmentSpecifications.PlasmaDamageHeight - point;
+                if (delta.sqrMagnitude >= reach * reach) continue;
+                float distance = delta.magnitude;
+                if (distance > .08f && Physics.Raycast(point, delta / distance, distance - .04f, cover, QueryTriggerInteraction.Ignore))
+                    continue;
+                float falloff = 1 - distance / reach;
+                ArsenalDamage(source, target, damage * .25f * falloff, delta.normalized * falloff, point, shot);
+            }
+        }
+
         void TickArsenalProjectiles(float dt)
         {
             if(simulation.Phase!=RoundPhase.Playing){arsenalProjectiles.Clear();frame.weaponProjectiles=Array.Empty<EquipmentProjectileFrame>();return;}
@@ -290,8 +312,16 @@ namespace DeadlyJenga.Modes
             AnnounceEquipment(shot.owner,new EquipmentState{kind=shot.kind,shotgun=lodge},
                 EquipmentAction.Impact,lodge?contact:shot.position,rocketCandyVariant:shot.rocketCandyVariant,spikerCrystal:shot.spikerCrystal);
             if(source==null)return;
-            if(shot.kind==EquipmentKind.DualUzi){if(direct!=null)ArsenalDamage(source,direct,spec.damage,shot.velocity.normalized*spec.push,contact);return;}
-            if(shot.kind==EquipmentKind.Chainsaw){if(direct!=null)ArsenalDamage(source,direct,55,shot.velocity.normalized*8,contact);return;}
+            if (shot.kind is EquipmentKind.DualUzi or EquipmentKind.Chainsaw)
+            {
+                bool wheel = shot.kind == EquipmentKind.Chainsaw;
+                float damage = wheel ? 55 * EquipmentSpecifications.WeaponDamageBoost : spec.damage;
+                var direction = shot.velocity.normalized;
+                if (direct != null) ArsenalDamage(source, direct, damage, direction * (wheel ? 8f : spec.push), contact);
+                if (direct != null || solidContact)
+                    ApplyContactSplash(source, damage, contact - direction * .05f, true, direct);
+                return;
+            }
             int count=Physics.OverlapSphereNonAlloc(shot.position,spec.blastRadius,plasmaOverlaps,(1<<Layers.Survivor)|(1<<Layers.Block),QueryTriggerInteraction.Collide);
             arsenalVictims.Clear();plasmaBlocks.Clear();
             for(int i=0;i<count;i++)

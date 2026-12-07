@@ -442,6 +442,9 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var fixedStep = new WaitForFixedUpdate();
             string originalMap = MatchSetup.MapId;
+            var visualRoot = new GameObject("Island sand presentation witness");
+            var effects = visualRoot.AddComponent<CandyWaterSandEffects>();
+            var sandRipples = effects.transform.Find("Sand ripples").GetComponent<ParticleSystem>();
             foreach (string mapId in new[] { "block-spires", "mode-tycoon" })
             {
                 MatchSetup.MapId = mapId;
@@ -498,6 +501,13 @@ namespace DeadlyJenga.DevTools.Editor
                     deadline = Time.time + .75f;
                     while (sample.gameObject.activeSelf && Time.time < deadline) yield return fixedStep;
                     Check(sample.position.y < started - .1f, $"{asset}: the piece visibly descends before the hazard ends");
+                    var ripples = new ParticleSystem.Particle[sandRipples.particleCount];
+                    int live = sandRipples.GetParticles(ripples);
+                    bool swell = false;
+                    for (int i = 0; i < live; i++)
+                        swell |= Vector2.Distance(new Vector2(ripples[i].position.x, ripples[i].position.z),
+                            new Vector2(drop.x, drop.z)) < .5f;
+                    Check(swell, $"{asset}: the dynamic sink raises the production sand swell at the authored foot");
                     deadline = Time.time + 21;
                     while (sample.gameObject.activeSelf && Time.time < deadline) yield return fixedStep;
                     Check(!sample.gameObject.activeSelf && map.Debris.SunkCount > 0,

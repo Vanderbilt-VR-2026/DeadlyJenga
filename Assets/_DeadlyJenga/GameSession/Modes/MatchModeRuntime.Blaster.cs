@@ -17,7 +17,7 @@ namespace DeadlyJenga.Modes
         bool blasterTesting;int nextPlasmaId;
         const float PlasmaRadius = .12f, PlasmaRange = 70f;
         static float PlasmaSpeed(EquipmentKind kind) => kind == EquipmentKind.Blaster ? 24f : 14f;
-        const float BlasterHeatPerShot = .235f;
+        const float BlasterHeatPerShot = 1f / 10f;
         const float BlasterVentSeconds = 1.45f;
 
         static void AddBlasterHeat(EquipmentState state)
@@ -73,7 +73,7 @@ namespace DeadlyJenga.Modes
             if(!Finite(command.position)||!Finite(command.forward)||command.forward.sqrMagnitude<.5f||command.forward.sqrMagnitude>2||Vector3.Distance(command.position,actor.ViewPose.position)>2)return false;
             if(shotCooldowns.TryGetValue(id,out var ready)&&Time.time<ready)return false;
             if(Physics.Linecast(actor.ViewPose.position,command.position,(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore))return false;
-            shotCooldowns[id]=Time.time+.45f;
+            shotCooldowns[id]=Time.time+EquipmentSpecifications.Get(EquipmentKind.Blaster).cooldown;
             AddBlasterHeat(state);
             equipment[id]=state;
             LaunchPlasma(id, EquipmentKind.Blaster, command.position, command.forward);
@@ -128,14 +128,14 @@ namespace DeadlyJenga.Modes
             if(plasmaImpacts.Count>=64)plasmaImpacts.RemoveAt(0);plasmaImpacts.Add(new PlasmaImpactFrame{id=shot.id,position=point,remaining=.4f,kind=shot.kind});
             AnnounceEquipment(shot.owner,new EquipmentState{kind=shot.kind},EquipmentAction.Impact,point);
             var source=FindActor(shot.owner);if(source==null)return;
-            float blastRadius = shot.kind == EquipmentKind.Blaster ? 3.5f : 2.5f;
+            float blastRadius = shot.kind == EquipmentKind.Blaster ? 3.5f : 2.5f * EquipmentSpecifications.WeaponSplashBoost;
             foreach(var pair in actors)
             {
                 var target=pair.Value;var p=simulation.Find(pair.Key);if(!NetworkActors.Alive(target)||p==null||!p.frame.alive||p.frame.dying||p.frame.role=="hand"||p.frame.role=="spectator")continue;
                 var contact=target.transform.position+Vector3.up*EquipmentSpecifications.PlasmaDamageHeight;var delta=contact-point;float distance=delta.magnitude;if(distance>blastRadius)continue;
                 if(Physics.Raycast(point,delta.normalized,distance,(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore))continue;
                 if(!Rules.friendlyFire&&source.Team>=0&&source.Team==target.Team&&pair.Key!=shot.owner)continue;
-                float falloff=Mathf.Lerp(1,.25f,Mathf.Clamp01(distance/blastRadius));float damage=35*falloff;
+                float falloff=Mathf.Lerp(1,.25f,Mathf.Clamp01(distance/blastRadius));float damage=EquipmentSpecifications.Get(shot.kind).damage*falloff;
                 var push=(Vector3.ProjectOnPlane(delta,Vector3.up).normalized*4+Vector3.up)*falloff;
                 ApplyCombatImpact(source,target,damage,push,target==direct?impact:contact,true);
             }

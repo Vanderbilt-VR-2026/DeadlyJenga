@@ -12,6 +12,12 @@ namespace DeadlyJenga.Core
     // Announcements. Whoever causes something raises it; whoever cares listens.
     public static class GameEvents
     {
+        public static event Action<Rigidbody, Collider, Vector3, Bounds> BlockEnteredSand;
+        public static event Action<Rigidbody> BlockLeftSand;
+        public static void RaiseBlockEnteredSand(Rigidbody block, Collider shape, Vector3 surface, Bounds bounds)
+            => BlockEnteredSand?.Invoke(block, shape, surface, bounds);
+        public static void RaiseBlockLeftSand(Rigidbody block) => BlockLeftSand?.Invoke(block);
+
         public static event Action<Vector3, float> BlockHit;                  // position, strength
         public static event Action<GameObject, Vector3> Pushed;               // who, force
         // The match delivers only the cue selected for this listener, at its original position.
@@ -60,7 +66,7 @@ namespace DeadlyJenga.Core
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Reset()
         {
-            MatchSound = null;
+            MatchSound = null; BlockEnteredSand = null; BlockLeftSand = null;
             BlockHit = null; Pushed = null; Damaged = null; Eliminated = null;
             EffectStarted = null; EffectEnded = null; HazardStarted = null; HazardEnded = null;
             RoundStarted = null; RoundEnded = null; Emoted = null; SessionStarted = null; LobbyStarted = null;

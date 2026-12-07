@@ -59,6 +59,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunPvpLoadout() => Begin("pvp-loadout", false);
         public static void RunPvpDisasters() => Begin("pvp-disasters", false);
         public static void RunTeamEliminationRoster() => Begin("team-elimination-roster", false);
+        public static void RunSprintBalance() => Begin("sprint-balance", false);
         public static void RunPvpLoadoutNetwork() => Begin("pvp-loadout-network", false);
         static bool testingLoadoutTransport;
         public static void RunAutoEverything() => Begin("auto-all", false);
@@ -83,7 +84,7 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Report, $"Q102 Play menu · stage {stage} · {(xr ? "PC-simulated XR headset" : "desktop")} · actual Unity Play Mode {DateTime.Now:s}\n" +
                 "No physical Quest. Solo host (no guests).\n");
             bool editFailed = false;
-            if (stage == "screens")
+            if (stage is "screens" or "sprint-balance")
             {
                 // The edit-mode rules check lives in GameSession.Editor; call it by name so this assembly needs no new reference.
                 var type = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("DeadlyJenga.CastlePrototype.EditorTools.PlayMenuChecks", false))
@@ -220,6 +221,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "pvp-loadout": yield return PvpLoadout(); break;
                 case "pvp-disasters": yield return PvpDisasters(); break;
                 case "team-elimination-roster": yield return TeamEliminationRoster(); break;
+                case "sprint-balance": yield return IceCastleSurvival(); yield return PvpLoadout(); break;
                 case "pvp-loadout-network": yield return PvpLoadout(); break;
                 case "match-cards": yield return MatchCards(); break;
                 case "map-travel-preview": yield return MapTravelPreview(); break;
@@ -1088,8 +1090,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return Press("play-pvp-mode-" + vip, "Picking VIP opens its map selector");
             yield return ExpectPage("PvpMaps", "VIP map selector");
             var vipMaps = Play.PlayMaps("vip");
-            var expectedPvp = PlayApprovedMaps.Ids.Where(id => id != "block-spires" &&
-                id != "mode-tycoon" && !PlayMenuRules.IsPaused(id)).ToHashSet();
+            var expectedPvp = new HashSet<string> { "castle", "tidal-circuit" };
             Note("INFO VIP maps: " + string.Join(", ", vipMaps.Select(m => m.id)));
             Check(expectedPvp.SetEquals(vipMaps.Select(m => m.id)), "VIP lists every eligible Play Approved map");
             for (int i = 0; i < vipMaps.Count; i++) Check(Shown("play-pvp-map-" + i), "VIP map button " + vipMaps[i].title);
@@ -1257,6 +1258,37 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static IEnumerator IceCastleSurvival()
+        {
+            Require(!SessionState.GetBool(Key + "EditFailed", false),
+                "Public playlist, 75/25 random draw and Low disaster policy checks pass");
+            const string map = "mode-needlefrost-keep";
+            Require(Play.PlayMaps("survival").Any(item => item.id == map) &&
+                !Play.PlayMaps("vip").Any(item => item.id is map or "mode-sphinx-junction") &&
+                !Play.PlayMaps("teamtickets").Any(item => item.id is map or "mode-sphinx-junction"),
+                "Ice Castle appears in Disaster Survival and neither Ice Castle nor Egyptian Cowboy appears in PvP");
+            int starts = 0;
+            void HazardStarted(HazardType _, Vector3 point) => starts++;
+            GameEvents.HazardStarted += HazardStarted;
+            try
+            {
+                Play.StartPlay("survival", map);
+                yield return PlayMatch("play:survival/" + map, "Ice Castle public Survival");
+                var game = Object.FindFirstObjectByType<CastlePlaySession>();
+                var survivor = game.Survivor();
+                float deadline = Time.realtimeSinceStartup + 20;
+                while (survivor && survivor.Alive && !survivor.Grounded && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                Check(survivor && survivor.Alive && survivor.Grounded && survivor.StandingSurface,
+                    "Public Ice Castle spawn reaches solid footing");
+                deadline = Time.realtimeSinceStartup + 38;
+                while (starts == 0 && Time.realtimeSinceStartup < deadline) yield return null;
+                Check(starts > 0, "Ice Castle launches an automatic hazard during public Disaster Survival");
+                yield return EndMatchToLobby("Ice Castle public Survival", false);
+            }
+            finally { GameEvents.HazardStarted -= HazardStarted; }
+        }
+
         static IEnumerator PvpLoadout()
         {
             foreach (var mode in new[] { "vip", "teamtickets" })
@@ -1310,7 +1342,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var aim = new Pose(view.position, Quaternion.LookRotation(Vector3.up, Vector3.forward));
                 Require(runtime.RequestEquipmentAttack(aim), mode + " fires one live primary shot");
                 float heat = runtime.EquipmentFor(actor).charge;
-                Check(heat > .1f, mode + " firing heats the Alien Blaster");
+                Check(Mathf.Abs(heat - .1f) < .001f, mode + " each Alien Blaster shot consumes one tenth of its charge");
                 var loadout = (IPvpLoadoutRuntime)runtime;
                 Require(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor) is
                     { kind: EquipmentKind.BarbedBat, builtIn: true, drawn: true }, mode + " selects the issued bat");
@@ -1330,6 +1362,21 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(loadout.RequestPvpWeapon(true) && !runtime.RequestDropEquipment(),
                     mode + " will not drop the issued bat");
                 Require(loadout.RequestPvpWeapon(false), mode + " switches to the gun slot before taking melee");
+                if (mode == "vip")
+                {
+                    Check(!runtime.RequestEquipmentAttack(aim), "Alien Blaster still rejects a shot during cooldown");
+                    float burstStart = Time.time;
+                    for (int shot = 2; shot <= 10; shot++)
+                    {
+                        yield return new WaitForSeconds(.225f);
+                        aim.position = view.position;
+                        Require(runtime.RequestEquipmentAttack(aim), $"Alien Blaster accepts shot {shot} at the new cadence");
+                        if (shot < 10)
+                            Check(runtime.EquipmentFor(actor).reloadRemaining == 0, $"Alien Blaster can continue firing after shot {shot}");
+                    }
+                    Check(runtime.EquipmentFor(actor).reloadRemaining > 0 && Time.time - burstStart < 4,
+                        "Alien Blaster vents after ten shots at roughly twice the old cadence");
+                }
                 Take(EquipmentKind.SawStaff);
                 Check(Active(EquipmentKind.SawStaff, pistol), mode + " replaces only the melee slot");
                 Take(EquipmentKind.DualRifle);
@@ -1352,7 +1399,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Mathf.Abs(shot.velocity.magnitude - 24f) < .01f),
                     mode + " publishes the live Alien Blaster projectile at 24 m/s");
 
-                if (Stage == "pvp-loadout-network" && mode == "vip")
+                if ((Stage is "pvp-loadout-network" or "sprint-balance") && mode == "vip")
                 {
                     var meleeSnapshot = JsonUtility.FromJson<MatchFrame>(runtime.CaptureFrameJson());
                     Require(loadout.RequestPvpWeapon(false), "VIP draws the retained looted gun");

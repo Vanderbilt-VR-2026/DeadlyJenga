@@ -88,12 +88,16 @@ namespace DeadlyJenga.Modes
             }
             float distanceScale=rules.punchDistance*(bash?profile.push:1);
             var push=Vector3.ProjectOnPlane(direction,Vector3.up).normalized*Mathf.Sqrt(2*9.81f*Mathf.Max(0,distanceScale))*.65f+Vector3.up*.8f;
+            bool boostedBash = bash && held.kind != EquipmentKind.Blaster;
             float damage=rules.healthEnabled?rules.punchDamage*(bash?profile.damage/18f:1):0;
+            if (boostedBash) damage *= EquipmentSpecifications.WeaponDamageBoost;
             if(source.gameObject.GetComponent<IEnemyActor>()?.IsEnemy!=true&&target.gameObject.GetComponent<IEnemyActor>()?.IsEnemy!=true&&MysteryPunch(id,targetId,ref damage,bash))return true;
             var targetState=simulation.Find(targetId);
             if(!rules.friendlyFire && (p.frame.team>=0&&p.frame.team==targetState?.frame.team || p.frame.role=="infected"&&targetState?.frame.role=="infected"))damage=0;
             if(!held.drawn&&!source.IsBot)PublishPunchContact(id,source,target,origin,direction);
-            ApplyCombatImpact(source,target,damage,push,target.transform.position+Vector3.up*.6f,false);
+            var impactPoint = target.transform.position + Vector3.up * .6f;
+            ApplyCombatImpact(source,target,damage,push,impactPoint,false);
+            if (boostedBash && damage > 0) ApplyContactSplash(source, damage, impactPoint, false, target);
             return true;
         }
         void PublishPunchContact(string attacker,IModeActor source,IModeActor target,Vector3 origin,Vector3 direction)

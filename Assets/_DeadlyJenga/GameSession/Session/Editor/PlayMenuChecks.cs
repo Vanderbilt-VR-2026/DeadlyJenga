@@ -11,7 +11,7 @@ using UnityEngine;
 namespace DeadlyJenga.CastlePrototype.EditorTools
 {
     // Edit-mode check for the Play menu (Q08): approved-only Play pairs, Auto Play draws,
-    // the manual 3 s start, cancel, Play Again and the 30 s Auto Play repeat. Q102: the 50/50 family,
+    // the manual 3 s start, cancel, Play Again and the 30 s Auto Play repeat. Q102: the 25/75 family,
     // then mode, then map draw order, and STOP AUTO PLAY in a match and while loading.
     // The live terminal is checked in DevTools PlayMenuUiChecks.
     // Batch: -executeMethod DeadlyJenga.CastlePrototype.EditorTools.PlayMenuChecks.Run
@@ -80,8 +80,8 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
         static void CheckDisasterTiers()
         {
-            Check(MapDisasterProfile.AutomaticTier == MapDisasterTier.Medium,
-                "All automatic match and map-scripted disasters use Medium");
+            Check(MapDisasterProfile.AutomaticTier == MapDisasterTier.Low,
+                "All automatic match and map-scripted disasters use Low");
             var parameters = new[]
             {
                 new DisasterParameter("force", "Force", 0, 40, 10),
@@ -134,8 +134,12 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             Check(pairs.Count > 0, "Play has pairs");
             Check(pairs.All(p => PlayApprovedMaps.Contains(p.map)), "every Play pair uses a Play Approved map");
             Check(!pairs.Any(p => p.map == "mode-shrine-city"), "Bushido is not in Play");
-            Check(!PlayApprovedMaps.Contains("mode-needlefrost-keep") &&
-                !pairs.Any(p => p.map == "mode-needlefrost-keep"), "Ice Castle is out of Play Approved and public Play");
+            Check(PlayApprovedMaps.Contains("mode-needlefrost-keep") &&
+                pairs.Any(p => p.map == "mode-needlefrost-keep" && p.mode == "survival") &&
+                !pairs.Any(p => p.map == "mode-needlefrost-keep" && p.mode != "survival"),
+                "Ice Castle is Play Approved for Disaster Survival only");
+            Check(!pairs.Any(p => p.map == "mode-sphinx-junction" && p.mode != "survival"),
+                "Egyptian Cowboy is excluded from public PvP");
             Check(!PlayApprovedMaps.Contains("mode-gingerbread-kingdom") &&
                 !pairs.Any(p => p.map == "mode-gingerbread-kingdom"), "Gingerbread Kingdom is out of Play Approved and public Play");
             Check(!pairs.Any(p => p.map == "workshop-under-the-tree" || p.map == "mode-tickets"),
@@ -148,14 +152,15 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             Check(PlayApprovedMaps.Contains("castle") && pairs.Any(p => p.map == "castle" && p.mode == "vip"),
                 "Cargo stays Play Approved and available for VIP");
             var expectedPvp = PlayApprovedMaps.Ids.Where(id => id != "block-spires" &&
-                id != "mode-tycoon" && id != "fossil-basin" && id != "mode-twin-caldera" && !PlayMenuRules.IsPaused(id)).ToHashSet();
+                id != "mode-tycoon" && id != "fossil-basin" && id != "mode-twin-caldera" && id != "mode-sphinx-junction" &&
+                id != "mode-needlefrost-keep" && !PlayMenuRules.IsPaused(id)).ToHashSet();
             foreach (var mode in new[] { "vip", "teamtickets" })
             {
                 var actual = pairs.Where(pair => pair.mode == mode).Select(pair => pair.map).ToHashSet();
                 Check(actual.SetEquals(expectedPvp), mode + " offers every eligible map: " + string.Join(", ", actual));
             }
             foreach (var map in new[] { "castle", "block-spires", "tidal-circuit", "fossil-basin", "mode-tycoon",
-                         "mode-twin-caldera", "mode-sphinx-junction" })
+                         "mode-twin-caldera", "mode-sphinx-junction", "mode-needlefrost-keep" })
                 Check(pairs.Any(p => p.map == map && p.mode == "survival"), "Survival is offered on " + map);
             Check(pairs.Any(p => p.mode == "teamtickets"), "Team Elimination is offered");
         }
@@ -227,7 +232,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
         static void CheckAutoPlay(List<Pair> pairs)
         {
-            // Q102 draw order: main Auto Play picks PvP or Survival 50/50, PvP then a mode, then a map.
+            // Q102 draw order: main Auto Play picks PvP or Survival 25/75, PvP then a mode, then a map.
             var family = new Dictionary<string, int>(); var pvpModes = new Dictionary<string, int>();
             var survivalMaps = new Dictionary<string, int>(); var pvpMaps = new Dictionary<string, Dictionary<string, int>>();
             const int draws = 4000;
@@ -247,7 +252,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             }
             int pvp = family.TryGetValue(PlayMenuRules.Pvp, out var a) ? a : 0, survival = family.TryGetValue(PlayMenuRules.Survival, out var b) ? b : 0;
             float share = pvp / (float)Mathf.Max(1, pvp + survival);
-            Check(share > .46f && share < .54f, $"main Auto Play picks PvP vs Disaster Survival about 50/50 (PvP {pvp}, Survival {survival})");
+            Check(share > .21f && share < .29f, $"main Auto Play picks PvP vs Disaster Survival about 25/75 (PvP {pvp}, Survival {survival})");
             var offeredPvpModes = pairs.Where(p => PlayMenuRules.Family(p.mode) == PlayMenuRules.Pvp).Select(p => p.mode).Distinct().ToList();
             float perMode = pvp / (float)Mathf.Max(1, offeredPvpModes.Count);
             Check(offeredPvpModes.All(m => pvpModes.TryGetValue(m, out var n) && Mathf.Abs(n - perMode) < perMode * .2f),

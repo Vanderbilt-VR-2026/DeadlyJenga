@@ -518,7 +518,7 @@ namespace DeadlyJenga.Modes
             if(weaponCooldown.TryGetValue(id,out float ready)&&Time.time<ready)return false;
             if(state.roleIssued&&state.kind!=EquipmentKind.SheriffHammer)return Punch(id,command.position,command.forward,4);
             if(MysteryActive&&mystery.Personal(id).attackReadyIn>0)return false;
-            float cooldown=state.kind==EquipmentKind.DualRifle?(state.shotgun?.20f:specification.cooldown):state.kind==EquipmentKind.SheriffHammer?(state.shotgun?.28f:.75f):(state.kind==EquipmentKind.Blaster||state.kind==EquipmentKind.PoweredArmor)?.45f:.9f;
+            float cooldown=state.kind==EquipmentKind.DualRifle?(state.shotgun?.20f:specification.cooldown):state.kind==EquipmentKind.SheriffHammer?(state.shotgun?.28f:.75f):(state.kind==EquipmentKind.Blaster||state.kind==EquipmentKind.PoweredArmor)?specification.cooldown:.9f;
             if (state.kind is EquipmentKind.Blaster or EquipmentKind.PoweredArmor)
             {
                 if (plasma.Count >= 64 || state.kind == EquipmentKind.Blaster && state.reloadRemaining > 0) return false;
@@ -539,6 +539,8 @@ namespace DeadlyJenga.Modes
             bool teamMode = checkBotSpread && ModeSimulation.TeamMode(Rules);
             var spreadRotation = pellets > 1 ? Quaternion.LookRotation(direction) : Quaternion.identity;
             var hits=new Dictionary<IModeActor,(float damage,Vector3 point)>();var endpoints=new Vector3[pellets];
+            Vector3 splashPoint = default;
+            float splashDistance = float.PositiveInfinity;
             for(int pellet=0;pellet<pellets;pellet++)
             {
                 var aim=direction;
@@ -555,12 +557,17 @@ namespace DeadlyJenga.Modes
                     if(!Finite(endpoint)||(endpoint-command.position).sqrMagnitude>(range+.05f)*(range+.05f))endpoint=command.position+aim*nearest;
                 }
                 endpoints[pellet]=endpoint;
+                if (nearest < range && nearest < splashDistance)
+                {
+                    splashDistance = nearest;
+                    splashPoint = endpoint - aim * .05f;
+                }
                 if(target==null)continue;
                 bool alreadyHit = hits.TryGetValue(target, out var prior);
                 // Only the nearest contact on a pellet will receive its impact.
                 if (checkBotSpread && !alreadyHit && ProtectedBotGunContact(participant.frame,target.ActorId,teamMode))
                     return false;
-                float damage=state.kind==EquipmentKind.BoxingGlove?80:state.kind==EquipmentKind.MurderSword?60:revolver?(state.shotgun?10:85):state.shotgun?13:55;
+                float damage=state.shotgun && !melee ? (revolver ? 10 : 13) * EquipmentSpecifications.WeaponDamageBoost : specification.damage;
                 hits[target]=alreadyHit?(prior.damage+damage,prior.point):(damage,endpoint);
             }
             CommitEquipmentShot(id, state, command, cooldown, specification.magazine > 0);
@@ -575,6 +582,8 @@ namespace DeadlyJenga.Modes
                 var push=direction*(state.kind==EquipmentKind.BoxingGlove?22:4)+Vector3.up*(state.kind==EquipmentKind.BoxingGlove?6:.6f);
                 ApplyCombatImpact(source,target,damage,push,hit.Value.point,!melee);
             }
+            if (float.IsFinite(splashDistance))
+                ApplyContactSplash(source, specification.damage, splashPoint, !melee, directHits: hits);
             return true;
         }
 

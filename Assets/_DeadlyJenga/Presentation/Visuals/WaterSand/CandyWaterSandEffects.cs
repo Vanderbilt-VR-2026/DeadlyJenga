@@ -239,6 +239,7 @@ namespace DeadlyJenga.Presentation
             public CandySandbar terrain;
             public Vector3 point;
             public float footprint, started, ended = -1, nextRipple, depth;
+            public bool reported;
         }
 
         const int MaxCraters = 24;
@@ -254,6 +255,40 @@ namespace DeadlyJenga.Presentation
         internal static bool OpenWater(Vector3 at, float water) =>
             !Physics.Raycast(new Vector3(at.x, water + .05f, at.z), Vector3.down, out var hit, .55f, GroundMask, QueryTriggerInteraction.Ignore) || hit.rigidbody;
 
+        void BeginBlockSand(Rigidbody block, Collider shape, Vector3 surface, Bounds bounds)
+        {
+            if (!block || (Services.Session is Component session && session.gameObject != gameObject)) return;
+            if (!ReferenceEquals(lastWorld, Services.World)) return;
+            if (craters.Count >= MaxCraters && !craters.ContainsKey(block)) return;
+            sandbars ??= FindObjectsByType<CandySandbar>(FindObjectsSortMode.None);
+            CandySandbar terrain = null;
+            foreach (var sandbar in sandbars)
+            {
+                if (!sandbar || !sandbar.TrySampleSurface(surface, out var sample) ||
+                    Mathf.Abs(sample.y - surface.y) > .45f) continue;
+                terrain = sandbar;
+                surface = sample;
+                break;
+            }
+            AddCrater(block, shape, bounds, surface, terrain, true);
+        }
+
+        void EndBlockSand(Rigidbody block)
+        {
+            if (craters.TryGetValue(block, out var crater) && crater.reported)
+                crater.ended = Time.time;
+        }
+
+        void AddCrater(Rigidbody block, Collider shape, Bounds bounds, Vector3 point, CandySandbar terrain, bool reported)
+        {
+            craters[block] = new Crater
+            {
+                shape = shape, terrain = terrain, point = point, started = Time.time, reported = reported,
+                footprint = Mathf.Clamp(new Vector2(bounds.size.x, bounds.size.z).magnitude * .5f, .35f, 2f)
+            };
+            if (terrain && !terrainCraters.ContainsKey(terrain)) terrainCraters.Add(terrain, new List<Vector4>());
+        }
+
         void CheckSand(Rigidbody block, Collider shape, Bounds bounds, float water)
         {
             if (craters.Count >= MaxCraters || craters.ContainsKey(block)) return;
@@ -268,15 +303,7 @@ namespace DeadlyJenga.Presentation
                 if (!sandbar || !sandbar.TrySampleSurface(hit.point, out var surface) ||
                     Mathf.Abs(surface.y - hit.point.y) > .45f || surface.y < bounds.min.y + .04f) continue;
 
-                craters.Add(block, new Crater
-                {
-                    shape = shape,
-                    terrain = sandbar,
-                    point = surface,
-                    started = Time.time,
-                    footprint = Mathf.Clamp(new Vector2(bounds.size.x, bounds.size.z).magnitude * .5f, .35f, 2f)
-                });
-                if (!terrainCraters.ContainsKey(sandbar)) terrainCraters.Add(sandbar, new List<Vector4>());
+                AddCrater(block, shape, bounds, surface, sandbar, false);
                 break;
             }
         }
@@ -297,13 +324,13 @@ namespace DeadlyJenga.Presentation
             {
                 var c = pair.Value;
                 var body = pair.Key;
-                bool sinking = body && body.gameObject.activeInHierarchy && body.isKinematic;
+                bool sinking = c.ended < 0 && body && body.gameObject.activeInHierarchy && (c.reported || body.isKinematic);
                 if (!sinking && c.ended < 0) c.ended = now;
                 float fade = c.ended < 0 ? 1 : 1 - Mathf.Clamp01((now - c.ended) / 3.5f);
-                if (fade <= 0 || !c.terrain) { finished.Add(body); continue; }
+                if (fade <= 0) { finished.Add(body); continue; }
 
                 if (sinking && c.shape) c.depth = Mathf.Max(c.depth, c.point.y - c.shape.bounds.min.y);
-                if (rebuild)
+                if (rebuild && c.terrain)
                 {
                     float grow = Mathf.Clamp01((now - c.started) / 2.5f);
                     float radius = c.footprint * Mathf.Lerp(1.65f, 2.8f, grow);
@@ -314,7 +341,8 @@ namespace DeadlyJenga.Presentation
 
                 if (!sinking || now < c.nextRipple) continue;
                 c.nextRipple = now + Random.Range(.45f, .7f);
-                emit.position = c.point + Vector3.up * .03f;
+                float lift = c.terrain ? .03f : Mathf.Min(.13f, .03f + c.depth * .2f);
+                emit.position = c.point + Vector3.up * lift;
                 emit.velocity = Vector3.zero;
                 emit.rotation3D = new Vector3(90, Random.Range(0, 360f), 0);
                 emit.startSize = c.footprint * 3.9f;
@@ -399,11 +427,18 @@ namespace DeadlyJenga.Presentation
             hiddenDepth = deep ? 1 : Mathf.MoveTowards(hiddenDepth, 0, dt * 6);
         }
 
-        void OnEnable() => RenderPipelineManager.beginCameraRendering += BeforeRender;
+        void OnEnable()
+        {
+            RenderPipelineManager.beginCameraRendering += BeforeRender;
+            GameEvents.BlockEnteredSand += BeginBlockSand;
+            GameEvents.BlockLeftSand += EndBlockSand;
+        }
 
         void OnDisable()
         {
             RenderPipelineManager.beginCameraRendering -= BeforeRender;
+            GameEvents.BlockEnteredSand -= BeginBlockSand;
+            GameEvents.BlockLeftSand -= EndBlockSand;
             ResetCraters();
             seen.Clear();
             bubbling.Clear();
