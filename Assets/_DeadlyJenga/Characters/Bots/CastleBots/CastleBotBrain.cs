@@ -163,6 +163,8 @@ namespace DeadlyJenga.CastleBots
             ReleaseExecution("Spawned");
             directedJourney = resumeRequestedTravel = false;
             requestedTravelUntil = 0;
+            lobbyWalkUntil = 0;
+            lobbyWalkDirection = Vector3.zero;
             evadingDisaster = scanningDisasterLandings = fireRetreat = false; nextDisasterPlan = 0; clearDisasterSince = -1;
             trackedClimbSince = -1; failedClimbUntil = 0;
             Motor.Revive();traversalProgress.Reset();transitReturns.Clear();transitAscending=false;ascentCommittedUntil=0;observedFeet=false;idleFor=0;progressSampleAt=0;steeringVelocity=Vector3.zero;hasObjective=false;nextObjective=0;recovering=false;hasGoal=false;StopJourneySearch();journey.Clear();tripUntil=0;waitUntil=0;Respawning=false;Motor.InputSuspended=false;
