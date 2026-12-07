@@ -75,11 +75,14 @@ namespace DeadlyJenga.CastlePrototype
         void UpdateBlockWaterContact()
         {
             if (Services.Session is IWorldAuthority authority && !authority.HasWorldAuthority) return;
+            float step = Time.fixedDeltaTime;
+            float gravityY = Physics.gravity.y;
 
             foreach (var body in Bodies)
             {
                 if (!body) continue;
                 bool wet = dryDamping.Count != 0 && dryDamping.ContainsKey(body);
+                Collider shape = null;
                 if (body.IsSleeping())
                 {
                     if (!wet) continue;
@@ -87,33 +90,40 @@ namespace DeadlyJenga.CastlePrototype
                     // and re-testing them (bounds and a raycast each) cost ~30 ms a frame. Only blocks that may
                     // be deep enough to retire still go through the full test.
                     if (!BlenderCastle && !body.isKinematic && body.gameObject.activeInHierarchy &&
-                        TryWaterReach(body, out float reach) && body.position.y - reach > waterHeight - RetireDepth)
+                        TryWaterGeometry(body, out shape, out float reach) && body.position.y - reach > waterHeight - RetireDepth)
                         continue;
                     // A resting block that already passed the full test at this spot and water level stays as it is.
-                    var restingAt = new Vector4(body.position.x, body.position.y, body.position.z, waterHeight);
+                    var position = body.position;
+                    var restingAt = new Vector4(position.x, position.y, position.z, waterHeight);
                     if (!body.isKinematic && body.gameObject.activeInHierarchy &&
                         restingWaterChecks.TryGetValue(body, out var checkedAt) && checkedAt == restingAt) continue;
                     restingWaterChecks[body] = restingAt;
                 }
                 // Cheap early out for dry blocks far above the water: same test as below, without reading bounds.
-                if (!wet && !BlenderCastle && FarAboveWater(body)) continue;
+                bool sampledMotion = false;
+                Vector3 velocity = default;
+                float fall = 0;
+                if (!wet && !BlenderCastle && TryWaterGeometry(body, out shape, out float dryReach))
+                {
+                    sampledMotion = true;
+                    fall = PredictWaterFall(body, step, gravityY, out velocity);
+                    if (body.position.y - dryReach - waterHeight > fall) continue;
+                }
                 if (!body.gameObject.activeInHierarchy || body.isKinematic)
                 {
                     if (wet) RestoreDryDamping(body);
                     continue;
                 }
 
-                if (!TryBlockWaterBounds(body, wet, out var bounds))
+                if (!TryBlockWaterBounds(body, wet, shape, out var bounds))
                 {
                     if (wet) RestoreDryDamping(body);
                     continue;
                 }
                 float water = WaterHeight(bounds.center);
                 float gap = bounds.min.y - water;
-                var velocity = body.linearVelocity;
-                float step = Time.fixedDeltaTime;
-                float gravity = body.useGravity ? Physics.gravity.y : 0;
-                if (gap > Mathf.Max(0, -(velocity.y + gravity * step) * step))
+                if (!sampledMotion) fall = PredictWaterFall(body, step, gravityY, out velocity);
+                if (gap > fall)
                 {
                     if (wet) RestoreDryDamping(body);
                     continue;
@@ -164,7 +174,7 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
 
-        bool TryBlockWaterBounds(Rigidbody body, bool wet, out Bounds bounds)
+        bool TryBlockWaterBounds(Rigidbody body, bool wet, Collider shape, out Bounds bounds)
         {
             bounds = default;
             if (BlenderCastle && body.TryGetComponent<NeedlefrostPiece>(out var imported))
@@ -183,34 +193,42 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 return found;
             }
-            var shape = body.GetComponent<Collider>();
+            if (!shape)
+            {
+                if (BlenderCastle) shape = body.GetComponent<Collider>();
+                else if (!TryWaterGeometry(body, out shape, out _)) return false;
+            }
             if (!shape || !shape.enabled || shape.isTrigger) return false;
             bounds = shape.bounds;
             return true;
         }
 
         // How far any part of a block's collider can reach from its body position (measured once).
-        readonly Dictionary<Rigidbody, float> waterReach = new();
+        readonly Dictionary<Rigidbody, (Collider shape, float reach)> waterGeometry = new();
         readonly Dictionary<Rigidbody, Vector4> restingWaterChecks = new();
 
-        bool TryWaterReach(Rigidbody body, out float reach)
+        bool TryWaterGeometry(Rigidbody body, out Collider shape, out float reach)
         {
-            if (waterReach.TryGetValue(body, out reach)) return true;
-            var shape = body.GetComponent<Collider>();
+            if (waterGeometry.TryGetValue(body, out var geometry) && geometry.shape)
+            {
+                shape = geometry.shape;
+                reach = geometry.reach;
+                return true;
+            }
+            shape = body.GetComponent<Collider>();
+            reach = 0;
             if (!shape) return false;
             var bounds = shape.bounds;
             reach = (bounds.center - body.position).magnitude + bounds.extents.magnitude;
-            waterReach.Add(body, reach);
+            waterGeometry[body] = (shape, reach);
             return true;
         }
 
-        bool FarAboveWater(Rigidbody body)
+        static float PredictWaterFall(Rigidbody body, float step, float gravityY, out Vector3 velocity)
         {
-            if (!TryWaterReach(body, out float reach)) return false;
-            float step = Time.fixedDeltaTime;
-            float gravity = body.useGravity ? Physics.gravity.y : 0;
-            float fall = Mathf.Max(0, -(body.linearVelocity.y + gravity * step) * step);
-            return body.position.y - reach - waterHeight > fall;
+            velocity = body.linearVelocity;
+            float gravity = body.useGravity ? gravityY : 0;
+            return Mathf.Max(0, -(velocity.y + gravity * step) * step);
         }
 
         void RestoreDryDamping(Rigidbody body)
@@ -229,7 +247,7 @@ namespace DeadlyJenga.CastlePrototype
                 entry.Key.angularDamping = entry.Value.angular;
             }
             dryDamping.Clear();
-            waterReach.Clear();
+            waterGeometry.Clear();
             restingWaterChecks.Clear();
         }
 
