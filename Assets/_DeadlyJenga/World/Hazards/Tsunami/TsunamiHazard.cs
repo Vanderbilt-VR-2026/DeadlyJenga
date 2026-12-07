@@ -8,6 +8,8 @@ namespace DeadlyJenga.World.Hazards
     public sealed class TsunamiHazard : MapHazard, IWaveState, IWavePeakProfile, IWaveBearingSupportForecast, IWaveTuning, IDemoHazard
     {
         static readonly ProfilerMarker DJTsunamiMarker = new ProfilerMarker("DJ.Tsunami");
+        static readonly ProfilerMarker OverlapMarker = new("DJ.Tsunami.Overlap");
+        static readonly ProfilerMarker CollectMarker = new("DJ.Tsunami.CollectTargets");
         static readonly ProfilerMarker BearingForecastMarker = new("DJ.Tsunami.BearingForecast");
         [Header("Shape (metres)")]
         [Min(.1f)] public float height = 22;
@@ -158,33 +160,60 @@ namespace DeadlyJenga.World.Hazards
             var extents = new Vector3(width * .5f, Wave.height * .5f + 1, depth * .5f);
             int mask = (affectBlocks ? 1 << Layers.Block : 0) | (affectPlayers ? 1 << Layers.Survivor : 0);
             if (mask == 0) return;
-            int count;
-            do
-            {
-                count = Physics.OverlapBoxNonAlloc(center, extents, hits, queryRotation, mask, QueryTriggerInteraction.Collide);
-                if (count < hits.Length || hits.Length >= 32768) break;
-                System.Array.Resize(ref hits, hits.Length * 2);
-            } while (true);
-            wetTargets.Clear(); wetPlaces.Clear();
+            int count = QueryWaveHits(center, extents, mask);
             bool shelterOn = obstacleShelter > 0;
+            CollectWetTargets(count, shelterOn);
+            LastTargetCount = wetTargets.Count;
+            ApplyWetTargets(shelterOn);
+        }
+
+        int QueryWaveHits(Vector3 center, Vector3 extents, int mask)
+        {
+            using var sample = OverlapMarker.Auto();
+            while (true)
+            {
+                int count = Physics.OverlapBoxNonAlloc(center, extents, hits, queryRotation, mask, QueryTriggerInteraction.Collide);
+                if (count < hits.Length || hits.Length >= 32768) return count;
+                System.Array.Resize(ref hits, hits.Length * 2);
+            }
+        }
+
+        void CollectWetTargets(int count, bool shelterOn)
+        {
+            using var sample = CollectMarker.Auto();
+            wetTargets.Clear(); wetPlaces.Clear();
             if (shelterOn) { System.Array.Clear(shelterWeight, 0, shelterWeight.Length); System.Array.Clear(shelterTop, 0, shelterTop.Length); }
             float maximumSurface = water + Wave.height;
             for (int i = 0; i < count; i++)
             {
                 var collider = hits[i];
                 hits[i] = null;
+                bool cached = targets.TryGetValue(collider, out var target);
+                object receiver = null;
+                bool alreadyWet = false;
+                (Target target, float submerged) previous = default;
+                if (cached)
+                {
+                    receiver = (object)target.push ?? target.damage;
+                    if (receiver == null) continue;
+                    alreadyWet = wetTargets.TryGetValue(receiver, out previous);
+                    // Later shapes of a full receiver already skip both wetness and shelter.
+                    if (alreadyWet && previous.submerged >= 1f) continue;
+                }
+
                 var bounds = collider.bounds;
                 if (bounds.min.y >= maximumSurface) continue;
-                if (!targets.TryGetValue(collider, out var target))
+                if (!cached)
                 {
                     target = new Target { push = HitAbilities.Get<IPushable>(collider), damage = HitAbilities.Get<IDamageable>(collider),
                         motion = HitAbilities.Get<IHazardMotion>(collider), resistance = HitAbilities.Get<IWaterResistance>(collider), body = HitAbilities.Get<Rigidbody>(collider) };
                     targets.Add(collider, target);
+                    receiver = (object)target.push ?? target.damage;
+                    if (receiver == null) continue;
+                    alreadyWet = wetTargets.TryGetValue(receiver, out previous);
+                    if (alreadyWet && previous.submerged >= 1f) continue;
                 }
-                object receiver = (object)target.push ?? target.damage;
-                if (receiver == null || target.body && target.body.isKinematic && target.motion == null) continue;
-                bool alreadyWet = wetTargets.TryGetValue(receiver, out var previous);
-                if (alreadyWet && previous.submerged >= 1f) continue;
+                if (target.body && target.body.isKinematic && target.motion == null) continue;
                 Vector3 point = bounds.center;
                 var relative = point - Wave.center;
                 float along = Vector3.Dot(relative, direction), lateral = Vector3.Dot(relative, across);
@@ -214,8 +243,6 @@ namespace DeadlyJenga.World.Hazards
                     }
                 }
             }
-            LastTargetCount = wetTargets.Count;
-            ApplyWetTargets(shelterOn);
         }
 
         static readonly ProfilerMarker ApplyForcesMarker = new("DJ.Tsunami.ApplyForces");
