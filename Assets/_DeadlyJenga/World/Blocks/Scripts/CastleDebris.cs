@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace DeadlyJenga.CastlePrototype
 {
@@ -31,7 +32,18 @@ namespace DeadlyJenga.CastlePrototype
         bool replica, drySandOnly;
         int cursor;
         float nextScan, born;
-        public bool SinkDebris = true, ShatterOnImpact = true;
+        public bool SinkDebris = true;
+        [SerializeField, FormerlySerializedAs("ShatterOnImpact")] bool shatterOnImpact = true;
+        bool impactListenersAttached;
+        public bool ShatterOnImpact
+        {
+            get => shatterOnImpact;
+            set
+            {
+                shatterOnImpact = value;
+                if (value) EnsureImpactListeners();
+            }
+        }
         public float SinkSpeed = 2, ImpactSpeed = 18;
         // Sand swallows debris at a fraction of SinkSpeed (about 0.4 m/s), with time for tall blocks to go fully under.
         const float QuicksandPace = .2f, QuicksandSeconds = 20f;
@@ -62,6 +74,16 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 blocks.Add(block);lookup.Add(body,block);body.GetComponent<CastleBlock>()?.RegisterDebris(this);
             }
+            if (ShatterOnImpact) EnsureImpactListeners();
+        }
+
+        void EnsureImpactListeners()
+        {
+            if (impactListenersAttached || blocks.Count == 0) return;
+            foreach (var block in blocks)
+                if (block.body && block.body.TryGetComponent<CastleBlock>(out var castleBlock))
+                    castleBlock.EnsureCollisionListener();
+            impactListenersAttached = true;
         }
         bool Authoritative => !replica && Services.Rewind?.Rewinding != true &&
             !(Services.Session is IWorldAuthority authority && !authority.HasWorldAuthority);
@@ -135,6 +157,8 @@ namespace DeadlyJenga.CastlePrototype
         {
             if(!Authoritative)return;
             using var sample = StepMarker.Auto();
+            // The inspector can change the serialized field without going through its property.
+            if (ShatterOnImpact && !impactListenersAttached) EnsureImpactListeners();
             bool hazard = HazardActive;
             if(hazard && visual.Count != 0) RestoreVisuals();
             for(int i=sinking.Count-1;i>=0;i--)

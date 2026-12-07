@@ -432,6 +432,24 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return fixedStep;
             }
 
+            var impactRoot = new GameObject("Managed impact listener witness");
+            impactRoot.transform.SetParent(root.transform);
+            var impactDebris = impactRoot.AddComponent<CastleDebris>();
+            impactDebris.SinkDebris = false;
+            impactDebris.VisualFastDebris = false;
+            impactDebris.ShatterOnImpact = false;
+            var impactBlock = AddDrop(map, prefab, "impact block", new Vector3(0, 2.8f, 0), Vector3.one, 0).Body;
+            impactBlock.useGravity = false;
+            impactDebris.Initialize(map.Bodies, null);
+            impactDebris.ShatterOnImpact = true;
+            Physics.SyncTransforms();
+            yield return new WaitForSeconds(2.1f);
+            impactBlock.linearVelocity = Vector3.down * 24;
+            float impactDeadline = Time.fixedTime + 1;
+            while (Time.fixedTime < impactDeadline && impactBlock.gameObject.activeSelf) yield return fixedStep;
+            Check(impactDebris.ShatteredCount == 1 && !impactBlock.gameObject.activeSelf,
+                "enabling shatter after registration receives and handles the real high-speed floor impact");
+
             Object.Destroy(root);
             Object.Destroy(profile);
             yield return null;
