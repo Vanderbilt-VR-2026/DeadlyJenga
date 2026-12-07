@@ -86,14 +86,19 @@ namespace DeadlyJenga.CastlePrototype
         void OnCollisionStay(Collision collision) => ApplyContact(collision);
         void ApplyContact(Collision collision)
         {
-            if (!Supported || !collision.rigidbody || collision.rigidbody.isKinematic) return;
-            if (Structure.BatchesBreakaway && collision.relativeVelocity.sqrMagnitude < 4f) return;
-            // Convert contact impulse to the same velocity-change units used by IPushable.
-            float amount = collision.impulse.magnitude / Mathf.Max(1, Body.mass);
-            // A hard hit knocks a held block loose at once.
-            if (Structure.BatchesBreakaway && collision.relativeVelocity.magnitude >= Structure.hitRelease) amount = MaxHealth;
+            if (!Supported) return;
+            var otherBody = collision.rigidbody;
+            if (!otherBody || otherBody.isKinematic) return;
+            bool batched = Structure.BatchesBreakaway;
+            var velocity = batched ? collision.relativeVelocity : Vector3.zero;
+            if (batched && velocity.sqrMagnitude < 4f) return;
+            // A hard hit knocks a held block loose at once. Other contacts use
+            // the same velocity-change units as IPushable.
+            float amount = batched && velocity.magnitude >= Structure.hitRelease
+                ? MaxHealth
+                : collision.impulse.magnitude / Mathf.Max(1, Body.mass);
             // During a disaster, falling pieces share its break rate so one disaster cannot chain through the map.
-            if (Structure.BatchesBreakaway && Structure.UnderHazard) Wear(amount, collision.gameObject);
+            if (batched && Structure.UnderHazard) Wear(amount, collision.gameObject);
             else Damage(amount, collision.gameObject);
         }
     }

@@ -14,7 +14,6 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Pose> rest = new List<Pose>();
         readonly List<CollisionDetectionMode> collisionModes = new List<CollisionDetectionMode>();
         readonly Queue<MagneticBlock> releases = new Queue<MagneticBlock>();
-        readonly List<MagneticBlock> moving = new List<MagneticBlock>();
         readonly List<Vector3> releaseVelocity = new List<Vector3>();
         bool batchedBreakaway, pending;
         internal bool BatchesBreakaway => batchedBreakaway;
@@ -55,7 +54,6 @@ namespace DeadlyJenga.CastlePrototype
                 releaseVelocity[block.Index] = Vector3.zero;
                 if (shaking) impulse += LooseKick(block);
                 if (impulse.sqrMagnitude > 0) block.Body.AddForce(impulse, ForceMode.VelocityChange);
-                moving.Add(block);
             }
         }
 
@@ -208,7 +206,6 @@ namespace DeadlyJenga.CastlePrototype
                     if (block.gameObject.activeSelf)
                     {
                         SetBody(block);
-                        if (!moving.Contains(block)) moving.Add(block);
                     }
                 }
                 Recompute();
@@ -236,14 +233,20 @@ namespace DeadlyJenga.CastlePrototype
         // a group that cannot reach one comes loose this step. Much cheaper than walking the whole map.
         readonly List<int> broke = new List<int>();
         readonly List<int> group = new List<int>();
-        int[] seen;
-        int searchId;
+        int[] seen, pathParent, foundationPath;
+        int searchId, detachPass;
 
         void DetachAroundBreaks()
         {
             using var sample = RecomputeMarker.Auto();
             if (resting) { DropUnsupported(); return; }
-            if (seen == null || seen.Length < Blocks.Count) seen = new int[Blocks.Count];
+            if (seen == null || seen.Length < Blocks.Count)
+            {
+                seen = new int[Blocks.Count];
+                pathParent = new int[Blocks.Count];
+                foundationPath = new int[Blocks.Count];
+            }
+            detachPass++;
             for (int i = 0; i < broke.Count; i++)
                 foreach (int n in neighbors[broke[i]])
                 {
@@ -290,22 +293,32 @@ namespace DeadlyJenga.CastlePrototype
 
         bool ReachesFoundation(int start)
         {
+            if (foundationPath[start] == detachPass) return true;
             searchId++;
             queue.Clear();
             group.Clear();
             queue.Enqueue(start);
             seen[start] = searchId;
+            pathParent[start] = -1;
             while (queue.Count > 0)
             {
                 int a = queue.Dequeue();
                 group.Add(a);
-                if (Blocks[a].foundationAnchor) return true;
+                if (Blocks[a].foundationAnchor || foundationPath[a] == detachPass)
+                {
+                    // Only nodes on the proven route are cached. A failed search
+                    // cannot detach any node that still has a route to a foundation.
+                    for (int member = a; member >= 0; member = pathParent[member])
+                        foundationPath[member] = detachPass;
+                    return true;
+                }
                 foreach (int b in neighbors[a])
                 {
                     var next = Blocks[b];
                     // Same rule as Recompute: a weaker block cannot hold up a stronger one.
                     if (next.Broken || seen[b] == searchId || next.strength < Blocks[a].strength) continue;
                     seen[b] = searchId;
+                    pathParent[b] = a;
                     queue.Enqueue(b);
                 }
             }

@@ -28,11 +28,14 @@ namespace DeadlyJenga.CastlePrototype
                 return false;
             }
             if(block.visual){block.velocity+=force;return true;}
+            // Active hazards keep this debris under PhysX. Skip predicting a ballistic
+            // conversion for each repeated force from overlapping disasters.
+            if (!VisualFastDebris || !ShatterOnImpact || HazardActive) return false;
             float threshold=VisualSpeed;
             var predicted=body.linearVelocity+force;
             if(force.sqrMagnitude>=AccelerationThreshold*AccelerationThreshold*Time.fixedDeltaTime*Time.fixedDeltaTime)
                 threshold=Mathf.Max(ImpactSpeed,VisualSpeed*.9f);
-            return predicted.sqrMagnitude>=threshold*threshold && TryConvert(block,predicted,threshold);
+            return predicted.sqrMagnitude>=threshold*threshold && TryConvert(block, predicted, threshold, hazardActive: false);
         }
         static Vector3 Extents(Quaternion rotation,Vector3 half)
         {
@@ -67,9 +70,9 @@ namespace DeadlyJenga.CastlePrototype
                 }
             return false;
         }
-        bool TryConvert(Block block,Vector3 velocity,float threshold=-1)
+        bool TryConvert(Block block, Vector3 velocity, float threshold = -1, bool? hazardActive = null)
         {
-            if(!VisualFastDebris || !ShatterOnImpact || HazardActive || block.sinking || block.visual || !block.body || block.body.isKinematic || Time.time-born<2)return false;
+            if(!VisualFastDebris || !ShatterOnImpact || (hazardActive ?? HazardActive) || block.sinking || block.visual || !block.body || block.body.isKinematic || Time.time-born<2)return false;
             threshold=threshold<0?VisualSpeed:threshold;
             if(velocity.sqrMagnitude<threshold*threshold)return false;
             var delta=block.body.position-block.origin;
