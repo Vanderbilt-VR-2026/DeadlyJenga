@@ -14,6 +14,7 @@ namespace DeadlyJenga.DevTools.Editor
     public static partial class ApprovedMapMatchChecks
     {
         const string WalledReplayConsumerScope = "walled-replay-consumer";
+        const string WalledReplayOptimizedScope = "walled-replay-optimized";
         const string ReplayProducerCommit = "fa019c828922cd94e13469de57d914a9d9950cb4";
         const int ReplayWorldBlocks = 4183;
         const int ReplayFileCap = 32 * 1024 * 1024;
@@ -21,7 +22,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunWalledWholeMapReplayConsumer() => Start("mode-walled-castle::" + WalledReplayConsumerScope);
 
-        static IEnumerator CheckWalledWholeMapReplay(CastlePlaySession session, CastleSurvivor player, IWorldQuery world)
+        public static void RunWalledWholeMapReplayConsumerOptimized() => Start("mode-walled-castle::" + WalledReplayOptimizedScope);
+
+        static IEnumerator CheckWalledWholeMapReplay(CastlePlaySession session, CastleSurvivor player, IWorldQuery world, bool optimized)
         {
             var castle = world as CastleGenerator;
             if (!Check(castle && session.HasWorldAuthority && session.Multiplayer == null && world.Blocks.Count == ReplayWorldBlocks,
@@ -43,7 +46,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             if (!TryReadWholeMapReplay(castle, out var clip)) yield break;
 
-            using var replay = new WholeMapPlayback(session, castle, clip);
+            using var replay = new WholeMapPlayback(session, castle, clip, optimized);
             Rigidbody probe = null;
             try
             {
@@ -331,11 +334,17 @@ namespace DeadlyJenga.DevTools.Editor
             readonly Rigidbody[] bodies;
             readonly CastleBlock[] blocks;
             readonly BoxCollider[] boxes;
+            readonly Transform[] transforms;
+            readonly GameObject[] originals;
+            readonly bool optimized;
             readonly ReplayBlockSample[] saved;
             readonly (LayerMask exclude, int priority, bool enabled)[] filters;
             readonly (CollisionDetectionMode detection, RigidbodyInterpolation interpolation, bool kinematic, bool sleeping)[] dynamics;
             readonly ReplayWorldPose[] expected = new ReplayWorldPose[ReplayWorldBlocks];
-            readonly List<double> applyMs = new(), physicsMs = new(), verifyMs = new();
+            readonly Pose[] observedBeforeApply = new Pose[ReplayWorldBlocks];
+            readonly List<double> beforeMs = new(), preVerifyMs = new(), poseApplyMs = new(),
+                surfaceMs = new(), syncMs = new(), physicsMs = new(), verifyMs = new();
+            long poseWrites, poseSkips, colliderWrites, surfaceChecks;
             readonly HashSet<GameObject> owners;
             readonly int worldRevision;
             BlockTimeline timeline;
@@ -348,20 +357,23 @@ namespace DeadlyJenga.DevTools.Editor
             public bool Completed => VerifiedTicks == clip.FinalTick + 1 && Failure == null;
             public bool Finished => Completed || Failure != null;
 
-            public WholeMapPlayback(CastlePlaySession session, CastleGenerator world, WholeMapReplayClip clip)
+            public WholeMapPlayback(CastlePlaySession session, CastleGenerator world, WholeMapReplayClip clip, bool optimized)
             {
                 this.session = session;
                 this.world = world;
                 this.clip = clip;
+                this.optimized = optimized;
                 worldRevision = world.Revision;
                 bodies = world.Blocks.ToArray();
+                transforms = bodies.Select(body => body.transform).ToArray();
+                originals = bodies.Select(body => body.gameObject).ToArray();
                 blocks = bodies.Select(body => body.GetComponent<CastleBlock>()).ToArray();
                 boxes = bodies.Select(body => body.GetComponent<BoxCollider>()).ToArray();
                 saved = bodies.Select(ReplayBlockSample.Capture).ToArray();
                 filters = boxes.Select(box => (box.excludeLayers, box.layerOverridePriority, box.enabled)).ToArray();
                 dynamics = bodies.Select(body => (body.collisionDetectionMode, body.interpolation,
                     body.isKinematic, body.IsSleeping())).ToArray();
-                owners = new HashSet<GameObject>(bodies.Select(body => body.gameObject));
+                owners = new HashSet<GameObject>(originals);
             }
 
             public (Rigidbody body, Vector3 start) FindProbe()
@@ -407,18 +419,20 @@ namespace DeadlyJenga.DevTools.Editor
 
             public float ApplyContactAnchor()
             {
-                Apply(0);
+                Apply(0, measured: false, checkedPrevious: false);
                 float largest = 0;
                 for (int i = 0; i < bodies.Length; i++)
                     largest = Mathf.Max(largest, (saved[i].pose.position - expected[i].pose.position).magnitude);
                 return largest;
             }
 
-            void Apply(int targetTick)
+            void Apply(int targetTick, bool measured, bool checkedPrevious)
             {
                 while (frame + 1 < clip.ticks.Length && clip.ticks[frame + 1] <= targetTick) frame++;
                 float blend = frame + 1 < clip.ticks.Length
                     ? (targetTick - clip.ticks[frame]) / (float)(clip.ticks[frame + 1] - clip.ticks[frame]) : 0;
+                long step = Stopwatch.GetTimestamp();
+                int written = 0, filterChanges = 0, checkedSurfaces = 0;
                 for (int i = 0; i < bodies.Length; i++)
                 {
                     var target = clip.PoseAt(frame, i);
@@ -429,13 +443,57 @@ namespace DeadlyJenga.DevTools.Editor
                             target.pose = new Pose(Vector3.Lerp(target.pose.position, next.pose.position, blend),
                                 Quaternion.Slerp(target.pose.rotation, next.pose.rotation, blend));
                     }
+                    var previous = expected[i];
                     expected[i] = target;
-                    ApplyReplaySample(bodies[i], blocks[i], new ReplayBlockSample(target.pose, target.linear, target.spin, target.Active));
-                    if (boxes[i].enabled != target.ColliderEnabled)
+                    if (!checkedPrevious || target.Active != previous.Active ||
+                        !SameReplayPose(target.pose, previous.pose) || !SameReplayPose(target.pose, observedBeforeApply[i]))
+                    {
+                        bool active = checkedPrevious ? previous.Active : originals[i].activeSelf;
+                        if (active != target.Active)
+                            originals[i].SetActive(target.Active);
+                        transforms[i].SetPositionAndRotation(target.pose.position, target.pose.rotation);
+                        if (target.Active)
+                        {
+                            bodies[i].position = target.pose.position;
+                            bodies[i].rotation = target.pose.rotation;
+                        }
+                        written++;
+                    }
+
+                    bool enabled = checkedPrevious ? previous.ColliderEnabled : boxes[i].enabled;
+                    if (enabled != target.ColliderEnabled)
+                    {
                         boxes[i].enabled = target.ColliderEnabled;
+                        filterChanges++;
+                    }
                 }
+                double poseTime = ReplayMilliseconds(step);
+
+                // SyncSurface owns its pose and shape dirty checks, including edits outside playback.
+                step = Stopwatch.GetTimestamp();
+                for (int i = 0; i < bodies.Length; i++)
+                {
+                    if (!expected[i].Active) continue;
+                    blocks[i].SyncSurface();
+                    checkedSurfaces++;
+                }
+                double surfaceTime = ReplayMilliseconds(step);
+
+                step = Stopwatch.GetTimestamp();
                 Physics.SyncTransforms();
+                double syncTime = ReplayMilliseconds(step);
+                if (!measured) return;
+                poseApplyMs.Add(poseTime);
+                surfaceMs.Add(surfaceTime);
+                syncMs.Add(syncTime);
+                poseWrites += written;
+                poseSkips += bodies.Length - written;
+                colliderWrites += filterChanges;
+                surfaceChecks += checkedSurfaces;
             }
+
+            static bool SameReplayPose(Pose first, Pose second) =>
+                first.position.Equals(second.position) && first.rotation.Equals(second.rotation);
 
             public bool VerifyOriginalQueries()
             {
@@ -464,11 +522,14 @@ namespace DeadlyJenga.DevTools.Editor
                     Failure = "world, authority, phase or fixed clock changed";
                     return;
                 }
-                if (tick >= 0 && !ReadExpected()) return;
+                long verifyStart = Stopwatch.GetTimestamp();
+                bool checkedPrevious = optimized && tick >= 0;
+                if (tick >= 0 && !ReadExpected(rememberPose: checkedPrevious)) return;
+                if (tick >= 0) preVerifyMs.Add(ReplayMilliseconds(verifyStart));
                 if (tick < 0) startFixed = now;
                 previousFixed = now;
-                Apply(++tick);
-                applyMs.Add(ReplayMilliseconds(before));
+                Apply(++tick, measured: true, checkedPrevious: checkedPrevious);
+                beforeMs.Add(ReplayMilliseconds(before));
             }
 
             public void Readback(double native)
@@ -481,21 +542,38 @@ namespace DeadlyJenga.DevTools.Editor
                 VerifiedTicks++;
             }
 
-            bool ReadExpected()
+            bool ReadExpected(bool rememberPose = false)
             {
+                var current = world.Blocks;
+                if (current.Count != bodies.Length)
+                {
+                    Failure = $"world block count changed at tick {tick}";
+                    return false;
+                }
                 for (int i = 0; i < bodies.Length; i++)
                 {
                     var body = bodies[i];
                     var desired = expected[i];
-                    if (world.Blocks[i] != body || !body || !boxes[i] || !body.isKinematic ||
+                    if (current[i] != body || !body || !boxes[i] || !body.isKinematic ||
                         boxes[i].excludeLayers.value != ~0 || boxes[i].enabled != desired.ColliderEnabled ||
-                        !ReplaySampleMatches(body, new ReplayBlockSample(desired.pose, desired.linear, desired.spin, desired.Active)))
-                    {
-                        Failure = $"original output diverged at tick {tick}, world block {i}";
-                        return false;
-                    }
+                        originals[i].activeSelf != desired.Active)
+                        return FailOutput(i);
+
+                    var observed = desired.Active
+                        ? new Pose(body.position, body.rotation)
+                        : new Pose(transforms[i].position, transforms[i].rotation);
+                    bool matches = (observed.position - desired.pose.position).sqrMagnitude < .000001f &&
+                        Quaternion.Angle(observed.rotation, desired.pose.rotation) < .03f;
+                    if (!matches) return FailOutput(i);
+                    if (rememberPose) observedBeforeApply[i] = observed;
                 }
                 return true;
+            }
+
+            bool FailOutput(int index)
+            {
+                Failure = $"original output diverged at tick {tick}, world block {index}";
+                return false;
             }
 
             public bool InjectDivergence()
@@ -552,10 +630,17 @@ namespace DeadlyJenga.DevTools.Editor
 
             public void Report()
             {
-                Note($"WALLED REPLAY livedFixed={previousFixed - startFixed:F3}s bodies={bodies.Length} " +
-                    $"beforeStepVerifyApplySyncP95Ms={ReplayPercentile(applyMs.ToArray()):F3} " +
+                Note($"WALLED REPLAY variant={(optimized ? "exact-skip" : "write-all")} " +
+                    $"livedFixed={previousFixed - startFixed:F3}s bodies={bodies.Length} " +
+                    $"beforeStepVerifyApplySyncP95Ms={ReplayPercentile(beforeMs.ToArray()):F3} " +
+                    $"preVerifyP95Ms={ReplayPercentile(preVerifyMs.ToArray()):F3} " +
+                    $"poseApplyP95Ms={ReplayPercentile(poseApplyMs.ToArray()):F3} " +
+                    $"surfaceP95Ms={ReplayPercentile(surfaceMs.ToArray()):F3} " +
+                    $"syncTransformsP95Ms={ReplayPercentile(syncMs.ToArray()):F3} " +
                     $"nativePhysicsP95Ms={ReplayPercentile(physicsMs.ToArray()):F3} " +
-                    $"afterStepReadbackP95Ms={ReplayPercentile(verifyMs.ToArray()):F3} finalInvalidation={Failure}");
+                    $"afterStepReadbackP95Ms={ReplayPercentile(verifyMs.ToArray()):F3} " +
+                    $"poseWrites={poseWrites} poseSkips={poseSkips} colliderWrites={colliderWrites} " +
+                    $"surfaceChecks={surfaceChecks} finalInvalidation={Failure}");
             }
 
             public void Dispose() => RestoreOriginals(finish: true);

@@ -221,7 +221,8 @@ namespace DeadlyJenga.DevTools.Editor
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
             bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render"
-                or ExtinctionSolverBaseline or ExtinctionSolverDetached or WalledReplayScope or WalledReplayProducerScope or WalledReplayConsumerScope;
+                or ExtinctionSolverBaseline or ExtinctionSolverDetached or WalledReplayScope or WalledReplayProducerScope
+                or WalledReplayConsumerScope or WalledReplayOptimizedScope;
             var selected = mixedPerf
                 ? supported.FirstOrDefault(item => item.id == "demo")
                 : mode == null
@@ -473,8 +474,8 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return CheckWalledPresimulationReplay(world);
             else if (scope == WalledReplayProducerScope)
                 yield return MeasureMixedDisasterPerf(session, mapId, MapDisasterTier.Low, walledReplayProducer: true);
-            else if (scope == WalledReplayConsumerScope)
-                yield return CheckWalledWholeMapReplay(session, player, world);
+            else if (scope is WalledReplayConsumerScope or WalledReplayOptimizedScope)
+                yield return CheckWalledWholeMapReplay(session, player, world, scope == WalledReplayOptimizedScope);
             else if (scope == "mixed-render")
                 yield return MeasureRenderedMixedDisasterPerf(session, mapId);
             else if (scope is ExtinctionSolverBaseline or ExtinctionSolverDetached)
