@@ -123,9 +123,14 @@ namespace DeadlyJenga.CastlePrototype
         internal static bool UsesPlayMapPreview(string profileId) =>
             profileId != null && profileId.StartsWith("play:", StringComparison.Ordinal);
         bool Transitioning => data.pending == GameFlowEffect.LoadGame || data.pending == GameFlowEffect.ReturnLobby;
-        double SceneTimeout(GameFlowEffect effect) => effect == GameFlowEffect.LoadGame && UsesPlayMapPreview(data.profileId)
-            ? Math.Min(300, data.timings.sceneTimeout + PlayMapPreviewSeconds)
-            : data.timings.sceneTimeout;
+        double SceneTimeout(GameFlowEffect effect)
+        {
+            if (effect != GameFlowEffect.LoadGame || !UsesPlayMapPreview(data.profileId)) return data.timings.sceneTimeout;
+            // Shared matches include world delivery and the observed remote cohort after the scene loads.
+            const float sharedWorldAdmissionGrace = 30f;
+            double admissionGrace = data.launchIds.Length > 1 ? sharedWorldAdmissionGrace : 0;
+            return Math.Min(300, data.timings.sceneTimeout + PlayMapPreviewSeconds + admissionGrace);
+        }
         void Changed() { checked { data.revision++; } }
         void ClearOperation() { data.pending = GameFlowEffect.None; data.operationId = ""; data.attempts = 0; data.error = ""; }
         void ClearReady() { data.readyIds=Array.Empty<string>(); data.startRequested=false; }
