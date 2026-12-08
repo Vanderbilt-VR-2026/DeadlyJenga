@@ -97,8 +97,9 @@ namespace DeadlyJenga.Presentation
             introCard = new CandyModeIntro(root);
             waypoints=new CandyWaypointLayer(root);
             vipRoleCue = CandyHudCards.Create(root, "Your VIP role", new Vector2(0, 203),
-                new Vector2(420, 58), 23, TextAnchor.MiddleCenter);
-            CandyHudCards.Badge(vipRoleCue);
+                new Vector2(430, 66), 23, TextAnchor.MiddleCenter);
+            vipRoleCue.rectTransform.offsetMin = new Vector2(10, 3);
+            vipRoleCue.rectTransform.offsetMax = new Vector2(-10, -3);
             CandyHudCards.Visible(vipRoleCue, false);
             menuHint=CandyHudCards.Create(root,"Open player tablet",new Vector2(425,-258),new Vector2(258,37),18,TextAnchor.MiddleCenter);
             CandyHudCards.Badge(menuHint);
@@ -638,7 +639,7 @@ namespace DeadlyJenga.Presentation
                 return;
             }
             bool showRole = false;
-            waypoints.Begin(false);
+            waypoints.BeginVip(introCard.Visible);
             if (canvas && canvas.enabled && !Expanded && frame.phase == RoundPhase.Playing)
             {
                 MatchPlayerFrame ownVip = null, own = null;
@@ -667,7 +668,10 @@ namespace DeadlyJenga.Presentation
                         vipRoleCue.text = ownVip?.id == localId ? "<b>YOU ARE THE VIP</b>\nStay alive and stay with your team"
                             : ownVip != null ? "<b>PROTECT YOUR VIP</b>\n" + CandyHudContent.Safe(ownVip.name, 26)
                             : "YOUR TEAM · WAITING FOR A VIP";
-                        vipRoleCue.color = Color.Lerp(TeamColor(frame, localTeam), Color.white, .68f);
+                        var teamColor = TeamColor(frame, localTeam);
+                        vipRoleCue.color = Color.Lerp(teamColor, Color.white, .86f);
+                        vipRoleCue.transform.parent.GetComponent<Image>().color =
+                            Color.Lerp(new Color(.07f, .05f, .14f, 1), teamColor, .17f);
                         showRole = true;
                     }
                 }

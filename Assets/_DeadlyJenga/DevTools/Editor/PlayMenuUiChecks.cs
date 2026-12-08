@@ -328,6 +328,13 @@ namespace DeadlyJenga.DevTools.Editor
             Canvas.ForceUpdateCanvases();
             Check(arrows.Length > 0 && arrows.All(arrow => arrow.cachedTextGenerator.characterCountVisible > 0),
                 "Offscreen VIP cues generate visible directional-arrow glyphs");
+            Check(role.cachedTextGenerator.characterCountVisible >= 20 &&
+                role.transform.parent.GetComponent<UnityEngine.UI.Image>().color.grayscale < .35f,
+                "The dark role card renders readable text and the teammate name or personal instruction");
+            FaceOpenSpace(game);
+            until = Time.realtimeSinceStartup + 15;
+            while (Time.realtimeSinceStartup < until && hud.transform.Find("Mode introduction").gameObject.activeInHierarchy)
+                yield return null;
             EyeShot(game.ActiveCamera, "vip-role-and-bearing");
         }
 

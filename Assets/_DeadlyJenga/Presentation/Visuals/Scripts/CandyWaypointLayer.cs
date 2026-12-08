@@ -18,14 +18,25 @@ namespace DeadlyJenga.Presentation
         static readonly Vector2 VipSize = new(232, 91);
         static readonly Vector2 AnchoredVipSize = new(166, 84);
         int used;
+        bool introObscuresCenter;
+        static readonly Rect ModeIntroArea = new(-605, -176, 736, 258);
         public CandyWaypointLayer(RectTransform root){this.root=root;}
         public void Begin(bool mystery,bool choices=false)
         {
             used=0;occupied.Clear();
+            introObscuresCenter = false;
             occupied.Add(new Rect(255,-145,375,450));
             if(!mystery)occupied.Add(new Rect(-630,90,420,245));
             if(mystery){occupied.Add(new Rect(-172,147,344,72));occupied.Add(new Rect(-630,-200,420,550));occupied.Add(new Rect(-235,-70,470,110));if(choices)occupied.Add(new Rect(-235,40,470,120));}
         }
+        public void BeginVip(bool introVisible)
+        {
+            Begin(false);
+            introObscuresCenter = introVisible;
+            if (introVisible) occupied.Add(ModeIntroArea);
+            occupied.Add(new Rect(-215, 170, 430, 66));
+        }
+
         public void End(){for(int i=used;i<labels.Count;i++)CandyHudCards.Visible(labels[i],false);}
         public bool Show(Camera eye,Vector3 world,string title,Color accent,string vipRole=null)
         {
@@ -52,7 +63,8 @@ namespace DeadlyJenga.Presentation
                     canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : eye, out local);
             }
             var safeArea = new Rect(-550, -282, 1100, 485);
-            bool anchoredVip = vip && projectedFromWorld && safeArea.Contains(local);
+            bool anchoredVip = vip && projectedFromWorld && safeArea.Contains(local) &&
+                (!introObscuresCenter || !ModeIntroArea.Contains(local));
             var cardSize = anchoredVip ? AnchoredVipSize : vip ? VipSize : size;
             // Behind the player, keep the sideways component of the bearing. An exactly
             // rearward target points down until the player picks a direction to turn.
