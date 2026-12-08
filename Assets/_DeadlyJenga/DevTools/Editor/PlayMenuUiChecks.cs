@@ -71,6 +71,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunLobbySocial() => Begin("lobby-social", false);
         public static void RunPublicBotMotion() => Begin("public-bot-motion", false);
         public static void RunMarinaVisitIsolation() => Begin("marina-visit-isolation", false);
+        public static void RunMarinaVisitIceIsolation() => Begin("marina-visit-ice-isolation", false);
         public static void RunMarinaVisitRecovery() => Begin("marina-visit-recovery", false);
         public static void RunLobbyTablet() => Begin("lobby-tablet", false);
         public static void RunXr() => Begin("xr", true);
@@ -214,7 +215,8 @@ namespace DeadlyJenga.DevTools.Editor
                 case "lobby-tablet": yield return LobbyTablet(); break;
                 case "lobby-social": yield return LobbySocial(); break;
                 case "public-bot-motion": yield return LobbySocial(); yield return SurvivalBotMotion(); break;
-                case "marina-visit-isolation": yield return MarinaVisitIsolation(); break;
+                case "marina-visit-isolation": yield return MarinaVisitIsolation("mode-twin-caldera", "Lava ocean"); break;
+                case "marina-visit-ice-isolation": yield return MarinaVisitIsolation("mode-needlefrost-keep", "Open sea"); break;
                 case "marina-visit-recovery": yield return MarinaVisitRecovery(); break;
                 case "screens": yield return Screens(); break;
                 case "main-entry-review": yield return MainEntryReview(); break;
@@ -338,18 +340,18 @@ namespace DeadlyJenga.DevTools.Editor
             Check(faced >= (bots.Length + 1) / 2, $"Most public Disaster Survival bots turned during play ({faced}/{bots.Length})");
         }
 
-        static IEnumerator MarinaVisitIsolation()
+        static IEnumerator MarinaVisitIsolation(string map, string waterName)
         {
-            const string map = "mode-twin-caldera";
             var localWater = lobby.GetComponentsInChildren<Renderer>(true).Single(renderer => renderer.name == "Marina ocean");
             var localMaterial = localWater.sharedMaterial;
             Play.StartPlay("survival",map);
-            yield return PlayMatch("play:survival/" + map, "Live lava match for retained Marina visit");
+            yield return PlayMatch("play:survival/" + map, "Live match for retained Marina visit");
             var session = Object.FindFirstObjectByType<CastlePlaySession>();
             var world = Services.World as Component;
-            var lava = world ? world.GetComponentsInChildren<Renderer>()
-                .SingleOrDefault(renderer => renderer.name == "Lava ocean") : null;
-            Require(lava && !lava.forceRenderingOff, "The active Ragnarok lava renders normally in the match");
+            var matchWater = world ? world.GetComponentsInChildren<Renderer>()
+                .SingleOrDefault(renderer => renderer.name == waterName) : null;
+            Require(matchWater && matchWater.enabled && !matchWater.forceRenderingOff,
+                $"The authored {waterName} renderer is visible in {map}");
             var worldScene = world.gameObject.scene;
             var matchSun = Object.FindObjectsByType<Light>(FindObjectsSortMode.None)
                 .FirstOrDefault(light => light.type == LightType.Directional && light.enabled && light.gameObject.scene == worldScene);
@@ -371,11 +373,11 @@ namespace DeadlyJenga.DevTools.Editor
             var canvases = lobby.GetComponentsInChildren<Canvas>(true);
             Require(canvases.Length > 0 && canvases.All(canvas => !canvas.enabled),
                 "Lobby terminal canvases stay hidden behind the opaque visit cover");
-            bool lavaIsolated = false, waveIsolated = false, gradeIsolated = false;
+            bool waterIsolated = false, waveIsolated = false, gradeIsolated = false;
             void CheckCamera(UnityEngine.Rendering.ScriptableRenderContext _, Camera camera)
             {
                 if (camera != lobbyCamera) return;
-                lavaIsolated = lava.forceRenderingOff;
+                waterIsolated = matchWater.forceRenderingOff;
                 waveIsolated = Mathf.Approximately(Shader.GetGlobalFloat("_DJWaveContactActive"),0) &&
                     Shader.GetGlobalVector(oceanScroll) == Vector4.zero;
                 gradeIsolated = !grade.enabled && (!matchSun || !matchSun.enabled) &&
@@ -391,10 +393,10 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 Render(lobbyCamera, Path.Combine(Folder, Stage + "-white.png"));
-                Check(lavaIsolated && waveIsolated && !lava.forceRenderingOff &&
+                Check(waterIsolated && waveIsolated && !matchWater.forceRenderingOff &&
                     Shader.GetGlobalVector(oceanScroll) == testScroll &&
                     Mathf.Approximately(Shader.GetGlobalFloat(waveContact), 1),
-                    "The visitor camera isolates match lava, ocean scroll and wave mask, then restores them");
+                    "The visitor camera isolates the authored match water, ocean scroll and wave mask, then restores them");
                 Check(gradeIsolated && grade.enabled && (!matchSun || matchSun.enabled) &&
                     RenderSettings.skybox == originalSky && Mathf.Approximately(RenderSettings.reflectionIntensity, originalReflection),
                     "The visitor gets Marina sky and reflection settings without the match sun or global grade, then restores the match look");
@@ -433,8 +435,8 @@ namespace DeadlyJenga.DevTools.Editor
             Render(lobbyCamera, Path.Combine(Folder, Stage + "-restored.png"));
             session.ReturnToMatch();
             yield return null;
-            Check(!session.VisitingLobby && !lava.forceRenderingOff && ReferenceEquals(Services.World,world),
-                "Returning restores control and the original lava render");
+            Check(!session.VisitingLobby && !matchWater.forceRenderingOff && ReferenceEquals(Services.World,world),
+                "Returning restores control and the original match water render");
         }
 
         static IEnumerator MainEntryReview()
