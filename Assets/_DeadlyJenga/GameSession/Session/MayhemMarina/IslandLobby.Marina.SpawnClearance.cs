@@ -187,7 +187,7 @@ namespace DeadlyJenga.CastlePrototype
                 Player.Place(pose.position,pose.rotation);
         }
 
-        bool TryMarinaRecoveryPose(out P.Pose pose)
+        bool TryMarinaRecoveryPose(out P.Pose pose, Vector3[] points = null)
         {
             pose=default;
             Collider floor=marinaSpawnFloor;
@@ -197,7 +197,7 @@ namespace DeadlyJenga.CastlePrototype
             if (!MarinaFinite(center)||!float.IsFinite(radius)||!float.IsFinite(height)) return false;
             var rotation=Quaternion.Euler(0,transform.eulerAngles.y,0);
             Physics.SyncTransforms();
-            var points = MarinaRecoveryPoints;
+            points ??= MarinaRecoveryPoints;
             int count=points.Length;
             int first=Room&&Room.Connected?(int)((uint)Room.Runner.LocalPlayer.RawEncoded % (uint)count):0;
             for (int i=0;i<count;i++)
@@ -230,7 +230,16 @@ namespace DeadlyJenga.CastlePrototype
             bool connected=Room&&Room.Connected&&!VisitOwner;
             // Keep the same admission when the persistent lobby resumes on the same floor and room generation.
             bool alreadyAdmitted=CurrentMarinaAdmission;
-            if (returning) marinaReturnPose = false;
+            if (returning)
+            {
+                marinaReturnPose = false;
+                if (alreadyAdmitted && TryMarinaRecoveryPose(out var returnPose, MarinaBandGatheringPoints) &&
+                    ApplyReservedMarinaSpawn(returnPose))
+                {
+                    marinaReturnPose = true;
+                    return true;
+                }
+            }
             if (marinaReturnPose && alreadyAdmitted) return true;
             P.Pose pose;
             string reason;
