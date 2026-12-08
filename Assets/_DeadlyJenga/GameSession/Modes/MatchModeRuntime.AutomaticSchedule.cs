@@ -1,0 +1,318 @@
+using System;
+using System.Collections.Generic;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using UnityEngine;
+
+namespace DeadlyJenga.Modes
+{
+    public sealed partial class MatchModeRuntime
+    {
+        readonly AutomaticDisasterSchedule automaticSchedule = new();
+        readonly Dictionary<string, GameObject> automaticCatalog = new(StringComparer.Ordinal);
+        readonly Dictionary<string, float> automaticWeights = new(StringComparer.Ordinal);
+        readonly HashSet<HazardType> substitutesByType = new();
+        readonly List<MonoBehaviour> automaticHazards = new();
+        IWorldQuery scheduledWorld;
+        bool scheduleRestoredWithoutPlan;
+        bool checkDebris;
+        bool debrisSweepComplete;
+        int debrisIndex;
+        float debrisBusyUntil;
+
+        bool UseAutomaticSchedule => Rules.automaticDisasters && Rules.mode != GameModeKind.Demo &&
+            Rules.mode != GameModeKind.MurderMystery;
+
+        static bool IsSubstitute(string id) => id == "PowerOutage" || id == "AcidRain";
+
+        bool EligibleAt(string id, float elapsed)
+        {
+            if (PausedRotationDisaster(id)) return false;
+            if (!InPlayPlaylist) return true;
+            string key = id.ToLowerInvariant();
+            if (elapsed < 60 && !StructuralDisaster(key)) return false;
+            return !ModeSimulation.TeamMode(Rules.mode) || elapsed >= 180 ||
+                !(key.Contains("fire") || key.Contains("meteor") || key.Contains("ornament") ||
+                  key.Contains("acid") || key.Contains("antigravity"));
+        }
+
+        void ResetAutomaticSchedule()
+        {
+            automaticSchedule.Clear();
+            automaticCatalog.Clear();
+            substitutesByType.Clear();
+            automaticWeights.Clear();
+            scheduleRestoredWithoutPlan = false;
+            scheduledWorld = null;
+            checkDebris = debrisSweepComplete = false;
+            debrisIndex = 0;
+            debrisBusyUntil = 0;
+            nextPreparationAttempt = 0;
+        }
+
+        void ReadAutomaticCatalog(IWorldQuery world)
+        {
+            automaticCatalog.Clear();
+            substitutesByType.Clear();
+            foreach (var prefab in DemoDisasters.Prefabs)
+            {
+                if (!prefab || PausedRotationDisaster(prefab.name) ||
+                    prefab.GetComponent<IHazard>() is not IMapHazard hazard || !hazard.TryValidate(world, out _))
+                    continue;
+                automaticCatalog.Add(prefab.name, prefab);
+                if (IsSubstitute(prefab.name)) substitutesByType.Add(hazard.Type);
+            }
+        }
+
+        void StartAutomaticSchedule(float elapsed)
+        {
+            scheduledWorld = Services.World;
+            ReadAutomaticCatalog(scheduledWorld);
+            int seed = BitConverter.ToInt32(Guid.NewGuid().ToByteArray(), 0);
+            var profile = MapDisasterProfile.AutomaticScheduleProfile();
+            foreach (var item in automaticCatalog)
+                automaticWeights[item.Key] = profile ? profile.WeightFor(item.Value) : 1;
+            var random = new System.Random(seed);
+            var queue = new List<AutomaticDisasterSchedule.Entry>();
+            var legal = new List<string>();
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            float first = elapsed + (Rules.mode == GameModeKind.Survival ? 20 : AutomaticDisasterSchedule.SlotSeconds);
+            float end = Rules.roundSeconds > 0 ? Rules.roundSeconds : elapsed + 600;
+            if (survivalSchedule.Length > 0)
+            {
+                first = BuildAuthoredAutomaticQueue(queue, random, elapsed, end);
+                automaticSchedule.Reset(seed, queue.ToArray(), first - ScheduledWarningLead());
+                return;
+            }
+            string previous = null;
+            for (float launch = first; launch < end && queue.Count < AutomaticDisasterSchedule.MaximumEntries;
+                launch += AutomaticDisasterSchedule.SlotSeconds)
+            {
+                legal.Clear();
+                foreach (string id in automaticCatalog.Keys)
+                    if (!IsSubstitute(id) && automaticWeights[id] > 0 && EligibleAt(id, launch)) legal.Add(id);
+                if (legal.Count == 0) continue;
+                if (!legal.Exists(id => !used.Contains(id))) used.Clear();
+                legal.RemoveAll(used.Contains);
+                if (legal.Count > 1) legal.Remove(previous);
+                legal.Sort(StringComparer.Ordinal);
+                string selected = DrawAutomaticWeighted(legal, random);
+                queue.Add(new AutomaticDisasterSchedule.Entry { id = selected, seed = random.Next(), earliest = launch });
+                used.Add(selected);
+                previous = selected;
+            }
+            automaticSchedule.Reset(seed, queue.ToArray(), first - ScheduledWarningLead());
+        }
+
+        string DrawAutomaticWeighted(List<string> choices, System.Random random)
+        {
+            double total = 0;
+            foreach (string id in choices) total += automaticWeights[id];
+            double draw = random.NextDouble() * total;
+            foreach (string id in choices)
+            {
+                draw -= automaticWeights[id];
+                if (draw < 0) return id;
+            }
+            return choices[^1];
+        }
+
+        float BuildAuthoredAutomaticQueue(List<AutomaticDisasterSchedule.Entry> queue, System.Random random,
+            float elapsed, float end)
+        {
+            var due = new float[survivalSchedule.Length];
+            float first = float.PositiveInfinity;
+            for (int i = 0; i < due.Length; i++)
+            {
+                var item = survivalSchedule[i];
+                due[i] = item.prefab && automaticCatalog.ContainsKey(item.prefab.name)
+                    ? item.firstSeconds : float.PositiveInfinity;
+                first = Mathf.Min(first, due[i]);
+            }
+
+            for (float launch = Mathf.Max(elapsed, first); launch < end &&
+                queue.Count < AutomaticDisasterSchedule.MaximumEntries; launch += AutomaticDisasterSchedule.SlotSeconds)
+            {
+                int selected = -1;
+                for (int i = 0; i < due.Length; i++)
+                    if (due[i] <= launch && (selected < 0 || due[i] < due[selected])) selected = i;
+                if (selected < 0) continue;
+                var item = survivalSchedule[selected];
+                queue.Add(new AutomaticDisasterSchedule.Entry
+                {
+                    id = item.prefab.name,
+                    seed = random.Next(),
+                    earliest = launch,
+                    finiteWindow = item.continuous,
+                    authored = true
+                });
+                due[selected] = item.continuous ? launch + AutomaticDisasterSchedule.SlotSeconds :
+                    item.repeatSeconds > 0 ? launch + item.repeatSeconds : float.PositiveInfinity;
+            }
+            return float.IsPositiveInfinity(first) ? end : Mathf.Max(elapsed, first);
+        }
+
+        float ScheduledWarningLead() => Mathf.Clamp(Rules.disasterWarningSeconds, 2,
+            Rules.mode == GameModeKind.Survival ? 20 : 30);
+
+        void ObserveDebris(float elapsed)
+        {
+            if (!checkDebris || scheduledWorld?.Blocks == null) return;
+            var bodies = scheduledWorld.Blocks;
+            double deadline = Time.realtimeSinceStartupAsDouble + .00025;
+            for (int inspected = 0; inspected < 96 && Time.realtimeSinceStartupAsDouble < deadline; inspected++)
+            {
+                if (debrisIndex >= bodies.Count)
+                {
+                    debrisIndex = 0;
+                    debrisSweepComplete = true;
+                    return;
+                }
+                var body = bodies[debrisIndex++];
+                if (!body || !body.gameObject.activeInHierarchy || body.isKinematic || body.IsSleeping()) continue;
+                if (body.linearVelocity.sqrMagnitude > 1 || body.angularVelocity.sqrMagnitude > 4)
+                    debrisBusyUntil = elapsed + 3;
+            }
+        }
+
+        bool CanStartAutomatic(AutomaticDisasterSchedule.Entry entry, bool heavy, float elapsed, float launchAt)
+        {
+            if (entry == null || !entry.authored && !EligibleAt(entry.id, launchAt) ||
+                !automaticCatalog.TryGetValue(entry.id, out var prefab) || !prefab ||
+                prefab.GetComponent<IHazard>() is not IMapHazard expected || !expected.TryValidate(scheduledWorld, out _))
+                return false;
+            if (heavy && (entry.parameters == null || entry.earliest > launchAt ||
+                checkDebris && (!debrisSweepComplete || elapsed < debrisBusyUntil)))
+                return false;
+            if (heavy && prefab.GetComponent<IScheduledHazardPreparation>() != null &&
+                (entry.payload == null || entry.payloadRevision != ((scheduledWorld as ISyncedWorld)?.Revision ?? 0)))
+                return false;
+            ReadActiveAutomaticHazards();
+            int active = 0;
+            foreach (var component in automaticHazards)
+            {
+                if (component is not IHazard hazard || !hazard.Active) continue;
+                active++;
+                if (hazard.Type == expected.Type || heavy && !substitutesByType.Contains(hazard.Type)) return false;
+            }
+            return active < Mathf.Clamp(Rules.maxConcurrentDisasters, 1, 4);
+        }
+
+        void ReadActiveAutomaticHazards()
+        {
+            automaticHazards.Clear();
+            session.GetComponentsInChildren(false, automaticHazards);
+        }
+
+        bool AnyActivePhysicsHazard()
+        {
+            ReadActiveAutomaticHazards();
+            foreach (var component in automaticHazards)
+                if (component is IHazard hazard && hazard.Active && !substitutesByType.Contains(hazard.Type))
+                    return true;
+            return false;
+        }
+
+        void PrepareAutomaticHead(float elapsed)
+        {
+            var head = automaticSchedule.Head;
+            if (head == null || automaticSchedule.Warning != null || !automaticCatalog.TryGetValue(head.id, out var prefab))
+                return;
+            if (head.parameters == null)
+            {
+                head.parameters = BuildModeDisasterValues(prefab);
+                if (head.finiteWindow)
+                {
+                    var parameters = DemoDisasters.Parameters(prefab);
+                    for (int i = 0; i < parameters.Count; i++)
+                        if (parameters[i].id == "duration")
+                            head.parameters[i] = parameters[i].Clamp(30);
+                }
+            }
+            if (prefab.GetComponent<IScheduledHazardPreparation>() is not { } plan) return;
+            int revision = (scheduledWorld as ISyncedWorld)?.Revision ?? 0;
+            if (head.payload != null && head.payloadRevision == revision || elapsed < nextPreparationAttempt) return;
+            nextPreparationAttempt = elapsed + .5f;
+            if (checkDebris && (!debrisSweepComplete || elapsed < debrisBusyUntil) || AnyActivePhysicsHazard()) return;
+            head.payload = null;
+            if (plan.TryPrepareLaunch(scheduledWorld, head.seed, head.parameters, out var payload) &&
+                payload != null && payload.Length <= AutomaticDisasterSchedule.MaximumPayloadLength)
+            {
+                head.payload = payload;
+                head.payloadRevision = revision;
+            }
+        }
+
+        float nextPreparationAttempt;
+
+        AutomaticDisasterSchedule.Entry ChooseAutomaticSubstitute(int seed, float elapsed, float launchAt)
+        {
+            if (MatchChoices.MapId == "mode-shrine-city") return null;
+            var random = new System.Random(seed);
+            AutomaticDisasterSchedule.Entry selected = null;
+            int choices = 0;
+            foreach (var item in automaticCatalog)
+            {
+                if (!IsSubstitute(item.Key)) continue;
+                var entry = new AutomaticDisasterSchedule.Entry { id = item.Key, seed = seed, earliest = elapsed };
+                if (CanStartAutomatic(entry, false, elapsed, launchAt) && random.Next(++choices) == 0)
+                    selected = entry;
+            }
+            if (selected != null) selected.parameters = BuildModeDisasterValues(automaticCatalog[selected.id]);
+            return selected;
+        }
+
+        bool SendAutomaticHazard(AutomaticDisasterSchedule.Entry entry, bool heavy, float elapsed)
+        {
+            if (!CanStartAutomatic(entry, heavy, elapsed, elapsed) ||
+                !LaunchScheduled(entry.id, entry.parameters, entry.seed, entry.payload))
+                return false;
+            if (heavy)
+            {
+                checkDebris = true;
+                debrisIndex = 0;
+                debrisSweepComplete = false;
+                debrisBusyUntil = elapsed + 3;
+            }
+            return true;
+        }
+
+        void TickAutomaticSchedule(float elapsed)
+        {
+            if (scheduleRestoredWithoutPlan || Services.World == null) return;
+            if (!automaticSchedule.Started) StartAutomaticSchedule(elapsed);
+            if (scheduledWorld != Services.World)
+            {
+                ResetAutomaticSchedule();
+                return;
+            }
+            if (automaticSchedule.Head == null && automaticSchedule.Warning == null) return;
+            ObserveDebris(elapsed);
+            PrepareAutomaticHead(elapsed);
+            if (automaticSchedule.WarningIn(elapsed) > 0 || automaticSchedule.NextIn(elapsed) > 0) return;
+            float lead = ScheduledWarningLead();
+            if (automaticSchedule.Tick(elapsed, lead,
+                entry => CanStartAutomatic(entry, true, elapsed, elapsed + lead),
+                seed => ChooseAutomaticSubstitute(seed, elapsed, elapsed + lead),
+                (entry, heavy) => SendAutomaticHazard(entry, heavy, elapsed)))
+                GameEvents.RaiseEmoted(gameObject, "DisasterWarning");
+        }
+
+        internal string CaptureAutomaticDisasterSchedule() => UseAutomaticSchedule ? automaticSchedule.Capture() : "";
+
+        internal void RestoreAutomaticDisasterSchedule(string state)
+        {
+            ResetAutomaticSchedule();
+            if (!UseAutomaticSchedule) return;
+            if (!automaticSchedule.Restore(state, simulation.Elapsed))
+            {
+                scheduleRestoredWithoutPlan = true;
+                return;
+            }
+            scheduledWorld = Services.World;
+            if (scheduledWorld != null) ReadAutomaticCatalog(scheduledWorld);
+            checkDebris = true;
+            debrisBusyUntil = simulation.Elapsed + 3;
+        }
+    }
+}

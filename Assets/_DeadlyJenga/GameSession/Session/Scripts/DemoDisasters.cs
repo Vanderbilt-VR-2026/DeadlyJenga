@@ -133,11 +133,11 @@ namespace DeadlyJenga.CastlePrototype
             => ExecuteForMode(session,id,values,out _);
 
         internal static bool ExecuteForMode(CastlePlaySession session,string id,float[] values,out IHazard started,
-            bool authoredContinuous=false)
-            => ExecuteInternal(session,id,null,null,values,out started,authoredContinuous);
+            bool authoredContinuous=false, int? seed=null, string payload=null)
+            => ExecuteInternal(session,id,null,null,values,out started,authoredContinuous,seed,payload);
 
         static bool ExecuteInternal(CastlePlaySession session,string id,float? speed,float? force,float[] values,out IHazard started,
-            bool authoredContinuous=false)
+            bool authoredContinuous=false, int? seed=null, string payload=null)
         {
             started=null;
             if(values!=null&&values.Length==0)values=null;
@@ -172,6 +172,16 @@ namespace DeadlyJenga.CastlePrototype
                     values = scheduledValues;
                 }
                 instance.GetComponent<IDemoHazard>()?.Configure(values);
+            }
+            if (seed.HasValue)
+            {
+                if (hazard is IDirectedHazard directed)
+                    directed.Heading = (float)(new System.Random(seed.Value).NextDouble() * 360);
+                if (hazard is IScheduledHazardPreparation prepared && !prepared.ApplyPreparedLaunch(seed.Value, payload))
+                {
+                    UnityEngine.Object.Destroy(instance);
+                    return false;
+                }
             }
             hazard.Begin();
             if (!hazard.Active)

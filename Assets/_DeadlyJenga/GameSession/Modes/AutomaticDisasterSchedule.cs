@@ -1,0 +1,139 @@
+using System;
+using UnityEngine;
+
+namespace DeadlyJenga.Modes
+{
+    public sealed class AutomaticDisasterSchedule
+    {
+        const int Version = 1;
+        public const int MaximumEntries = 64;
+        public const int MaximumPayloadLength = 26 * 1024;
+        public const float SlotSeconds = 60;
+
+        [Serializable]
+        public sealed class Entry
+        {
+            public string id;
+            public int seed;
+            public float earliest;
+            public float[] parameters;
+            public string payload;
+            public int payloadRevision;
+            public bool finiteWindow;
+            public bool authored;
+        }
+
+        [Serializable]
+        sealed class State
+        {
+            public int version = Version;
+            public int seed;
+            public int head;
+            public int slot;
+            public float next;
+            public float due;
+            public Entry[] entries;
+            public Entry announced;
+            public bool announcedHeavy;
+        }
+
+        State state;
+        public Entry Head => state != null && state.head < state.entries.Length ? state.entries[state.head] : null;
+        public Entry Warning => state?.announcedHeavy == true ? Head : state?.announced;
+        public bool Started => state != null;
+        public float WarningIn(float now) => Warning != null ? Mathf.Max(0, state.due - now) : 0;
+        public float NextIn(float now) => state != null && Warning == null && Head != null ? Mathf.Max(0, state.next - now) : 0;
+
+        public void Reset(int seed, Entry[] entries, float firstWarning)
+        {
+            state = new State { seed = seed, entries = entries ?? Array.Empty<Entry>(), next = firstWarning };
+        }
+
+        public void Clear() => state = null;
+
+        public bool Tick(float now, float warningLead, Func<Entry, bool> ready,
+            Func<int, Entry> substitute, Func<Entry, bool, bool> launch)
+        {
+            if (state == null) return false;
+            if (Warning != null)
+            {
+                if (now < state.due) return false;
+                var entry = Warning;
+                bool heavy = state.announcedHeavy;
+                state.announced = null;
+                state.announcedHeavy = false;
+                if (launch(entry, heavy) && heavy) state.head++;
+                return false;
+            }
+
+            var head = Head;
+            if (head == null || now < state.next) return false;
+            int slot = state.slot++;
+            state.next = now + SlotSeconds;
+            bool canStart = head.earliest <= now + warningLead && ready(head);
+            var chosen = canStart ? head : substitute(unchecked(state.seed ^ ((slot + 1) * 486187739)));
+            if (chosen == null) return false;
+            state.announced = canStart ? null : chosen;
+            state.announcedHeavy = canStart;
+            state.due = now + warningLead;
+            return true;
+        }
+
+        public string Capture()
+        {
+            if (state == null) return "";
+            var pending = new Entry[state.entries.Length - state.head];
+            Array.Copy(state.entries, state.head, pending, 0, pending.Length);
+            return JsonUtility.ToJson(new State
+            {
+                seed = state.seed,
+                slot = state.slot,
+                next = state.next,
+                due = state.due,
+                entries = pending,
+                announced = state.announced,
+                announcedHeavy = state.announcedHeavy
+            });
+        }
+
+        public bool Restore(string json, float elapsed)
+        {
+            Clear();
+            if (string.IsNullOrEmpty(json) || json.Length > 65536) return false;
+            State saved;
+            try { saved = JsonUtility.FromJson<State>(json); }
+            catch (ArgumentException) { return false; }
+            if (saved == null || saved.version != Version || saved.entries == null ||
+                saved.entries.Length > MaximumEntries || saved.head < 0 || saved.head > saved.entries.Length ||
+                saved.slot < 0 || !Finite(saved.next) || !Finite(saved.due))
+                return false;
+            foreach (var entry in saved.entries)
+                if (!Valid(entry)) return false;
+            if (saved.announced != null && !Valid(saved.announced)) return false;
+
+            // The old host may have launched a warning after its last acknowledged snapshot.
+            // A substitute leaves the queued heavy intact. A possibly launched heavy is never replayed.
+            if (saved.announcedHeavy && saved.head < saved.entries.Length)
+                saved.head++;
+            saved.announced = null;
+            saved.announcedHeavy = false;
+            saved.next = Mathf.Max(saved.next, elapsed + SlotSeconds);
+            state = saved;
+            return true;
+        }
+
+        static bool Valid(Entry entry)
+        {
+            if (entry == null || string.IsNullOrEmpty(entry.id) || entry.id.Length > 128 || !Finite(entry.earliest))
+                return false;
+            if (entry.payload?.Length > MaximumPayloadLength) return false;
+            if (entry.parameters == null) return true;
+            if (entry.parameters.Length > 48) return false;
+            foreach (float value in entry.parameters)
+                if (!Finite(value)) return false;
+            return true;
+        }
+
+        static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+    }
+}

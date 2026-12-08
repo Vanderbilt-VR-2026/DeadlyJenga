@@ -33,6 +33,7 @@ namespace DeadlyJenga.Modes
         {
             playedDisasters.Clear();
             lastDisaster="";
+            ResetAutomaticSchedule();
             RestoreMapSurvivalSchedule(false);
         }
 
@@ -122,13 +123,8 @@ namespace DeadlyJenga.Modes
             if(disasterChoices.Count>1)disasterChoices.RemoveAll(prefab=>prefab.name==lastDisaster);
             return disasterChoices[disasterRandom.Next(disasterChoices.Count)].name;
         }
-        bool LaunchScheduled(string id)
+        float[] BuildModeDisasterValues(GameObject prefab)
         {
-            if(PausedRotationDisaster(id))return false;
-            GameObject prefab=null;foreach(var candidate in DemoDisasters.Prefabs)if(candidate&&candidate.name==id){prefab=candidate;break;}
-            if(!prefab||!(prefab.GetComponent<IHazard>() is IMapHazard definition))return false;
-            foreach(var component in session.GetComponentsInChildren<MonoBehaviour>())
-                if(component is IHazard active&&active.Active&&active.Type==definition.Type)return false;
             bool play=InPlayPlaylist;
             bool publicPvp=play&&(Rules.mode==GameModeKind.TeamTickets||Rules.mode==GameModeKind.Vip);
             bool structural=StructuralDisaster(prefab.name.ToLowerInvariant());
@@ -149,7 +145,21 @@ namespace DeadlyJenga.Modes
             }
             MapDisasterProfile.ApplyMatchTier(prefab, MapDisasterProfile.AutomaticTier,
                 parameters, values);
-            bool started=DemoDisasters.ExecuteForMode(session,id,values,out var hazard);
+            return values;
+        }
+
+        bool LaunchScheduled(string id) => LaunchScheduled(id, null, null, null);
+
+        bool LaunchScheduled(string id, float[] values, int? seed, string payload)
+        {
+            if(PausedRotationDisaster(id))return false;
+            GameObject prefab=null;foreach(var candidate in DemoDisasters.Prefabs)if(candidate&&candidate.name==id){prefab=candidate;break;}
+            if(!prefab||!(prefab.GetComponent<IHazard>() is IMapHazard definition))return false;
+            foreach(var component in session.GetComponentsInChildren<MonoBehaviour>())
+                if(component is IHazard active&&active.Active&&active.Type==definition.Type)return false;
+            values ??= BuildModeDisasterValues(prefab);
+            bool publicPvp=InPlayPlaylist&&(Rules.mode==GameModeKind.TeamTickets||Rules.mode==GameModeKind.Vip);
+            bool started=DemoDisasters.ExecuteForMode(session,id,values,out var hazard,seed:seed,payload:payload);
             if(started&&hazard!=null)
             {
                 if(publicPvp)
@@ -180,6 +190,11 @@ namespace DeadlyJenga.Modes
             if(!Rules.automaticDisasters)return;
             DemoDisasters.WarmCatalog();
             float elapsed=simulation.Elapsed;
+            if (UseAutomaticSchedule)
+            {
+                TickAutomaticSchedule(elapsed);
+                return;
+            }
             if (survivalSchedule.Length > 0)
             {
                 TickMapSurvivalSchedule(elapsed);
@@ -194,6 +209,13 @@ namespace DeadlyJenga.Modes
         void WriteDisasterFrame()
         {
             if(simulation.Phase!=RoundPhase.Playing){frame.disasterWarning="";frame.disasterWarningRemaining=frame.disasterNextIn=0;return;}
+            if (UseAutomaticSchedule)
+            {
+                frame.disasterWarning = automaticSchedule.Warning?.id ?? "";
+                frame.disasterWarningRemaining = automaticSchedule.WarningIn(simulation.Elapsed);
+                frame.disasterNextIn = automaticSchedule.NextIn(simulation.Elapsed);
+                return;
+            }
             if (survivalSchedule.Length > 0)
             {
                 float remaining = float.IsPositiveInfinity(mapHazardNext) ? 0 : Mathf.Max(0, mapHazardNext - simulation.Elapsed);

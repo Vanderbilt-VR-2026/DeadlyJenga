@@ -320,6 +320,7 @@ namespace DeadlyJenga.Modes
         }
         public void MapRebuilt()
         {
+            ResetAutomaticSchedule();
             ResetEquipment();
             LatestReport=null;restoredHistory=false;pendingBotHealth.Clear();lastBlocks=-1;RefreshBlocks();sinkStarted.Clear();transitionUntil.Clear();delayedOutcomes.Clear();nextHill=0;ruleCache.Clear();
             simulation.StartRound();SetFlagHomes();frame=simulation.Snapshot();PublishEnemyActions();PublishEquipment();

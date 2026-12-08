@@ -37,7 +37,26 @@ namespace DeadlyJenga.CastlePrototype
             public float value;
         }
 
+        [Serializable]
+        public sealed class ScheduledWeight
+        {
+            public GameObject prefab;
+            [Range(0, 10)] public float weight = 1;
+        }
+
         public TierOverride[] tierOverrides = Array.Empty<TierOverride>();
+        public ScheduledWeight[] scheduledWeights = Array.Empty<ScheduledWeight>();
+
+        internal static MapDisasterProfile AutomaticScheduleProfile() =>
+            Find((Services.World as ISyncedWorld)?.SaveLayout() ?? "");
+
+        internal float WeightFor(GameObject prefab)
+        {
+            foreach (var entry in scheduledWeights ?? Array.Empty<ScheduledWeight>())
+                if (entry != null && entry.prefab == prefab && !float.IsNaN(entry.weight))
+                    return Mathf.Clamp(entry.weight, 0, 10);
+            return 1;
+        }
 
         public ScheduledHazard[] survivalSchedule = Array.Empty<ScheduledHazard>();
         [Serializable] sealed class Layout { public string layoutPreset; }
