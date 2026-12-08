@@ -106,31 +106,71 @@ namespace DeadlyJenga.CandyArt.Marina
         FogMode previousFogMode;
         bool previousFog,ownsLighting;
         SphericalHarmonicsL2 previousProbe;
-        bool visiting,visitCameraRendering,matchFog;
-        float matchOutage, matchWaveWet, matchWaveContact;
-        static readonly int VisitWaveWet=Shader.PropertyToID("_DJWaveInside");
-        static readonly int VisitWaveContact=Shader.PropertyToID("_DJWaveContactActive");
-        readonly List<Renderer> visitMatchWater=new();
-        readonly List<Renderer> hiddenMatchWater=new();
+        bool visiting, matchFog;
+        Camera visitingCamera;
+        float matchOutage, matchWaveWet, matchWaveContact, matchRipple, matchPlasticSky;
+        Vector4 matchOceanScroll;
+        static readonly int VisitWaveWet = Shader.PropertyToID("_DJWaveInside");
+        static readonly int VisitWaveContact = Shader.PropertyToID("_DJWaveContactActive");
+        static readonly int VisitWaveRipple = Shader.PropertyToID("_SurgeRippleReady");
+        static readonly int VisitPlasticSky = Shader.PropertyToID("_CastlePlasticSkyWeight");
+        static readonly int VisitOceanScroll = Shader.PropertyToID("_CandyOceanScroll");
+        readonly List<Renderer> visitMatchWater = new();
+        readonly List<Renderer> hiddenMatchWater = new();
+        readonly List<Light> visitMatchSun = new();
+        readonly List<Light> disabledMatchSun = new();
+        readonly List<Volume> visitMatchVolumes = new();
+        readonly List<Volume> disabledMatchVolumes = new();
+        float nextVisitLightingScan;
 
         void CollectVisitMatchWater()
         {
             visitMatchWater.Clear();
-            if(Services.World is not Component match||!match||match.gameObject==gameObject)return;
-            var environment=CandyEnvironment.ForMap(match);
-            if(environment&&environment!=coastalEnvironment)
+            if (Services.World is not Component match || !match || match.gameObject.scene == gameObject.scene)
+                return;
+            var environment = CandyEnvironment.ForMap(match);
+            if (environment && environment != coastalEnvironment)
             {
-                if(environment.waterRenderer)visitMatchWater.Add(environment.waterRenderer);
-                if(environment.sandRenderer)visitMatchWater.Add(environment.sandRenderer);
+                if (environment.waterRenderer) visitMatchWater.Add(environment.waterRenderer);
+                if (environment.sandRenderer) visitMatchWater.Add(environment.sandRenderer);
             }
-            if(match.TryGetComponent<TwinCalderaScenery>(out var caldera))
+            if (match.TryGetComponent<TwinCalderaScenery>(out var caldera))
                 visitMatchWater.AddRange(caldera.GetComponentsInChildren<Renderer>());
+
+            // Ice, tar and other authored waters may not belong to the common ocean renderer.
+            var area = new Bounds(transform.position, new Vector3(400, 80, 400));
+            foreach (var root in match.gameObject.scene.GetRootGameObjects())
+                foreach (var candidate in root.GetComponentsInChildren<Renderer>())
+                {
+                    var bounds = candidate.bounds;
+                    if ((bounds.size.x > 350 || bounds.size.z > 350) && bounds.Intersects(area))
+                        visitMatchWater.Add(candidate);
+                }
         }
+
+        void CollectVisitMatchLighting()
+        {
+            visitMatchSun.Clear();
+            visitMatchVolumes.Clear();
+            nextVisitLightingScan = Time.unscaledTime + 1;
+            if (Services.World is not Component match || !match || match.gameObject.scene == gameObject.scene)
+                return;
+            var scene = match.gameObject.scene;
+            foreach (var light in FindObjectsByType<Light>(FindObjectsSortMode.None))
+                if (light.type == LightType.Directional && light.gameObject.scene == scene)
+                    visitMatchSun.Add(light);
+            foreach (var volume in FindObjectsByType<Volume>(FindObjectsSortMode.None))
+                if (volume.isGlobal && volume.gameObject.scene == scene)
+                    visitMatchVolumes.Add(volume);
+        }
+
         Material matchSky;
+        Light previousSun, matchSun;
         bool visitSunEnabled;
         AmbientMode matchAmbientMode;
-        Color matchSkyColor,matchEquatorColor,matchGroundColor;
-        float matchAmbientIntensity;
+        FogMode matchFogMode;
+        Color matchSkyColor, matchEquatorColor, matchGroundColor, matchFogColor;
+        float matchAmbientIntensity, matchReflectionIntensity, previousReflectionIntensity, matchFogDensity;
         SphericalHarmonicsL2 matchAmbientProbe;
         void OnEnable()
         {
@@ -146,61 +186,116 @@ namespace DeadlyJenga.CandyArt.Marina
             RestoreVisitCamera();
             RestoreLighting();
         }
-        void BeginVisitCamera(ScriptableRenderContext context,Camera camera)
+        void BeginVisitCamera(ScriptableRenderContext context, Camera camera)
         {
-            if(!visiting||visitCameraRendering||camera!=(controls as ISessionInfo)?.ActiveCamera)return;
-            visitCameraRendering=true;
-            matchFog=RenderSettings.fog;matchSky=RenderSettings.skybox;
-            matchOutage=Shader.GetGlobalFloat("_CandyOutage");
-            matchWaveWet=Shader.GetGlobalFloat(VisitWaveWet);
-            matchWaveContact=Shader.GetGlobalFloat(VisitWaveContact);
-            Shader.SetGlobalFloat(VisitWaveWet,0);
-            Shader.SetGlobalFloat(VisitWaveContact,0);
-            foreach(var renderer in visitMatchWater)
-                if(renderer&&!renderer.forceRenderingOff)
+            if (visitingCamera || camera != (controls as ISessionInfo)?.ActiveCamera) return;
+            if (!visiting)
+            {
+                if (ownsLighting && ReferenceEquals(Services.Session, controls) &&
+                    (RenderSettings.skybox != marinaSky || RenderSettings.fogMode != FogMode.Exponential ||
+                     !Mathf.Approximately(RenderSettings.reflectionIntensity, 1)))
+                    ApplyMarinaLook();
+                return;
+            }
+            if (Time.unscaledTime >= nextVisitLightingScan) CollectVisitMatchLighting();
+            visitingCamera = camera;
+            matchFog = RenderSettings.fog;
+            matchFogMode = RenderSettings.fogMode;
+            matchFogColor = RenderSettings.fogColor;
+            matchFogDensity = RenderSettings.fogDensity;
+            matchSky = RenderSettings.skybox;
+            matchSun = RenderSettings.sun;
+            matchReflectionIntensity = RenderSettings.reflectionIntensity;
+            matchOutage = Shader.GetGlobalFloat("_CandyOutage");
+            matchWaveWet = Shader.GetGlobalFloat(VisitWaveWet);
+            matchWaveContact = Shader.GetGlobalFloat(VisitWaveContact);
+            matchRipple = Shader.GetGlobalFloat(VisitWaveRipple);
+            matchPlasticSky = Shader.GetGlobalFloat(VisitPlasticSky);
+            matchOceanScroll = Shader.GetGlobalVector(VisitOceanScroll);
+            ClearMatchShaderState();
+            foreach (var renderer in visitMatchWater)
+                if (renderer && !renderer.forceRenderingOff)
                 {
-                    renderer.forceRenderingOff=true;
+                    renderer.forceRenderingOff = true;
                     hiddenMatchWater.Add(renderer);
                 }
-            matchAmbientMode=RenderSettings.ambientMode;
-            matchSkyColor=RenderSettings.ambientSkyColor;
-            matchEquatorColor=RenderSettings.ambientEquatorColor;
-            matchGroundColor=RenderSettings.ambientGroundColor;
-            matchAmbientIntensity=RenderSettings.ambientIntensity;
-            matchAmbientProbe=RenderSettings.ambientProbe;
-            ApplyDaylightAmbient();
-            RenderSettings.fog=false;
-            if(marinaSky)RenderSettings.skybox=marinaSky;
-            Shader.SetGlobalFloat("_CandyOutage",0);
-            if(coastalEnvironment&&coastalEnvironment.sun)
+            foreach (var light in visitMatchSun)
+                if (light && light.enabled)
+                {
+                    light.enabled = false;
+                    disabledMatchSun.Add(light);
+                }
+            foreach (var volume in visitMatchVolumes)
+                if (volume && volume.enabled)
+                {
+                    volume.enabled = false;
+                    disabledMatchVolumes.Add(volume);
+                }
+
+            matchAmbientMode = RenderSettings.ambientMode;
+            matchSkyColor = RenderSettings.ambientSkyColor;
+            matchEquatorColor = RenderSettings.ambientEquatorColor;
+            matchGroundColor = RenderSettings.ambientGroundColor;
+            matchAmbientIntensity = RenderSettings.ambientIntensity;
+            matchAmbientProbe = RenderSettings.ambientProbe;
+            ApplyMarinaLook();
+            if (coastalEnvironment && coastalEnvironment.sun)
             {
-                visitSunEnabled=coastalEnvironment.sun.enabled;
-                coastalEnvironment.sun.enabled=true;
+                visitSunEnabled = coastalEnvironment.sun.enabled;
+                coastalEnvironment.sun.enabled = true;
             }
         }
-        void EndVisitCamera(ScriptableRenderContext context,Camera camera)
+
+        static void ClearMatchShaderState()
         {
-            if(camera==(controls as ISessionInfo)?.ActiveCamera)RestoreVisitCamera();
+            Shader.SetGlobalFloat("_CandyOutage", 0);
+            Shader.SetGlobalFloat(VisitWaveWet, 0);
+            Shader.SetGlobalFloat(VisitWaveContact, 0);
+            Shader.SetGlobalFloat(VisitWaveRipple, 0);
+            Shader.SetGlobalFloat(VisitPlasticSky, 0);
+            Shader.SetGlobalVector(VisitOceanScroll, Vector4.zero);
         }
+
+        void EndVisitCamera(ScriptableRenderContext context, Camera camera)
+        {
+            if (camera == visitingCamera) RestoreVisitCamera();
+        }
+
         void RestoreVisitCamera()
         {
-            if(!visitCameraRendering)return;
-            visitCameraRendering=false;
-            RenderSettings.fog=matchFog;RenderSettings.skybox=matchSky;
-            Shader.SetGlobalFloat("_CandyOutage",matchOutage);
-            Shader.SetGlobalFloat(VisitWaveWet,matchWaveWet);
-            Shader.SetGlobalFloat(VisitWaveContact,matchWaveContact);
-            foreach(var renderer in hiddenMatchWater)
-                if(renderer)renderer.forceRenderingOff=false;
+            if (ReferenceEquals(visitingCamera, null)) return;
+            visitingCamera = null;
+            RenderSettings.fog = matchFog;
+            RenderSettings.fogMode = matchFogMode;
+            RenderSettings.fogColor = matchFogColor;
+            RenderSettings.fogDensity = matchFogDensity;
+            RenderSettings.skybox = matchSky;
+            RenderSettings.sun = matchSun;
+            RenderSettings.reflectionIntensity = matchReflectionIntensity;
+            Shader.SetGlobalFloat("_CandyOutage", matchOutage);
+            Shader.SetGlobalFloat(VisitWaveWet, matchWaveWet);
+            Shader.SetGlobalFloat(VisitWaveContact, matchWaveContact);
+            Shader.SetGlobalFloat(VisitWaveRipple, matchRipple);
+            Shader.SetGlobalFloat(VisitPlasticSky, matchPlasticSky);
+            Shader.SetGlobalVector(VisitOceanScroll, matchOceanScroll);
+            foreach (var renderer in hiddenMatchWater)
+                if (renderer) renderer.forceRenderingOff = false;
             hiddenMatchWater.Clear();
-            RenderSettings.ambientMode=matchAmbientMode;
-            RenderSettings.ambientSkyColor=matchSkyColor;
-            RenderSettings.ambientEquatorColor=matchEquatorColor;
-            RenderSettings.ambientGroundColor=matchGroundColor;
-            RenderSettings.ambientIntensity=matchAmbientIntensity;
-            RenderSettings.ambientProbe=matchAmbientProbe;
-            if(coastalEnvironment&&coastalEnvironment.sun)coastalEnvironment.sun.enabled=visitSunEnabled;
+            foreach (var light in disabledMatchSun)
+                if (light) light.enabled = true;
+            disabledMatchSun.Clear();
+            foreach (var volume in disabledMatchVolumes)
+                if (volume) volume.enabled = true;
+            disabledMatchVolumes.Clear();
+            RenderSettings.ambientMode = matchAmbientMode;
+            RenderSettings.ambientSkyColor = matchSkyColor;
+            RenderSettings.ambientEquatorColor = matchEquatorColor;
+            RenderSettings.ambientGroundColor = matchGroundColor;
+            RenderSettings.ambientIntensity = matchAmbientIntensity;
+            RenderSettings.ambientProbe = matchAmbientProbe;
+            if (coastalEnvironment && coastalEnvironment.sun) coastalEnvironment.sun.enabled = visitSunEnabled;
         }
+
         void Residence(GameObject owner,string state)
         {
             if(owner!=gameObject)return;
@@ -208,7 +303,17 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 RestoreVisitCamera();
                 visiting=state=="LobbyVisitOpened";
-                if(visiting)CollectVisitMatchWater();else visitMatchWater.Clear();
+                if (visiting)
+                {
+                    CollectVisitMatchWater();
+                    CollectVisitMatchLighting();
+                }
+                else
+                {
+                    visitMatchWater.Clear();
+                    visitMatchSun.Clear();
+                    visitMatchVolumes.Clear();
+                }
             }
             if (state=="LobbyParked")
             {
@@ -219,7 +324,11 @@ namespace DeadlyJenga.CandyArt.Marina
             else if (state=="LobbyResumed" || state=="LobbyVisitOpened")
             {
                 bool resumed=state=="LobbyResumed";
-                if (resumed) ApplyLighting(coastalEnvironment);
+                if (resumed)
+                {
+                    ApplyLighting(coastalEnvironment);
+                    ClearMatchShaderState();
+                }
                 if (visual) visual.gameObject.SetActive(true);
                 if (volumeProfile && visual && visual.GetComponentInChildren<Volume>() is Volume grading) grading.enabled=resumed;
             }
@@ -231,6 +340,8 @@ namespace DeadlyJenga.CandyArt.Marina
             RenderSettings.skybox=previousSky;RenderSettings.ambientMode=previousAmbientMode;
             RenderSettings.ambientSkyColor=previousSkyColor;RenderSettings.ambientEquatorColor=previousEquatorColor;RenderSettings.ambientGroundColor=previousGroundColor;RenderSettings.ambientIntensity=previousAmbientIntensity;RenderSettings.ambientProbe=previousProbe;
             RenderSettings.fog=previousFog;RenderSettings.fogMode=previousFogMode;RenderSettings.fogColor=previousFogColor;RenderSettings.fogDensity=previousFogDensity;
+            RenderSettings.sun = previousSun;
+            RenderSettings.reflectionIntensity = previousReflectionIntensity;
         }
         static void ApplyDaylightAmbient()
         {
@@ -340,6 +451,8 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 previousSky=RenderSettings.skybox;previousAmbientMode=RenderSettings.ambientMode;previousSkyColor=RenderSettings.ambientSkyColor;previousEquatorColor=RenderSettings.ambientEquatorColor;previousGroundColor=RenderSettings.ambientGroundColor;previousAmbientIntensity=RenderSettings.ambientIntensity;previousProbe=RenderSettings.ambientProbe;
                 previousFog=RenderSettings.fog;previousFogMode=RenderSettings.fogMode;previousFogColor=RenderSettings.fogColor;previousFogDensity=RenderSettings.fogDensity;
+                previousSun = RenderSettings.sun;
+                previousReflectionIntensity = RenderSettings.reflectionIntensity;
             }
             if(environment)
             {
@@ -351,12 +464,22 @@ namespace DeadlyJenga.CandyArt.Marina
                 var sun=environment.sun;
                 if(sun){sun.transform.rotation=Quaternion.LookRotation(-CandyCatwalksCoast.SunDirection);sun.color=new Color(1,.94f,.83f);sun.intensity=1.65f;sun.shadows=LightShadows.Soft;sun.shadowBias=.035f;sun.shadowNormalBias=.25f;}
             }
-            ApplyDaylightAmbient();
-            RenderSettings.fog=true;RenderSettings.fogMode=FogMode.Exponential;RenderSettings.fogColor=new Color(.37f,.66f,.83f);RenderSettings.fogDensity=.00045f;
-            if(marinaSky)RenderSettings.skybox=marinaSky;
+            ApplyMarinaLook();
             if(Services.Session?.ActiveCamera)Services.Session.ActiveCamera.GetUniversalAdditionalCameraData().requiresDepthTexture=true;
             ownsLighting=true;
         }
+        void ApplyMarinaLook()
+        {
+            ApplyDaylightAmbient();
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Exponential;
+            RenderSettings.fogColor = new Color(.37f,.66f,.83f);
+            RenderSettings.fogDensity = .00045f;
+            RenderSettings.reflectionIntensity = 1;
+            if (marinaSky) RenderSettings.skybox = marinaSky;
+            if (coastalEnvironment && coastalEnvironment.sun) RenderSettings.sun = coastalEnvironment.sun;
+        }
+
         void Water(CandyEnvironment environment)
         {
             var profile = environment ? environment.profile : null;

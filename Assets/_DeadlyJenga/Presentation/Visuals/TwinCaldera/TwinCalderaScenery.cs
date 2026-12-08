@@ -283,15 +283,18 @@ namespace DeadlyJenga.CandyArt
             key.shadows=LightShadows.Soft;
         }
 
-        internal void Restore()
+        internal void Restore(bool restoreSceneLighting)
         {
-            RenderSettings.sun=priorSun;
-            RenderSettings.ambientMode=ambientMode;
-            RenderSettings.ambientSkyColor=sky;
-            RenderSettings.ambientEquatorColor=equator;
-            RenderSettings.ambientGroundColor=ground;
-            RenderSettings.ambientIntensity=ambientIntensity;
-            RenderSettings.reflectionIntensity=reflectionIntensity;
+            if (restoreSceneLighting)
+            {
+                RenderSettings.sun = priorSun;
+                RenderSettings.ambientMode = ambientMode;
+                RenderSettings.ambientSkyColor = sky;
+                RenderSettings.ambientEquatorColor = equator;
+                RenderSettings.ambientGroundColor = ground;
+                RenderSettings.ambientIntensity = ambientIntensity;
+                RenderSettings.reflectionIntensity = reflectionIntensity;
+            }
             if (!key) return;
             key.color=lightColor;
             key.intensity=lightIntensity;

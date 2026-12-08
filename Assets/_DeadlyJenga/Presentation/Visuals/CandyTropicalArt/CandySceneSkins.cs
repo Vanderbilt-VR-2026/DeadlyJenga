@@ -24,7 +24,7 @@ namespace DeadlyJenga.CandyArt
         void OnDisable(){live.Remove(this);Restore();}
         public void Apply(CandySceneSkin skin)
         {
-            if(!environment||!environment.profile)return;
+            if (!environment || !environment.DrivesMatchWorld || !environment.profile) return;
             if(applied&&appliedSkin==skin)return;
             Restore();original=environment.profile;copy=Instantiate(original);copy.name="Runtime scenic skin "+skin;
             water=original.water?new Material(original.water):null;sand=original.sand?new Material(original.sand):null;
@@ -54,7 +54,9 @@ namespace DeadlyJenga.CandyArt
         static void Set(Material m,string property,Color c){if(m.HasProperty(property))m.SetColor(property,c);}
         void LateUpdate()
         {
-            if(!applied)return;
+            if (!environment || !environment.DrivesMatchWorld) return;
+            if (!applied) Apply(Selected);
+            if (!applied) return;
             RenderSettings.ambientSkyColor=ambient;RenderSettings.ambientEquatorColor=ambient*.72f;RenderSettings.ambientGroundColor=ambient*.45f;RenderSettings.ambientIntensity=intensity;
         }
         void BuildIce()
