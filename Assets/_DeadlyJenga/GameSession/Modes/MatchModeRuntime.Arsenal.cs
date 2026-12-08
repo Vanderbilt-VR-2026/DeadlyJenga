@@ -12,7 +12,7 @@ namespace DeadlyJenga.Modes
         const int ChaingunShotsPerFrame = 3;
         float chaingunCoolingCredit;
 
-        sealed class HeldWeapon {public Pose pose;public float seen,start;public bool down;public int burst;}
+        sealed class HeldWeapon {public Pose pose;public float seen,start;public double nextChaingunShot;public bool down;public int burst;}
         sealed class ArsenalProjectile {public int id,rocketCandyVariant,spikerCrystal;public string owner;public EquipmentKind kind;public Vector3 position,velocity;public float life,bornAt;}
         readonly Dictionary<string,HeldWeapon> heldWeapons=new Dictionary<string,HeldWeapon>();
         readonly List<ArsenalProjectile> arsenalProjectiles=new List<ArsenalProjectile>();
@@ -44,19 +44,34 @@ namespace DeadlyJenga.Modes
                 if(state.kind==EquipmentKind.StockPistol&&state.shotgun&&held.burst>=3)continue;
                 if(!spec.automatic&&!(state.kind==EquipmentKind.Chainsaw&&state.shotgun)&&held.burst>0)continue;
                 var shot = new EquipmentCommand { position = held.pose.position, forward = held.pose.rotation * Vector3.forward };
-                int shots = state.kind == EquipmentKind.ChainGun ? ChaingunShotsPerFrame : 1;
-                for (int i = 0; i < shots; i++)
+                if (state.kind == EquipmentKind.ChainGun)
                 {
-                    // The held Chaingun stays on a time schedule. A slow frame can
-                    // consume a small number of due shots with the latest valid aim.
-                    if (!AttackEquipment(id, EquipmentFor(id), shot, scheduled: true) ||
-                        !heldWeapons.TryGetValue(id, out held)) break;
+                    TickHeldChaingun(id, held, shot, spec.cooldown * ChaingunIntervalScale);
+                }
+                else if (AttackEquipment(id, state, shot) && heldWeapons.TryGetValue(id, out held))
+                {
                     held.burst++;
                 }
             }
             TickMagazines(dt);
             TickArsenalProjectiles(dt);
         }
+        void TickHeldChaingun(string id, HeldWeapon held, EquipmentCommand shot, float interval)
+        {
+            double now = Time.timeAsDouble;
+            double oldest = now - interval * (ChaingunShotsPerFrame - 1);
+            double due = held.nextChaingunShot > 0 ? Math.Max(oldest, held.nextChaingunShot) : now;
+            for (int i = 0; i < ChaingunShotsPerFrame && due <= now; i++)
+            {
+                // Keep accepted shots on an absolute clock. The cooldown table also
+                // serves weapon switching and one-shot requests, so it cannot carry bursts.
+                if (!AttackEquipment(id, EquipmentFor(id), shot, scheduled: true) ||
+                    !heldWeapons.TryGetValue(id, out held)) break;
+                due += interval;
+                held.nextChaingunShot = due;
+            }
+        }
+
         // The ordinary attack validator still checks actor, life, mode, muzzle and cover.
         bool AttackEquipment(string id,EquipmentCommand command)=>AttackEquipment(id,EquipmentFor(id),command);
         bool AttackArsenal(string id,IModeActor source,MatchPlayerFrame sourceFrame,EquipmentState state,EquipmentCommand command,bool scheduled)
@@ -70,21 +85,14 @@ namespace DeadlyJenga.Modes
             PrepareRocketCandy(state);
             if(state.reloadRemaining>0||state.embedRemaining>0)return false;
             if(spec.magazine>0&&(!spec.melee||state.shotgun)){if(!state.magazineInitialized){state.rounds=spec.magazine;state.magazineInitialized=true;}if(state.rounds<=0){BeginMagazineReload(id,state);return false;}}
-            bool hasDeadline = weaponCooldown.TryGetValue(id, out float ready);
-            if (hasDeadline && Time.time < ready) return false;
             bool chaingun = state.kind == EquipmentKind.ChainGun;
+            bool activeSchedule = chaingun && heldWeapons.TryGetValue(id, out var schedule) && schedule.nextChaingunShot > 0;
+            // A simultaneous direct request cannot add shots to an already running human burst.
+            if (activeSchedule && !scheduled && !source.IsBot) return false;
+            if (!(activeSchedule && scheduled) &&
+                weaponCooldown.TryGetValue(id, out float ready) && Time.time < ready) return false;
             float cooldown=state.kind==EquipmentKind.StockPistol&&state.shotgun?.095f:state.kind==EquipmentKind.LaserAxe&&state.shotgun?1.2f:state.kind==EquipmentKind.Chainsaw&&state.shotgun?WheelLaunchInterval:spec.cooldown;
-            if (chaingun)
-            {
-                cooldown *= ChaingunIntervalScale;
-                if (scheduled && hasDeadline && heldWeapons.TryGetValue(id, out var trigger) && trigger.burst > 0)
-                {
-                    // Carry the deadline through ordinary frame jitter, but never bank
-                    // a long blocked or stalled interval as an unbounded burst.
-                    float oldest = Time.time - cooldown * (ChaingunShotsPerFrame - 1);
-                    cooldown += Mathf.Max(oldest, ready) - Time.time;
-                }
-            }
+            if (chaingun) cooldown *= ChaingunIntervalScale;
             bool projectile=spec.projectileSpeed>0||state.kind==EquipmentKind.Chainsaw&&state.shotgun;
             if(projectile&&arsenalProjectiles.Count>=64)return false;
             var direction=command.forward.normalized;
@@ -264,7 +272,7 @@ namespace DeadlyJenga.Modes
                 }
                 PrepareRocketCandy(state);
                 if(spec.magazine>0&&!state.magazineInitialized){state.rounds=spec.magazine;state.magazineInitialized=true;}
-                if(state.reloadRemaining>0){state.reloadRemaining=Mathf.Max(0,state.reloadRemaining-dt);if(state.reloadRemaining==0){state.rounds=spec.magazine;state.spikerLeftSpent=state.spikerRightSpent=0;if(heldWeapons.TryGetValue(pair.Key,out var held)){held.start=Time.time;if(state.kind!=EquipmentKind.RocketLauncher)held.burst=0;}}}
+                if(state.reloadRemaining>0){state.reloadRemaining=Mathf.Max(0,state.reloadRemaining-dt);if(state.reloadRemaining==0){state.rounds=spec.magazine;state.spikerLeftSpent=state.spikerRightSpent=0;if(heldWeapons.TryGetValue(pair.Key,out var held)){held.start=Time.time;held.nextChaingunShot=0;if(state.kind!=EquipmentKind.RocketLauncher)held.burst=0;}}}
                 if (state.kind == EquipmentKind.ChainGun && !state.triggerHeld && state.reloadRemaining <= 0)
                     state.rounds = Mathf.Min(chaingun.magazine, state.rounds + cooledShots);
                 if(state.embedRemaining>0){state.embedRemaining=Mathf.Max(0,state.embedRemaining-dt);if(state.embedRemaining==0)state.embeddedVictim=null;}
