@@ -49,13 +49,13 @@ namespace DeadlyJenga.World.Hazards
             }
             else if (Kind == "PlanetKillerMeteor")
             {
-                if (!launched) { launched = true; SpawnPreparedMeteor(true, 0); }
+                if (!launched) { launched = true; SpawnPreparedMeteor(0); }
             }
             else while (meteorClock <= 0)
             {
                 meteorClock += 1 / Mathf.Max(.5f, V("frequency"));
                 int attempt = preparedAttempt++;
-                if (meteors.Count < 128) SpawnPreparedMeteor(false, attempt);
+                if (meteors.Count < 128) SpawnPreparedMeteor(attempt);
             }
             for(int i=meteors.Count-1;i>=0;i--)
             {
@@ -117,10 +117,11 @@ namespace DeadlyJenga.World.Hazards
         {
             float radius=Mathf.Max(2,meteor.size*.8f);int n=Query(point,radius);receivers.Clear();
             float force=Kind=="PlanetKillerMeteor"?28:V("force");
+            var blastDirection = meteor.velocity.normalized * .7f;
             for(int i=0;i<n;i++)
             {
                 var delta=hits[i].bounds.center-point;float falloff=1-Mathf.Clamp01(delta.magnitude/radius);
-                Affect(hits[i],(meteor.velocity.normalized*.7f+delta.normalized*.6f+Vector3.up*.25f)*force*falloff,force*falloff*.7f);
+                Affect(hits[i],(blastDirection+delta.normalized*.6f+Vector3.up*.25f)*force*falloff,force*falloff*.7f);
             }
             GameEvents.RaiseBlockHit(point,force);
         }

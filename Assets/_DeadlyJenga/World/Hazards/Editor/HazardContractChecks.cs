@@ -168,6 +168,8 @@ namespace DeadlyJenga.World.Hazards.Editor
             map.blocks.AddRange(Enumerable.Repeat(target, 1536));
             Require(!preparation.TryPrepareLaunch(map, seed, settings, out _), "Oversize Extinction site inventory accepted");
             map.blocks.Clear();
+            settings[2] = 40; settings[5] = 120;
+            Require(!preparation.TryPrepareLaunch(map, seed, settings, out _), "Oversize finite path plan accepted");
         }
 
         static DisasterPoint SamplePreparedMeteor(GameObject prefab, int seed, float[] settings, string payload, FakeWorldQuery map)
@@ -182,7 +184,7 @@ namespace DeadlyJenga.World.Hazards.Editor
                 map.playableBounds = new Bounds(bounds.center + Vector3.right, bounds.size);
                 Require(!preparation.ApplyPreparedLaunch(seed, payload), "Prepared launch accepted changed map bounds");
                 map.playableBounds = bounds;
-                Require(!preparation.ApplyPreparedLaunch(seed, new string('x', 769)), "Oversize payload accepted");
+                Require(!preparation.ApplyPreparedLaunch(seed, new string('x', 26 * 1024 + 1)), "Oversize payload accepted");
                 Require(!preparation.ApplyPreparedLaunch(seed + 1, payload), "Wrong seed accepted");
                 Require(preparation.ApplyPreparedLaunch(seed, payload), "Prepared payload failed to apply");
                 hazard.Begin();
