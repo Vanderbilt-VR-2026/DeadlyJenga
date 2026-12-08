@@ -58,7 +58,7 @@ namespace DeadlyJenga.Presentation
                 if(canvas)canvas.enabled=true;
             coveredVisitCanvases.Clear();
         }
-        float revealRequestedAt, arrivalReadyAt;
+        float revealRequestedAt, arrivalReadyAt, arrivalRevealTime;
         int readyRenderFrame = -1, readyFrames;
         bool awaitingDepartureReveal, arrivalSettled;
         const float RevealTimeout = 3.5f, RevealHardLimit = 8f;
@@ -146,7 +146,7 @@ namespace DeadlyJenga.Presentation
         void ForCamera(ScriptableRenderContext context,Camera camera)
         {
             if(!curtain)return;
-            bool active=fade>.001f&&(HeadsetView||coverLobbyVisit||playMapTravel)&&ViewCamera==camera;
+            bool active=fade>.001f&&ViewCamera==camera;
             curtain.forceRenderingOff=!active;
             if(!active)return;
 
@@ -352,6 +352,7 @@ namespace DeadlyJenga.Presentation
             awaitingDepartureReveal=false;
             arrivalSettled=false;
             arrivalReadyAt=-1;
+            arrivalRevealTime=0;
             readyFrames=0;
             readyRenderFrame=-1;
             arrival=true;finishing=false;started=arrivalTick=Time.unscaledTime;arrivalTime=0;duration=visualArrival?1.2f:3;columnHeight=ArrivalHeight();
@@ -424,7 +425,8 @@ namespace DeadlyJenga.Presentation
             if(arrival&&!visualArrival&&!finishing)
             {
                 if(arrivalReadyAt<0 && RevealReady(nowUnscaled,started))arrivalReadyAt=nowUnscaled;
-                if(arrivalSettled && arrivalReadyAt>=0 && nowUnscaled-arrivalReadyAt>=.5f)Finish(false);
+                if(arrivalReadyAt>=0)arrivalRevealTime+=Mathf.Min(Time.unscaledDeltaTime,.05f);
+                if(arrivalSettled && arrivalRevealTime>=.5f)Finish(false);
             }
             if(visualArrival&&arrival&&!finishing&&arrivalTime>=duration)Finish(false);
             // Safety net if travel never arrives; long Quest loads stay covered.
@@ -450,7 +452,7 @@ namespace DeadlyJenga.Presentation
             float elapsed=arrival?arrivalTime:Time.unscaledTime-started,p=Mathf.Clamp01(elapsed/Mathf.Max(.3f,duration));
             float end=finishing?Mathf.Clamp01(finishTime/.6f):0;
             if(finishing)fade=finishFrom*(1-Mathf.SmoothStep(0,1,end));
-            else if(arrival)fade=arrivalFade*(1-Mathf.SmoothStep(0,1,arrivalReadyAt<0?0:(Time.unscaledTime-arrivalReadyAt)/.5f));
+            else if(arrival)fade=arrivalFade*(1-Mathf.SmoothStep(0,1,arrivalRevealTime/.5f));
             else if(awaitingDepartureReveal)fade=1;
             else fade=Mathf.SmoothStep(0,1,Mathf.InverseLerp(Mathf.Max(0,duration-.36f),duration-.11f,elapsed));
             float previewMix=0;
@@ -490,7 +492,7 @@ namespace DeadlyJenga.Presentation
         }
         void OnGUI()
         {
-            if(HeadsetView||fade<=0||(playMapTravel||coverLobbyVisit)&&curtain)return;
+            if(HeadsetView||fade<=0||curtain&&ViewCamera)return;
             GUI.depth=-10000;if(Event.current.type!=EventType.Repaint)return;
             var matrix=GUI.matrix;var color=GUI.color;
             try{GUI.matrix=Matrix4x4.identity;GUI.color=new Color(.985f,.99f,1,fade);GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);}
