@@ -52,7 +52,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunMatchCards() => Begin("match-cards", false);
         public static void RunVipHudAndResults() => Begin("vip-hud-results", false);
-        public static void RunVipHudAndResultsXr() => Begin("vip-hud-results", true);
+        public static void RunVipTrackingXr() => Begin("vip-tracking", false);
         public static void RunMatchReturn() => Begin("match-return", false);
         public static void RunMapTravelPreview() => Begin("map-travel-preview", true);
         public static void RunScreens() => Begin("screens", false);
@@ -215,6 +215,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "terminal-audio": yield return TerminalAudio(); break;
                 case "lobby-tablet": yield return LobbyTablet(); break;
                 case "lobby-social": yield return LobbySocial(); break;
+                case "vip-tracking": yield return VipTracking(); break;
                 case "pvp-bot-engagement": yield return PvpBotEngagement(); break;
                 case "public-bot-motion": yield return LobbySocial(); yield return SurvivalBotMotion(); break;
                 case "marina-visit-isolation": yield return MarinaVisitIsolation(); break;
@@ -284,6 +285,50 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(climbed.Count == 0, $"Lobby gatherings use ground movement without climbing terminals ({climbed.Count} climbed or vaulted)");
             }
             finally { GameEvents.Emoted -= OnEmote; }
+        }
+
+        static IEnumerator VipTracking()
+        {
+            string map = Play.PlayMaps("vip")[0].id;
+            Play.StartPlay("vip", map);
+            yield return PlayMatch("play:vip/" + map, "VIP tracking in public play");
+            var game = Object.FindFirstObjectByType<CastlePlaySession>();
+            var motor = game.Player.gameObject.GetComponent<CastleSurvivor>();
+            var match = MatchRuntime.Current;
+            PlayerPrefs.SetInt(Mode, XRSimulationManager.VRHeadset);
+            motor.controlMode = FlyingHand.ControlMode.VR;
+            motor.RefreshMode();
+            game.SendMessage("OnApplicationFocus", true);
+            game.SetMenu(false);
+            float until = Time.realtimeSinceStartup + 15;
+            Canvas hud = null;
+            UnityEngine.UI.Text role = null;
+            while (Time.realtimeSinceStartup < until)
+            {
+                hud = game.ActiveCamera.GetComponentsInChildren<Canvas>(true)
+                    .FirstOrDefault(item => item.name == "Visual - match telemetry" && item.isActiveAndEnabled);
+                role = hud ? hud.transform.Find("Your VIP role")?.GetComponentInChildren<UnityEngine.UI.Text>() : null;
+                if (role && role.gameObject.activeInHierarchy &&
+                    hud.GetComponentsInChildren<UnityEngine.UI.Text>().Any(item => item.name == "Rival VIP blip")) break;
+                yield return null;
+            }
+            Require(game.IsVR && hud && hud.renderMode == RenderMode.WorldSpace && role,
+                $"Real VIP match shows one world-space HUD and role card in simulated XR (canvas={hud}, role={role})");
+            var own = match.Frame.players.First(row => row.id == match.LocalActorId);
+            var friendly = match.Frame.players.FirstOrDefault(row => row.team == own.team && row.isVip && row.alive);
+            Require(friendly != null && (friendly.id == own.id
+                    ? role.text.Contains("YOU ARE THE VIP")
+                    : role.text.Contains("PROTECT YOUR VIP") && role.text.Contains(friendly.name)),
+                "Viewer is explicitly told that they are VIP or given their friendly VIP name");
+            var rival = hud.GetComponentsInChildren<UnityEngine.UI.Text>().First(item => item.name == "Rival VIP blip");
+            Check(rival.text == "KILL" && rival.transform.parent.GetComponentsInChildren<UnityEngine.UI.Image>()
+                .Any(item => item.name == "Candy objective emblem" && item.rectTransform.rect.width >= 50),
+                "Rival targets use a larger KILL diamond on the real HUD");
+            var arrows = hud.GetComponentsInChildren<UnityEngine.UI.Text>().Where(item => item.name == "VIP bearing arrow").ToArray();
+            Canvas.ForceUpdateCanvases();
+            Check(arrows.Length > 0 && arrows.All(arrow => arrow.cachedTextGenerator.characterCountVisible > 0),
+                "Offscreen VIP cues generate visible directional-arrow glyphs");
+            EyeShot(game.ActiveCamera, "vip-role-and-bearing");
         }
 
         static IEnumerator PvpBotEngagement()
