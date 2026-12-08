@@ -16,6 +16,11 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Member> members = new();
         Collider[] diagnosticHits;
         Rigidbody aggregate;
+        GameObject liveEarthquake;
+        Func<WalledDetachedCompound, Bounds, bool> liveEarthquakeGuard;
+
+        internal int AcceptedEarthquakeImpulses { get; private set; }
+        internal int RejectedEarthquakeImpulses { get; private set; }
 
         sealed class Member
         {
@@ -281,19 +286,9 @@ namespace DeadlyJenga.CastlePrototype
                 return false;
             }
 
-            var memberCenter = proxy.position + proxy.rotation * receiver.localCenterOfMass;
-            var memberFrame = proxy.rotation * receiver.localInertiaRotation;
-            var linearImpulse = original.mass * linearDelta;
-            var spinImpulse = memberFrame * Vector3.Scale(receiver.inertia, Quaternion.Inverse(memberFrame) * angularDelta);
-            var angularImpulse = spinImpulse + Vector3.Cross(memberCenter - proxy.worldCenterOfMass, linearImpulse);
-            var compoundFrame = proxy.rotation * proxy.inertiaTensorRotation;
-            var principalTorque = Quaternion.Inverse(compoundFrame) * angularImpulse;
-            var inertia = proxy.inertiaTensor;
-            var nextLinear = proxy.linearVelocity + linearImpulse / proxy.mass;
-            var nextAngular = proxy.angularVelocity + compoundFrame *
-                new Vector3(principalTorque.x / inertia.x, principalTorque.y / inertia.y, principalTorque.z / inertia.z);
+            ComputeImpulse(receiver, linearDelta, angularDelta, out var nextLinear, out var nextAngular);
             if (!Finite(nextLinear) || !Finite(nextAngular))
-                rejection = ($"nonfinite proposed momentum linear={nextLinear:F4} spin={nextAngular:F4} inertia={inertia:F4}", null);
+                rejection = ($"nonfinite proposed momentum linear={nextLinear:F4} spin={nextAngular:F4} inertia={proxy.inertiaTensor:F4}", null);
             else if (nextAngular.sqrMagnitude > proxy.maxAngularVelocity * proxy.maxAngularVelocity)
                 rejection = ($"proposed spin exceeds limit spin={nextAngular:F4} limit={proxy.maxAngularVelocity:R}", null);
             else
@@ -310,6 +305,81 @@ namespace DeadlyJenga.CastlePrototype
             proxy.angularVelocity = nextAngular;
             proxy.WakeUp();
             return true;
+        }
+
+        internal void ArmLiveEarthquake(GameObject quake, Func<WalledDetachedCompound, Bounds, bool> guard)
+        {
+            liveEarthquake = quake;
+            liveEarthquakeGuard = guard;
+        }
+
+        internal bool TryApplyLiveEarthquakeDelta(CastleBlock block, Vector3 linearDelta, Vector3 angularDelta, GameObject source)
+        {
+            if (!aggregate || liveEarthquakeGuard == null) return false;
+            Member receiver = null;
+            foreach (var member in members)
+                if (member.block == block) { receiver = member; break; }
+
+            if (receiver != null && liveEarthquake && source == liveEarthquake && !InteractionRequiresNative() &&
+                MatchesOriginalQueries())
+            {
+                ComputeImpulse(receiver, linearDelta, angularDelta, out var velocity, out var spin);
+                if (Finite(velocity) && Finite(spin) && spin.sqrMagnitude <= aggregate.maxAngularVelocity * aggregate.maxAngularVelocity &&
+                    liveEarthquakeGuard(this, ProjectedEarthquakeBounds(velocity, spin)))
+                {
+                    aggregate.linearVelocity = velocity;
+                    aggregate.angularVelocity = spin;
+                    aggregate.WakeUp();
+                    AcceptedEarthquakeImpulses++;
+                    return true;
+                }
+            }
+
+            RejectedEarthquakeImpulses++;
+            Split();
+            Physics.SyncTransforms();
+            return false;
+        }
+
+        void ComputeImpulse(Member member, Vector3 linearDelta, Vector3 angularDelta, out Vector3 velocity, out Vector3 spin)
+        {
+            var proxy = aggregate;
+            var center = proxy.worldCenterOfMass;
+            var memberCenter = proxy.position + proxy.rotation * member.localCenterOfMass;
+            var memberFrame = proxy.rotation * member.localInertiaRotation;
+            var linearImpulse = member.block.Body.mass * linearDelta;
+            var spinImpulse = memberFrame * Vector3.Scale(member.inertia, Quaternion.Inverse(memberFrame) * angularDelta);
+            var angularImpulse = spinImpulse + Vector3.Cross(memberCenter - center, linearImpulse);
+            var compoundFrame = proxy.rotation * proxy.inertiaTensorRotation;
+            var principalTorque = Quaternion.Inverse(compoundFrame) * angularImpulse;
+            var inertia = proxy.inertiaTensor;
+            velocity = proxy.linearVelocity + linearImpulse / proxy.mass;
+            spin = proxy.angularVelocity + compoundFrame *
+                new Vector3(principalTorque.x / inertia.x, principalTorque.y / inertia.y, principalTorque.z / inertia.z);
+        }
+
+        Bounds ProjectedEarthquakeBounds(Vector3 velocity, Vector3 spin)
+        {
+            const float lead = .13f;
+            var center = aggregate.worldCenterOfMass;
+            var drift = velocity * lead;
+            var fall = Physics.gravity * (.5f * lead * lead);
+            var translationMin = Vector3.Min(Vector3.zero, drift) + Vector3.Min(Vector3.zero, fall);
+            var translationMax = Vector3.Max(Vector3.zero, drift) + Vector3.Max(Vector3.zero, fall);
+            float turn = spin.magnitude * lead;
+            var swept = new Bounds(center, Vector3.zero);
+
+            foreach (var member in members)
+            {
+                var shape = member.box.bounds;
+                var position = GetWorldPosition(member);
+                float radius = shape.extents.magnitude + (shape.center - member.block.Body.position).magnitude;
+                float arc = (position - center).magnitude * Mathf.Min(2, turn);
+                var sweepCenter = position + (translationMin + translationMax) * .5f;
+                var sweepSize = Vector3.one * (2 * (radius + arc)) + translationMax - translationMin;
+                swept.Encapsulate(new Bounds(sweepCenter, sweepSize));
+            }
+            return swept;
         }
 
         static bool Finite(Vector3 value) =>

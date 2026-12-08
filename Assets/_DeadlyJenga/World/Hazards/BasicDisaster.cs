@@ -94,6 +94,7 @@ namespace DeadlyJenga.World.Hazards
         protected override void BeginHazard(IWorldQuery map,Bounds bounds,float intensity,float seconds)
         {
             EnsureValues();world=map;area=bounds;strength=intensity;age=nextTick=0;started=false;cached=null;capturedAt=-1;
+            detachedEarthquakeImpulseWitness = false;
             earthquakeCursor=earthquakeWakeCount=earthquakeHeld=earthquakeHeldLast=earthquakeTick=0;earthquakeFrame=-1;iceRevision=iceBlockCount=-1;
             if(Kind=="Tornado"){tornadoCursor=0;tornadoBudgetFrame=-1;ClearTornadoTargets();BeginTornadoRoute();}
             DisasterStates.Active.Add(this);
@@ -362,6 +363,18 @@ namespace DeadlyJenga.World.Hazards
             TornadoCenter = next;
             tornadoPower = Mathf.SmoothStep(0f, 1f, progress / .12f) * (1f - departure);
         }
+        bool detachedEarthquakeImpulseWitness;
+
+        public bool ArmDetachedEarthquakeImpulseWitness()
+        {
+            if (!Application.isEditor || Kind != "Earthquake" || !Active || age != 0 ||
+                Services.Session is not IWorldAuthority { HasWorldAuthority: true } ||
+                Services.Session.Multiplayer != null)
+                return false;
+            detachedEarthquakeImpulseWitness = true;
+            return true;
+        }
+
         int earthquakeCursor,earthquakeWakeCount,earthquakeFrame=-1,earthquakeHeld,earthquakeHeldLast,earthquakeTick;
         // Blocks a structure holds pinned (kinematic, shaken through IPushable) wake no physics, so they skip the
         // wake budget. About HeldBudget of them are shaken per step, each with its push scaled up by how rarely it
@@ -390,6 +403,12 @@ namespace DeadlyJenga.World.Hazards
             {
                 var body=blocks[index];
                 if(!body||!body.gameObject.activeInHierarchy)continue;
+                if (detachedEarthquakeImpulseWitness && body.isKinematic &&
+                    body.TryGetComponent<IDetachedPhysicsImpulseReceiver>(out var detached) &&
+                    detached.TryApplyDetachedImpulse(velocity, torque, gameObject))
+                    continue;
+
+                // A detached receiver may restore this original before declining the request.
                 if(body.isKinematic)
                 {
                     earthquakeHeld++;

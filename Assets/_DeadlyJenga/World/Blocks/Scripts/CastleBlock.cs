@@ -6,7 +6,7 @@ namespace DeadlyJenga.CastlePrototype
 {
     [DefaultExecutionOrder(-100)]
     [RequireComponent(typeof(Rigidbody), typeof(BoxCollider))]
-    public sealed partial class CastleBlock : MonoBehaviour, IClimbable, IPushable, IBlockOwnership, IHazardMotion
+    public sealed partial class CastleBlock : MonoBehaviour, IClimbable, IPushable, IDetachedPhysicsImpulseReceiver, IBlockOwnership, IHazardMotion
     {
         public const int SurvivorLayer = Layers.Survivor, BlockLayer = Layers.Block, SurfaceLayer = Layers.Surface;
         public CastleBlockAppearance appearance;
@@ -125,6 +125,9 @@ namespace DeadlyJenga.CastlePrototype
         internal void SetVisualDebris(bool value)
         {visualDebris=value;if(surface){RefreshTraversal();}if(!value)SyncSurface();}
         public Vector3 HazardVelocity => detachedCompound != null ? detachedCompound.VelocityAt(this) : cityDebris&&cityDebris.IsVisual(Body)?cityDebris.Velocity(Body):physicsGroups && physicsGroups.IsDormant(Body) ? physicsGroups.Velocity(Body) : debris && debrisBlock.visual ? debrisBlock.velocity : Body.linearVelocity;
+
+        public bool TryApplyDetachedImpulse(Vector3 linearVelocityDelta, Vector3 angularVelocityDelta, GameObject source) =>
+            detachedCompound != null && detachedCompound.TryApplyLiveEarthquakeDelta(this, linearVelocityDelta, angularVelocityDelta, source);
 
         // IPushable
         public void Push(Vector3 force, GameObject source)

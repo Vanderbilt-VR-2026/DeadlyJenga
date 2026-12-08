@@ -37,6 +37,10 @@ namespace DeadlyJenga.CastlePrototype
             Application.isPlaying && settings.layoutPreset == WalledCastleLayout.Preset &&
             Debris && Debris.EnableWalledLiveCompoundWitness(this);
 
+        public bool EnableWalledEarthquakeImpulseWitness(GameObject earthquake) =>
+            Application.isPlaying && settings.layoutPreset == WalledCastleLayout.Preset &&
+            Debris && Debris.EnableWalledEarthquakeImpulseWitness(this, earthquake);
+
         MagneticStructure breakawaySupports;
         public CastlePhysicsGroups PhysicsGroups { get; private set; }
         [Header("Debris cleanup")]

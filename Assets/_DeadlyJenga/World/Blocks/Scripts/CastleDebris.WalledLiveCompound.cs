@@ -16,6 +16,8 @@ namespace DeadlyJenga.CastlePrototype
             static readonly ProfilerMarker Marker = new("DJ.Walled.LiveCompounds");
             readonly CastleDebris owner;
             readonly IWorldQuery world;
+            readonly GameObject earthquake;
+            readonly IHazard earthquakeHazard;
             readonly PhysicsScene physics;
             readonly List<CastleBlock> candidates = new(4);
             readonly List<Vector3> actors = new();
@@ -25,6 +27,7 @@ namespace DeadlyJenga.CastlePrototype
             int scanned, fallers, neighborQueries, denseSeeds, admitted, rejected;
             int directOrHazard, foreGuard, shore, support, expired, rightsFailed, stops, currentSaved, peakSaved;
             float peakMotion;
+            int acceptedEarthquake, rejectedEarthquake;
 
             sealed class Live
             {
@@ -34,10 +37,12 @@ namespace DeadlyJenga.CastlePrototype
                 public Vector3 origin;
             }
 
-            public WalledLiveCompounds(CastleDebris owner, IWorldQuery world)
+            public WalledLiveCompounds(CastleDebris owner, IWorldQuery world, GameObject earthquake = null)
             {
                 this.owner = owner;
                 this.world = world;
+                this.earthquake = earthquake;
+                earthquakeHazard = earthquake ? earthquake.GetComponent<IHazard>() : null;
                 physics = owner.gameObject.scene.GetPhysicsScene();
             }
 
@@ -46,7 +51,37 @@ namespace DeadlyJenga.CastlePrototype
                 $"sectorCandidates={admitted + rejected} admitted={admitted} rejected={rejected} " +
                 $"live={live.Count} physicalDynamicSaved={currentSaved} peakDynamicSaved={peakSaved} peakTravel={peakMotion:F2}m " +
                 $"directOrHazard={directOrHazard} actor={foreGuard} shore={shore} support={support} " +
-                $"expiry={expired} queryRightsFailures={rightsFailed} failOpen={stops}";
+                $"expiry={expired} queryRightsFailures={rightsFailed} failOpen={stops} " +
+                $"exactEarthquakeImpulses={EarthquakeImpulses(true)} rejectedEarthquakeImpulses={EarthquakeImpulses(false)}";
+
+            public int EarthquakeImpulses(bool accepted)
+            {
+                int count = accepted ? acceptedEarthquake : rejectedEarthquake;
+                foreach (var item in live)
+                    count += accepted ? item.compound.AcceptedEarthquakeImpulses : item.compound.RejectedEarthquakeImpulses;
+                return count;
+            }
+
+            bool EarthquakeScopeIsCurrent()
+            {
+                if (!earthquake || earthquakeHazard?.Active != true ||
+                    !(Time.fixedDeltaTime > 0 && Time.fixedDeltaTime <= .05f)) return false;
+                foreach (var wave in Tracked.Waves)
+                    if (wave.Wave.active) return false;
+                foreach (var hazard in DisasterStates.Active)
+                    if (hazard is IHazard { Active: true } && !ReferenceEquals(hazard, earthquakeHazard))
+                        return false;
+                return true;
+            }
+
+            bool ClearEarthquakeImpulse(WalledDetachedCompound compound, Bounds swept)
+            {
+                if (!EarthquakeScopeIsCurrent() || !RefreshActors()) return false;
+                var water = world.WaterHeight(swept.center);
+                return float.IsFinite(swept.center.sqrMagnitude) && float.IsFinite(swept.extents.sqrMagnitude) &&
+                    float.IsFinite(water) && swept.min.y > water + .4f &&
+                    !TouchesActor(swept) && !ApproachesSupport(compound, swept);
+            }
 
             public bool Witnessed => admitted > 0 && peakSaved >= 2 && peakMotion > .25f && rightsFailed == 0;
 
@@ -58,8 +93,19 @@ namespace DeadlyJenga.CastlePrototype
                     WalledDetachedCompound.InteractionRequiresNative()) return false;
                 actors.Add(camera.transform.position);
                 foreach (var mover in Tracked.Movers)
-                    if (mover is Component actor && actor && actor.gameObject.activeInHierarchy)
-                        actors.Add(actor.transform.position);
+                {
+                    if (mover is Component actor)
+                    {
+                        if (actor && actor.gameObject.activeInHierarchy) actors.Add(actor.transform.position);
+                    }
+                    else if (earthquakeHazard != null) return false;
+                }
+                if (earthquakeHazard != null)
+                {
+                    foreach (var actor in actors)
+                        if (!float.IsFinite(actor.sqrMagnitude)) return false;
+                    return EarthquakeScopeIsCurrent();
+                }
                 foreach (var hazard in DisasterStates.Active)
                     if (hazard is IHazard { Active: true } &&
                         hazard.Capture()?.kind is not ("Tsunami" or "Tornado" or "Earthquake")) return false;
@@ -198,6 +244,8 @@ namespace DeadlyJenga.CastlePrototype
                     return;
                 }
 
+                if (earthquakeHazard != null)
+                    group.ArmLiveEarthquake(earthquake, ClearEarthquakeImpulse);
                 int saved = group.MemberCount - 1;
                 live.Add(new Live { compound = group, started = Time.fixedTime, origin = group.Body.position, saved = saved });
                 currentSaved += saved;
@@ -223,6 +271,8 @@ namespace DeadlyJenga.CastlePrototype
             {
                 var item = live[index];
                 item.compound.Split(keepKinematic);
+                acceptedEarthquake += item.compound.AcceptedEarthquakeImpulses;
+                rejectedEarthquake += item.compound.RejectedEarthquakeImpulses;
                 currentSaved -= item.saved;
                 live.RemoveAt(index);
             }
@@ -245,6 +295,18 @@ namespace DeadlyJenga.CastlePrototype
             return true;
         }
 
+        internal bool EnableWalledEarthquakeImpulseWitness(IWorldQuery world, GameObject earthquake)
+        {
+            if (!Application.isEditor || !Authoritative || groups || walledActivation != null ||
+                walledLiveCompounds != null || !ReferenceEquals(Services.World, world) ||
+                !earthquake || !earthquake.TryGetComponent<IDisasterState>(out var state) ||
+                state.Capture()?.kind != "Earthquake" || WalledDetachedCompound.InteractionRequiresNative())
+                return false;
+            walledLiveCompounds = new WalledLiveCompounds(this, world, earthquake);
+            return true;
+        }
+
+        public int WalledEarthquakeImpulseCount => walledLiveCompounds?.EarthquakeImpulses(true) ?? 0;
         internal bool HasWalledLiveCompoundWitness => walledLiveCompounds != null;
         public string WalledLiveCompoundEvidence() => walledLiveCompounds?.Evidence() ?? "off";
         public bool WalledLiveCompoundWitnessed => walledLiveCompounds != null && walledLiveCompounds.Witnessed;

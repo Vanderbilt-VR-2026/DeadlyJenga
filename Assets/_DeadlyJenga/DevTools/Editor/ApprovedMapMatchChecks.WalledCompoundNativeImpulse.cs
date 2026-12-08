@@ -2,6 +2,7 @@ using System.Collections;
 using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.World.Hazards;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -9,6 +10,73 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class ApprovedMapMatchChecks
     {
+        const string WalledStockEarthquake = "walled-stock-earthquake";
+        const string WalledDetachedEarthquake = "walled-detached-earthquake";
+
+        public static void RunWalledStockEarthquake() => Start("mode-walled-castle::" + WalledStockEarthquake);
+        public static void RunWalledDetachedEarthquake() => Start("mode-walled-castle::" + WalledDetachedEarthquake);
+
+        static IEnumerator CheckWalledLiveEarthquake(CastlePlaySession session, IWorldQuery world, bool detached)
+        {
+            var castle = world as CastleGenerator;
+            if (!Check(castle && castle.Debris && session.HasWorldAuthority && session.Multiplayer == null &&
+                session.gameObject.scene.GetPhysicsScene() == Physics.defaultPhysicsScene,
+                "live Walled authority is offline and uses the real Game PhysicsScene"))
+                yield break;
+
+            var bots = session.SurvivorBots;
+            if (bots != null)
+            {
+                bots.AutoFill = false;
+                bots.TargetPopulation = 0;
+                bots.Clear();
+            }
+            session.HandBots?.Clear();
+
+            const string mapId = "mode-walled-castle";
+            var profile = new MixedBodyProfile(world);
+            var authored = Snapshot(world);
+            var untouched = new MixedPhase();
+            yield return SampleMixedPhase(mapId, "earthquake-untouched", world, 3, 35, untouched, profile);
+            Check(untouched.Completed && authored.Count == 4183 && MovedShare(authored, .25f) < .03f,
+                "the complete authored Walled map stands untouched");
+
+            var quakePrefab = DemoDisasters.Prefabs.FirstOrDefault(prefab => prefab && prefab.name == "Earthquake");
+            if (!Check(quakePrefab, "authored Earthquake is offered on Walled Castle")) yield break;
+            var parameters = DemoDisasters.Parameters(quakePrefab);
+            var values = parameters.Select(parameter => parameter.id == "warning" ? parameter.min : parameter.initial).ToArray();
+            MapDisasterProfile.ApplyMatchTier(quakePrefab, MapDisasterTier.Low, parameters, values);
+
+            try
+            {
+                if (!Check(DemoDisasters.ExecuteForMode(session, quakePrefab.name, values),
+                    "start the real Low Earthquake through the usual session path")) yield break;
+                var quake = session.GetComponentsInChildren<BasicDisaster>()
+                    .SingleOrDefault(hazard => hazard.Active && hazard.Capture()?.kind == "Earthquake");
+                if (!Check(quake, "resolve the one active gameplay Earthquake instance")) yield break;
+                if (detached && !Check(castle.EnableWalledEarthquakeImpulseWitness(quake.gameObject) &&
+                    quake.ArmDetachedEarthquakeImpulseWitness(), "arm the offline witness before the first earthquake tick"))
+                    yield break;
+
+                var shake = new MixedPhase();
+                yield return SampleMixedPhase(mapId, "earthquake-live", world, 12, 135, shake, profile);
+                Check(shake.Completed && MovedShare(authored, 1) > 0,
+                    $"real Earthquake completes its window and moves authored bodies (moved={MovedShare(authored, 1):P1})");
+                Check(detached ? castle.Debris.WalledEarthquakeImpulseCount > 0 && castle.Debris.WalledLiveCompoundWitnessed
+                    : castle.Debris.WalledEarthquakeImpulseCount == 0,
+                    $"observed the intended Earthquake path (count={castle.Debris.WalledEarthquakeImpulseCount})");
+            }
+            finally
+            {
+                DemoDisasters.StopAll(session);
+            }
+
+            var recovery = new MixedPhase();
+            yield return SampleMixedPhase(mapId, "earthquake-recovery", world, 6, 55, recovery, profile);
+            Check(recovery.Completed && !DisasterStates.Active.Any(source => source is IHazard { Active: true }),
+                "seismic recovery completed after the real hazard stopped");
+        }
+
         static Vector3 InertiaTimes(Rigidbody body, Vector3 spin)
         {
             var rotation = body.rotation * body.inertiaTensorRotation;
