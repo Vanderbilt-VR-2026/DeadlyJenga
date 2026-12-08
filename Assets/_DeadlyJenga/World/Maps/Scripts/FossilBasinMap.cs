@@ -12,10 +12,17 @@ namespace DeadlyJenga.CastlePrototype
         const string Version="fossil-basin/10/";
         const int MaxDebrisRetiredPerSweep = 24;
         const int DebrisSweepPasses = 6;
+        const int StructuralSolverIterations = 24;
+        const int StructuralVelocityIterations = 8;
+        const int SubmergedSolverIterations = 12;
+        const int SubmergedVelocityIterations = 4;
+        const float SubmergedSolverDepth = 3f;
         readonly List<Rigidbody> bodies=new();
         readonly List<FossilMember> decks=new();
         readonly List<Link> links=new();
         readonly List<(Collider a,Collider b)> socketsInContact=new();
+        readonly HashSet<Rigidbody> jointedBodies = new();
+        bool jointedBodiesDirty;
         int contactCursor;
         Transform structure;
         bool replica;
@@ -58,6 +65,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             if(structure){structure.gameObject.SetActive(false);Destroy(structure.gameObject);}
             bodies.Clear(); links.Clear(); decks.Clear(); socketsInContact.Clear();contactCursor=0; cleanup=spawnIndex=0;
+            jointedBodies.Clear();jointedBodiesDirty=true;
             structure=new GameObject("Excavation").transform; structure.SetParent(transform,false);
             settleUntil=Time.time+1.5f;settled=false;
             playableLocal=MainBasinBounds;
@@ -78,7 +86,7 @@ namespace DeadlyJenga.CastlePrototype
         FossilMember Piece(string label, Vector3 center,float mass,Action<FossilCarving> carve)
         {
             var go=new GameObject(label){layer=Layers.Block};go.transform.SetParent(structure,false);go.transform.localPosition=center;
-            var rb=go.AddComponent<Rigidbody>();rb.isKinematic=replica;rb.mass=mass;rb.solverIterations=24;rb.solverVelocityIterations=8;
+            var rb=go.AddComponent<Rigidbody>();rb.isKinematic=replica;rb.mass=mass;rb.solverIterations=StructuralSolverIterations;rb.solverVelocityIterations=StructuralVelocityIterations;
             rb.maxDepenetrationVelocity=.8f; rb.sleepThreshold=.018f;
             var m=go.AddComponent<FossilMember>();m.rigid=rb;
             var c=new FossilCarving(m,center);carve(c);c.Finish(stone);bodies.Add(rb);return m;
@@ -91,6 +99,9 @@ namespace DeadlyJenga.CastlePrototype
         void Connect(Link l)
         {
             if(replica||l.broken)return;
+            SetSubmergedSolver(l.a, false);
+            if (l.b && !l.b.isKinematic) SetSubmergedSolver(l.b, false);
+            jointedBodiesDirty = true;
             var j=l.a.gameObject.AddComponent<FixedJoint>();
             j.autoConfigureConnectedAnchor=false;
             j.connectedBody=l.b;j.anchor=l.anchor;
@@ -149,13 +160,45 @@ namespace DeadlyJenga.CastlePrototype
         void TrackBreaks()
         {
             if(replica)return;
-            foreach(var l in links) if(!l.broken&&!l.joint){l.broken=true;Revision++;}
+            foreach(var l in links) if(!l.broken&&!l.joint){l.broken=true;jointedBodiesDirty=true;Revision++;}
+        }
+        void RefreshJointedBodies()
+        {
+            if (!jointedBodiesDirty) return;
+            jointedBodiesDirty = false;
+            jointedBodies.Clear();
+            foreach (var link in links)
+            {
+                if (!link.joint) continue;
+                jointedBodies.Add(link.a);
+                jointedBodies.Add(link.b);
+            }
+        }
+        static void SetSubmergedSolver(Rigidbody body, bool submerged)
+        {
+            int expectedSteps = submerged ? StructuralSolverIterations : SubmergedSolverIterations;
+            int expectedVelocity = submerged ? StructuralVelocityIterations : SubmergedVelocityIterations;
+            // Faceoff's upper-tail braces have a separate authored solver budget.
+            if (body.solverIterations != expectedSteps || body.solverVelocityIterations != expectedVelocity) return;
+            body.solverIterations = submerged ? SubmergedSolverIterations : StructuralSolverIterations;
+            body.solverVelocityIterations = submerged ? SubmergedVelocityIterations : StructuralVelocityIterations;
+        }
+        bool IsSubmergedDebris(Rigidbody body, float centerHeight, float water)
+        {
+            float cutoff = water - SubmergedSolverDepth;
+            if (!settled || body.isKinematic || centerHeight >= cutoff || jointedBodies.Contains(body) || body.linearVelocity.y > 0f)
+                return false;
+            // Require the complete member below the tar even when its center has already sunk.
+            foreach (var shape in body.GetComponent<FossilMember>().shapes)
+                if (shape.enabled && shape.bounds.max.y >= cutoff) return false;
+            return true;
         }
         void FixedUpdate()
         {
             FinishSettling();
             if(!Authority || Time.time<nextSweep || bodies.Count==0)return;
             nextSweep=Time.time+.16f; TrackBreaks();RestoreSeparatedContacts();
+            RefreshJointedBodies();
             int checks = Mathf.Min(bodies.Count, Mathf.Max(MaxDebrisRetiredPerSweep,
                 (bodies.Count + DebrisSweepPasses - 1) / DebrisSweepPasses));
             int retired = 0;
@@ -163,8 +206,15 @@ namespace DeadlyJenga.CastlePrototype
             {
                 var body = bodies[cleanup];
                 cleanup = (cleanup + 1) % bodies.Count;
-                if (!body.gameObject.activeSelf || body.worldCenterOfMass.y >= WaterHeight(body.position) - 8)
+                if (!body.gameObject.activeSelf) continue;
+                float water = WaterHeight(body.position);
+                float centerHeight = body.worldCenterOfMass.y;
+                if (centerHeight >= water - 8)
+                {
+                    SetSubmergedSolver(body, IsSubmergedDebris(body, centerHeight, water));
                     continue;
+                }
+                SetSubmergedSolver(body, false);
                 body.gameObject.SetActive(false);
                 retired++;
             }
@@ -223,12 +273,12 @@ namespace DeadlyJenga.CastlePrototype
             }
             return true;
         }
-        static void RemoveJoint(Link l){if(l.joint){l.joint.connectedBody=null;DestroyImmediate(l.joint);l.joint=null;}}
+        void RemoveJoint(Link l){if(l.joint){l.joint.connectedBody=null;DestroyImmediate(l.joint);l.joint=null;jointedBodiesDirty=true;}}
         public void SetReplica(bool value)
         {
             if(replica==value)return;
             TrackBreaks();replica=value;
-            foreach(var b in bodies)b.isKinematic=value;
+            foreach(var b in bodies){SetSubmergedSolver(b,false);b.isKinematic=value;}
             foreach(var l in links){if(value)RemoveJoint(l);else Connect(l);}
         }
     }
