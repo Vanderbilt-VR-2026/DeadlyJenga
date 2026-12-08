@@ -51,8 +51,8 @@ namespace DeadlyJenga.CandyPlayers
             var hand = left ? frame.left : frame.right;
             var forward = frame.headRotation * Vector3.forward;
             var right = frame.headRotation * Vector3.right;
-            var mouth = frame.head + forward * (.24f * frame.scale) - Vector3.up * (.16f * frame.scale);
-            var biteHand = mouth + right * ((left ? -.075f : .075f) * frame.scale);
+            float side = left ? -1f : 1f;
+            var biteHand = frame.head + frame.headRotation * new Vector3(side * .20f, -.30f, .32f) * frame.scale;
             Vector3 shoulder = frame.head + right * ((left ? -.25f : .25f) * frame.scale) - Vector3.up * (.29f * frame.scale);
             Vector3 reach = shoulder + Vector3.ClampMagnitude(serving.Slot.WorldPosition - shoulder, .67f * frame.scale);
             float weight = Mathf.SmoothStep(0, 1, Mathf.Min(age / .16f, (1.08f - age) / .20f));
