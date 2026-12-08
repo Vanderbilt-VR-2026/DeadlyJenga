@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Linq;
+using System.Reflection;
 using DeadlyJenga.Core;
 using DeadlyJenga.CastlePrototype;
 using Fusion;
@@ -46,7 +47,11 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                     catch(Exception e){failure=e.ToString();}
                 };
-                guest.AddCallbacks(callbacks);var app=PhotonAppSettings.Global.AppSettings.GetCopy();app.FixedRegion=primary.Region;app.AppVersion=(app.AppVersion??"")+"/"+catalog.NetworkVersion+"/pose-reliable-recovery-1/server-data-c2s-1";
+                guest.AddCallbacks(callbacks);
+                var app=PhotonAppSettings.Global.AppSettings.GetCopy();
+                app.FixedRegion=primary.Region;
+                var protocol=typeof(IslandRoomConnection).GetMethod("RoomProtocol",BindingFlags.Instance|BindingFlags.NonPublic);
+                app.AppVersion=(string)protocol.Invoke(primary,new object[] { app.AppVersion });
                 var guestScenes=new NetworkSceneInfo();guestScenes.AddSceneRef(SceneRef.FromIndex(SceneUtility.GetBuildIndexByScenePath(ProjectPath.Find("Lobby.unity"))),LoadSceneMode.Additive);
                 var join=guest.StartGame(new StartGameArgs{GameMode=GameMode.Client,SessionName=primary.Code,EnableClientSessionCreation=false,CustomPhotonAppSettings=app,Scene=guestScenes,SceneManager=guest.gameObject.AddComponent<NetworkSceneManagerDefault>()});
                 yield return Until(()=>join.IsCompleted,"Independent selector client finishes connecting",45,check);check(join.Result.Ok,"Second real Photon peer joins the production lobby");Physics.simulationMode=oldPhysics;
@@ -57,7 +62,7 @@ namespace DeadlyJenga.DevTools.Editor
                 check(lobby.SelectMode("ctf"),"Host selects Capture the Flag through the real lobby service");
                 yield return Until(()=>lastMode==capture,"Host mode-first selection replicates to the second peer",15,check);
                 var other=alreadyHostedPlay?catalog.maps.First(m=>m.id=="mode-ctf"):
-                    catalog.maps.FirstOrDefault(m=>m.recommendedMode=="survival")??catalog.maps[0];
+                    catalog.maps.FirstOrDefault(m=>m.recommendedMode=="survival"&&m.SupportsMode("ctf"))??catalog.maps.First(m=>m.SupportsMode("ctf"));
                 check(lobby.SelectMap(other.id),"Host selects a compatible map for the chosen mode");int otherIndex=Array.IndexOf(catalog.maps,other);
                 yield return Until(()=>lastMap==otherIndex,"Host map selection replicates after mode selection",15,check);check(lastMode==capture&&primary.ModeIndex==capture,"Map selection never overwrites the selected mode on either peer");
                 guest.SendReliableDataToServer(ReliableKey.FromInts(0x49534C44,6,1,0),P.Encode(P.Player,w=>w.Write(JsonUtility.ToJson(new IslandRoomConnection.LobbyAction{verb="mode",index=hill}))));
