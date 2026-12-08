@@ -173,10 +173,13 @@ namespace DeadlyJenga.DevTools.Editor
                     "Non-dominant grip eases model into zoom and updates the hint");
                 CaptureTable(lobby.ActiveCamera, mapId + "-grip-zoom");
 
-                yield return Look(.55f, false);
+                player.Place(feet, lobby.transform.rotation * Quaternion.Euler(0, 180, 0));
+                Rig.head = new Pose(Rig.head.position, Quaternion.identity);
+                yield return Wait(.75f);
                 Check(Mathf.Approximately(mini.localScale.x, baseScale) && Binding() == "",
-                    "Looking away resets scale and hides the prompt");
-                yield return Look(.55f);
+                    $"Looking away resets scale and hides the prompt (ratio {mini.localScale.x / baseScale:F2}, binding {Binding()})");
+                player.Place(feet, lobby.transform.rotation);
+                yield return Look(.75f);
                 Check(Mathf.Approximately(mini.localScale.x, baseScale),
                     "Returning while still holding does not unexpectedly re-engage zoom");
                 Rig.leftGrip = false;

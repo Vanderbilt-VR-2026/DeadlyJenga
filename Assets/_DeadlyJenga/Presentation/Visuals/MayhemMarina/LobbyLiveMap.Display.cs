@@ -17,7 +17,7 @@ namespace DeadlyJenga.Presentation
         enum SurfaceKind { Ocean, Lava, Sand, Ice, Snow }
 
         Material mapSurface, beaconMaterial;
-        Mesh surfaceMesh, beaconMesh;
+        Mesh surfaceMesh, beaconMesh, islandMesh;
         MeshRenderer mapSurfaceSource;
         SurfaceKind surfaceKind;
         RectTransform zoomHint;
@@ -125,7 +125,7 @@ namespace DeadlyJenga.Presentation
             layer.transform.SetParent(miniature, false);
             float width = 1.79f / scale;
             layer.transform.localScale = new Vector3(width, 1, width);
-            layer.transform.localPosition = Vector3.down * (.002f / scale);
+            layer.transform.localPosition = Vector3.down * (.001f / scale);
             var props = new MaterialPropertyBlock();
             props.SetColor("_BaseColor", deep);
             props.SetColor("_Shallow", shallow);
@@ -143,6 +143,47 @@ namespace DeadlyJenga.Presentation
                     island.z / width, island.w / width));
             }
             layer.SetPropertyBlock(props);
+        }
+
+        void BuildIslandSurface(MeshRenderer sand)
+        {
+            if (!sand || !sand.enabled || !sand.TryGetComponent<CandySandbar>(out var shore) ||
+                !shore.profile || shore.HalfSize.x <= 0) return;
+
+            const int steps = 48;
+            const int row = steps + 1;
+            float width = 1.79f / scale;
+            var vertices = new Vector3[row * row];
+            var triangles = new int[steps * steps * 6];
+            int index = 0;
+            for (int z = 0; z < row; z++)
+                for (int x = 0; x < row; x++)
+                {
+                    var point = origin + new Vector3((x / (float)steps - .5f) * width, 0,
+                        (z / (float)steps - .5f) * width);
+                    var local = shore.transform.InverseTransformPoint(point);
+                    local.y = shore.SampleHeight(new Vector2(local.x, local.z));
+                    var height = shore.transform.TransformPoint(local).y - origin.y;
+                    int i = z * row + x;
+                    vertices[i] = new Vector3(point.x - origin.x, Mathf.Max(-.008f / scale, height), point.z - origin.z);
+                    if (x == steps || z == steps) continue;
+                    triangles[index++] = i;
+                    triangles[index++] = i + row;
+                    triangles[index++] = i + 1;
+                    triangles[index++] = i + 1;
+                    triangles[index++] = i + row;
+                    triangles[index++] = i + row + 1;
+                }
+
+            islandMesh = new Mesh { name = "Clipped match shoreline", vertices = vertices, triangles = triangles };
+            islandMesh.RecalculateNormals();
+            var replica = MakeMesh("Miniature island terrain", islandMesh, sand.sharedMaterial);
+            replica.transform.SetParent(miniature, false);
+            appearance.Clear();
+            sand.GetPropertyBlock(appearance);
+            appearance.SetFloat("_WaterHeight", miniature.position.y - .001f);
+            appearance.SetFloat("_CoastShadowReady", 0);
+            replica.SetPropertyBlock(appearance);
         }
 
         void AddBeacon(Participant participant)
@@ -214,7 +255,7 @@ namespace DeadlyJenga.Presentation
             zoomProgress.fillAmount = zoom;
             Vector3 horizontal = Vector3.ProjectOnPlane(delta, Vector3.up).normalized;
             if (horizontal.sqrMagnitude < .1f) horizontal = transform.forward;
-            zoomHint.position = transform.position - horizontal * .91f + Vector3.up * .24f;
+            zoomHint.position = transform.position - horizontal * 1.04f + Vector3.up * .18f;
             zoomHint.rotation = Quaternion.LookRotation(zoomHint.position - eye.transform.position, Vector3.up);
         }
 
@@ -296,6 +337,7 @@ namespace DeadlyJenga.Presentation
 
         void DestroyDisplayDetails()
         {
+            if (islandMesh) Destroy(islandMesh);
             Destroy(surfaceMesh);
             Destroy(mapSurface);
             Destroy(beaconMesh);

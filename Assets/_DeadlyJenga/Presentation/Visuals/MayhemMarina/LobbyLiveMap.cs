@@ -48,6 +48,7 @@ namespace DeadlyJenga.Presentation
         ILobbyMatchVisitControls visit;
         Transform miniature;
         TextMesh status;
+        MeshRenderer idleSurface;
         Mesh cube, sphere, plinthMesh;
         Material surface, border, markers, lettering;
         IWorldQuery map;
@@ -111,7 +112,7 @@ namespace DeadlyJenga.Presentation
             var rim = MakeMesh("Table map base", cube, border);
             rim.transform.localPosition = Vector3.up * .021f;
             rim.transform.localScale = new Vector3(BaseWidth, .042f, BaseWidth);
-            var inset = MakeMesh("Miniature water", cube, surface);
+            var inset = idleSurface = MakeMesh("Idle tabletop", cube, surface);
             inset.transform.localPosition = Vector3.up * .038f;
             inset.transform.localScale = new Vector3(1.79f, .021f, 1.79f);
 
@@ -228,6 +229,7 @@ namespace DeadlyJenga.Presentation
             {
                 if (map != null) ResetReplica();
                 miniature.gameObject.SetActive(false);
+                idleSurface.enabled = true;
                 status.gameObject.SetActive(true);
                 status.text = "NO LIVE MATCH";
                 ClearZoom();
@@ -253,6 +255,7 @@ namespace DeadlyJenga.Presentation
             if (map != currentMap || runtime != current || revision != (synced?.Revision ?? 0))
                 MakeReplica(currentMap, current, synced);
             miniature.gameObject.SetActive(map != null);
+            idleSurface.enabled = map == null;
             status.gameObject.SetActive(map == null);
             if (map == null)
             {
@@ -288,12 +291,12 @@ namespace DeadlyJenga.Presentation
                 !root.GetComponent<ChristmasTownAtmosphere>() && !root.GetComponent<VillageFlatScenery>();
             BuildMapSurface(root, renderers, environment, showIsland);
             var sand = environment?.sandRenderer as MeshRenderer;
+            if (surfaceKind == SurfaceKind.Ocean && showIsland) BuildIslandSurface(sand);
             var collected = new HashSet<MeshRenderer>();
             void Add(MeshRenderer renderer)
             {
                 if (!renderer || !renderer.enabled || renderer == mapSurfaceSource ||
-                    renderer == environment?.waterRenderer || !collected.Add(renderer)) return;
-                if (renderer == sand && (surfaceKind != SurfaceKind.Ocean || !showIsland)) return;
+                    renderer == environment?.waterRenderer || renderer == sand || !collected.Add(renderer)) return;
                 var bounds = renderer.bounds;
                 if (bounds.size.x > footprint.size.x || bounds.size.z > footprint.size.z ||
                     !WithinFootprint(bounds.center) || bounds.max.y < origin.y - .2f) return;
@@ -307,7 +310,6 @@ namespace DeadlyJenga.Presentation
                 foreach (var renderer in environment.GetComponentsInChildren<MeshRenderer>()) Add(renderer);
             foreach (var body in world.Blocks)
                 if (body) foreach (var renderer in body.GetComponentsInChildren<MeshRenderer>()) Add(renderer);
-            Add(sand);
         }
 
         bool WithinFootprint(Vector3 point) => Mathf.Abs(point.x - origin.x) <= footprint.extents.x &&
@@ -453,6 +455,8 @@ namespace DeadlyJenga.Presentation
             for (int i = 0; i < miniature.childCount; i++) Remove(miniature.GetChild(i).gameObject);
             ClearZoom();
             mapSurfaceSource = null;
+            if (islandMesh) Destroy(islandMesh);
+            islandMesh = null;
             terrain.Clear();
             participants.Clear();
             map = null;
