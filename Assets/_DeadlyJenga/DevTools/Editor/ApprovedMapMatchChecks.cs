@@ -87,6 +87,13 @@ namespace DeadlyJenga.DevTools.Editor
         // One editor run for both Q96 and Q90.
         public static void RunRagnarokAndIceCastle() => Start("castle::collapse-check", "mode-twin-caldera::collapse-check",
             "mode-needlefrost-keep", "mode-needlefrost-keep:survival");
+        public static void RunEgyptianCowboyBotRoaming() => RunPublicBotRoaming("mode-sphinx-junction");
+        public static void RunIceCastleBotRoaming() => RunPublicBotRoaming("mode-needlefrost-keep");
+        public static void RunWaterparkBotRoaming() => RunPublicBotRoaming("mode-tycoon");
+
+        static void RunPublicBotRoaming(string map) =>
+            Start($"{map}:teamtickets:bot-roaming", $"{map}:vip:bot-roaming", $"{map}:survival:bot-roaming");
+
         public static void RunEgyptianCowboy() => Start("mode-sphinx-junction", "mode-sphinx-junction:survival");
 
         public static void RunCompetitiveCargo1() => StartCompetitive("castle", 0);
@@ -228,6 +235,9 @@ namespace DeadlyJenga.DevTools.Editor
                     ? supported.FirstOrDefault(item => item.id == map.recommendedMode) ?? supported.FirstOrDefault()
                     : supported.FirstOrDefault(item => item.id == mode);
             if (!Check(selected != null, "catalog has a playable mode")) yield break;
+            bool botRoaming = scope == "bot-roaming";
+            if (botRoaming && !Check(PlayMenuRules.Offers(map, selected), "map/mode is offered in public Play"))
+                yield break;
             int modeIndex = Array.IndexOf(catalog.modes, selected);
             context = mapId + "/" + selected.id;
 
@@ -274,6 +284,12 @@ namespace DeadlyJenga.DevTools.Editor
                     setup.rules.lanternTarget = 3;
                 }
             }
+            if (botRoaming)
+            {
+                setup.population = 9;
+                setup.rules.roundSeconds = 100;
+                setup.rules.automaticDisasters = true;
+            }
             room.ConfigureSetup(setup);
             yield return null;
             room.Launch();
@@ -293,6 +309,12 @@ namespace DeadlyJenga.DevTools.Editor
 
             session.SetMenu(false);
             if (session.Social != null) session.Social.VoiceEnabled = false;
+            if (botRoaming)
+            {
+                yield return CheckPublicBotRoaming(session, mode);
+                yield return ReturnFromMatch(session);
+                yield break;
+            }
             if (extinctionSchedule)
             {
                 yield return CheckExtinctionSurvival(session, scope == "extinction-restart");
@@ -520,6 +542,95 @@ namespace DeadlyJenga.DevTools.Editor
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
+        }
+
+        sealed class BotTravelSample
+        {
+            public Vector2 last;
+            public float distance;
+            public float idle;
+            public float longestIdle;
+            public bool present;
+            public readonly HashSet<Vector2Int> areas = new();
+        }
+
+        static IEnumerator CheckPublicBotRoaming(CastlePlaySession session, string mode)
+        {
+            Check(session.Modes.Rules.mode == MatchModeRuntime.ParseMode(mode), "live match uses requested rules");
+            var bounds = Services.World.PlayableBounds;
+            float cellWidth = Mathf.Max(8f, Mathf.Max(bounds.size.x, bounds.size.z) / 6f);
+            var samples = new Dictionary<int, BotTravelSample>();
+            var hazards = new HashSet<string>();
+            var frameTimes = new List<float>();
+            float start = Time.time;
+            float untilWall = Time.realtimeSinceStartup + 175f;
+            float sampleAfter = start + 4f;
+            int peakAlive = 0;
+
+            while (session && session.Modes.Frame.phase == RoundPhase.Playing &&
+                   Time.time - start < 72f && Time.realtimeSinceStartup < untilWall)
+            {
+                frameTimes.Add(Time.unscaledDeltaTime * 1000f);
+                if (Time.time >= sampleAfter)
+                {
+                    sampleAfter = Time.time + 1f;
+                    foreach (var hazard in session.GetComponentsInChildren<MonoBehaviour>())
+                        if (hazard is IHazard active && active.Active && active.Type)
+                            hazards.Add(active.Type.name);
+                    int alive = 0;
+                    var seen = new HashSet<int>();
+                    foreach (var bot in session.SurvivorBots.Members)
+                    {
+                        if (!bot) continue;
+                        alive++;
+                        int id = bot.GetInstanceID();
+                        seen.Add(id);
+                        if (!samples.TryGetValue(id, out var sample))
+                            samples.Add(id, sample = new BotTravelSample());
+                        Vector3 position = bot.transform.position;
+                        var planar = new Vector2(position.x, position.z);
+                        if (sample.present)
+                        {
+                            float step = Vector2.Distance(sample.last, planar);
+                            if (step <= 16f) sample.distance += step;
+                            sample.idle = step < .35f ? sample.idle + 1f : 0;
+                            sample.longestIdle = Mathf.Max(sample.longestIdle, sample.idle);
+                        }
+                        sample.last = planar;
+                        sample.present = true;
+                        if (position.x >= bounds.min.x && position.x <= bounds.max.x &&
+                            position.z >= bounds.min.z && position.z <= bounds.max.z)
+                            sample.areas.Add(new Vector2Int(Mathf.FloorToInt((position.x - bounds.min.x) / cellWidth),
+                                Mathf.FloorToInt((position.z - bounds.min.z) / cellWidth)));
+                    }
+                    foreach (var item in samples)
+                    {
+                        if (seen.Contains(item.Key)) continue;
+                        item.Value.present = false;
+                        item.Value.idle = 0;
+                    }
+                    peakAlive = Mathf.Max(peakAlive, alive);
+                }
+                yield return null;
+            }
+
+            int moving = samples.Values.Count(sample => sample.distance >= 8f);
+            int crossing = samples.Values.Count(sample => sample.distance >= 8f && sample.areas.Count >= 2);
+            int areas = samples.Values.SelectMany(sample => sample.areas).Distinct().Count();
+            Check(peakAlive >= 6 && Time.time - start >= 28f,
+                $"representative live roster and duration: peak={peakAlive}, game seconds={Time.time - start:F1}");
+            Check(moving >= Mathf.CeilToInt(peakAlive * .75f) && crossing >= Mathf.CeilToInt(peakAlive * .5f) && areas >= 3,
+                $"bot coverage: moving={moving}, crossing={crossing}, visited grid cells={areas} at {cellWidth:F1} m");
+            foreach (var sample in samples.Values.OrderBy(sample => sample.distance))
+                Note($"bot path={sample.distance:F1} m, cells={sample.areas.Count}, longest stationary sample={sample.longestIdle:F1} s");
+            if (mode == "survival")
+                Check(hazards.Count > 0, $"automatic Disaster Survival hazard starts: {string.Join(", ", hazards)}");
+            else
+                Note($"automatic hazards seen during PvP: {string.Join(", ", hazards)}");
+            frameTimes.Sort();
+            if (frameTimes.Count > 0)
+                Note($"editor frames={frameTimes.Count}, p95={frameTimes[(int)((frameTimes.Count - 1) * .95f)]:F1} ms, " +
+                    $"p99={frameTimes[(int)((frameTimes.Count - 1) * .99f)]:F1} ms, peak={frameTimes[^1]:F1} ms");
         }
 
         static IEnumerator CheckExtinctionSurvival(CastlePlaySession session, bool restart)

@@ -134,12 +134,9 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             Check(pairs.Count > 0, "Play has pairs");
             Check(pairs.All(p => PlayApprovedMaps.Contains(p.map)), "every Play pair uses a Play Approved map");
             Check(!pairs.Any(p => p.map == "mode-shrine-city"), "Bushido is not in Play");
-            Check(PlayApprovedMaps.Contains("mode-needlefrost-keep") &&
-                pairs.Any(p => p.map == "mode-needlefrost-keep" && p.mode == "survival") &&
-                !pairs.Any(p => p.map == "mode-needlefrost-keep" && p.mode != "survival"),
-                "Ice Castle is Play Approved for Disaster Survival only");
-            Check(!pairs.Any(p => p.map == "mode-sphinx-junction" && p.mode != "survival"),
-                "Egyptian Cowboy is excluded from public PvP");
+            foreach (var map in new[] { "mode-sphinx-junction", "mode-needlefrost-keep", "mode-tycoon" })
+                foreach (var mode in new[] { "survival", "teamtickets", "vip" })
+                    Check(pairs.Any(p => p.map == map && p.mode == mode), $"public Play offers {map} / {mode}");
             Check(!PlayApprovedMaps.Contains("mode-gingerbread-kingdom") &&
                 !pairs.Any(p => p.map == "mode-gingerbread-kingdom"), "Gingerbread Kingdom is out of Play Approved and public Play");
             Check(!pairs.Any(p => p.map == "workshop-under-the-tree" || p.map == "mode-tickets"),
@@ -152,8 +149,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             Check(PlayApprovedMaps.Contains("castle") && pairs.Any(p => p.map == "castle" && p.mode == "vip"),
                 "Cargo stays Play Approved and available for VIP");
             var expectedPvp = PlayApprovedMaps.Ids.Where(id => id != "block-spires" &&
-                id != "mode-tycoon" && id != "fossil-basin" && id != "mode-twin-caldera" && id != "mode-sphinx-junction" &&
-                id != "mode-needlefrost-keep" && !PlayMenuRules.IsPaused(id)).ToHashSet();
+                id != "fossil-basin" && id != "mode-twin-caldera" && !PlayMenuRules.IsPaused(id)).ToHashSet();
             foreach (var mode in new[] { "vip", "teamtickets" })
             {
                 var actual = pairs.Where(pair => pair.mode == mode).Select(pair => pair.map).ToHashSet();
