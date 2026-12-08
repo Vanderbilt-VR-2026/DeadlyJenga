@@ -183,6 +183,51 @@ namespace DeadlyJenga.CastlePrototype
                     return false;
                 }
             }
+            return BeginInstance(instance, hazard, out started);
+        }
+
+        internal static bool TryPreloadForMode(CastlePlaySession session, GameObject prefab, float[] values,
+            int seed, string payload, out GameObject preloaded)
+        {
+            preloaded = null;
+            if (!session || !prefab || !session.HasWorldAuthority ||
+                prefab.GetComponent<IHazard>() is not IMapHazard definition ||
+                !definition.TryValidate(Services.World, out _)) return false;
+
+            var instance = UnityEngine.Object.Instantiate(prefab, Services.World.PlayableBounds.center, Quaternion.identity);
+            instance.transform.SetParent(session.transform, true);
+            instance.SetActive(false);
+            instance.GetComponent<IDemoHazard>()?.Configure(values);
+            var hazard = instance.GetComponent<IHazard>();
+            if (hazard is IDirectedHazard directed)
+                directed.Heading = (float)(new System.Random(seed).NextDouble() * 360);
+            if (hazard is IScheduledHazardPreparation prepared && prepared.ApplyPreparedLaunch(seed, payload))
+            {
+                preloaded = instance;
+                return true;
+            }
+            UnityEngine.Object.Destroy(instance);
+            return false;
+        }
+
+        internal static bool LaunchPreloadedForMode(CastlePlaySession session, GameObject instance, out IHazard started)
+        {
+            started = null;
+            var network = session ? session.GetComponent<CastleFusionSession>() : null;
+            if (!session || !instance || !session.HasWorldAuthority || network && !network.IsHost ||
+                instance.transform.parent != session.transform || !session.gameObject.activeInHierarchy || instance.activeSelf ||
+                instance.GetComponent<IHazard>() is not IMapHazard hazard || !hazard.TryValidate(Services.World, out _))
+            {
+                UnityEngine.Object.Destroy(instance);
+                return false;
+            }
+            instance.SetActive(true);
+            return BeginInstance(instance, hazard, out started);
+        }
+
+        static bool BeginInstance(GameObject instance, IHazard hazard, out IHazard started)
+        {
+            started = null;
             hazard.Begin();
             if (!hazard.Active)
             {

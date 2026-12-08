@@ -8,7 +8,12 @@ namespace DeadlyJenga.Modes
 {
     public sealed partial class MatchModeRuntime
     {
+        const double PreparedLeadSeconds = 5;
         readonly AutomaticDisasterSchedule automaticSchedule = new();
+        GameObject preloadedHazard;
+        AutomaticDisasterSchedule.Entry preloadedEntry;
+        Bounds preloadedBounds;
+        double preloadedAt;
         readonly Dictionary<string, GameObject> automaticCatalog = new(StringComparer.Ordinal);
         readonly Dictionary<string, float> automaticWeights = new(StringComparer.Ordinal);
         readonly HashSet<HazardType> substitutesByType = new();
@@ -38,6 +43,7 @@ namespace DeadlyJenga.Modes
 
         void ResetAutomaticSchedule()
         {
+            ClearPreloadedHazard();
             automaticSchedule.Clear();
             automaticCatalog.Clear();
             substitutesByType.Clear();
@@ -186,7 +192,7 @@ namespace DeadlyJenga.Modes
                 checkDebris && (!debrisSweepComplete || elapsed < debrisBusyUntil)))
                 return false;
             if (heavy && prefab.GetComponent<IScheduledHazardPreparation>() != null &&
-                (entry.payload == null || entry.payloadRevision != ((scheduledWorld as ISyncedWorld)?.Revision ?? 0)))
+                (!PreloadedFor(entry) || Time.realtimeSinceStartupAsDouble - preloadedAt < PreparedLeadSeconds))
                 return false;
             ReadActiveAutomaticHazards();
             int active = 0;
@@ -214,9 +220,22 @@ namespace DeadlyJenga.Modes
             return false;
         }
 
+        bool PreloadedFor(AutomaticDisasterSchedule.Entry entry)
+            => preloadedHazard && ReferenceEquals(preloadedEntry, entry) && entry.payload != null &&
+                entry.payloadRevision == ((scheduledWorld as ISyncedWorld)?.Revision ?? 0) &&
+                scheduledWorld != null && preloadedBounds.Equals(scheduledWorld.PlayableBounds);
+
+        void ClearPreloadedHazard()
+        {
+            if (preloadedHazard) Destroy(preloadedHazard);
+            preloadedHazard = null;
+            preloadedEntry = null;
+        }
+
         void PrepareAutomaticHead(float elapsed)
         {
             var head = automaticSchedule.Head;
+            if (preloadedHazard && (head == null || !PreloadedFor(head))) ClearPreloadedHazard();
             if (head == null || automaticSchedule.Warning != null || !automaticCatalog.TryGetValue(head.id, out var prefab))
                 return;
             if (head.parameters == null)
@@ -233,7 +252,7 @@ namespace DeadlyJenga.Modes
             }
             if (prefab.GetComponent<IScheduledHazardPreparation>() is not { } plan) return;
             int revision = (scheduledWorld as ISyncedWorld)?.Revision ?? 0;
-            if (head.payload != null && head.payloadRevision == revision || elapsed < nextPreparationAttempt) return;
+            if (PreloadedFor(head) || elapsed < nextPreparationAttempt) return;
             nextPreparationAttempt = elapsed + .5f;
             if (checkDebris && (!debrisSweepComplete || elapsed < debrisBusyUntil) || AnyActivePhysicsHazard()) return;
             if (head.payload != null)
@@ -242,10 +261,15 @@ namespace DeadlyJenga.Modes
                 automaticSchedule.PreparedHeadChanged();
             }
             if (plan.TryPrepareLaunch(scheduledWorld, head.seed, head.parameters, out var payload) &&
-                payload != null && payload.Length <= AutomaticDisasterSchedule.MaximumPayloadLength)
+                payload != null && payload.Length <= AutomaticDisasterSchedule.MaximumPayloadLength &&
+                DemoDisasters.TryPreloadForMode(session, prefab, head.parameters, head.seed, payload, out var instance))
             {
                 head.payload = payload;
                 head.payloadRevision = revision;
+                preloadedHazard = instance;
+                preloadedEntry = head;
+                preloadedBounds = scheduledWorld.PlayableBounds;
+                preloadedAt = Time.realtimeSinceStartupAsDouble;
                 automaticSchedule.PreparedHeadChanged();
             }
         }
@@ -273,9 +297,15 @@ namespace DeadlyJenga.Modes
 
         bool SendAutomaticHazard(AutomaticDisasterSchedule.Entry entry, bool heavy, float elapsed)
         {
-            if (!CanStartAutomatic(entry, heavy, elapsed, elapsed) ||
-                !LaunchScheduled(entry.id, entry.parameters, entry.seed, entry.payload))
-                return false;
+            if (!CanStartAutomatic(entry, heavy, elapsed, elapsed)) return false;
+            GameObject prepared = null;
+            if (heavy && PreloadedFor(entry))
+            {
+                prepared = preloadedHazard;
+                preloadedHazard = null;
+                preloadedEntry = null;
+            }
+            if (!LaunchScheduled(entry.id, entry.parameters, entry.seed, entry.payload, prepared)) return false;
             if (heavy)
             {
                 checkDebris = true;

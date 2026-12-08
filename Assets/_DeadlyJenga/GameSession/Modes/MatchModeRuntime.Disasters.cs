@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using DeadlyJenga.Core;
 using DeadlyJenga.CastlePrototype;
@@ -150,16 +151,25 @@ namespace DeadlyJenga.Modes
 
         bool LaunchScheduled(string id) => LaunchScheduled(id, null, null, null);
 
-        bool LaunchScheduled(string id, float[] values, int? seed, string payload)
+        bool LaunchScheduled(string id, float[] values, int? seed, string payload, GameObject prepared = null)
         {
-            if(PausedRotationDisaster(id))return false;
-            GameObject prefab=null;foreach(var candidate in DemoDisasters.Prefabs)if(candidate&&candidate.name==id){prefab=candidate;break;}
-            if(!prefab||!(prefab.GetComponent<IHazard>() is IMapHazard definition))return false;
-            foreach(var component in session.GetComponentsInChildren<MonoBehaviour>())
-                if(component is IHazard active&&active.Active&&active.Type==definition.Type)return false;
+            var prefab = Array.Find(DemoDisasters.Prefabs, candidate => candidate && candidate.name == id);
+            if (PausedRotationDisaster(id) || !prefab || prefab.GetComponent<IHazard>() is not IMapHazard definition)
+            {
+                if (prepared) Destroy(prepared);
+                return false;
+            }
+            foreach (var component in session.GetComponentsInChildren<MonoBehaviour>())
+            {
+                if (component is not IHazard active || !active.Active || active.Type != definition.Type) continue;
+                if (prepared) Destroy(prepared);
+                return false;
+            }
             values ??= BuildModeDisasterValues(prefab);
             bool publicPvp=InPlayPlaylist&&(Rules.mode==GameModeKind.TeamTickets||Rules.mode==GameModeKind.Vip);
-            bool started=DemoDisasters.ExecuteForMode(session,id,values,out var hazard,seed:seed,payload:payload);
+            bool started = prepared
+                ? DemoDisasters.LaunchPreloadedForMode(session, prepared, out var hazard)
+                : DemoDisasters.ExecuteForMode(session, id, values, out hazard, seed: seed, payload: payload);
             if(started&&hazard!=null)
             {
                 if(publicPvp)

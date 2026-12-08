@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using DeadlyJenga.Modes;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEngine;
@@ -52,6 +54,23 @@ namespace DeadlyJenga.DevTools.Editor
             bool heavySeen = false;
             int warnings = 0, silences = 0, started = 0, ended = 0, maxHeavy = 0;
             string previousWarning = "", pendingWarning = "";
+            bool checkStaging = map == "fossil-basin";
+            var stagedField = typeof(MatchModeRuntime).GetField("preloadedHazard", BindingFlags.Instance | BindingFlags.NonPublic);
+            var stageTimeField = typeof(MatchModeRuntime).GetField("preloadedAt", BindingFlags.Instance | BindingFlags.NonPublic);
+            var stagedMeteors = new Dictionary<HazardType, (GameObject instance, double time)>();
+            int stagedStarts = 0;
+
+            void ObserveStagedMeteor()
+            {
+                if (!checkStaging || stagedField?.GetValue(runtime) is not GameObject instance || !instance) return;
+                var hazard = instance.GetComponent<IHazard>();
+                if (hazard == null || stagedMeteors.TryGetValue(hazard.Type, out var previous) && previous.instance == instance)
+                    return;
+                Check(!instance.activeSelf && !hazard.Active, "Prepared meteor is inactive before its warning");
+                double stagedAt = (double)stageTimeField.GetValue(runtime);
+                stagedMeteors[hazard.Type] = (instance, stagedAt);
+                Note($"SCHEDULE staged hazard={hazard.Type.name} elapsed={runtime.Frame.elapsed:F3}s wall={stagedAt:F3}s");
+            }
             float previousNext = 0;
             float lastSlot = float.NegativeInfinity;
 
@@ -81,6 +100,14 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 string id = ScheduledHazardKey(type ? type.name : "");
                 ObserveWarning();
+                if (checkStaging && (id == "meteorshower" || id == "planetkiller"))
+                {
+                    bool reused = stagedMeteors.TryGetValue(type, out var stage) && stage.instance &&
+                        stage.instance.activeInHierarchy && stage.instance.GetComponent<IHazard>().Active;
+                    double age = reused ? Time.realtimeSinceStartupAsDouble - stage.time : 0;
+                    Check(reused && age >= 5, $"Same preloaded meteor instance launched after {age:F3}s real time");
+                    if (reused && age >= 5) stagedStarts++;
+                }
                 Check(id != "" && id == pendingWarning,
                     $"Scheduled start matches latest warning | hazard={id}, warning={pendingWarning}, elapsed={runtime.Frame.elapsed:F3}s");
                 pendingWarning = "";
@@ -112,6 +139,7 @@ namespace DeadlyJenga.DevTools.Editor
                 while (runtime.Frame.phase == RoundPhase.Playing && runtime.Frame.elapsed < 145 &&
                     Time.realtimeSinceStartupAsDouble < deadline)
                 {
+                    ObserveStagedMeteor();
                     ObserveWarning();
                     double now = Time.realtimeSinceStartupAsDouble;
                     var phaseFrames = activeHeavy.Count > 0 ? heavyFrames : heavySeen ? postHeavyFrames : idleFrames;
@@ -127,6 +155,7 @@ namespace DeadlyJenga.DevTools.Editor
                     $"Two natural slot attempts observed | warnings={warnings}, silence={silences}, elapsed={frame.elapsed:F3}s, phase={frame.phase}, survivors={frame.survivorsLeft}");
                 Check(started > 0 && ended > 0, $"Observed actual disaster start and end | started={started}, ended={ended}");
                 Check(maxHeavy <= 1, $"Automatic Survival never stacked heavy disasters (max={maxHeavy})");
+                if (checkStaging) Check(stagedStarts >= 2, $"Observed both actual planned meteor families reuse staged instances ({stagedStarts})");
                 ReportScheduledFrames("before-heavy", idleFrames);
                 ReportScheduledFrames("active-heavy", heavyFrames);
                 ReportScheduledFrames("post-heavy", postHeavyFrames);

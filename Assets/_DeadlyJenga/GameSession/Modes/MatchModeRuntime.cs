@@ -211,6 +211,7 @@ namespace DeadlyJenga.Modes
         }
         void OnDestroy()
         {
+            ClearPreloadedHazard();
             GameEvents.Damaged-=OnOtherDamage;
             ResetObjectiveDirector("Session destroyed");
             ClearPickupTargets();ClearDemoCameras();ClearEnemyActions();equipmentAnnouncements.Clear();
