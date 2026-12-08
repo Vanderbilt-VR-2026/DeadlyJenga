@@ -45,14 +45,19 @@ namespace DeadlyJenga.World.Hazards
         [Tooltip("Metres behind an obstacle over which the water around refills the gap and the shelter fades.")]
         [Min(.5f)] public float shelterRefill = 7;
 
-        readonly Dictionary<object, (Target target, float submerged)> wetTargets = new();
+        readonly Dictionary<object, WetTarget> wetTargets = new();
         // Shelter grid in wave space (across x along); water flows toward +along. Per wet receiver, the union of
         // all its wet colliders: along span, across span (metres) and its lowest point.
         const int ShelterX = 128, ShelterY = 48;
         readonly float[] shelterWeight = new float[ShelterX * ShelterY], shelterTop = new float[ShelterX * ShelterY];
         readonly float[] shelterRowWeight = new float[ShelterY], shelterRowTop = new float[ShelterY];
         struct WetPlace { public float alongMin, alongMax, acrossMin, acrossMax, bottom; }
-        readonly Dictionary<object, WetPlace> wetPlaces = new();
+        struct WetTarget
+        {
+            public Target target;
+            public float submerged;
+            public WetPlace place;
+        }
         sealed class Target
         {
             public IPushable push;
@@ -182,7 +187,7 @@ namespace DeadlyJenga.World.Hazards
         void CollectWetTargets(int count, bool shelterOn)
         {
             using var sample = CollectMarker.Auto();
-            wetTargets.Clear(); wetPlaces.Clear();
+            wetTargets.Clear();
             if (shelterOn)
             {
                 System.Array.Clear(shelterWeight, 0, shelterWeight.Length);
@@ -198,7 +203,7 @@ namespace DeadlyJenga.World.Hazards
                 bool cached = targets.TryGetValue(collider, out var target);
                 object receiver = null;
                 bool alreadyWet = false;
-                (Target target, float submerged) previous = default;
+                WetTarget previous = default;
                 if (cached)
                 {
                     receiver = (object)target.push ?? target.damage;
@@ -227,19 +232,24 @@ namespace DeadlyJenga.World.Hazards
                 float surface = ContactSurface(collider, bounds, Wave, along, lateral, ref point);
                 float submerged = Mathf.Clamp01((surface - bounds.min.y) / Mathf.Max(.1f, bounds.size.y));
                 if (submerged <= 0 || respectShelter && world.IsSheltered(point)) continue;
-                if (!alreadyWet || submerged > previous.submerged)
-                    wetTargets[receiver] = (target, submerged);
+                bool deeper = !alreadyWet || submerged > previous.submerged;
+                if (deeper)
+                {
+                    previous.target = target;
+                    previous.submerged = submerged;
+                }
                 if (shelterOn)
                 {
                     float hA = Vector3.Dot(bounds.extents, alongExtents), hX = Vector3.Dot(bounds.extents, acrossExtents);
                     var place = new WetPlace { alongMin = along - hA, alongMax = along + hA, acrossMin = lateral - hX, acrossMax = lateral + hX, bottom = bounds.min.y };
-                    if (wetPlaces.TryGetValue(receiver, out var known))
+                    if (alreadyWet)
                     {
+                        var known = previous.place;
                         place.alongMin = Mathf.Min(place.alongMin, known.alongMin); place.alongMax = Mathf.Max(place.alongMax, known.alongMax);
                         place.acrossMin = Mathf.Min(place.acrossMin, known.acrossMin); place.acrossMax = Mathf.Max(place.acrossMax, known.acrossMax);
                         place.bottom = Mathf.Min(place.bottom, known.bottom);
                     }
-                    wetPlaces[receiver] = place;
+                    previous.place = place;
                     // Anchored blocks shelter what is behind them; blocks already riding the wave do not.
                     var body = target.body;
                     if (body && collider.gameObject.layer == Layers.Block)
@@ -249,6 +259,7 @@ namespace DeadlyJenga.World.Hazards
                         if (weight > .15f) MarkShelter(along, lateral, hA, hX, weight, bounds.max.y);
                     }
                 }
+                if (deeper || shelterOn) wetTargets[receiver] = previous;
             }
         }
 
@@ -260,9 +271,10 @@ namespace DeadlyJenga.World.Hazards
             float step = Time.fixedDeltaTime;
             var acceleration = direction * pushAcceleration + Vector3.up * liftAcceleration;
             var source = gameObject;
-            foreach (var entry in wetTargets)
+            foreach (var wet in wetTargets.Values)
             {
-                var (target, submerged) = entry.Value;
+                var target = wet.target;
+                float submerged = wet.submerged;
                 if (target.push != null)
                 {
                     var body = target.body;
@@ -271,7 +283,7 @@ namespace DeadlyJenga.World.Hazards
                     resistance = Mathf.Max(.1f, resistance);
                     Vector3 velocity = target.motion?.HazardVelocity ?? (body ? body.linearVelocity : Vector3.zero);
                     float force = forceScale * submerged * step / resistance;
-                    if (shelterOn) force *= 1 - obstacleShelter * Shelter(entry.Key);
+                    if (shelterOn) force *= 1 - obstacleShelter * Shelter(wet.place);
                     float carried = new Vector2(Mathf.Max(0, Vector3.Dot(velocity, direction)), Mathf.Max(0, velocity.y)).magnitude;
                     var push = Vector3.ClampMagnitude(acceleration * force, Mathf.Max(0, maximumCarriedSpeed - carried));
                     if (push.sqrMagnitude > .000001f) target.push.Push(push, source);
@@ -300,9 +312,8 @@ namespace DeadlyJenga.World.Hazards
         }
 
         // 0..1: how much an intact obstacle upstream (and at least as tall) blocks the water reaching this receiver.
-        float Shelter(object receiver)
+        float Shelter(WetPlace place)
         {
-            if (receiver == null || !wetPlaces.TryGetValue(receiver, out var place)) return 0;
             // Only cells strictly upstream of the receiver's own front face, and only across its own width.
             int front = Mathf.FloorToInt((place.alongMin / depth + .5f) * ShelterY) - 1;
             int reach = Mathf.CeilToInt(shelterRefill / depth * ShelterY);
