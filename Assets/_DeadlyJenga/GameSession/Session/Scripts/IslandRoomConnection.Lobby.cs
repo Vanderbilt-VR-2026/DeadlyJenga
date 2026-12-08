@@ -17,6 +17,7 @@ namespace DeadlyJenga.CastlePrototype
         [Serializable] public sealed class LobbyState
         {
             public string leader,notice;
+            public CandyStockState candy;
             public LobbyParticipant[] roster;
             public string[] requests;
             public LobbySetup setup;
@@ -265,8 +266,8 @@ namespace DeadlyJenga.CastlePrototype
             }
             else if(Time.unscaledTime>=lobbyHandoffDeadline)ClearLobbyHandoff();
         }
-        string LobbyStateJson()=>JsonUtility.ToJson(new LobbyState{leader=leaderId,roster=identities.Values.ToArray(),requests=hostRequests.ToArray(),notice=lobbyNotice,setup=Setup});
-        void ReadLobbyState(string json)
+        string LobbyStateJson()=>JsonUtility.ToJson(new LobbyState{leader=leaderId,roster=identities.Values.ToArray(),requests=hostRequests.ToArray(),notice=lobbyNotice,setup=Setup,candy=IslandLobby.Current ? IslandLobby.Current.CaptureCandyStock() : null});
+        CandyStockState ReadLobbyState(string json)
         {
             var state=JsonUtility.FromJson<LobbyState>(json);
             if (state?.roster == null || state.roster.Length > 10)
@@ -283,6 +284,7 @@ namespace DeadlyJenga.CastlePrototype
             identities.Clear();foreach(var p in state.roster)identities.Add(p.id,p);
             leaderId=state.leader;lobbyNotice=state.notice??"";hostRequests.Clear();hostRequests.AddRange(state.requests);ApplySetup(state.setup);RefreshHostFlags();
             if(identities.TryGetValue(LocalLobbyId,out var own))localIdentity=own;
+            return state.candy;
         }
         public bool HasDemoPermission(string id)=>SharedDemoControls||id==leaderId;
     }

@@ -1,5 +1,5 @@
+using System;
 using DeadlyJenga.Core;
-using DeadlyJenga.CastlePrototype;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -7,9 +7,10 @@ namespace DeadlyJenga.CandyPlayers
 {
     public sealed partial class CandyEquipment : ILobbyCombatPractice, ILobbyCombatPracticeActions, IEquipmentPickupSource
     {
+        const EquipmentKind PracticeGun = EquipmentKind.Blaster;
         Practice practice;
-        event System.Action<EquipmentActionFrame> practiceAction;
-        event System.Action<EquipmentActionFrame> ILobbyCombatPracticeActions.EquipmentAction
+        event Action<EquipmentActionFrame> practiceAction;
+        event Action<EquipmentActionFrame> ILobbyCombatPracticeActions.EquipmentAction
         {
             add => practiceAction += value;
             remove => practiceAction -= value;
@@ -24,29 +25,33 @@ namespace DeadlyJenga.CandyPlayers
                 kind = practice.state.kind,
                 action = action,
                 position = position,
-                endpoints = endpoints ?? System.Array.Empty<Vector3>(),
+                endpoints = endpoints ?? Array.Empty<Vector3>(),
                 remaining = .6f
             });
         }
-        EquipmentKind IEquipmentPickupSource.Kind => practice?.frame.pickups.Length == 1 ? EquipmentKind.CompactSidearm : EquipmentKind.None;
+
+        EquipmentKind IEquipmentPickupSource.Kind => practice?.frame.pickups.Length == 1 ? PracticeGun : EquipmentKind.None;
         float IEquipmentPickupSource.Duration => 0;
         Vector3 IEquipmentPickupSource.Position => practice?.frame.pickups.Length == 1 ? practice.frame.pickups[0].position : transform.position;
         public bool BatHit => practice?.hit == true;
-        public bool PistolEquipped => practice?.state.kind == EquipmentKind.CompactSidearm;
+        public bool PistolEquipped => practice?.state.kind == PracticeGun;
         public int Hits => practice?.hits ?? 0;
         public int ScopedHits => practice?.aimed ?? 0;
-        public int ManualReloads => practice?.reloads ?? 0;
-        public int Rounds => practice?.pistol.rounds ?? 0;
+        // The tutorial loans the self-venting PvP blaster, which has no magazine or manual reload.
+        public int ManualReloads => 0;
+        public int Rounds => 0;
 
         public bool Begin(Collider target)
         {
-            if (!Local || !target || !(Services.Session is ILobbyControls) || Services.Session.Player != motor) return false;
+            if (!Local || !target || Services.Session is not ILobbyControls || Services.Session.Player != motor) return false;
             End();
             practice = new Practice(this, target);
-            armed = false;
+            nextFire = nextSwing = 0;
+            armed = handReady = false;
             AnnouncePractice(EquipmentAction.Draw, GripPose.position);
             return true;
         }
+
         public void End()
         {
             if (practice == null) return;
@@ -55,117 +60,189 @@ namespace DeadlyJenga.CandyPlayers
             armed = handReady = false;
             visual?.Hide();
         }
+
         void UpdatePractice()
         {
             if (practice == null) return;
-            if (!practice.target || !(Services.Session is ILobbyControls) || Services.Session.Player != motor || !motor.Alive)
-            { End(); return; }
-            if (!PistolEquipped) return;
-            bool gesture = motor.IsVR && avatar.tracking && !HybridXRInput.ControllerTracked(!left) &&
-                (left ? avatar.tracking.RightPinching : avatar.tracking.LeftPinching);
-            bool reloadHeld = HybridXRInput.PrimaryHeld(HybridXRInput.SingleController ? left : !left) || gesture;
-            if(!motor.IsVR) reloadHeld=Keyboard.current?.rKey.isPressed==true || DesktopGamepad.Current?.buttonWest.isPressed==true;
-            bool reload=reloadHeld && !practice.pinch;
-            practice.pinch = reloadHeld;
-            if (reload && Rounds < 3 && !motor.InputSuspended && !Services.Session.MenuOpen)
+            if (!practice.target || Services.Session is not ILobbyControls || Services.Session.Player != motor || !motor.Alive)
             {
-                practice.state.rounds = 3;
-                practice.reloads++;
-                AnnouncePractice(EquipmentAction.Reload, GripPose.position);
+                End();
+                return;
             }
+
+            practice.CoolBlaster();
+            if (motor.InputSuspended || !motor.HasInputFocus || Services.Session.MenuOpen ||
+                !motor.WeaponAvailableDuringTraversal(practice.state, left))
+                practice.CancelSwing();
         }
 
         sealed class Practice : IEquipmentRuntime, IPvpLoadoutRuntime
         {
+            const float SwingWindow = .24f;
+            const float VentSeconds = 1.45f;
             readonly CandyEquipment owner;
             public readonly Collider target;
             readonly EquipmentState bat;
-            public readonly EquipmentState pistol;
+            readonly EquipmentState blaster;
             public EquipmentState state { get; private set; }
-            bool hasPistol;
+            bool hasBlaster;
+            float swingUntil = float.NegativeInfinity;
+            float coolAfter;
+            Pose previousBat;
             public readonly MatchFrame frame = new MatchFrame { phase = RoundPhase.Playing };
-            public bool hit, pinch;
-            public int hits, aimed, reloads;
+            public bool hit;
+            public int hits, aimed;
+
             public Practice(CandyEquipment owner, Collider target)
             {
                 this.owner = owner;
                 this.target = target;
-                bat = new EquipmentState { kind = EquipmentKind.BarbedBat, drawn = true, actor = owner.motor.ActorId };
-                pistol = new EquipmentState { kind = EquipmentKind.CompactSidearm, actor = bat.actor,
-                    rounds = 3, magazineInitialized = true };
+                bat = new EquipmentState { kind = EquipmentKind.BarbedBat, drawn = true, builtIn = true, actor = owner.motor.ActorId };
+                blaster = new EquipmentState { kind = PracticeGun, actor = bat.actor };
                 state = bat;
             }
+
             public EquipmentState EquipmentFor(string actor) => state;
+
             public bool RequestEquipment(bool drawn, bool leftHanded, bool shotgun)
             {
                 bool changed = state.drawn != drawn;
+                if (!drawn || state.leftHanded != leftHanded) CancelSwing();
                 state.drawn = drawn;
                 state.leftHanded = leftHanded;
                 if (changed) owner.AnnouncePractice(drawn ? EquipmentAction.Draw :
                     EquipmentAction.Holster, owner.GripPose.position);
                 return true;
             }
-            internal bool TryContact(Pose muzzle, out RaycastHit contact)
+
+            public void CoolBlaster()
             {
-                contact = default;
-                if (!target || !state.drawn) return false;
-                float range = state.kind == EquipmentKind.BarbedBat ? 2f * owner.Scale : 24f;
-                var ray = new Ray(muzzle.position, muzzle.rotation * Vector3.forward);
-                return target.Raycast(ray, out contact, range) &&
-                    (!Physics.Linecast(ray.origin, contact.point - ray.direction * .015f, out var blocker,
-                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || blocker.collider == target);
+                bool venting = blaster.reloadRemaining > 0;
+                blaster.reloadRemaining = Mathf.Max(0, blaster.reloadRemaining - Time.deltaTime);
+                if (venting || Time.time >= coolAfter)
+                    blaster.charge = Mathf.MoveTowards(blaster.charge, 0, Time.deltaTime * (venting ? .44f : .32f));
             }
+
             public bool RequestEquipmentAttack(Pose muzzle)
             {
                 if (!target || !state.drawn) return false;
-                bool bat = state.kind == EquipmentKind.BarbedBat;
-                float range = bat ? 2f * owner.Scale : 24f;
-                if (!bat && state.rounds <= 0) return false;
-                var ray = new Ray(muzzle.position, muzzle.rotation * Vector3.forward);
-                bool contactFound = TryContact(muzzle, out var contact);
-                float missRange = Mathf.Max(range, EquipmentSpecifications.Get(state.kind).range) + .1f;
-                owner.AnnouncePractice(EquipmentAction.Shot, muzzle.position,
-                    new[] { contactFound ? contact.point : ray.GetPoint(missRange) });
-                if (!contactFound) return true;
-                owner.AnnouncePractice(EquipmentAction.Impact, contact.point);
-                if (bat)
+                if (state.kind == EquipmentKind.BarbedBat)
                 {
-                    if (!hit)
-                    {
-                        hit = true;
-                        var bounds = target.bounds;
-                        var approach = contact.point - bounds.center;
-                        var top = bounds.center + new Vector3(
-                            Mathf.Clamp(approach.x, -bounds.extents.x * .55f, bounds.extents.x * .55f),
-                            bounds.extents.y + .17f,
-                            Mathf.Clamp(approach.z, -bounds.extents.z * .55f, bounds.extents.z * .55f));
-                        frame.pickups = new[] { new EquipmentPickup { id = 1, kind = EquipmentKind.CompactSidearm,
-                            position = top } };
-                    }
+                    previousBat = muzzle;
+                    swingUntil = owner.motor.IsVR ? Time.time + SwingWindow : float.NegativeInfinity;
+                    Vector3 tip = muzzle.position + muzzle.rotation * Vector3.forward * BatReach;
+                    owner.AnnouncePractice(EquipmentAction.Shot, muzzle.position,
+                        new[] { muzzle.position + muzzle.rotation * Vector3.forward * (EquipmentSpecifications.Get(state.kind).range + .1f) });
+                    if (TryContact(muzzle.position, tip, muzzle.position, out var point)) ReportBatContact(point);
                     return true;
                 }
+                if (state.reloadRemaining > 0) return false;
 
-                state.rounds--; hits++;
-                var eye = owner.avatar.viewCamera.transform;
-                bool sighted = owner.motor.IsVR ? Vector3.Angle(ray.direction, eye.forward)<9 &&
-                    Vector3.Cross(ray.origin-eye.position,eye.forward).magnitude < .16f :
-                    Mouse.current?.rightButton.isPressed == true || DesktopGamepad.AimHeld;
-                if (sighted) aimed++;
+                var ray = new Ray(muzzle.position, muzzle.rotation * Vector3.forward);
+                float range = EquipmentSpecifications.Get(PracticeGun).range;
+                bool contactFound = TryContact(ray.origin, ray.GetPoint(range), ray.origin, out var contact, false);
+                owner.AnnouncePractice(EquipmentAction.Shot, ray.origin,
+                    new[] { contactFound ? contact : ray.GetPoint(range + .1f) });
+                if (contactFound)
+                {
+                    owner.AnnouncePractice(EquipmentAction.Impact, contact, new[] { ray.origin });
+                    hits++;
+                    var eye = owner.avatar.viewCamera.transform;
+                    bool sighted = owner.motor.IsVR ? Vector3.Angle(ray.direction, eye.forward) < 9 &&
+                        Vector3.Cross(ray.origin - eye.position, eye.forward).magnitude < .16f :
+                        Mouse.current?.rightButton.isPressed == true || DesktopGamepad.AimHeld;
+                    if (sighted) aimed++;
+                }
+
+                state.charge = Mathf.Clamp01(state.charge + .1f);
+                coolAfter = Time.time + EquipmentSpecifications.Get(PracticeGun).cooldown + .24f;
+                if (state.charge >= 1)
+                {
+                    state.reloadRemaining = VentSeconds;
+                    owner.AnnouncePractice(EquipmentAction.Reload, ray.origin);
+                }
                 return true;
             }
+
+            internal bool HasBatContact(Pose muzzle) => TryContact(muzzle.position,
+                muzzle.position + muzzle.rotation * Vector3.forward * BatReach, muzzle.position, out _);
+
+            float BatReach => EquipmentSpecifications.Get(EquipmentKind.BarbedBat).range * owner.Scale;
+            public bool SwingOpen => Time.time <= swingUntil;
+            public void CancelSwing() => swingUntil = float.NegativeInfinity;
+
+            public void ContinueSwing(Pose muzzle)
+            {
+                if (!SwingOpen || !target || state.kind != EquipmentKind.BarbedBat || !state.drawn) return;
+                Vector3 current = muzzle.rotation * Vector3.forward * BatReach;
+                Vector3 previous = previousBat.rotation * Vector3.forward * BatReach;
+                for (int i = 1; i <= 3; i++)
+                {
+                    float shaft = i / 3f;
+                    if (!TryContact(previousBat.position + previous * shaft, muzzle.position + current * shaft,
+                            muzzle.position, out var point)) continue;
+                    ReportBatContact(point);
+                    return;
+                }
+                previousBat = muzzle;
+                if (TryContact(muzzle.position, muzzle.position + current, muzzle.position, out var tipContact))
+                    ReportBatContact(tipContact);
+            }
+
+            bool TryContact(Vector3 start, Vector3 end, Vector3 grip, out Vector3 point, bool melee = true)
+            {
+                point = default;
+                Vector3 delta = end - start;
+                float distance = delta.magnitude;
+                if (distance > .001f && target.Raycast(new Ray(start, delta / distance), out var hitInfo, distance))
+                    point = hitInfo.point;
+                else if (melee)
+                {
+                    point = target.ClosestPoint(end);
+                    float pad = EquipmentSpecifications.Get(EquipmentKind.BarbedBat).radius * owner.Scale;
+                    if ((point - end).sqrMagnitude > pad * pad) return false;
+                }
+                else return false;
+
+                Vector3 approach = point - grip;
+                if (approach.sqrMagnitude < .0009f) return true;
+                if (!Physics.Linecast(grip, point - approach.normalized * .03f, out var blocker,
+                        (1 << Layers.Block) | (1 << Layers.Surface) | 1, QueryTriggerInteraction.Ignore))
+                    return true;
+
+                // The solid climbing box can be a sibling of the visual target proxy.
+                return (blocker.point - point).sqrMagnitude <= .045f * .045f;
+            }
+
+            void ReportBatContact(Vector3 point)
+            {
+                CancelSwing();
+                owner.AnnouncePractice(EquipmentAction.Impact, point);
+                if (hit) return;
+                hit = true;
+                Bounds bounds = target.bounds;
+                Vector3 approach = point - bounds.center;
+                Vector3 top = bounds.center + new Vector3(
+                    Mathf.Clamp(approach.x, -bounds.extents.x * .55f, bounds.extents.x * .55f),
+                    bounds.extents.y + .17f,
+                    Mathf.Clamp(approach.z, -bounds.extents.z * .55f, bounds.extents.z * .55f));
+                frame.pickups = new[] { new EquipmentPickup { id = 1, kind = PracticeGun, position = top } };
+            }
+
             public bool RequestPickup(int id, bool swap)
             {
                 if (!swap || frame.pickups.Length != 1 || id != frame.pickups[0].id) return false;
-                hasPistol = true;
+                hasBlaster = true;
                 SelectSlot(false);
-                var position = frame.pickups[0].position;
-                frame.pickups = System.Array.Empty<EquipmentPickup>();
+                Vector3 position = frame.pickups[0].position;
+                frame.pickups = Array.Empty<EquipmentPickup>();
                 owner.AnnouncePractice(EquipmentAction.Swap, position);
                 return true;
             }
+
             public bool RequestPvpWeapon(bool secondary)
             {
-                if (!hasPistol || !owner.motor.WeaponAvailableDuringTraversal(secondary ? bat : pistol, owner.left))
+                if (!hasBlaster || !owner.motor.WeaponAvailableDuringTraversal(secondary ? bat : blaster, owner.left))
                     return false;
                 SelectSlot(secondary);
                 owner.AnnouncePractice(EquipmentAction.Draw, owner.GripPose.position);
@@ -174,8 +251,9 @@ namespace DeadlyJenga.CandyPlayers
 
             void SelectSlot(bool secondary)
             {
+                CancelSwing();
                 state.drawn = false;
-                state = secondary ? bat : pistol;
+                state = secondary ? bat : blaster;
                 state.leftHanded = owner.left;
                 state.drawn = true;
             }

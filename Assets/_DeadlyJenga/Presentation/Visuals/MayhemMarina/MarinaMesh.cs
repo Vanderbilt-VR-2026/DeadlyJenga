@@ -476,6 +476,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (!material) { material = MaterialFor(entry.Key); materials.Add(material); }
                 var renderer=go.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial=material;
+                if (entry.Key == MarinaFinish.TerminalGlass)
+                    renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
                 finishedRenderers[entry.Key]=renderer;
                 if(entry.Key==MarinaFinish.Sand&&material.HasProperty("_WaterHeight"))
                     material.SetFloat("_WaterHeight",waterHeight);
@@ -611,6 +613,14 @@ namespace DeadlyJenga.CandyArt.Marina
             if(finish is MarinaFinish.Glass or MarinaFinish.TerminalGlass)
             {
                 m.SetFloat("_Surface",1);m.SetFloat("_ZWrite",0);m.SetFloat("_SrcBlend",(float)BlendMode.SrcAlpha);m.SetFloat("_DstBlend",(float)BlendMode.OneMinusSrcAlpha);m.SetFloat("_Smoothness",.88f);m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");m.SetOverrideTag("RenderType","Transparent");m.renderQueue=3000;
+            }
+            if (finish == MarinaFinish.TerminalGlass)
+            {
+                // Keep the light tint from the first frame, while the lobby probe is still capturing.
+                m.SetFloat("_EnvironmentReflections", 0);
+                m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+                m.EnableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", new Color(.19f, .30f, .37f));
             }
             if(finish==MarinaFinish.NetCloth)
             {

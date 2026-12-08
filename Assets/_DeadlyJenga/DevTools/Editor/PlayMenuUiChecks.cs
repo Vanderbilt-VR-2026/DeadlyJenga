@@ -56,6 +56,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMapTravelPreview() => Begin("map-travel-preview", true);
         public static void RunScreens() => Begin("screens", false);
         public static void RunMainEntryReview() => Begin("main-entry-review", false);
+        public static void RunTerminalClarity() => Begin("terminal-clarity", false);
         public static void RunPvpLoadout() => Begin("pvp-loadout", false);
         public static void RunPvpDisasters() => Begin("pvp-disasters", false);
         public static void RunTeamEliminationRoster() => Begin("team-elimination-roster", false);
@@ -72,6 +73,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunReturningMapsPublicVip() => Begin("returning-maps-public-vip", false);
         public static void RunPublicBotMotion() => Begin("public-bot-motion", false);
         public static void RunMarinaVisitIsolation() => Begin("marina-visit-isolation", false);
+        public static void RunMarinaVisitIceIsolation() => Begin("marina-visit-ice-isolation", false);
         public static void RunMarinaVisitRecovery() => Begin("marina-visit-recovery", false);
         public static void RunLobbyTablet() => Begin("lobby-tablet", false);
         public static void RunXr() => Begin("xr", true);
@@ -216,10 +218,12 @@ namespace DeadlyJenga.DevTools.Editor
                 case "lobby-social": yield return LobbySocial(); break;
                 case "returning-maps-public-vip": yield return ReturningMapsPublicVip(); break;
                 case "public-bot-motion": yield return LobbySocial(); yield return SurvivalBotMotion(); break;
-                case "marina-visit-isolation": yield return MarinaVisitIsolation(); break;
+                case "marina-visit-isolation": yield return MarinaVisitIsolation("mode-twin-caldera", "Lava ocean"); break;
+                case "marina-visit-ice-isolation": yield return MarinaVisitIsolation("mode-needlefrost-keep", "Open sea"); break;
                 case "marina-visit-recovery": yield return MarinaVisitRecovery(); break;
                 case "screens": yield return Screens(); break;
                 case "main-entry-review": yield return MainEntryReview(); break;
+                case "terminal-clarity": CheckTerminalClarity(); break;
                 case "pvp-loadout": yield return PvpLoadout(); break;
                 case "pvp-disasters": yield return PvpDisasters(); break;
                 case "team-elimination-roster": yield return TeamEliminationRoster(); break;
@@ -365,18 +369,31 @@ namespace DeadlyJenga.DevTools.Editor
             Check(faced >= (bots.Length + 1) / 2, $"Most public Disaster Survival bots turned during play ({faced}/{bots.Length})");
         }
 
-        static IEnumerator MarinaVisitIsolation()
+        static IEnumerator MarinaVisitIsolation(string map, string waterName)
         {
-            const string map = "mode-twin-caldera";
             var localWater = lobby.GetComponentsInChildren<Renderer>(true).Single(renderer => renderer.name == "Marina ocean");
             var localMaterial = localWater.sharedMaterial;
             Play.StartPlay("survival",map);
-            yield return PlayMatch("play:survival/" + map, "Live lava match for retained Marina visit");
+            yield return PlayMatch("play:survival/" + map, "Live match for retained Marina visit");
             var session = Object.FindFirstObjectByType<CastlePlaySession>();
             var world = Services.World as Component;
-            var lava = world ? world.GetComponentsInChildren<Renderer>()
-                .SingleOrDefault(renderer => renderer.name == "Lava ocean") : null;
-            Require(lava && !lava.forceRenderingOff, "The active Ragnarok lava renders normally in the match");
+            var matchWater = world ? world.GetComponentsInChildren<Renderer>()
+                .SingleOrDefault(renderer => renderer.name == waterName) : null;
+            Require(matchWater && matchWater.enabled && !matchWater.forceRenderingOff,
+                $"The authored {waterName} renderer is visible in {map}");
+            var worldScene = world.gameObject.scene;
+            var matchSun = Object.FindObjectsByType<Light>(FindObjectsSortMode.None)
+                .FirstOrDefault(light => light.type == LightType.Directional && light.enabled && light.gameObject.scene == worldScene);
+            var gradeObject = new GameObject("Visit test match grade");
+            if (gradeObject.scene != worldScene)
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(gradeObject, worldScene);
+            var grade = gradeObject.AddComponent<UnityEngine.Rendering.Volume>();
+            grade.isGlobal = true;
+            const string oceanScroll = "_CandyOceanScroll";
+            var originalScroll = Shader.GetGlobalVector(oceanScroll);
+            var testScroll = new Vector4(9, 2, 0, 0);
+            var originalReflection = RenderSettings.reflectionIntensity;
+            var originalSky = RenderSettings.skybox;
             session.VisitLobby();
             Require(session.VisitingLobby && lobby.ActiveCamera && ReferenceEquals(Services.World, world),
                 "Visiting the retained lobby preserves the live match world");
@@ -385,29 +402,40 @@ namespace DeadlyJenga.DevTools.Editor
             var canvases = lobby.GetComponentsInChildren<Canvas>(true);
             Require(canvases.Length > 0 && canvases.All(canvas => !canvas.enabled),
                 "Lobby terminal canvases stay hidden behind the opaque visit cover");
-            bool lavaIsolated = false, waveIsolated = false;
+            bool waterIsolated = false, waveIsolated = false, gradeIsolated = false;
             void CheckCamera(UnityEngine.Rendering.ScriptableRenderContext _, Camera camera)
             {
                 if (camera != lobbyCamera) return;
-                lavaIsolated = lava.forceRenderingOff;
-                waveIsolated = Mathf.Approximately(Shader.GetGlobalFloat("_DJWaveContactActive"),0);
+                waterIsolated = matchWater.forceRenderingOff;
+                waveIsolated = Mathf.Approximately(Shader.GetGlobalFloat("_DJWaveContactActive"),0) &&
+                    Shader.GetGlobalVector(oceanScroll) == Vector4.zero;
+                gradeIsolated = !grade.enabled && (!matchSun || !matchSun.enabled) &&
+                    RenderSettings.skybox && RenderSettings.skybox != originalSky &&
+                    Mathf.Approximately(RenderSettings.reflectionIntensity, 1);
             }
 
             const string waveContact = "_DJWaveContactActive";
             float originalWave = Shader.GetGlobalFloat(waveContact);
             Shader.SetGlobalFloat(waveContact, 1);
+            Shader.SetGlobalVector(oceanScroll, testScroll);
             UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += CheckCamera;
             try
             {
                 Render(lobbyCamera, Path.Combine(Folder, Stage + "-white.png"));
-                Check(lavaIsolated && waveIsolated && !lava.forceRenderingOff &&
+                Check(waterIsolated && waveIsolated && !matchWater.forceRenderingOff &&
+                    Shader.GetGlobalVector(oceanScroll) == testScroll &&
                     Mathf.Approximately(Shader.GetGlobalFloat(waveContact), 1),
-                    "The visitor camera isolates match lava and wave mask and restores them after render");
+                    "The visitor camera isolates the authored match water, ocean scroll and wave mask, then restores them");
+                Check(gradeIsolated && grade.enabled && (!matchSun || matchSun.enabled) &&
+                    RenderSettings.skybox == originalSky && Mathf.Approximately(RenderSettings.reflectionIntensity, originalReflection),
+                    "The visitor gets Marina sky and reflection settings without the match sun or global grade, then restores the match look");
             }
             finally
             {
                 UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= CheckCamera;
                 Shader.SetGlobalFloat(waveContact, originalWave);
+                Shader.SetGlobalVector(oceanScroll, originalScroll);
+                Object.Destroy(gradeObject);
             }
 
             var visitTarget = new RenderTexture(640, 360, 24);
@@ -436,8 +464,8 @@ namespace DeadlyJenga.DevTools.Editor
             Render(lobbyCamera, Path.Combine(Folder, Stage + "-restored.png"));
             session.ReturnToMatch();
             yield return null;
-            Check(!session.VisitingLobby && !lava.forceRenderingOff && ReferenceEquals(Services.World,world),
-                "Returning restores control and the original lava render");
+            Check(!session.VisitingLobby && !matchWater.forceRenderingOff && ReferenceEquals(Services.World,world),
+                "Returning restores control and the original match water render");
         }
 
         static IEnumerator MainEntryReview()
@@ -481,6 +509,24 @@ namespace DeadlyJenga.DevTools.Editor
             finally { player.Place(position, rotation); }
         }
 
+        static void CheckTerminalClarity()
+        {
+            var button = Face("play-auto");
+            Require(button && Shown("play-custom"), "The live terminal offers Play and Custom Play");
+            var face = button.GetComponent<UnityEngine.UI.Image>();
+            var arrow = button.GetComponentInChildren<LobbyTerminalGlyph>();
+            var label = button.GetComponentsInChildren<UnityEngine.UI.Text>().Single(text => text.text == "PLAY");
+            Canvas.ForceUpdateCanvases();
+            Check(face.sprite.texture.width == 1000 && face.sprite.texture.height == 200 &&
+                arrow && arrow.symbol == LobbyTerminalGlyph.Symbol.Play && arrow.canvasRenderer != null &&
+                label.cachedTextGenerator.vertexCount >= 16,
+                "The Play button has a proportioned high-resolution face, mesh arrow and four visible glyphs");
+            var target = button.GetComponent<BoxCollider>();
+            Check(target && target.isTrigger && target.size.x == button.rect.width && target.size.y == button.rect.height,
+                "The Play hit target still exactly fits the displayed button");
+            Shot("settled");
+        }
+
         static IEnumerator EnterPlayLobby(bool xr)
         {
             float deadline = Time.realtimeSinceStartup + 40;
@@ -508,6 +554,21 @@ namespace DeadlyJenga.DevTools.Editor
                 (xr ? "Lobby and local player run in the simulated headset" : "Lobby and local player run on desktop") +
                 $" (mode={PlayerPrefs.GetInt(Mode)}, lobby={lobby.IsVR}, player={lobby.Player?.IsVR})");
             origin = lobby.transform.position;
+
+            if (Stage == "terminal-clarity")
+            {
+                var glass = lobby.GetComponentsInChildren<MeshRenderer>()
+                    .FirstOrDefault(renderer => renderer.sharedMaterial && renderer.sharedMaterial.name == "Marina TerminalGlass");
+                Require(glass, "Marina terminal window is present on the first available lobby render");
+                var material = glass.sharedMaterial;
+                Check(material.GetColor("_BaseColor").a < .1f &&
+                    material.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT") &&
+                    material.IsKeywordEnabled("_ENVIRONMENTREFLECTIONS_OFF") &&
+                    glass.reflectionProbeUsage == UnityEngine.Rendering.ReflectionProbeUsage.Off &&
+                    material.IsKeywordEnabled("_EMISSION") && material.GetColor("_EmissionColor").maxColorComponent > 0,
+                    "The first terminal window stays translucent and lit while the reflection probe initializes");
+                Shot("first-available");
+            }
 
             // Short timings for the cycle checks: 3 s between matches and 3 s of results.
             var provider = RoomGameExperience.Current;

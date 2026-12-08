@@ -146,9 +146,11 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 bool outdoor = lamp.name.StartsWith("Ship lantern", StringComparison.Ordinal);
                 bool display = lamp.name.StartsWith("Display spot", StringComparison.Ordinal);
-                float gain = outdoor ? .20f : display ? .13f : .105f;
-                var light = Accent(lamp.name, Position(lamp.p), Tint(lamp.color), Mathf.Sqrt(lamp.watts) * gain,
-                    outdoor ? 2.5f : display ? 4.6f : 5f);
+                float gain = outdoor ? .20f : display ? .105f : .073f;
+                Color color = Tint(lamp.color);
+                if (!outdoor) color = Color.Lerp(color, new Color(1f, .97f, .94f), .64f);
+                var light = Accent(lamp.name, Position(lamp.p), color, Mathf.Sqrt(lamp.watts) * gain,
+                    outdoor ? 2.5f : display ? 4.4f : 4.7f);
                 if (display)
                 {
                     light.type = LightType.Spot;
@@ -179,17 +181,29 @@ namespace DeadlyJenga.CandyArt.Marina
 
         static void TuneShopFinish(Material material)
         {
-            material.SetFloat("_Smoothness", Mathf.Min(material.GetFloat("_Smoothness"), .72f));
+            float furnitureLimit = material.name switch
+            {
+                "SS Carrara marble" => .66f,
+                "SS Honey wood" => .58f,
+                "SS Dark wood" => .54f,
+                "SS Teal enamel" => .62f,
+                "SS Gloss white" => .64f,
+                _ => .72f
+            };
+            material.SetFloat("_Smoothness", Mathf.Min(material.GetFloat("_Smoothness"), furnitureLimit));
             if (material.HasProperty("_ClearCoatMask"))
             {
                 material.SetFloat("_ClearCoatMask", Mathf.Min(material.GetFloat("_ClearCoatMask"), .42f));
                 material.SetFloat("_ClearCoatSmoothness", Mathf.Min(material.GetFloat("_ClearCoatSmoothness"), .70f));
+                if (material.name is "SS Honey wood" or "SS Dark wood" or "SS Carrara marble" &&
+                    material.HasProperty("_BumpScale"))
+                    material.SetFloat("_BumpScale", material.name == "SS Carrara marble" ? .18f : .32f);
             }
 
             float emissionCap = material.name switch
             {
-                "SS Bulb" => 4f,
-                "SS Warm LED" => 2f,
+                "SS Bulb" => 1.15f,
+                "SS Warm LED" => .85f,
                 "SS Mint glow" => 1.5f,
                 _ => 0
             };

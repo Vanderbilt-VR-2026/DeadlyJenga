@@ -54,7 +54,21 @@ namespace DeadlyJenga.CandyPlayers
         bool TryPvpWeaponSelect(EquipmentState state, bool holsterPressed, bool vr)
         {
             if (practice != null)
-                return holsterPressed && practice.RequestPvpWeapon(state.kind == EquipmentKind.CompactSidearm);
+            {
+                if (!vr)
+                {
+                    if (Keyboard.current?.digit1Key.wasPressedThisFrame == true) return practice.RequestPvpWeapon(false);
+                    if (Keyboard.current?.digit2Key.wasPressedThisFrame == true) return practice.RequestPvpWeapon(true);
+                    holsterPressed |= DesktopGamepad.Current?.dpad.up.wasPressedThisFrame == true;
+                }
+                else if (!HybridXRInput.ControllerTracked(true) && !HybridXRInput.ControllerTracked(false) &&
+                    avatar.tracking && avatar.viewCamera && avatar.tracking.TryIndexTip(!left, out var tip))
+                {
+                    bool pinch = left ? avatar.tracking.RightPinchPressed : avatar.tracking.LeftPinchPressed;
+                    holsterPressed |= pinch && avatar.viewCamera.transform.InverseTransformPoint(tip).y <= -.04f;
+                }
+                return holsterPressed && practice.RequestPvpWeapon(state.drawn ? PistolEquipped : !PistolEquipped);
+            }
 
             var frame = MatchRuntime.Current?.Frame;
             if (Runtime is not IPvpLoadoutRuntime loadout ||
@@ -94,7 +108,7 @@ namespace DeadlyJenga.CandyPlayers
             if(isActiveAndEnabled){trigger.Enable();offTrigger.Enable();grip.Enable();}armed=false;
         }
         void OnEnable(){trigger?.Enable();offTrigger?.Enable();grip?.Enable();}
-        void OnDisable(){End();ResetBashTracking();CancelBashPresentation();ClearPickupFocus();nextPickupRequest=0;primaryJumpReserved=false;if(Local){ReleaseHeldArsenal();SetSuitThrust(false);motor.ClearHoverFlight();suitWasFlying=false;}trigger?.Disable();offTrigger?.Disable();grip?.Disable();visual?.Hide();}
+        void OnDisable(){candyFocus=-1;End();ResetBashTracking();CancelBashPresentation();ClearPickupFocus();nextPickupRequest=0;primaryJumpReserved=false;if(Local){ReleaseHeldArsenal();SetSuitThrust(false);motor.ClearHoverFlight();suitWasFlying=false;}trigger?.Disable();offTrigger?.Disable();grip?.Disable();visual?.Hide();}
         void OnDestroy(){trigger?.Dispose();offTrigger?.Dispose();grip?.Dispose();}
         public void SetEquipped(bool value)
         {
@@ -717,7 +731,8 @@ namespace DeadlyJenga.CandyPlayers
             bool effective=InputModeSwitch.WeaponHandLeft(preferred,HybridXRInput.SingleController,HybridXRInput.SingleControllerLeft);
             ApplyWeaponHand(effective);
             var state=ReadEquipment(updateEquipment);if(state.kind!=EquipmentKind.LaserClaws||!state.drawn)offhandReady=false;UpdatePower(state);if(state.kind!=EquipmentKind.PoweredArmor)SetSuitThrust(false);if(state.kind!=EquipmentKind.PoweredArmor||!state.drawn){motor.ClearHoverFlight();suitWasFlying=false;}
-            if(motor.InputSuspended||!motor.HasInputFocus||!motor.Alive||Services.Session?.MenuOpen==true){ResetBashTracking();CancelBashPresentation();ClearPickupFocus();SetSuitThrust(MaintainPausedSuit(state));ReleaseHeldArsenal();handFireArmed[0]=handFireArmed[1]=false;armed=false;handReady=false;return;}
+            if(motor.InputSuspended||!motor.HasInputFocus||!motor.Alive||Services.Session?.MenuOpen==true){candyFocus=-1;ResetBashTracking();CancelBashPresentation();ClearPickupFocus();SetSuitThrust(MaintainPausedSuit(state));ReleaseHeldArsenal();handFireArmed[0]=handFireArmed[1]=false;armed=false;handReady=false;return;}
+            if (UpdateCandyFocus(state)) return;
             if (SlingForEmote(state))
             {
                 ResetBashTracking();CancelBashPresentation();
@@ -768,7 +783,7 @@ namespace DeadlyJenga.CandyPlayers
                 armed=false;
                 return;
             }
-            if(practice!=null && state.kind==EquipmentKind.CompactSidearm)
+            if(practice!=null && PistolEquipped)
             {
                 if(held && armed && state.drawn) { armed=false; FireOnce(); }
                 return;

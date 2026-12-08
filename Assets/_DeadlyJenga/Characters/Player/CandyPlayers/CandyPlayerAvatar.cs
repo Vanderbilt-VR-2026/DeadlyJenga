@@ -63,6 +63,7 @@ namespace DeadlyJenga.CandyPlayers
             ResetPunch();
             wasVaulting = wasClimbing = false;
             climbRelease = 1f;
+            eatingCandy?.Stop();
             handSwing = handSprintBlend = 0f;
             handMotionFrame = -1;
             NetworkActors.Local.Remove(this);
@@ -85,7 +86,13 @@ namespace DeadlyJenga.CandyPlayers
             CharacterWire.WriteSurvivor(w, frame, (ColorIndex & 0xFF) | (Moments ? Moments.NetworkBits << 16 : 0),
                 EquippedAppearance, GetComponent<IEnemyActor>(), GetComponent<IBlasterControls>());
         }
-        void LateUpdate(){if(!remoteDriven)Present(Time.deltaTime);}
+        CandyEatingPose eatingCandy;
+        void LateUpdate()
+        {
+            if (remoteDriven) return;
+            eatingCandy = CandyEatingPose.Track(gameObject, eatingCandy);
+            Present(Time.deltaTime);
+        }
         [BeforeRenderOrder(100)] void BeforeRender(){if(!remoteDriven)Present(0);}
         public void SetColor(int index){ColorIndex=index;if(Rig)Rig.SetColor(index);}
         public void SetExactColor(Color color)
@@ -136,6 +143,7 @@ namespace DeadlyJenga.CandyPlayers
             }
             ApplyPunch(ref frame);
             GetComponent<CandyEquipment>()?.PoseHands(ref frame);
+            eatingCandy?.Apply(ref frame);
             return frame;
         }
         public void ApplyCosmeticFrame(CandyAvatarFrame frame){LastFrame=RenderedFrame=frame;if(Rig)Rig.ApplyFrame(frame,survivor?survivor.Grounded:true,0);}

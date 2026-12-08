@@ -5,7 +5,8 @@ using UnityEngine.Rendering;
 
 namespace DeadlyJenga.CandyArt
 {
-    [DefaultExecutionOrder(800)]
+    // Custom skies and ambient settings, including Egyptian Cowboy, finish before this override.
+    [DefaultExecutionOrder(1900)]
     public sealed partial class CandyHazardLighting : MonoBehaviour
     {
         const int VariantLimit=128,RendererLimit=8192;
@@ -30,17 +31,21 @@ namespace DeadlyJenga.CandyArt
         void Awake(){waterTint=new MaterialPropertyBlock();shader=Resources.Load<Shader>("CandyScenery/CandyNeon");}
         void LateUpdate()
         {
-            if(Services.Session is ILobbyControls)
+            var environment = GetComponent<CandyEnvironment>();
+            if (!environment || !environment.DrivesMatchWorld)
             {
-                EndOutage();
-                EndVampireLighting();
+                bool lobbyOwnsLighting = Services.Session is ILobbyControls;
+                EndOutage(restoreSceneLighting: !lobbyOwnsLighting);
+                EndVampireLighting(restoreSceneLighting: !lobbyOwnsLighting);
                 RestoreVampireSun();
                 return;
             }
             DisasterFrame outage=null,vampire=null;
             foreach(var state in DisasterStates.Active){var f=state.Capture();if(f==null||f.warning>0)continue;if(f.kind=="PowerOutage")outage=f;if(f.kind=="Vampire")vampire=f;}
             if(MatchRuntime.Current?.Frame.phase==RoundPhase.Victory||MatchRuntime.Current?.Frame.phase==RoundPhase.Results){outage=null;vampire=null;}
-            var environment=GetComponent<CandyEnvironment>();sun=environment?environment.sun:null;
+            sun = environment.sun;
+            if (!sun && RenderSettings.sun is { } sceneSun && sceneSun && sceneSun.gameObject.scene == gameObject.scene)
+                sun = sceneSun;
             // Tornadoes no longer change the map's lighting (Evan, Q18): only the outage and vampire looks do.
             if(outage!=null)
             {
@@ -60,8 +65,14 @@ namespace DeadlyJenga.CandyArt
             if(!lit)
             {
                 lit=true;baselineOutage=Shader.GetGlobalFloat("_CandyOutage");scanAt=0;
-                savedFog=RenderSettings.fog;savedFogMode=RenderSettings.fogMode;savedFogColor=RenderSettings.fogColor;
-                savedFogStart=RenderSettings.fogStartDistance;savedFogEnd=RenderSettings.fogEndDistance;
+            }
+            if (!globalsWritten || !HasOutageFog())
+            {
+                savedFog = RenderSettings.fog;
+                savedFogMode = RenderSettings.fogMode;
+                savedFogColor = RenderSettings.fogColor;
+                savedFogStart = RenderSettings.fogStartDistance;
+                savedFogEnd = RenderSettings.fogEndDistance;
             }
             if(!globalsWritten||RenderSettings.skybox!=darkSky)baselineSky=RenderSettings.skybox;
             if(!globalsWritten||RenderSettings.ambientSkyColor!=writtenSky)baselineSkyColor=RenderSettings.ambientSkyColor;
@@ -84,20 +95,33 @@ namespace DeadlyJenga.CandyArt
             Shader.SetGlobalFloat("_CandyOutage",1);globalsWritten=true;
         }
         void RestoreOutageSun(){if(outageSun&&Mathf.Approximately(outageSun.intensity,writtenIntensity))outageSun.intensity=baselineIntensity;outageSun=null;}
-        void EndOutage()
+        static bool HasOutageFog() => RenderSettings.fog && RenderSettings.fogMode == FogMode.Linear &&
+            RenderSettings.fogColor == OutageFogColor && Mathf.Approximately(RenderSettings.fogEndDistance, OutageFogEnd);
+
+        void EndOutage(bool restoreSceneLighting = true)
         {
-            if(!lit)return;lit=false;
-            if(RenderSettings.fogMode==FogMode.Linear && Mathf.Approximately(RenderSettings.fogEndDistance,OutageFogEnd))
+            if (!lit) return;
+            lit = false;
+            if (restoreSceneLighting)
             {
-                RenderSettings.fog=savedFog;RenderSettings.fogMode=savedFogMode;RenderSettings.fogColor=savedFogColor;
-                RenderSettings.fogStartDistance=savedFogStart;RenderSettings.fogEndDistance=savedFogEnd;
+                if (HasOutageFog())
+                {
+                    RenderSettings.fog = savedFog;
+                    RenderSettings.fogMode = savedFogMode;
+                    RenderSettings.fogColor = savedFogColor;
+                    RenderSettings.fogStartDistance = savedFogStart;
+                    RenderSettings.fogEndDistance = savedFogEnd;
+                }
+                if (RenderSettings.skybox == darkSky) RenderSettings.skybox = baselineSky;
+                bool ownsAmbient = RenderSettings.ambientSkyColor == writtenSky &&
+                    RenderSettings.ambientEquatorColor == writtenEquator && RenderSettings.ambientGroundColor == writtenGround;
+                if (RenderSettings.ambientSkyColor == writtenSky) RenderSettings.ambientSkyColor = baselineSkyColor;
+                if (RenderSettings.ambientEquatorColor == writtenEquator) RenderSettings.ambientEquatorColor = baselineEquator;
+                if (RenderSettings.ambientGroundColor == writtenGround) RenderSettings.ambientGroundColor = baselineGround;
+                if (ownsAmbient && Mathf.Approximately(RenderSettings.ambientIntensity, writtenAmbient))
+                    RenderSettings.ambientIntensity = baselineAmbient;
+                if (ownsAmbient && RenderSettings.ambientMode == AmbientMode.Trilight) RenderSettings.ambientMode = baselineMode;
             }
-            if(RenderSettings.skybox==darkSky)RenderSettings.skybox=baselineSky;
-            if(RenderSettings.ambientSkyColor==writtenSky)RenderSettings.ambientSkyColor=baselineSkyColor;
-            if(RenderSettings.ambientEquatorColor==writtenEquator)RenderSettings.ambientEquatorColor=baselineEquator;
-            if(RenderSettings.ambientGroundColor==writtenGround)RenderSettings.ambientGroundColor=baselineGround;
-            if(Mathf.Approximately(RenderSettings.ambientIntensity,writtenAmbient))RenderSettings.ambientIntensity=baselineAmbient;
-            if(RenderSettings.ambientMode==AmbientMode.Trilight)RenderSettings.ambientMode=baselineMode;
             if(Shader.GetGlobalFloat("_CandyOutage")==1)Shader.SetGlobalFloat("_CandyOutage",baselineOutage);
             RestoreOutageSun();RestoreOcean();Restore();globalsWritten=false;
             // Another visual owner may retain a variant. Retire it to its source shader instead of invalidating it.
@@ -178,7 +202,13 @@ namespace DeadlyJenga.CandyArt
             exposure=0;UpdateVampireGrade(frame,view);DrawVampireShade(view);
         }
         void RestoreVampireSun(){if(vampireSky&&vampireSky.GetVector("_SunDirection")==writtenSunDirection)vampireSky.SetVector("_SunDirection",originalSunDirection);vampireSky=null;}
-        void OnDisable(){EndVampireLighting();RestoreVampireSun();EndOutage();Shader.SetGlobalFloat("_CandyHeat",0);}
+        void OnDisable()
+        {
+            bool lobbyOwnsLighting = Services.Session is ILobbyControls;
+            EndVampireLighting(restoreSceneLighting: !lobbyOwnsLighting);
+            RestoreVampireSun();
+            EndOutage(restoreSceneLighting: !lobbyOwnsLighting);
+        }
         void OnDestroy(){OnDisable();DestroyVampireShade();DestroyVampireGrade();foreach(var material in neon.Values)if(material)Destroy(material);if(darkSky)Destroy(darkSky);}
     }
 }

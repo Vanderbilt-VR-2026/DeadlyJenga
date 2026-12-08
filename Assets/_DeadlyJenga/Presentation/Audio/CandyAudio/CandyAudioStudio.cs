@@ -45,6 +45,7 @@ namespace DeadlyJenga.CandyAudio
         }
         static CandyAudioCue Fallback(CandySound sound)
         {
+            if (Array.IndexOf(CandyGiftShopSound.Sounds, sound) >= 0) return CandyGiftShopSound.DefaultCue(sound);
             if(Array.IndexOf(CandyPlayerSounds.Sounds,sound)>=0)return CandyPlayerSounds.DefaultCue(sound);
             if(Array.IndexOf(CandyWeaponSounds.Sounds,sound)>=0)return CandyWeaponSounds.DefaultCue(sound);
             if(Array.IndexOf(CandyJaguarSounds.Sounds,sound)>=0)return CandyJaguarSounds.DefaultCue(sound);
@@ -153,6 +154,7 @@ namespace DeadlyJenga.CandyAudio
         }
         static int Group(CandySound sound)
         {
+            if (Array.IndexOf(CandyGiftShopSound.Sounds, sound) >= 0) return 6;
             if(Array.IndexOf(CandyWeaponSounds.Sounds,sound)>=0)return 2;
             if(Array.IndexOf(CandyPlayerSounds.Sounds,sound)>=0)return 6;
             if(Array.IndexOf(CandyJaguarSounds.Sounds,sound)>=0)return 6;

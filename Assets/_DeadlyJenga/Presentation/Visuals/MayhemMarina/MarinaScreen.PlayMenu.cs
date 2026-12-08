@@ -51,8 +51,16 @@ namespace DeadlyJenga.CandyArt.Marina
             var playFace = auto.GetComponent<Image>();
             playFace.sprite = CandyHudVisuals.GlossyPlayFace(false);
             playFace.type = Image.Type.Simple;
-            var playIcon = LiveImage(auto, new Vector2(-118, 0), new Vector2(66, 66));
-            playIcon.texture = CandyHudVisuals.Icon(CandyHudIcon.Play);
+            var arrow = new GameObject("Marina · play arrow", typeof(RectTransform), typeof(CanvasRenderer), typeof(LobbyTerminalGlyph));
+            arrow.layer = auto.gameObject.layer;
+            arrow.transform.SetParent(auto, false);
+            var playIcon = arrow.GetComponent<LobbyTerminalGlyph>();
+            playIcon.symbol = LobbyTerminalGlyph.Symbol.Play;
+            playIcon.raycastTarget = false;
+            playIcon.rectTransform.anchoredPosition = new Vector2(-118, 0);
+            playIcon.rectTransform.sizeDelta = new Vector2(63, 63);
+            playIcon.UseVertexMesh();
+            targets.Find(target => target.id == "play-auto").glyph = playIcon;
             ActionText("PLAY", new Vector2(268, 86), 72, auto).rectTransform.anchoredPosition = new Vector2(42, 0);
             autoSubtitle = Text("Random Mode and Map", new Vector2(0, -54), new Vector2(540, 26), 20, start);
             autoSubtitle.color = Cream;

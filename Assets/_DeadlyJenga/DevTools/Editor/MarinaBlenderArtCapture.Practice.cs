@@ -145,19 +145,34 @@ namespace DeadlyJenga.DevTools.Editor
                 equipment.SetEquipped(true);
                 start = actions.Count;
                 int soundStart = sounds.Count;
+                RotateWeapon(forward);
+                yield return null;
+                SimRig.right.position += Vector3.right * .20f;
+                float swingDeadline = Time.realtimeSinceStartup + .12f;
+                while (!actions.Skip(start).Any(a => a.action == EquipmentAction.Shot) &&
+                    Time.realtimeSinceStartup < swingDeadline) yield return null;
+                Check(!practice.BatHit && actions.Skip(start).Count(a => a.action == EquipmentAction.Shot) == 1,
+                    "Tracked stroke begins with the bat clear of the crate");
                 RotateWeapon(target.bounds.center - equipment.MuzzlePose.position);
-                yield return new WaitForSecondsRealtime(.15f);
-                if (!practice.BatHit)
+                Vector3 toward = (target.bounds.center - equipment.MuzzlePose.position).normalized;
+                SimRig.right.position += space.InverseTransformVector(toward * .16f);
+                bool contactSparks = false;
+                float contactDeadline = Time.realtimeSinceStartup + .12f;
+                do
                 {
-                    Vector3 toward = (target.bounds.center - equipment.MuzzlePose.position).normalized;
-                    SimRig.right.position += space.InverseTransformVector(toward * .16f);
-                    yield return new WaitForSecondsRealtime(.1f);
-                }
+                    yield return null;
+                    var emitter = lobby.transform.Find("Barbed Bat contact sparks")?.GetComponent<ParticleSystem>();
+                    var renderer = emitter ? emitter.GetComponent<ParticleSystemRenderer>() : null;
+                    contactSparks |= renderer && renderer.enabled && renderer.gameObject.activeInHierarchy &&
+                        renderer.sharedMaterial && emitter.particleCount > 0;
+                } while (Time.realtimeSinceStartup < contactDeadline);
                 var contactActions = actions.Skip(start).Select(a => a.action).ToArray();
                 var contactSounds = sounds.Skip(soundStart).ToArray();
-                Check(practice.BatHit && contactActions.Count(a => a == EquipmentAction.Impact) == 1 &&
+                Check(practice.BatHit && contactActions.Count(a => a == EquipmentAction.Shot) == 1 &&
+                    contactActions.Count(a => a == EquipmentAction.Impact) == 1 &&
                     contactSounds.Any(name => name.StartsWith("barbed-bat_hit-block_")),
-                    $"Tracked bat contact with the purple face (actions={string.Join(",", contactActions)}, sounds={string.Join(",", contactSounds)})");
+                    $"Late contact in one tracked swing reaches the purple face (actions={string.Join(",", contactActions)}, sounds={string.Join(",", contactSounds)})");
+                Check(contactSparks, "Purple-crate contact emits particles through the live bat impact renderer");
                 if (!practice.BatHit) yield break;
 
                 var pickup = (IEquipmentPickupSource)practice;
@@ -171,37 +186,47 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return new WaitForSecondsRealtime(.55f);
                 SetSimGrip(true, false);
                 Check(practice.PistolEquipped && sounds.Any(name => name.StartsWith("weapon_swap_")),
-                    "The real tracked off-hand grip picks up the raised pistol");
+                    "The real tracked off-hand grip picks up the raised Alien Blaster");
                 if (!practice.PistolEquipped) yield break;
 
                 yield return new WaitForSecondsRealtime(.3f);
                 var sights = lobby.GetComponent<CandyGunSights>();
                 RotateWeapon(eye.forward);
                 yield return new WaitForSecondsRealtime(.2f);
-                var correction = eye.position + eye.forward * (.38f * player.playerScale) - equipment.MuzzlePose.position;
+                var optic = player.GetComponentsInChildren<Transform>().FirstOrDefault(t => t.name == "Blaster optic");
+                var aperture = optic ? optic.Find("Optic lens") : null;
+                Check(aperture, "The loaned Alien Blaster mounts its authored optic");
+                if (!aperture) yield break;
+                var correction = eye.position + eye.forward * .18f - aperture.position;
                 SimRig.right.position += space.InverseTransformVector(correction);
                 yield return new WaitForSecondsRealtime(.25f);
                 Check(sights && sights.Aiming && !sights.DrawsScopeOverlay,
-                    "The practice sidearm recognizes physical iron-sight alignment in the active VR camera");
+                    "The Alien Blaster optic recognizes physical alignment in the active VR camera");
                 start = actions.Count;
                 SimRig.rightTrigger = true;
-                bool tracer = false;
+                bool tracer = false, muzzleRendered = false;
                 var trails = lobby.GetComponent<CandyBulletTrails>();
-                var flash = trails ? trails.transform.Find("Pooled muzzle and impact sparks")?.GetComponent<ParticleSystem>() : null;
-                bool sparks = false;
+                CandyPlasmaView flash = null;
                 float shotDeadline = Time.realtimeSinceStartup + .30f;
                 do
                 {
                     yield return null;
                     tracer |= trails && trails.ActiveCount > 0;
-                    sparks |= flash && flash.particleCount > 0;
+                    // The feedback listener first attaches the plasma component when a shot arrives.
+                    if (!flash) flash = lobby.GetComponent<CandyPlasmaView>();
+                    var muzzle = flash ? flash.transform.Find("Visual - plasma emitter flash") : null;
+                    var renderer = muzzle ? muzzle.GetComponent<MeshRenderer>() : null;
+                    var mesh = muzzle ? muzzle.GetComponent<MeshFilter>()?.sharedMesh : null;
+                    muzzleRendered |= renderer && renderer.enabled && renderer.gameObject.activeInHierarchy &&
+                        renderer.sharedMaterial && mesh && mesh.vertexCount > 0;
                 } while (Time.realtimeSinceStartup < shotDeadline);
                 SimRig.rightTrigger = false;
-                Check(tracer && sparks, $"The live shot presents a visual trail and particles ({tracer}, {sparks})");
+                Check(tracer && muzzleRendered,
+                    $"The live shot presents a tracer and populated plasma muzzle mesh (tracer={tracer}, muzzle={muzzleRendered})");
                 Check(actions.Skip(start).Count(a => a.action == EquipmentAction.Shot) == 1 &&
-                    sounds.Any(name => name.StartsWith("water-pistol_fire_")),
-                    "Real tracked trigger yields one pistol shot and the approved water-pistol fire sound");
-                int rounds = practice.Rounds;
+                    sounds.Any(name => name.StartsWith("alien-blaster_fire_")),
+                    "Real tracked trigger yields one shot and the approved Alien Blaster cue");
+                var retainedBlaster = equipment.Equipment;
                 yield return null;
                 SimRig.rightSecondary = true;
                 yield return Wait(.10f);
@@ -212,8 +237,9 @@ namespace DeadlyJenga.DevTools.Editor
                 SimRig.rightSecondary = true;
                 yield return Wait(.10f);
                 SimRig.rightSecondary = false;
-                Check(practice.PistolEquipped && practice.Rounds == rounds && pickup.Kind == EquipmentKind.None,
-                    "Quest secondary input returns to the same practice gun and magazine");
+                Check(practice.PistolEquipped && ReferenceEquals(equipment.Equipment, retainedBlaster) &&
+                    pickup.Kind == EquipmentKind.None,
+                    "Quest secondary input returns to the same Alien Blaster without a drop");
             }
             finally
             {
@@ -278,18 +304,18 @@ namespace DeadlyJenga.DevTools.Editor
                 var pickup = (IEquipmentPickupSource)combat;
                 var anchor = pickup.Position;
                 var bounds = target.bounds;
-                Check(pickup.Kind == EquipmentKind.CompactSidearm && anchor.y > bounds.max.y + .14f &&
+                Check(pickup.Kind == EquipmentKind.Blaster && anchor.y > bounds.max.y + .14f &&
                     anchor.y < bounds.max.y + .22f && Mathf.Abs(anchor.x - bounds.center.x) < bounds.extents.x &&
                     Mathf.Abs(anchor.z - bounds.center.z) < bounds.extents.z,
-                    $"Practice pistol orb anchors above the top face, within its footprint ({anchor:F3})");
-                Check(!runtime.RequestPickup(2,true) && runtime.RequestPickup(1,true) && combat.PistolEquipped,"Only the marked pickup equips the practice pistol");
+                    $"Practice Alien Blaster orb anchors above the top face, within its footprint ({anchor:F3})");
+                Check(!runtime.RequestPickup(2,true) && runtime.RequestPickup(1,true) && combat.PistolEquipped,"Only the marked pickup equips the Alien Blaster");
                 Check(sounds.Any(clip => clip.StartsWith("weapon_swap_")), "Taking the real lesson pickup plays the approved swap cue");
                 yield return new WaitForSecondsRealtime(.12f);
                 eventStart = actions.Count;
-                Check(runtime.RequestEquipmentAttack(away) && combat.Rounds==3 && combat.Hits==0 &&
+                Check(runtime.RequestEquipmentAttack(away) && controls.Equipment.charge > 0 && combat.Hits == 0 &&
                     actions.Skip(eventStart).Select(x => x.action).SequenceEqual(new[]{EquipmentAction.Shot}),
-                    "Off-target pistol fires and preserves lesson ammunition without a hit");
-                Check(sounds.Any(clip => clip.StartsWith("water-pistol_fire_")), "The actual mounted water-pistol fire cue reaches the audio engine");
+                    "Off-target blaster shot heats the weapon without awarding a hit");
+                Check(sounds.Any(clip => clip.StartsWith("alien-blaster_fire_")), "Alien Blaster fire reaches the audio engine");
                 runtime.RequestEquipment(false, controls.Equipment.leftHanded, false);
                 Check(sounds.Any(clip => clip.StartsWith("weapon_holster_")), "Holstering uses the approved cue");
                 runtime.RequestEquipment(true, controls.Equipment.leftHanded, false);
@@ -305,36 +331,23 @@ namespace DeadlyJenga.DevTools.Editor
                         int soundStart = sounds.Count;
                         Check(runtime.RequestEquipmentAttack(toward), "On-target practice hit " + (i + 1));
                         yield return new WaitForSecondsRealtime(.25f);
-                        Check(sounds.Skip(soundStart).Count(clip => clip.StartsWith("sheriff_impact_")) == 1,
+                        Check(sounds.Skip(soundStart).Count(clip => clip.StartsWith("alien-blaster_impact_")) == 1,
                             "Each practice hit plays exactly one impact cue");
                     }
                     Check(combat.ScopedHits==3,"Desktop aim input counted on each accepted shot");
                 }
                 finally { InputSystem.RemoveDevice(mouse); previousMouse?.MakeCurrent(); }
-                Check(combat.Hits==3 && combat.Rounds==0 && !runtime.RequestEquipmentAttack(toward),"Empty pistol waits for manual reload");
-                var previousKeyboard=Keyboard.current;
-                var keyboard=InputSystem.AddDevice<Keyboard>();
-                try
-                {
-                    ((IslandLobby)Services.Session).SetMenu(false); player.InputSuspended=false;
-                    keyboard.MakeCurrent();
-                    InputSystem.QueueStateEvent(keyboard,new KeyboardState(UnityEngine.InputSystem.Key.R));InputSystem.Update();
-                    combat.GetType().GetMethod("UpdatePractice",priv).Invoke(combat,null);
-                    Log($"Reload input: desktop={!player.IsVR}, R={Keyboard.current.rKey.isPressed}, paused={player.InputSuspended}, menu={Services.Session.MenuOpen}, rounds={combat.Rounds}, reloads={combat.ManualReloads}");
-                    Check(combat.Rounds==3 && combat.ManualReloads==1,"Manual R reload restores a practice magazine");
-                }
-                finally { InputSystem.RemoveDevice(keyboard); previousKeyboard?.MakeCurrent(); }
-                yield return new WaitForSecondsRealtime(.35f);
-                Check(sounds.Count(clip => clip.StartsWith("sheriff_impact_")) == 3 &&
-                    !sounds.Any(clip => clip.StartsWith("compact-sidearm_impact_")) &&
-                    sounds.Any(clip => clip.StartsWith("compact-sidearm_reload_")), "The confirmed Water Pistol impact plays once without a tracer duplicate, and Compact reload reaches the audio engine");
+                Check(combat.Hits == 3 && combat.ManualReloads == 0 && controls.Equipment.reloadRemaining <= 0,
+                    "Three hits do not introduce a manual reload gate on the self-venting Alien Blaster");
                 var slots = (IPvpLoadoutRuntime)runtime;
                 Check(slots.RequestPvpWeapon(true) && controls.Equipment.kind == EquipmentKind.BarbedBat && pickup.Kind == EquipmentKind.None,
                     "Both practice weapons coexist and switching to the bat spawns no drop");
-                Check(slots.RequestPvpWeapon(false) && combat.PistolEquipped && combat.Rounds == 3,
-                    "Returning to the pistol keeps its reloaded magazine");
+                Check(slots.RequestPvpWeapon(false) && combat.PistolEquipped &&
+                    controls.Equipment.kind == EquipmentKind.Blaster && combat.Hits == 3,
+                    "Returning to the Alien Blaster preserves accepted target hits");
                 combat.End(); combat.End();
-                Check(!combat.PistolEquipped && controls.Equipment.kind!=EquipmentKind.BarbedBat && controls.Equipment.kind!=EquipmentKind.CompactSidearm,"Ending and repeated cleanup remove loaned equipment");
+                Check(!combat.PistolEquipped && controls.Equipment.kind!=EquipmentKind.BarbedBat && controls.Equipment.kind!=EquipmentKind.Blaster,"Ending and repeated cleanup remove loaned equipment");
+                yield return CombatCompletionChecks(player, purple);
                 var originalPosition=player.FootPosition;
                 var originalRotation=player.transform.rotation;
                 try
@@ -409,6 +422,74 @@ namespace DeadlyJenga.DevTools.Editor
                 jump.Dispose();
                 combat.End();
                 UnityEngine.Object.Destroy(proxy);
+            }
+        }
+
+        static IEnumerator CombatCompletionChecks(CastleSurvivor player, Transform purple)
+        {
+            var tutorial = UnityEngine.Object.FindFirstObjectByType<MovementTutorial>();
+            if (!tutorial) { Check(false, "The live lobby owns a weapon tutorial panel"); yield break; }
+
+            const BindingFlags priv = BindingFlags.Instance | BindingFlags.NonPublic;
+            var tutorialType = typeof(MovementTutorial);
+            var index = tutorialType.GetField("index", priv);
+            int Step() => (int)index.GetValue(tutorial);
+            var practice = player.GetComponent<ILobbyCombatPractice>();
+            var runtimeField = practice.GetType().GetField("practice", priv);
+            var initialPosition = player.FootPosition;
+            var initialRotation = player.transform.rotation;
+            const string preference = "DeadlyJenga.MovementTutorialSeen.Desktop";
+            const string vrPreference = "DeadlyJenga.MovementTutorialSeen.VR";
+            int previousDesktop = PlayerPrefs.GetInt(preference, -1);
+            int previousVr = PlayerPrefs.GetInt(vrPreference, -1);
+            try
+            {
+                var front = purple.TransformPoint(new Vector3(0, 0, -.5f));
+                player.Teleport(front - purple.forward * 1.45f, Quaternion.LookRotation(purple.forward));
+                ((IslandLobby)Services.Session).SetMenu(false);
+                player.InputSuspended = false;
+                MovementTutorial.Replay();
+                float deadline = Time.realtimeSinceStartup + 10;
+                while (Step() < 0 && Time.realtimeSinceStartup < deadline) yield return null;
+                if (Step() < 0) { Check(false, "The real lobby reveals the tutorial"); yield break; }
+
+                // Enter combat directly. The active panel still owns every subsequent transition.
+                tutorialType.GetMethod("OfferCombat", priv).Invoke(tutorial, null);
+                tutorialType.GetField("inviting", priv).SetValue(tutorial, false);
+                tutorialType.GetMethod("StartCombat", priv).Invoke(tutorial, null);
+                if (runtimeField.GetValue(practice) is not IEquipmentRuntime runtime)
+                {
+                    Check(false, "The weapon lesson borrowed its real local runtime");
+                    yield break;
+                }
+
+                var attack = new Pose(front - purple.forward * .45f, Quaternion.LookRotation(purple.forward));
+                Check(Step() == 0 && runtime.RequestEquipmentAttack(attack), "Start the live lesson at the purple crate");
+                yield return null;
+                Check(Step() == 1 && runtime.RequestPickup(1, true), "A bat contact advances to the raised blaster pickup");
+                yield return null;
+                Check(Step() == 2, "Taking the Alien Blaster opens target practice");
+                for (int i = 0; i < 3; i++) runtime.RequestEquipmentAttack(attack);
+                yield return null;
+                Check(Step() == 3, "The real panel advances from three hits directly to its first slot switch");
+                var slots = (IPvpLoadoutRuntime)runtime;
+                Check(slots.RequestPvpWeapon(true), "Draw the retained bat");
+                yield return null;
+                Check(Step() == 4, "The real panel advances to switching back to the blaster");
+                Check(slots.RequestPvpWeapon(false), "Draw the retained Alien Blaster");
+                yield return null;
+                Check(Step() == 5 && runtimeField.GetValue(practice) == null,
+                    "The last switch completes the course and releases the borrowed loadout");
+                yield return new WaitForSecondsRealtime(4.3f);
+                Check(Step() == -1, "The completion card closes without replaying the weapon lesson");
+            }
+            finally
+            {
+                tutorialType.GetMethod("Stop", priv).Invoke(tutorial, new object[] { false });
+                player.Teleport(initialPosition, initialRotation);
+                if (previousDesktop < 0) PlayerPrefs.DeleteKey(preference); else PlayerPrefs.SetInt(preference, previousDesktop);
+                if (previousVr < 0) PlayerPrefs.DeleteKey(vrPreference); else PlayerPrefs.SetInt(vrPreference, previousVr);
+                PlayerPrefs.Save();
             }
         }
     }

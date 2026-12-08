@@ -287,7 +287,6 @@ namespace DeadlyJenga.CastlePrototype
             controls.gameObject.SetActive(!inviting && confirmed==0);
             titleText.gameObject.SetActive(!inviting && confirmed==0);
             invitationTitle.gameObject.SetActive(inviting);
-            bodyText.text = inviting ? "Try the crate course?" : confirmed!=0 && index==(int)Motion.Settings ? "Adjust your movement settings here" : Hints[index];
             bodyText.rectTransform.anchoredPosition = new Vector2(0,-37);
             UpdateLessonHeader();
             edgeArrow.SetActive(false);
@@ -298,6 +297,7 @@ namespace DeadlyJenga.CastlePrototype
             clip.rectTransform.localScale = Vector3.one;
             if (!combat) invitationTitle.text="Movement tutorial";
             if(combat) { ConfigureCombat(); UpdateNavigationLabel(); return; }
+            bodyText.text = inviting ? "Try the crate course?" : confirmed!=0 && index==(int)Motion.Settings ? "Adjust your movement settings here" : Hints[index];
             if (index==(int)Motion.Settings)
             {
                 controls.gameObject.SetActive(false); stage.gameObject.SetActive(false);

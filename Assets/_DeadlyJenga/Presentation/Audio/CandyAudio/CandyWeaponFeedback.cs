@@ -31,6 +31,7 @@ namespace DeadlyJenga.CandyAudio
         ILobbyCombatPracticeActions practice;
         CandyMeleeFeedback practiceMelee;
         CandyBarbedBatFeedback practiceBat;
+        CandyPlasmaView practicePlasma;
         public int ConsumedActions {get;private set;}
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen()
@@ -99,10 +100,18 @@ namespace DeadlyJenga.CandyAudio
         {
             ConsumedActions++;
             CandyFeedback.Weapon(item);
-            var waterPistol = tutorial && item.kind == EquipmentKind.CompactSidearm &&
-                item.action is EquipmentAction.Shot or EquipmentAction.Impact
-                ? CandyWaterPistolShots.FindHeld(lobby == null ? null : Services.Session?.Player?.transform)
-                : CandyWaterPistolShots.Mounted(runtime, item);
+            if (tutorial && item.kind == EquipmentKind.Blaster && item.action == EquipmentAction.Shot &&
+                item.endpoints.Length > 0)
+            {
+                if (!practicePlasma)
+                    practicePlasma = GetComponent<CandyPlasmaView>() ?? gameObject.AddComponent<CandyPlasmaView>();
+                Vector3 direction = item.endpoints[0] - item.position;
+                if (direction.sqrMagnitude > .0001f)
+                    practicePlasma.PresentMuzzle(item.position, Quaternion.LookRotation(direction), 1);
+                trails.Fire(item.position, item.endpoints, false, item.kind);
+            }
+
+            var waterPistol = CandyWaterPistolShots.Mounted(runtime, item);
             if (waterPistol)
             {
                 if (item.action == EquipmentAction.Shot)

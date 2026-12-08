@@ -93,13 +93,13 @@ namespace DeadlyJenga.CandyArt
             vampireWrittenGround=RenderSettings.ambientGroundColor;
             vampireApplied=true;
         }
-        void EndVampireLighting()
+        void EndVampireLighting(bool restoreSceneLighting = true)
         {
             exposure=0;
             EndVampireGrade();
             if(!vampireLighting)return;
             vampireLighting=false;
-            if(vampireApplied)
+            if(vampireApplied && restoreSceneLighting)
             {
                 if(RenderSettings.ambientSkyColor==vampireWrittenSky)RenderSettings.ambientSkyColor=vampireAmbientSky;
                 if(RenderSettings.ambientEquatorColor==vampireWrittenEquator)RenderSettings.ambientEquatorColor=vampireAmbientEquator;

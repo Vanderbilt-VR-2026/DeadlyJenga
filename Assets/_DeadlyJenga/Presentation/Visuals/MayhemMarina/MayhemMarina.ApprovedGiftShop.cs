@@ -81,6 +81,14 @@ namespace DeadlyJenga.CandyArt.Marina
                         F.DarkWood, .03f, true, rotation);
                     continue;
                 }
+                if (item.name == "Salt Bar Merchandise Table")
+                {
+                    // The tasting stands and the display goods sit above the true tabletop.
+                    mesh.SolidDisk(position, .26f, .12f);
+                    mesh.SolidDisk(position + Vector3.up * .12f, .17f, .40f);
+                    mesh.SolidDisk(position + Vector3.up * .52f, size.x * .5f, .053f);
+                    continue;
+                }
                 // Only the display's stance is solid. Open legs, candy stems and glass need no mesh colliders.
                 float height = Mathf.Min(size.y, 1.75f);
                 float width = item.name == "Round 360 Candy Display" ? .95f : .88f;
@@ -90,6 +98,13 @@ namespace DeadlyJenga.CandyArt.Marina
 
             var opaque = ApprovedShopMaterial(false);
             var glass = ApprovedShopMaterial(true);
+            var furniture = new Material(opaque) { name = "Seaside Souvenirs satin furniture finish" };
+            furniture.SetFloat("_BumpScale", .22f);
+            furniture.SetFloat("_Smoothness", .62f);
+            extraMaterials.Add(furniture);
+            var displayGlass = new Material(glass) { name = "Seaside Souvenirs display glass finish" };
+            displayGlass.SetFloat("_Smoothness", .80f);
+            extraMaterials.Add(displayGlass);
             using var input = new GZipStream(new MemoryStream(approvedShopGeometry.bytes), CompressionMode.Decompress);
             using var reader = new BinaryReader(input);
             foreach (var batch in approvedShop.batches)
@@ -100,7 +115,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 visualPart.transform.SetParent(mounts[batch.asset], false);
                 visualPart.GetComponent<MeshFilter>().sharedMesh = part;
                 var renderer = visualPart.GetComponent<MeshRenderer>();
-                renderer.sharedMaterial = batch.glass ? glass : opaque;
+                bool sculpture = batch.asset.StartsWith("XL ", StringComparison.Ordinal);
+                renderer.sharedMaterial = batch.glass ? (sculpture ? glass : displayGlass) : (sculpture ? opaque : furniture);
                 if (batch.glass) renderer.shadowCastingMode = ShadowCastingMode.Off;
             }
         }

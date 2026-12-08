@@ -130,6 +130,7 @@ namespace DeadlyJenga.CastlePrototype
             var profile = Find(current, preferForceTuning: true);
             float force = profile ? Mathf.Max(.1f, profile.structuralForce) : 1;
             var all = Profiles;
+            string hazardId = prefab ? prefab.name : null;
             for (int i = 0; i < values.Length; i++)
             {
                 var parameter = parameters[i];
@@ -168,7 +169,16 @@ namespace DeadlyJenga.CastlePrototype
                         matches++;
                     }
                 }
-                values[i] = matches == 1 ? authored : parameter.Clamp(values[i] * scale);
+                float value = matches == 1 ? authored : parameter.Clamp(values[i] * scale);
+                // Lower the automatic match settings after applying authored map and tier tuning.
+                float adjustment = (hazardId, parameter.id) switch
+                {
+                    ("Tsunami" or "Tornado", "force") => .8f,
+                    ("Tsunami" or "Tornado", "height") => .9f,
+                    ("Tornado", "reach") => .85f,
+                    _ => 1f
+                };
+                values[i] = parameter.Clamp(value * adjustment);
             }
         }
 

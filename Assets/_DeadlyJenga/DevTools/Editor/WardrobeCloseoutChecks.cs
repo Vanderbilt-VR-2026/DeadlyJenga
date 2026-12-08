@@ -21,6 +21,7 @@ namespace DeadlyJenga.DevTools.Editor
         const string Key = "WardrobeCloseoutChecks";
         const string Legacy = "CandyAvatar.Accessories.v1";
         const string Style = "CandyAvatar.Style.v2";
+        const string ControlMode = "DeadlyJenga.PreferredControlMode";
         const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
         static string Report => ProjectPath.Report("WardrobeCloseoutChecks.txt");
         static bool failed;
@@ -34,12 +35,33 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (!Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
                 throw new InvalidOperationException("Use the reserved batch editor.");
-            File.WriteAllText(Report, "Desktop Marina wardrobe and solo match. Buttons invoked through their bound actions. Unity " +
-                Application.unityVersion + "\n");
+            Begin(false);
+        }
+
+        public static void RunDesktopCenter()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling)
+                return;
+            Begin(true);
+        }
+
+        static void Begin(bool centerOnly)
+        {
+            File.WriteAllText(Report, (centerOnly ? "Desktop Marina wardrobe proximity and exit. " :
+                "Desktop Marina wardrobe and solo match. Buttons invoked through their bound actions. ") +
+                "Unity " + Application.unityVersion + "\n");
             SessionState.SetBool(Key + Legacy, PlayerPrefs.HasKey(Legacy));
             SessionState.SetInt(Key + Legacy, PlayerPrefs.GetInt(Legacy));
             SessionState.SetBool(Key + Style, PlayerPrefs.HasKey(Style));
             SessionState.SetString(Key + Style, PlayerPrefs.GetString(Style));
+            SessionState.SetBool(Key + "CenterOnly", centerOnly);
+            if (centerOnly)
+            {
+                SessionState.SetInt(Key + ControlMode, PlayerPrefs.GetInt(ControlMode, -1));
+                SessionState.SetBool(Key + "LegacyLobby", SessionState.GetBool(IslandLobby.LegacyLobbyPreference, false));
+                SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
+                PlayerPrefs.SetInt(ControlMode, 1);
+            }
             SessionState.SetBool(Key, true);
             EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
             EditorApplication.EnterPlaymode();
@@ -63,14 +85,32 @@ namespace DeadlyJenga.DevTools.Editor
             else PlayerPrefs.DeleteKey(Legacy);
             if (SessionState.GetBool(Key + Style, false)) PlayerPrefs.SetString(Style, SessionState.GetString(Key + Style, ""));
             else PlayerPrefs.DeleteKey(Style);
+            bool centerOnly = SessionState.GetBool(Key + "CenterOnly", false);
+            SessionState.SetBool(Key + "CenterOnly", false);
+            if (centerOnly)
+            {
+                int controlMode = SessionState.GetInt(Key + ControlMode, -1);
+                if (controlMode < 0) PlayerPrefs.DeleteKey(ControlMode);
+                else PlayerPrefs.SetInt(ControlMode, controlMode);
+                if (SessionState.GetBool(Key + "LegacyLobby", false)) SessionState.SetBool(IslandLobby.LegacyLobbyPreference, true);
+                else SessionState.EraseBool(IslandLobby.LegacyLobbyPreference);
+            }
             PlayerPrefs.Save();
-            File.AppendAllText(Report, $"COMPLETE failed={failed}\n");
-            EditorApplication.Exit(failed ? 2 : 0);
+            string result = $"COMPLETE failed={failed}";
+            File.AppendAllText(Report, result + "\n");
+            if (centerOnly && SessionState.GetString("DJWarm.id", "") != "")
+            {
+                Debug.Log(result);
+                Directory.CreateDirectory("Logs/Warm");
+                File.WriteAllText("Logs/Warm/exit.txt", failed ? "2" : "0");
+            }
+            else if (Application.isBatchMode)
+                EditorApplication.Exit(failed ? 2 : 0);
         }
 
         static IEnumerator Guard()
         {
-            using (var test = CheckWardrobe())
+            using (var test = SessionState.GetBool(Key + "CenterOnly", false) ? CheckCenterOnly() : CheckWardrobe())
             {
                 while (true)
                 {
@@ -90,6 +130,43 @@ namespace DeadlyJenga.DevTools.Editor
                 }
             }
             EditorApplication.ExitPlaymode();
+        }
+
+        static System.Collections.Generic.IEnumerator<object> CheckCenterOnly()
+        {
+            float deadline = Time.realtimeSinceStartup + 45;
+            while ((!IslandLobby.Current || !NetworkActors.Alive(IslandLobby.Current.Player) ||
+                !IslandLobby.Current.View()) && Time.realtimeSinceStartup < deadline)
+                yield return null;
+
+            var lobby = IslandLobby.Current;
+            Check(lobby && NetworkActors.Alive(lobby.Player) && !lobby.Player.IsVR, "Real desktop survivor is ready");
+            var view = lobby.View();
+            Check(view && lobby.GetComponent<MayhemMarina>(), "Actual Marina and its wardrobe are loaded");
+            lobby.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
+            view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
+            lobby.SetMenu(false);
+            var player = lobby.Player;
+            deadline = Time.realtimeSinceStartup + 8;
+            while (player is IMovementState { Grounded: false } && Time.realtimeSinceStartup < deadline) yield return null;
+            Check(player is IMovementState { Grounded: true }, "Initial survivor arrival settles on the lobby floor");
+
+            var center = view.WardrobePosition;
+            var facing = Quaternion.LookRotation(view.transform.right);
+            bool wasSuspended = player.InputSuspended;
+            player.Place(center - view.transform.right * .55f, facing);
+            float CenterDistance() => Vector3.ProjectOnPlane(player.transform.position - center, Vector3.up).magnitude;
+            Check(CenterDistance() > .5f, "Player starts off-center inside the normal proximity trigger");
+            deadline = Time.realtimeSinceStartup + 4;
+            while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline) yield return null;
+            Check(view.WardrobeOpen && view.InThirdPersonFitting && player.InputSuspended,
+                "Normal wardrobe proximity opens the actual fitting view and suspends input");
+            Check(CenterDistance() < .015f, $"Desktop fitting puts the player at the platform center ({CenterDistance():F3} m offset)");
+
+            view.SetWardrobeOpen(false);
+            Check(!view.WardrobeOpen && !view.InThirdPersonFitting && player.ViewCamera.enabled &&
+                player.InputSuspended == wasSuspended && Quaternion.Angle(player.transform.rotation, facing) < 1,
+                "Closing the fitting restores the eye camera, input and previous facing");
         }
 
         static System.Collections.Generic.IEnumerator<object> CheckWardrobe()
@@ -112,12 +189,17 @@ namespace DeadlyJenga.DevTools.Editor
             string saved = PlayerPrefs.GetString(Style);
             lobby.SetMenu(false);
             view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
-            lobby.Player.Place(view.WardrobePosition, Quaternion.identity);
+            var center = view.WardrobePosition;
+            lobby.Player.Place(center - view.transform.right * .55f, Quaternion.identity);
+            Check(Vector3.ProjectOnPlane(lobby.Player.transform.position - center, Vector3.up).magnitude > .5f,
+                "Desktop fitting starts from the side of the wardrobe platform");
             bool inputWasSuspended = lobby.Player.InputSuspended;
             view.SetWardrobeOpen(true);
             deadline = Time.realtimeSinceStartup + 3;
             while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline) yield return null;
             Check(view.WardrobeOpen, "Wardrobe opens at the Marina boutique");
+            var centerError = Vector3.ProjectOnPlane(lobby.Player.transform.position - center, Vector3.up).magnitude;
+            Check(centerError < .015f, $"Opening places the desktop player on the platform center ({centerError:F3} m offset)");
             Check(avatar.Appearance.Equals(requested) && PlayerPrefs.GetString(Style) == saved,
                 "Opening does not normalize or rewrite the desired outfit");
             var status = (Text)typeof(IslandLobbyView).GetField("desktopWardrobeStatus", Instance).GetValue(view);

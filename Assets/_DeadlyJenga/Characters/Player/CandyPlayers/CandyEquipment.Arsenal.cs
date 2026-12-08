@@ -94,7 +94,7 @@ namespace DeadlyJenga.CandyPlayers
 
         bool MeleeContactAt(EquipmentState state, Pose pose)
         {
-            if (practice != null) return practice.TryContact(pose, out _);
+            if (practice != null) return practice.HasBatContact(pose);
             var spec = EquipmentSpecifications.Get(state.kind);
             float radius = state.kind > EquipmentKind.PoweredArmor ? spec.radius : .16f;
             float range = state.kind > EquipmentKind.PoweredArmor ? spec.range : 1.4f;

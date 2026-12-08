@@ -10,6 +10,7 @@ using DeadlyJenga.World.Hazards;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -71,6 +72,8 @@ namespace DeadlyJenga.DevTools.Editor
             Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
+        public static void RunPowerOutageLifecycle() =>
+            Start("castle::power-outage-look", "mode-sphinx-junction::power-outage-look");
         public static void RunWaterparkWaveContacts() => Start("mode-tycoon::wave-1", "mode-tycoon::wave-2");
         // Ice Castle Play Approved review: developer demo and public Disaster Survival.
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep", "mode-needlefrost-keep:survival");
@@ -542,6 +545,8 @@ namespace DeadlyJenga.DevTools.Editor
                     scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low);
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
+            else if (scope == "power-outage-look")
+                yield return CheckPowerOutageLifecycle(session);
             else if (scope == "hazards" || scope == "material-hazards")
             {
                 var pending = scope == "material-hazards"
@@ -1427,6 +1432,129 @@ namespace DeadlyJenga.DevTools.Editor
                 $"wave instance and live registration cleared with {ended} end event");
         }
 
+        static IEnumerator CheckPowerOutageLifecycle(CastlePlaySession session)
+        {
+            const string id = "PowerOutage";
+            var prefab = DemoDisasters.Prefabs.FirstOrDefault(candidate => candidate.name == id);
+            if (!Check(prefab, "Power Outage is available in the active gameplay catalog")) yield break;
+            var settings = DemoDisasters.Values(session, prefab);
+            var options = prefab.GetComponent<IDemoHazard>();
+            for (int index = 0; index < options.Parameters.Count; index++)
+                if (options.Parameters[index].id == "warning") settings[index] = options.Parameters[index].Clamp(0);
+
+            var camera = session.ActiveCamera;
+            if (!Check(camera, "the active match camera is present for rendered blackout checks")) yield break;
+            var target = new RenderTexture(160, 90, 24);
+            var probeObject = new GameObject("Outage rendering observation");
+            var probe = probeObject.AddComponent<ApprovedMapMatchRenderProbe>();
+            var observed = default(OutageLighting);
+            bool sampled = false;
+
+            IEnumerator ObserveCamera(string label)
+            {
+                sampled = false;
+                // The coroutine resumes before LateUpdate, while the map still holds its ordinary settings.
+                // The explicit camera frame runs after the map and hazard LateUpdates on both checked hosts.
+                Note(OutageLighting.Read().Describe(label + " before LateUpdate"));
+                void OnCamera(ScriptableRenderContext _, Camera rendering)
+                {
+                    if (rendering != camera) return;
+                    observed = OutageLighting.Read();
+                    sampled = true;
+                }
+
+                probe.Pending = () =>
+                {
+                    var priorTarget = camera.targetTexture;
+                    RenderPipelineManager.beginCameraRendering += OnCamera;
+                    try
+                    {
+                        camera.targetTexture = target;
+                        camera.Render();
+                    }
+                    finally
+                    {
+                        camera.targetTexture = priorTarget;
+                        RenderPipelineManager.beginCameraRendering -= OnCamera;
+                    }
+                };
+
+                float deadline = Time.realtimeSinceStartup + 12;
+                while (!sampled && probe.Pending != null && Time.realtimeSinceStartup < deadline) yield return null;
+                if (Check(sampled, $"{label} reached the rendered match camera"))
+                    Note(observed.Describe(label + " at render"));
+            }
+
+            try
+            {
+                yield return Wait(.75f);
+                yield return ObserveCamera("Before outage");
+                if (!sampled) yield break;
+                var baseline = observed;
+                for (int attempt = 1; attempt <= 2; attempt++)
+                {
+                    if (!Check(DemoDisasters.ExecuteForMode(session, id, settings),
+                        $"real map starts Power Outage ({attempt}/2)")) yield break;
+                    yield return Wait(1.2f);
+                    var frame = DisasterStates.Active.Select(state => state.Capture())
+                        .FirstOrDefault(state => state?.kind == id);
+                    Note($"Active outage ({attempt}/2) live age={frame?.age:F3}, remaining={frame?.remaining:F3}, " +
+                         $"warning={frame?.warning:F3}, selected blocks={frame?.blocks?.Length ?? 0}; " +
+                         $"session={Services.Session?.GetType().Name}, phase={session.Modes.Frame.phase}");
+                    yield return ObserveCamera($"Active outage ({attempt}/2)");
+                    if (!sampled) yield break;
+                    Check(Mathf.Approximately(observed.Global, 1), "rendered camera sees the active outage shader flag");
+                    Check(observed.Sky && observed.Sky != baseline.Sky, "rendered camera sees the dark sky instead of the map sky");
+                    Check(observed.Fog && observed.Mode == FogMode.Linear && observed.FogEnd <= 5,
+                        "rendered camera sees the near blackout fog");
+                    Check(Mathf.Max(observed.Ambient.r, observed.Ambient.g, observed.Ambient.b) < .1f,
+                        "rendered camera sees dark ambient RGB");
+
+                    DemoDisasters.StopAll(session);
+                    yield return Wait(.35f);
+                    yield return ObserveCamera($"After outage ({attempt}/2)");
+                    if (!sampled) yield break;
+                    Check(Mathf.Approximately(observed.Global, 0) &&
+                          observed.Sky == baseline.Sky && observed.Fog == baseline.Fog &&
+                          observed.Ambient == baseline.Ambient,
+                        $"ending Power Outage restores the same rendered map lighting ({attempt}/2)");
+                }
+            }
+            finally
+            {
+                DemoDisasters.StopAll(session);
+                probe.Pending = null;
+                Object.Destroy(probeObject);
+                target.Release();
+                Object.Destroy(target);
+            }
+        }
+
+        struct OutageLighting
+        {
+            public float Global, FogEnd;
+            public Material Sky;
+            public bool Fog;
+            public FogMode Mode;
+            public Color Ambient, FogColor;
+
+            public static OutageLighting Read() => new OutageLighting
+            {
+                Global = Shader.GetGlobalFloat("_CandyOutage"),
+                Sky = RenderSettings.skybox,
+                Fog = RenderSettings.fog,
+                Mode = RenderSettings.fogMode,
+                FogEnd = RenderSettings.fogEndDistance,
+                FogColor = RenderSettings.fogColor,
+                Ambient = RenderSettings.ambientSkyColor
+            };
+
+            public string Describe(string phase) =>
+                $"{phase}: shaderFlag={Global:F3}, sky={(Sky ? Sky.name + "/" + Sky.shader.name : "<none>")}, " +
+                $"fog={Fog}/{Mode}/{FogEnd:F3}m, fogRGB=({FogColor.r:F3},{FogColor.g:F3},{FogColor.b:F3}), " +
+                $"ambientRGB=({Ambient.r:F3},{Ambient.g:F3},{Ambient.b:F3})";
+        }
+
         static IEnumerator ExerciseHazard(CastlePlaySession session, IWorldQuery world, CastleSurvivor player, GameObject prefab)
         {
             if (!prefab || prefab.GetComponent<IMapHazard>() is not { } definition) yield break;
@@ -1600,4 +1728,17 @@ namespace DeadlyJenga.DevTools.Editor
     }
 
     public sealed class ApprovedMapMatchDriver : MonoBehaviour { }
+
+    [DefaultExecutionOrder(2000)]
+    sealed class ApprovedMapMatchRenderProbe : MonoBehaviour
+    {
+        internal Action Pending;
+
+        void LateUpdate()
+        {
+            var sample = Pending;
+            Pending = null;
+            sample?.Invoke();
+        }
+    }
 }
