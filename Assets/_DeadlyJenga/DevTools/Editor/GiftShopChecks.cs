@@ -40,12 +40,19 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunMarinaAtmosphere() => Start(false, atmosphere: true);
 
-        static void Start(bool repairsOnly, bool edible = false, bool markedDisplays = false, bool atmosphere = false)
+        public static void RunMarinaAtmosphereCandidate()
+        {
+            Start(false, atmosphere: true, atmosphereCandidate: true);
+        }
+
+        static void Start(bool repairsOnly, bool edible = false, bool markedDisplays = false,
+            bool atmosphere = false, bool atmosphereCandidate = false)
         {
             SessionState.SetBool(Key + "RepairsOnly", repairsOnly);
             SessionState.SetBool(Key + "Edible", edible);
             SessionState.SetBool(Key + "MarkedDisplays", markedDisplays);
             SessionState.SetBool(Key + "Atmosphere", atmosphere);
+            SessionState.SetBool(Key + "AtmosphereCandidate", atmosphereCandidate);
             Directory.CreateDirectory(Shots);
             File.WriteAllText(Report, "Gift shop dressing, real Lobby.unity Play Mode, desktop only. No headset or network claim.\n");
             SessionState.SetBool(Key + "Legacy", SessionState.GetBool(IslandLobby.LegacyLobbyPreference, false));
@@ -477,14 +484,27 @@ namespace DeadlyJenga.DevTools.Editor
                 RenderSettings.skybox && RenderSettings.skybox.GetFloat("_CoastDay") > .5f,
                 "Real Marina view has its authored sun and coastal horizon");
 
-            foreach (var probe in visual.GetComponentsInChildren<ReflectionProbe>())
+            var probes = visual.GetComponentsInChildren<ReflectionProbe>();
+            foreach (var probe in probes)
                 Log($"PROBE {probe.name} mode={probe.mode} size={probe.resolution} texture={probe.texture?.name}");
+            if (SessionState.GetBool(Key + "AtmosphereCandidate", false))
+            {
+                var softbox = probes.SingleOrDefault(probe => probe.name == "Marina coastal softbox reflection");
+                Check(softbox && softbox.mode == ReflectionProbeMode.Custom &&
+                    softbox.customBakedTexture is Cubemap { width: 32, mipmapCount: 6 } &&
+                    probes.All(probe => probe.mode != ReflectionProbeMode.Realtime),
+                    "Marina shares a single small mipped exterior cubemap with no realtime probe");
+                Check(probes.Any(probe => probe.name == "Shop interior reflection" && probe.customBakedTexture),
+                    "Gift shop keeps its own interior reflections");
+            }
             foreach (var light in visual.GetComponentsInChildren<Light>())
                 Log($"LIGHT {light.name} kind={light.type} range={light.range:F2} intensity={light.intensity:F2} shadows={light.shadows}");
             foreach (var volume in visual.GetComponentsInChildren<Volume>())
                 Log($"VOLUME {volume.name} enabled={volume.enabled} effects={volume.profile.components.Count}");
 
             Capture(World(0, 1.71f, -8.9f), World(0, 1.17f, -5f), 46, "atmosphere-candy-plaza.png");
+            if (SessionState.GetBool(Key + "AtmosphereCandidate", false))
+                Capture(World(0, 1.71f, -8.9f), World(0, 1.17f, -5f), 46, "atmosphere-candy-no-post.png", post: false);
             Capture(World(-10.4f, 3.25f, -12f), World(-1.5f, 3.4f, 9.8f), 62, "atmosphere-coastal-arrival.png");
             Capture(World(8.82f, 3.40f, 4.1f), World(15.7f, 3.40f, 4.1f), 63, "atmosphere-gift-shop.png");
         }
@@ -610,7 +630,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static void Capture(Vector3 eye, Vector3 target, float fov, string file, int w = 1440, int h = 900, Camera source = null)
+        static void Capture(Vector3 eye, Vector3 target, float fov, string file, int w = 1440, int h = 900,
+            Camera source = null, bool post = true)
         {
             GameObject go = null;
             var camera = source;
@@ -621,7 +642,7 @@ namespace DeadlyJenga.DevTools.Editor
                 camera.enabled = false; camera.clearFlags = CameraClearFlags.Skybox; camera.fieldOfView = fov;
                 camera.nearClipPlane = .05f; camera.farClipPlane = 900; camera.allowHDR = true;
                 camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(target - eye));
-                var urp = camera.GetUniversalAdditionalCameraData(); urp.renderPostProcessing = true; urp.allowXRRendering = false;
+                var urp = camera.GetUniversalAdditionalCameraData(); urp.renderPostProcessing = post; urp.allowXRRendering = false;
             }
             var rt = new RenderTexture(w, h, 24);
             var savedTarget = camera.targetTexture;
