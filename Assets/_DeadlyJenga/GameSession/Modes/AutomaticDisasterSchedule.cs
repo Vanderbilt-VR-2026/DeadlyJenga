@@ -5,7 +5,7 @@ namespace DeadlyJenga.Modes
 {
     public sealed class AutomaticDisasterSchedule
     {
-        const int Version = 1;
+        const int Version = 2;
         public const int MaximumEntries = 64;
         public const int MaximumPayloadLength = 26 * 1024;
         public const float SlotSeconds = 60;
@@ -35,6 +35,7 @@ namespace DeadlyJenga.Modes
             public Entry[] entries;
             public Entry announced;
             public bool announcedHeavy;
+            public bool hasSubstitute;
         }
 
         State state;
@@ -103,7 +104,8 @@ namespace DeadlyJenga.Modes
                 due = state.due,
                 entries = pending,
                 announced = state.announced,
-                announcedHeavy = state.announcedHeavy
+                announcedHeavy = state.announcedHeavy,
+                hasSubstitute = state.announced != null
             });
             return snapshot;
         }
@@ -120,8 +122,15 @@ namespace DeadlyJenga.Modes
                 saved.slot < 0 || !Finite(saved.next) || !Finite(saved.due))
                 return false;
             foreach (var entry in saved.entries)
+            {
                 if (!Valid(entry)) return false;
-            if (saved.announced != null && !Valid(saved.announced)) return false;
+                // JsonUtility can turn absent reference fields into empty values.
+                if (entry.parameters?.Length == 0) entry.parameters = null;
+                if (string.IsNullOrEmpty(entry.payload)) entry.payload = null;
+            }
+            if (saved.hasSubstitute && (saved.announcedHeavy || !Valid(saved.announced)))
+                return false;
+            if (saved.announcedHeavy && saved.head >= saved.entries.Length) return false;
 
             // The old host may have launched a warning after its last acknowledged snapshot.
             // A substitute leaves the queued heavy intact. A possibly launched heavy is never replayed.
@@ -129,6 +138,7 @@ namespace DeadlyJenga.Modes
                 saved.head++;
             saved.announced = null;
             saved.announcedHeavy = false;
+            saved.hasSubstitute = false;
             saved.next = Mathf.Max(saved.next, elapsed + SlotSeconds);
             state = saved;
             return true;
