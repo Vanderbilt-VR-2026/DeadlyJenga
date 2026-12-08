@@ -40,7 +40,7 @@ namespace DeadlyJenga.Presentation
         DeadlyJenga.CandyArt.Marina.MayhemMarina visitMarina;
         bool coverLobbyVisit, visitTimeoutReported;
         readonly List<Canvas> coveredVisitCanvases=new();
-        readonly List<Canvas> coveredTravelCanvases=new();
+        readonly HashSet<Canvas> coveredTravelCanvases=new();
         float nextCanvasCheck;
         bool hidingTravelCanvases;
 
@@ -178,6 +178,10 @@ namespace DeadlyJenga.Presentation
             bool active=fade>.001f&&ViewCamera==camera;
             curtain.forceRenderingOff=!active;
             if(!active)return;
+            // HUD owners can enable their own canvas in Update. Keep those under the
+            // cover at the actual camera render, even between full scene scans.
+            foreach (var canvas in coveredTravelCanvases)
+                if (canvas) canvas.enabled = false;
 
             // The shader covers both eye viewports in clip space. This position is only for renderer culling.
             curtain.transform.position=camera.transform.position;
@@ -509,6 +513,10 @@ namespace DeadlyJenga.Presentation
                 color.a=fade;
                 curtainMaterial.SetColor(CurtainColor,color);
                 curtainMaterial.SetFloat(CurtainPreviewMix,previewMix);
+                // Transparent world-space UI sorts by layer/order before material queue.
+                // The travel preview's own canvas is at short.MaxValue - 7.
+                int order = previewMix > 0 ? short.MaxValue - 8 : short.MaxValue;
+                if (curtain.sortingOrder != order) curtain.sortingOrder = order;
                 int queue=previewMix>0?4900:4999;
                 if(curtainMaterial.renderQueue!=queue)curtainMaterial.renderQueue=queue;
             }
