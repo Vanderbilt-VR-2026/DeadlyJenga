@@ -1018,22 +1018,31 @@ namespace DeadlyJenga.DevTools.Editor
                     .FirstOrDefault(item => item.name == "Visual - player summoning beacon");
                 Check(cover && cover.FadeAmount >= .99f && !GameObject.Find("Play map loading preview"),
                     "The 360 white cover returns before scene loading");
-                string whiteFrame = Path.Combine(Folder, Stage + "-white-before-load.png");
-                Render(eye, whiteFrame);
-                var pixels = new Texture2D(2, 2);
+                Check(RenderWhiteCorners(eye, "white-before-load"), "The lobby camera renders white at the center and corners before loading");
+                yield return PlayMatch("play:" + mode + "/" + map, "Ragnarok travel preview");
+                var game = Object.FindFirstObjectByType<CastlePlaySession>();
+                departed = -1;
+                game.Modes.ReturnToLobby();
+                until = Time.realtimeSinceStartup + 25;
+                while (departed < 0 && Time.realtimeSinceStartup < until) yield return null;
+                Require(departed >= 0, "The actual match starts the return-to-Marina transition");
+                while (Time.realtimeSinceStartup < departed + .98f) yield return null;
+                eye = game.ActiveCamera;
+                Require(eye, "The outgoing match camera remains present under the white cover");
+                Check(RenderWhiteCorners(eye, "return-white"), "The match-to-Marina cover renders white across the outgoing view");
+                var rotation = eye.transform.rotation;
                 try
                 {
-                    bool decoded = pixels.LoadImage(File.ReadAllBytes(whiteFrame));
-                    var corners = new[] { new Vector2(.05f,.05f), new Vector2(.95f,.05f),
-                        new Vector2(.05f,.95f), new Vector2(.95f,.95f), new Vector2(.5f,.5f) };
-                    Check(decoded && corners.All(point =>
-                    {
-                        var color = pixels.GetPixelBilinear(point.x, point.y);
-                        return Mathf.Min(color.r, Mathf.Min(color.g, color.b)) > .94f;
-                    }), "The final frame is rendered white across the lobby camera before loading");
+                    // No Unity frame can advance during the artificial hitch.
+                    System.Threading.Thread.Sleep(350);
+                    eye.transform.rotation = Quaternion.Euler(0, 180, 0) * rotation;
+                    Check(RenderWhiteCorners(eye, "return-white-after-stall"),
+                        "Returning cover stays white across the view after a staged 350 ms stall and 180° camera turn");
                 }
-                finally { Object.Destroy(pixels); }
-                yield return PlayMatch("play:" + mode + "/" + map, "Ragnarok travel preview");
+                finally { if (eye) eye.transform.rotation = rotation; }
+                until = Time.realtimeSinceStartup + 75;
+                while (!ReferenceEquals(Services.Session, lobby) && Time.realtimeSinceStartup < until) yield return null;
+                Check(ReferenceEquals(Services.Session, lobby), "The real return reaches the retained Marina");
             }
             finally
             {
@@ -1041,6 +1050,25 @@ namespace DeadlyJenga.DevTools.Editor
                 SimRig.headTracked = true;
                 GameEvents.DepartureStarted -= Depart;
             }
+        }
+
+        static bool RenderWhiteCorners(Camera camera, string name)
+        {
+            string file = Path.Combine(Folder, Stage + "-" + name + ".png");
+            Render(camera, file);
+            var pixels = new Texture2D(2, 2);
+            try
+            {
+                if (!pixels.LoadImage(File.ReadAllBytes(file))) return false;
+                var witnesses = new[] { new Vector2(.05f,.05f), new Vector2(.95f,.05f),
+                    new Vector2(.05f,.95f), new Vector2(.95f,.95f), new Vector2(.5f,.5f) };
+                return witnesses.All(point =>
+                {
+                    var color = pixels.GetPixelBilinear(point.x, point.y);
+                    return Mathf.Min(color.r, Mathf.Min(color.g, color.b)) > .94f;
+                });
+            }
+            finally { Object.Destroy(pixels); }
         }
 
         static IEnumerator EndMatchToLobby(string why, bool expectRoundEnd)
