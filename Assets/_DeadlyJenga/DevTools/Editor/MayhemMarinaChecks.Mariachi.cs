@@ -129,8 +129,33 @@ namespace DeadlyJenga.DevTools.Editor
                 .Any(r => r.sharedMaterials.Where((m, i) => m && r.sharedMesh &&
                     i < r.sharedMesh.subMeshCount && r.sharedMesh.GetIndexCount(i) > 0)
                     .Any(m => m.name.Contains(finish)));
+            bool HasTwoSidedFinish(Transform actor, string finish) => actor.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .SelectMany(renderer => renderer.sharedMaterials)
+                .Any(material => material && material.name.Contains(finish) && material.HasProperty("_Cull") &&
+                    material.GetFloat("_Cull") == (float)UnityEngine.Rendering.CullMode.Off);
             for (int i = 3; i < residents.Length; i++)
+            {
                 Soft(HasFinish(residents[i], sextet[i] + ":Midnight charro wool"), sextet[i] + " wears the authored color");
+                var skin = residents[i].GetComponentsInChildren<SkinnedMeshRenderer>()
+                    .SelectMany(r => r.sharedMaterials)
+                    .FirstOrDefault(m => DeadlyJenga.Characters.MarinaCast.IsSkin(m) &&
+                        m.name.StartsWith(sextet[i] + ":"));
+                Color color = skin ? skin.GetColor("_BaseColor") : Color.black;
+                bool matching = i switch
+                {
+                    3 => color.g > color.r && color.g > color.b,
+                    4 => color.b > color.g && color.g > color.r,
+                    _ => color.b > color.r && color.r > color.g
+                };
+                Soft(skin && matching, sextet[i] + " has the matching candy skin on the authored skin surfaces");
+            }
+            Soft(residents.All(actor => HasTwoSidedFinish(actor, "Midnight charro wool") &&
+                HasTwoSidedFinish(actor, "Vanilla silk")), "All six costumes have visible jacket and shirt backs");
+            var janitor = Find("Janitor");
+            Soft(janitor && new[] { janitor, added[0] }.All(actor =>
+                HasTwoSidedFinish(actor, "Matte midnight blueberry beard") &&
+                HasTwoSidedFinish(actor, "Indigo whisker roots")),
+                "Both mop janitors retain the filled beard and whisker surfaces");
             Soft(HasFinish(added[0], "DockJanitor:Sage workwear duck canvas"), "Dock janitor wears green workwear");
             Soft(HasFinish(added[1], "Custodian vacuum enamel") && HasFinish(added[2], "Custodian square frames") &&
                 HasFinish(added[2], "Custodian folded teal cloth"), "The vacuum, Square eyewear and washcloth all render");
@@ -192,7 +217,27 @@ namespace DeadlyJenga.DevTools.Editor
                 var stageEye = stage.TransformPoint(new Vector3(3.95f,2.27f,-.95f));
                 var stageTarget = stage.TransformPoint(new Vector3(4.35f,1.15f,-6.48f));
                 float firstPink = Capture("mariachi-first-view", stageEye, stageTarget, inspectStage: true);
-                yield return Wait(.65f);
+                var pivots = residents.Select(actor => actor.Find("Cast motion pivot")).ToArray();
+                bool anchoredRigs = pivots.All(pivot => pivot &&
+                    pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name == "Instrument") &&
+                    pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name == "Left palm") &&
+                    pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name.StartsWith("Right finger")));
+                float yawTravel = 0, cleanerTilt = 0;
+                var firstTurns = pivots.Select(pivot => pivot ? pivot.localRotation : Quaternion.identity).ToArray();
+                var cleanerPivots = new[] { janitor, added[0], added[1], added[2] }
+                    .Where(actor => actor).Select(actor => actor.Find("Cast motion pivot")).ToArray();
+                float watchUntil = Time.realtimeSinceStartup + .8f;
+                while (Time.realtimeSinceStartup < watchUntil && recording.isPlaying)
+                {
+                    yield return null;
+                    for (int i = 0; i < pivots.Length; i++)
+                        if (pivots[i]) yawTravel = Mathf.Max(yawTravel, Quaternion.Angle(firstTurns[i], pivots[i].localRotation));
+                    foreach (var pivot in cleanerPivots)
+                        if (pivot) cleanerTilt = Mathf.Max(cleanerTilt, Vector3.Angle(Vector3.up, pivot.localRotation * Vector3.up));
+                }
+                Soft(anchoredRigs && yawTravel > 15, $"The band swings its contact rigs together ({yawTravel:F1} degrees)");
+                Soft(cleanerPivots.Length == 4 && cleanerPivots.All(pivot => pivot) && cleanerTilt < .1f,
+                    "The four cleaning rigs exaggerate movement without tilting the tool contact plane");
                 float secondPink = Capture("mariachi-sextet", stageEye, stageTarget, inspectStage: true, waitForShaders: true);
                 Note($"MARIACHI unexpected pink coverage at first sight {firstPink:P2}, after compiling {secondPink:P2}");
                 Soft(secondPink < .009f, "The composed stage shot has no error-magenta cast surfaces");
