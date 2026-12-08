@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using DeadlyJenga.CandyArt.Marina;
+using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEngine.InputSystem;
@@ -507,6 +508,43 @@ namespace DeadlyJenga.DevTools.Editor
                 Capture(World(0, 1.71f, -8.9f), World(0, 1.17f, -5f), 46, "atmosphere-candy-no-post.png", post: false);
             Capture(World(-10.4f, 3.25f, -12f), World(-1.5f, 3.4f, 9.8f), 62, "atmosphere-coastal-arrival.png");
             Capture(World(8.82f, 3.40f, 4.1f), World(15.7f, 3.40f, 4.1f), 63, "atmosphere-gift-shop.png");
+
+            var prefab = Resources.Load<CandyPlayerRig>("CandyPlayerVisual");
+            Check(prefab, "Standard Candy player prefab is available for the palette view");
+            if (!prefab) return;
+            var chrome = visual.Cast<Transform>().Where(child => child.name == "Display mannequin")
+                .Where(child => child.GetComponent<CandyPlayerRig>()).ToArray();
+            foreach (var display in chrome) display.gameObject.SetActive(false);
+
+            var colors = new[] { new Color(.98f, .12f, .38f), new Color(.12f, .83f, .55f), new Color(.44f, .25f, 1f) };
+            int active = 0;
+            for (int i = 0; i < figures.Length; i++)
+            {
+                var rig = Object.Instantiate(prefab, visual);
+                rig.ownerCamera = null;
+                rig.SetTint(colors[i]);
+                var feet = World(figures[i].x, .73f, -5f);
+                var facing = visual.rotation * Quaternion.Euler(0, 165 + 14 * i, 0);
+                var frame = new CandyAvatarFrame { feet = feet, head = feet + Vector3.up * 1.6f,
+                    headRotation = facing, scale = 1 };
+                frame.left = MakeHand(true, -.33f, 1.02f);
+                frame.right = MakeHand(false, .36f, i == 1 ? 1.46f : .93f);
+                rig.ApplyFrame(frame, true, 0);
+                if (rig.headRenderer.enabled && rig.bodyRenderer.enabled &&
+                    rig.headRenderer.sharedMaterial && rig.headRenderer.sharedMaterial.name != "Mannequin chrome")
+                    active++;
+
+                CandyHandPose MakeHand(bool left, float x, float y) => new CandyHandPose
+                {
+                    position = feet + facing * new Vector3(x, y, .14f),
+                    rotation = facing,
+                    skeletonTracked = true,
+                    skeleton = CandyHandSkeleton.Rest(left, .28f)
+                };
+            }
+            Check(active == figures.Length, $"Staged three standard, non-metal candy player rigs ({active})");
+            Capture(World(0, 1.71f, -8.9f), World(0, 1.17f, -5f), 46, "atmosphere-player-colors.png");
+            Capture(World(0, 1.71f, -8.9f), World(0, 1.17f, -5f), 46, "atmosphere-player-colors-no-post.png", post: false);
         }
 
         static void CheckMarkedDisplays(IslandLobby lobby, Transform visual, Transform dressing)
