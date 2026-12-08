@@ -35,10 +35,13 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunEdibleCandy() => Start(false, edible: true);
 
-        static void Start(bool repairsOnly, bool edible = false)
+        public static void RunMarkedDisplays() => Start(false, markedDisplays: true);
+
+        static void Start(bool repairsOnly, bool edible = false, bool markedDisplays = false)
         {
             SessionState.SetBool(Key + "RepairsOnly", repairsOnly);
             SessionState.SetBool(Key + "Edible", edible);
+            SessionState.SetBool(Key + "MarkedDisplays", markedDisplays);
             Directory.CreateDirectory(Shots);
             File.WriteAllText(Report, "Gift shop dressing, real Lobby.unity Play Mode, desktop only. No headset or network claim.\n");
             SessionState.SetBool(Key + "Legacy", SessionState.GetBool(IslandLobby.LegacyLobbyPreference, false));
@@ -119,6 +122,11 @@ namespace DeadlyJenga.DevTools.Editor
             if (SessionState.GetBool(Key + "Edible", false))
             {
                 yield return CheckEdibleCandy(lobby, marina);
+                yield break;
+            }
+            if (SessionState.GetBool(Key + "MarkedDisplays", false))
+            {
+                CheckMarkedDisplays(lobby, visual, dressing);
                 yield break;
             }
             if (SessionState.GetBool(Key + "RepairsOnly", false))
@@ -433,6 +441,56 @@ namespace DeadlyJenga.DevTools.Editor
             float deadline = Time.realtimeSinceStartup + 10;
             while (HasVisibleCandyArrival(survivor) && Time.realtimeSinceStartup < deadline)
                 yield return null;
+        }
+
+        static void CheckMarkedDisplays(IslandLobby lobby, Transform visual, Transform dressing)
+        {
+            Vector3 World(float x, float y, float z) => visual.TransformPoint(new Vector3(x, y, z));
+            var floor = lobby.transform.Find("Island floor (sand shape)").GetComponent<MeshCollider>();
+            bool SolidTop(float x, float z, float y)
+                => floor.Raycast(new Ray(World(x, y + .11f, z), -visual.up), out var hit, .16f) &&
+                    Mathf.Abs(visual.InverseTransformPoint(hit.point).y - y) < .018f;
+
+            var props = dressing.Find("Gift shop props").GetComponent<MeshRenderer>().sharedMaterial;
+            Check(props.GetColor("_EmissionColor").maxColorComponent <= .36f &&
+                props.GetFloat("_ClearCoatMask") <= .09f &&
+                props.GetFloat("_Smoothness") <= .39f, "Supplemental displays use the low-glare palette");
+            var bulbs = visual.Find("Seaside Souvenirs (studio)/SS Bulb").GetComponent<Renderer>().sharedMaterial;
+            Check(bulbs.GetColor("_EmissionColor").maxColorComponent <= 1.16f,
+                "Chandelier bulbs stay below the interior emission limit");
+            var spots = visual.GetComponentsInChildren<Light>().Where(light => light.name.Contains("Display spot")).ToArray();
+            Check(spots.Length == 4 && spots.All(light => light.color.b > .82f && light.intensity < 1.06f),
+                "Four active display lights use a softer, more neutral fill");
+
+            var worm = dressing.Find("Approved gift shop displays/XL Sour Worm");
+            var wormBounds = worm.GetComponentInChildren<MeshRenderer>().bounds;
+            float wormBottom = visual.InverseTransformPoint(wormBounds.center).y - wormBounds.extents.y;
+            float wormTop = visual.InverseTransformPoint(wormBounds.center).y + wormBounds.extents.y;
+            Check(wormBottom > 4.61f + .10f && wormTop < 5.81f - .10f,
+                $"Sour worm clears the valance and the ceiling ({wormBottom:F3} to {wormTop:F3} m)");
+            Check(SolidTop(13.51f, -1.15f, wormBottom - .003f), "Sour worm shelf is physically solid under the display");
+
+            var shelf = (ILobbyCandyRuntime)lobby;
+            var saltBar = new Vector2(10.26f, 4.10f);
+            // This is the measured footprint of the original tray and both jars in the imported asset.
+            var tray = Rect.MinMaxRect(10.098f, 3.892f, 10.282f, 4.168f);
+            var smallJar = Rect.MinMaxRect(10.365f, 4.084f, 10.476f, 4.177f);
+            var tallJar = Rect.MinMaxRect(10.272f, 4.197f, 10.403f, 4.333f);
+            var points = shelf.CandySlots.Skip(6).Take(3).Select(slot =>
+            {
+                var local = visual.InverseTransformPoint(slot.WorldPosition);
+                return new Vector2(local.x, local.z);
+            }).ToArray();
+            float Clearance(Rect bounds, Vector2 point) => Vector2.Distance(point,
+                new Vector2(Mathf.Clamp(point.x, bounds.xMin, bounds.xMax), Mathf.Clamp(point.y, bounds.yMin, bounds.yMax)));
+            foreach (var point in points)
+                Check(Clearance(tray, point) > .09f && Clearance(smallJar, point) > .09f &&
+                    Clearance(tallJar, point) > .09f && (point - saltBar).magnitude + .084f < .35f &&
+                    SolidTop(point.x, point.y, 2.465f), $"Candy stand at {point} clears the merchandise and sits over the solid tabletop");
+
+            Capture(World(8.82f, 3.40f, 4.1f), World(15.7f, 3.40f, 4.1f), 63, "marked-shop-overview.png");
+            Capture(World(9.49f, 3.18f, 4.12f), World(10.30f, 2.59f, 4.10f), 70, "marked-salt-bar.png");
+            Capture(World(13.5f, 4.05f, 1.55f), World(13.51f, 4.90f, -1.15f), 55, "marked-sour-worm-wall.png");
         }
 
         static void CheckRepairs(IslandLobby lobby, MayhemMarina marina, Transform visual, Transform dressing)

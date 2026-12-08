@@ -12,7 +12,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             new(11.92f, 2.97f, 4.06f), new(12.20f, 2.99f, 3.85f), new(12.38f, 2.95f, 4.18f),
             new(12.05f, 2.96f, 4.36f), new(13.10f, 2.79f, 1.10f), new(13.13f, 2.79f, 1.64f),
-            new(10.20f, 2.69f, 3.93f), new(10.22f, 2.70f, 4.28f), new(10.47f, 2.67f, 4.14f),
+            new(10.441f, 2.69f, 3.919f), new(10.120f, 2.70f, 4.316f), new(10.003f, 2.67f, 4.077f),
             new(14.48f, 2.68f, 5.99f), new(14.51f, 2.69f, 6.34f), new(14.42f, 2.70f, 6.69f)
         };
         const float CandyRange = 2.15f;

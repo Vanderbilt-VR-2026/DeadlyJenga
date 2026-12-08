@@ -16,7 +16,7 @@ namespace DeadlyJenga.CandyArt.Marina
         [Serializable] sealed class PropSolid { public string prop; public float[] p, size; public float yaw; }
         [Serializable] sealed class PropGlass { public string shape; public float[] p; public float r, h; }
 
-        public const float GiftShopPropGlow = 2.2f;
+        public const float GiftShopPropGlow = .35f;
 
         void GiftShopProps()
         {
@@ -37,9 +37,9 @@ namespace DeadlyJenga.CandyArt.Marina
             material.SetFloat("_Metallic", 0);
             // The palette keeps the original authored colors. A broader satin reflection
             // separates the furniture from the high-gloss and glass confections.
-            material.SetFloat("_Smoothness", .58f);
-            material.SetFloat("_ClearCoatMask", .32f);
-            material.SetFloat("_ClearCoatSmoothness", .69f);
+            material.SetFloat("_Smoothness", .38f);
+            material.SetFloat("_ClearCoatMask", .08f);
+            material.SetFloat("_ClearCoatSmoothness", .42f);
             material.SetTexture("_EmissionMap", Resources.Load<Texture2D>(StudioPath + "GiftShopPropGlow"));
             material.SetColor("_EmissionColor", Color.white * GiftShopPropGlow);
             material.EnableKeyword("_EMISSION");

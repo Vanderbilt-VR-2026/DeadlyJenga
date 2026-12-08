@@ -11,7 +11,7 @@ namespace DeadlyJenga.CandyArt.Marina
         static readonly Color orangeCandy = new(.97f, .27f, .035f);
         static readonly Color creamCandy = new(.96f, .81f, .60f);
         static readonly float[] servingSurface = { 2.630f, 2.820f, 2.820f, 2.631f, 2.632f, 2.632f,
-            2.483f, 2.461f, 2.461f, 2.633f, 2.642f, 2.618f };
+            2.465f, 2.465f, 2.465f, 2.633f, 2.642f, 2.618f };
         static readonly float[] candyBase = { .071f, .070f, .049f, .040f, .040f, .043f };
         readonly Dictionary<int, Transform> shopCandy = new();
         ILobbyCandyRuntime candyShop;
