@@ -9,6 +9,15 @@ namespace DeadlyJenga.Modes
     public sealed partial class MatchModeRuntime
     {
         bool restoredHistory;
+        MatchFrame disasterScheduleSource;
+        string receivedAutomaticDisasterSchedule;
+
+        internal void RetainReceivedAutomaticDisasterSchedule(string state)
+        {
+            disasterScheduleSource = state == null ? null : frame;
+            receivedAutomaticDisasterSchedule = state;
+        }
+
         public void ReconcileHumanRoster(IEnumerable<string> activeIds)
         {
             if(!Authority||activeIds==null)return;
@@ -30,6 +39,10 @@ namespace DeadlyJenga.Modes
 
         void RestoreAuthorityState(MatchFrame saved)
         {
+            // Receiving a newer or legacy frame invalidates any older scheduler checkpoint.
+            var disasterSchedule = ReferenceEquals(saved, disasterScheduleSource) ? receivedAutomaticDisasterSchedule : null;
+            disasterScheduleSource = null;
+            receivedAutomaticDisasterSchedule = null;
             ResetObjectiveDirector("Authority restored");
             ruleCache.Clear();transitionUntil.Clear();delayedOutcomes.Clear();sinkStarted.Clear();pendingBotHealth.Clear();
             if(saved==null||saved.players.Length==0)
@@ -42,6 +55,8 @@ namespace DeadlyJenga.Modes
             }
             disasters.Restore(simulation.Elapsed,saved.disasterWarning,saved.disasterWarningRemaining,saved.disasterNextIn);
             RestoreMapSurvivalSchedule(true);
+            // This is the latest frame this peer applied. It does not acknowledge the former host's last launch.
+            RestoreAutomaticDisasterSchedule(disasterSchedule);
             foreach(var row in saved.players)
             {
                 remoteHealth.Seed(row.id,row.health,row.dying||!row.alive);
