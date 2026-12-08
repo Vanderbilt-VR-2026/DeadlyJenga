@@ -1571,6 +1571,7 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return new WaitForFixedUpdate();
                     Check((block.position - start).sqrMagnitude < .0001f && block.linearVelocity.sqrMagnitude < .0001f &&
                         block.angularVelocity.sqrMagnitude < .0001f, kind + " leaves the native block stationary");
+                    yield return new WaitForSeconds(EquipmentSpecifications.Get(kind).cooldown + .1f);
                 }
             }
             finally
