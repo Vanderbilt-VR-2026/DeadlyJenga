@@ -19,7 +19,7 @@ namespace DeadlyJenga.Modes
         public static float ContextualDesire(EquipmentState current,EquipmentKind next,float route,
             float height,float engagementRange,bool tightLane)
         {
-            var inventory=current.builtIn?current.activePower:current.kind;
+            var inventory = current.builtIn && current.kind != EquipmentKind.BarbedBat ? current.activePower : current.kind;
             float desire=Desire(inventory,next,route,height)+
                 FightFit(next,engagementRange,tightLane)-FightFit(inventory,engagementRange,tightLane);
             int capacity=EquipmentSpecifications.Get(inventory).magazine;
@@ -115,7 +115,8 @@ namespace DeadlyJenga.Modes
             if(!ValidEquipmentBot(bot,out var id)||simulation.Phase!=RoundPhase.Playing)return false;
             var item=pickups.Find(p=>p.id==pickup);var actor=FindActor(id);var person=simulation.Find(id);
             if(item==null||person==null||person.frame.role=="infected")return false;
-            var current=EquipmentFor(id);var inventory=current.builtIn?current.activePower:current.kind;
+            var current = BotPickupComparison(id, EquipmentFor(id), item.kind);
+            var inventory = PublicPvpLoadout && PvpSlotWeapon(item.kind) ? current.kind : current.builtIn ? current.activePower : current.kind;
             if(!botPickupContext.TryGetValue(id,out var context)||Time.time-context.seen>1.5f)context=default;
             var delta=item.position-actor.transform.position;
             if(current.roleIssued||inventory==item.kind||
@@ -159,7 +160,6 @@ namespace DeadlyJenga.Modes
                 owner.ReadEquipment(actor.id, pickupEquipment);
                 if (pickupEquipment.roleIssued) return;
                 if (waitingForReload && (!BotEquipmentValue.WaitingForRangedReload(pickupEquipment) || owner.pickups.Count>=128)) return;
-                var inventory = pickupEquipment.builtIn ? pickupEquipment.activePower : pickupEquipment.kind;
                 if(owner.MysteryActive&&owner.mystery.Role(actor.id)==MysteryRole.Murderer)return;
                 if(!owner.botPickupContext.TryGetValue(actor.id,out var context) || context.seen!=Time.time)
                     owner.botPickupContext[actor.id]=context=PickupContext(actor,person.frame);
@@ -168,16 +168,20 @@ namespace DeadlyJenga.Modes
                 candidates.Clear();
                 foreach(var pickup in owner.pickups)
                 {
-                    if(pickup.kind==EquipmentKind.FlyingHand||pickup.availableIn>0||pickup.kind==inventory)continue;
+                    if (pickup.kind == EquipmentKind.FlyingHand || pickup.availableIn > 0) continue;
+                    var held = owner.BotPickupComparison(actor.id, pickupEquipment, pickup.kind);
+                    var inventory = owner.PublicPvpLoadout && PvpSlotWeapon(pickup.kind)
+                        ? held.kind : held.builtIn ? held.activePower : held.kind;
+                    if (pickup.kind == inventory) continue;
                     var delta=pickup.position-actor.position;float distance=delta.magnitude;if(distance>22)continue;
                     if(waitingForReload && (distance>=1.65f ||
-                        !BotEquipmentValue.ReadyReplacementBeatsReload(pickupEquipment,pickup.kind,pickup.rounds,context.range,meleeReach) ||
+                        !BotEquipmentValue.ReadyReplacementBeatsReload(held,pickup.kind,pickup.rounds,context.range,meleeReach) ||
                         !PickupPathClear(person.frame.viewPosition,pickup.position)))continue;
                     if(distance>3&&Vector3.Dot(person.frame.viewRotation*Vector3.forward,delta.normalized)<-.15f)continue;
                     if(owner.MysteryActive&&pickup.kind==EquipmentKind.SheriffHammer&&!owner.mystery.CanRecoverDroppedSheriff(actor.id))continue;
-                    float desire=BotEquipmentValue.ContextualDesire(pickupEquipment,pickup.kind,distance,delta.y,context.range,context.tight);
+                    float desire=BotEquipmentValue.ContextualDesire(held,pickup.kind,distance,delta.y,context.range,context.tight);
                     if(desire<=BotEquipmentValue.SwapMargin)continue;
-                    bool nearbyReplacement=waitingForReload || BotEquipmentValue.NearbyRangedReplacement(pickupEquipment,pickup.kind,
+                    bool nearbyReplacement=waitingForReload || BotEquipmentValue.NearbyRangedReplacement(held,pickup.kind,
                         pickup.rounds,desire,distance,delta.y) && PickupPathClear(person.frame.viewPosition,pickup.position);
                     if(!nearbyReplacement &&
                         (!BotEquipmentValue.Interested(actor.id,pickup.id,desire,distance) ||

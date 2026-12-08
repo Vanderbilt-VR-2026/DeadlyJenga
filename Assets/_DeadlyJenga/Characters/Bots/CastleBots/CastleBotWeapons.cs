@@ -336,6 +336,9 @@ namespace DeadlyJenga.CastleBots
                     runtime.SetBotWeapon(gameObject,true,alternate);nextGunRequest=now+.25f;
                     gunReady=Mathf.Max(gunReady,now+.45f);
                 }
+                // An authority rejection (for example an unsupported stance) must not freeze approach.
+                command.move = approach.move;
+                fighting = false;
                 WeaponReason="Drawing or switching to suitable range";return true;
             }
 
@@ -345,7 +348,7 @@ namespace DeadlyJenga.CastleBots
             bool precision = !alternate && (state.kind == EquipmentKind.SheriffHammer || state.kind == EquipmentKind.DualRifle);
             bool directFire = BotGunPolicy.IsGun(state.kind) && spec.gravity <= 0 && spec.blastRadius <= 0 &&
                 state.kind != EquipmentKind.Blaster && state.kind != EquipmentKind.PoweredArmor;
-            if (directFire)
+            if (directFire || state.kind == EquipmentKind.Blaster)
             {
                 float radius = target is CastleSurvivor survivor && survivor.Capsule
                     ? survivor.Capsule.bounds.extents.x : .2f;

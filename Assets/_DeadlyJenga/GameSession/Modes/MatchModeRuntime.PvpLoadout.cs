@@ -58,6 +58,44 @@ namespace DeadlyJenga.Modes
             }
         }
 
+        EquipmentState BotPickupComparison(string id, EquipmentState current, EquipmentKind pickup)
+        {
+            return PvpPickupReplacesOther(current, pickup) && pvpOtherSlot.TryGetValue(id, out var other)
+                ? other : current;
+        }
+
+        void RefreshPvpBotSlots()
+        {
+            if (!PublicPvpLoadout) return;
+            foreach (var bot in directorActors)
+            {
+                if (!botDirector.TryGet(bot.id, out var objective, out _) ||
+                    objective.kind != BotObjectiveKind.Attack || !objective.subject ||
+                    !equipment.TryGetValue(bot.id, out var active) || !pvpOtherSlot.TryGetValue(bot.id, out var other))
+                    continue;
+
+                var actor = FindActor(bot.id);
+                var target = objective.subject.GetComponent<IModeActor>();
+                if (actor == null || target?.Alive != true || RelationshipFor(bot.body, target.gameObject) != BotRelationship.Hostile) continue;
+                bool meleeDrawn = PvpMelee(active.kind);
+                var gun = meleeDrawn ? other : active;
+                var melee = meleeDrawn ? active : other;
+                if (PvpMelee(gun.kind) || !PvpMelee(melee.kind)) continue;
+                var delta = target.transform.position + Vector3.up * EquipmentSpecifications.PlasmaDamageHeight -
+                    actor.ViewPose.position;
+                float distance = delta.magnitude;
+                float splash = gun.kind == EquipmentKind.Blaster ? 3.5f : EquipmentSpecifications.Get(gun.kind).blastRadius;
+                float meleeReach = Mathf.Max(1.2f, EquipmentSpecifications.Get(melee.kind).range);
+                // Small hysteresis avoids switching back and forth while the target edges in and out of reach.
+                bool useMelee = distance <= meleeReach * (meleeDrawn ? 1.03f : .88f) &&
+                    (splash > 0 || gun.reloadRemaining > .3f) &&
+                    !Physics.Raycast(actor.ViewPose.position, delta.normalized, distance,
+                        (1 << Layers.Block) | (1 << Layers.Surface) | 1, QueryTriggerInteraction.Ignore);
+                if (meleeDrawn != useMelee && (useMelee || distance >= Mathf.Max(2.3f, splash + 1.3f)))
+                    SelectPvpWeapon(bot.id, actor, useMelee);
+            }
+        }
+
         bool SelectPvpWeapon(string id, IModeActor actor, bool secondary)
         {
             if (!PublicPvpLoadout || !LoadoutRecipient(id) || simulation.CarriesFlag(id) ||
