@@ -344,7 +344,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (phase == 2 && seconds > 2f)
             {
                 Check(wakeFoam && count >= 2, "Fin-only moving patrol emits visible pooled foam");
-                var sea = map.transform.Find("Circling Spinosaurus · bow, hull and Kelvin waves");
+                var sea = map.transform.Find("Circling Spinosaurus bow, hull and Kelvin waves");
                 var displacement = sea ? sea.GetComponent<MeshFilter>().sharedMesh : null;
                 Check(sea && sea.gameObject.activeInHierarchy && displacement && displacement.bounds.max.z > 2 &&
                     displacement.bounds.min.z < -6 && displacement.bounds.size.x > 4,
