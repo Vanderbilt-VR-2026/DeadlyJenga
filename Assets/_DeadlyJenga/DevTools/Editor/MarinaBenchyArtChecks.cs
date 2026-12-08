@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using DeadlyJenga.CandyArt.Marina;
 using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -106,6 +107,14 @@ namespace DeadlyJenga.DevTools.Editor
                 int boxes = hull.GetComponentsInChildren<Collider>(true).Count(c => !c.isTrigger);
                 Check(boxes >= 22, $"Hull keeps its collision ({boxes} solid colliders)");
                 Log($"INFO hull local position {hull.localPosition}");
+                var wake = hull.GetComponentsInChildren<MeshFilter>()
+                    .FirstOrDefault(filter => filter.name.StartsWith("Moored Benchy bow", StringComparison.Ordinal));
+                var water = ((IWorldQuery)lobby).WaterHeight(hull.position);
+                if (wake && wake.sharedMesh)
+                    Log($"INFO world-scale displacement {wake.sharedMesh.bounds.size}, crest y {wake.transform.position.y:F3}, water y {water:F3}");
+                Check(wake && wake.sharedMesh && wake.sharedMesh.bounds.max.z > 4 &&
+                    wake.sharedMesh.bounds.min.z < -9 && Mathf.Abs(wake.transform.position.y - water - .12f) < .016f,
+                    "Moored boat shows separate bow and aft crests aligned to the Marina ocean");
             }
 
             var parts = launch.GetComponentsInChildren<MeshRenderer>(true);

@@ -12,7 +12,7 @@ namespace DeadlyJenga.Modes
         string equipmentEpoch=Guid.NewGuid().ToString("N");int equipmentSequence;
         void ResetEquipmentAnnouncements()
         {equipmentAnnouncements.Clear();}
-        void AnnounceEquipment(string id,EquipmentState state,EquipmentAction action,Vector3 position,Vector3[] endpoints=null,int rocketCandyVariant=0,int spikerCrystal=0)
+        void AnnounceEquipment(string id,EquipmentState state,EquipmentAction action,Vector3 position,Vector3[] endpoints=null,int rocketCandyVariant=0,int spikerCrystal=0,bool deferUntilTick=false)
         {
             if(!Authority||state==null||state.kind==EquipmentKind.None||!Finite(position))return;
             if(equipmentSequence==int.MaxValue){ResetEquipmentAnnouncements();equipmentSequence=0;equipmentEpoch=Guid.NewGuid().ToString("N");}
@@ -20,7 +20,7 @@ namespace DeadlyJenga.Modes
             equipmentAnnouncements.Add(new EquipmentAnnouncement{expires=Time.time+.8f,value=new EquipmentActionFrame{
                 id=++equipmentSequence,actor=id,kind=state.kind,action=action,shotgun=state.shotgun,position=position,rocketCandyVariant=rocketCandyVariant,spikerCrystal=spikerCrystal,
                 endpoints=endpoints??Array.Empty<Vector3>(),remaining=.8f}});
-            PublishEquipmentAnnouncements();
+            if (!deferUntilTick) PublishEquipmentAnnouncements();
         }
         void PublishEquipmentAnnouncements()
         {

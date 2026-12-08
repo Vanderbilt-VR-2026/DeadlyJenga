@@ -88,6 +88,7 @@ namespace DeadlyJenga.Wildlife
             // A shove slides the panda off its loop; it then drifts back.
             Vector3 shove, shoveVelocity;
             Collider body;
+            Transform headPivot;
             internal Collider Body => body;
 
             public Resident(GameObject model, AnimationClip clip, SkinnedMeshRenderer skin, int index,Vector2 center,bool followGround)
@@ -106,8 +107,9 @@ namespace DeadlyJenga.Wildlife
                 Transform head = null;
                 foreach (var bone in skin.bones)
                 {
-                    if (bone.name == "Head") head = bone;
+                    if (bone && bone.name == "Head") head = bone;
                 }
+                headPivot = head;
                 Vector3 forward = Vector3.forward;
                 if (head)
                 {
@@ -200,7 +202,17 @@ namespace DeadlyJenga.Wildlife
                 model.transform.localRotation = Quaternion.LookRotation(tangent) * facingCorrection;
             }
 
-            void Sample(float frame) => clip.SampleAnimation(model,clip.length * Mathf.Clamp01(frame / 96f));
+            void Sample(float frame)
+            {
+                clip.SampleAnimation(model, clip.length * Mathf.Clamp01(frame / 96f));
+                if (!headPivot) return;
+                // Layer weight shifts and attention over the authored contact poses.
+                float clock = elapsed + index * .47f;
+                float glance = Mathf.Sin(clock * 1.7f + Mathf.Sin(clock * .81f));
+                float roll = activity == Activity.Walk ? Mathf.Sin(stride * Mathf.PI * 2) * 1.8f : 0;
+                float chew = activity == Activity.Eat ? Mathf.Sin(clock * 11.5f) * 1.7f : 0;
+                headPivot.localRotation *= Quaternion.Euler(chew, glance * (activity == Activity.Walk ? 4.5f : 2.4f), roll);
+            }
 
             public void Step(float dt)
             {
@@ -219,7 +231,7 @@ namespace DeadlyJenga.Wildlife
                 }
                 if (activity == Activity.Sit)
                 {
-                    Sample(24 + 24*Mathf.Min(1,elapsed/duration));
+                    Sample(24 + 24 * Mathf.SmoothStep(0, 1, elapsed / duration));
                     if (elapsed >= duration) Begin(Activity.Eat,4 + (index + stops) % 4);
                 }
                 else if (activity == Activity.Eat)
@@ -229,7 +241,7 @@ namespace DeadlyJenga.Wildlife
                 }
                 else
                 {
-                    Sample(72 + 24*Mathf.Min(1,elapsed/duration));
+                    Sample(72 + 24 * Mathf.SmoothStep(0, 1, elapsed / duration));
                     if (elapsed >= duration)
                     {
                         stops++;

@@ -43,6 +43,8 @@ namespace DeadlyJenga.DevTools.Editor
             Start("tidal-circuit::mixed-low", "tidal-circuit::mixed-high");
         public static void RunMixedDisastersWalledReference() => Start("mode-walled-castle::mixed-low");
         public static void RunMixedDisastersWalledRubbleSolver() => Start("mode-walled-castle::mixed-walled-rubble");
+        public static void RunBlockCharSurfaces() =>
+            Start(PlayApprovedMaps.Ids.Select(id => id + "::char-surfaces").ToArray());
 
         public static void RunStructures() => Start("castle", "block-spires", "tidal-circuit");
         public static void RunPileupTraversal() => Start("block-spires::move");
@@ -547,6 +549,8 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "power-outage-look")
                 yield return CheckPowerOutageLifecycle(session);
+            else if (scope == "char-surfaces")
+                yield return CheckBlockCharSurfaces(session, mapId, world);
             else if (scope == "hazards" || scope == "material-hazards")
             {
                 var pending = scope == "material-hazards"

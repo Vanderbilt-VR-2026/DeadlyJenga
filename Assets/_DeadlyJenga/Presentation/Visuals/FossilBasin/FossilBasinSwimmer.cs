@@ -21,6 +21,9 @@ namespace DeadlyJenga.Presentation
         CandyWaterSandEffects effects;
         AudioSource voice;
         ExtinctionSoundscape soundscape;
+        ExtinctionSoundscape.PatrolAudio patrolAudio;
+        SeaLifeDisplacement displacement;
+        int route;
         float elapsed, sampledAt = float.NaN;
         public int WaterImpacts { get; private set; }
         public float PatrolSeconds => elapsed;
@@ -31,10 +34,15 @@ namespace DeadlyJenga.Presentation
         Vector3 sailTipLocal;
         float nextWake, lastWakeWater = float.NaN;
 
-        internal void Initialize(GameObject model, Material material, AudioClip call)
+        internal void Initialize(GameObject model, Material material, AudioClip call, int route)
         {
+            this.route = route;
             map = transform.parent;
             soundscape = map.GetComponent<ExtinctionSoundscape>();
+            if (soundscape) patrolAudio = soundscape.RegisterPatrol();
+            float wakeScale = Mathf.Clamp(map.lossyScale.x, .35f, 2);
+            displacement = new SeaLifeDisplacement(map, gameObject.name, 7.3f * wakeScale, 2.05f * wakeScale,
+                new Color(.88f, .87f, .99f));
             world = map.GetComponent<IWorldQuery>();
             var body = Instantiate(model, transform, false);
             var nodes = body.GetComponentsInChildren<Transform>(true);
@@ -45,7 +53,7 @@ namespace DeadlyJenga.Presentation
             body.transform.rotation = transform.rotation * Quaternion.Inverse(basis) * body.transform.rotation;
             body.transform.localScale /= muzzle.magnitude / transform.lossyScale.x;
             body.transform.position += transform.position - Node("AxisOrigin").position;
-            transform.localScale = Vector3.one * 1.65f;
+            transform.localScale = Vector3.one * (route == 0 ? 1.65f : 1.48f);
             var skin = body.GetComponentInChildren<SkinnedMeshRenderer>();
             skin.sharedMaterial = material;
             skin.updateWhenOffscreen = true;
@@ -71,9 +79,9 @@ namespace DeadlyJenga.Presentation
             voice.spatialBlend = 1;
             voice.dopplerLevel = 0;
             voice.rolloffMode = AudioRolloffMode.Linear;
-            voice.minDistance = 10;
-            voice.maxDistance = 100;
-            voice.priority = 145;
+            voice.minDistance = 21;
+            voice.maxDistance = 162;
+            voice.priority = 95;
             SamplePose(0);
         }
 
@@ -82,12 +90,15 @@ namespace DeadlyJenga.Presentation
         {
             sampledAt = float.NaN;
             if (voice) voice.Stop();
-            if (soundscape) soundscape.StopPatrol();
+            patrolAudio?.Stop();
+            displacement?.Hide();
             ClearSailWake();
         }
 
         void OnDestroy()
         {
+            displacement?.Dispose();
+            if (soundscape) patrolAudio?.Release();
             if (sailFoamPaint) Destroy(sailFoamPaint);
             if (sailSprayPaint) Destroy(sailSprayPaint);
             if (sailBubblesPaint) Destroy(sailBubblesPaint);
@@ -216,22 +227,41 @@ namespace DeadlyJenga.Presentation
             }
         }
 
+        void SampleDisplacement(float phase, bool continuous, Vector3 tangent)
+        {
+            if (!continuous || !thorax || !pelvis)
+            {
+                displacement.Hide();
+                return;
+            }
+            var torso = (pelvis.position + thorax.position) * .5f;
+            var crest = pelvis.TransformPoint(sailTipLocal);
+            float waterline = world.WaterHeight(torso);
+            float exposure = Mathf.InverseLerp(-.12f, .56f, crest.y - waterline);
+            float wet = Mathf.InverseLerp(.42f, -.35f, torso.y - waterline);
+            // Fade in on submerged approach and recovery. The established breach splash takes over in air.
+            float swim = phase < 6.4f ? 1f : Mathf.InverseLerp(19.5f, 21f, phase) *
+                (1 - Mathf.InverseLerp(25.8f, 26.8f, phase));
+            swim = Mathf.Max(swim, Mathf.InverseLerp(30.5f, 31.3f, phase));
+            displacement.Show(torso, tangent, waterline, swim * wet * exposure);
+        }
+
         public void SamplePose(float seconds)
         {
             if (world == null || patrol == null) return;
             float dt = seconds - sampledAt;
-            float phase = Mathf.Repeat(seconds, Cycle);
+            float phase = Mathf.Repeat(seconds + route * 9.4f, Cycle);
             // Lose forward speed for the rear, regain it during the approach to the breach.
             float orbitTime = seconds - 2.7f * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(15, 20, phase))
                 + 2.7f * Mathf.SmoothStep(0, 1, Mathf.InverseLerp(24, 28, phase));
-            float angle = orbitTime * (2f * Mathf.PI / 53f) - 1.1f;
+            float angle = orbitTime * (2f * Mathf.PI / 53f) - 1.1f + route * Mathf.PI;
             if (mapMatrix != map.localToWorldMatrix)
             {
                 mapMatrix = map.localToWorldMatrix;
                 bounds = world.PlayableBounds;
             }
-            float rx = bounds.extents.x + 13 * map.lossyScale.x;
-            float rz = bounds.extents.z + 14 * map.lossyScale.x;
+            float rx = bounds.extents.x + (13 + route * 8) * map.lossyScale.x;
+            float rz = bounds.extents.z + (14 + route * 8) * map.lossyScale.x;
             var at = bounds.center + new Vector3(rx * Mathf.Cos(angle), 0, rz * Mathf.Sin(angle));
             at.y = world.WaterHeight(at);
             var tangent = new Vector3(-rx * Mathf.Sin(angle), 0, rz * Mathf.Cos(angle));
@@ -243,13 +273,15 @@ namespace DeadlyJenga.Presentation
             patrol.enabled = false;
             bool continuous = dt > 0 && dt <= .5f;
             SampleSailWake(seconds, phase, continuous, tangent);
-            if (!continuous && soundscape) soundscape.StopPatrol();
-            soundscape?.Patrol(phase, dt, contacts[0].position, at);
+            SampleDisplacement(phase, continuous, tangent);
+            if (!continuous) patrolAudio?.Stop();
+            patrolAudio?.Patrol(phase, dt, contacts[0].position, at);
             if (continuous && phase >= 17.06f && phase - dt < 17.06f && voice.clip)
             {
-                voice.volume = CandyDirectAudio.Gain(CandyDirectAudio.BlackwaterCall) *
-                    (soundscape ? soundscape.Mix : .24f);
-                voice.Play();
+                voice.volume = Mathf.Clamp01(3.15f * CandyDirectAudio.Gain(CandyDirectAudio.BlackwaterCall) *
+                    (soundscape ? soundscape.Mix : .24f));
+                voice.pitch = route == 0 ? 1 : .88f;
+                if (voice.volume > 0) voice.Play();
             }
             for (int i = 0; i < contacts.Length; ++i)
             {
@@ -265,9 +297,9 @@ namespace DeadlyJenga.Presentation
                         var point = Vector3.Lerp(previous[i], p, gaps[i] / (gaps[i] - gap));
                         point.y = world.WaterHeight(point);
                         if ((i == 2 || i == 3) && phase >= 9 && phase <= 14 && velocity.y < 0)
-                            soundscape?.ClawStroke(point, i == 2);
+                            patrolAudio?.ClawStroke(point, i == 2);
                         if (i < 2 && phase >= 28 && phase <= 30 && velocity.y < -2)
-                            soundscape?.WaterEntry(point, -velocity.y);
+                            patrolAudio?.WaterEntry(point, -velocity.y);
                         lastBurst[i] = seconds;
                         if (effects)
                         {

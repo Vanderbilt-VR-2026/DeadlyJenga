@@ -71,6 +71,16 @@ namespace DeadlyJenga.CandyArt
                 entry.visual.RefreshScheduled(now);
             }
         }
+
+        internal static void Invalidate(CandyCrateVisual visual)
+        {
+            if (!visual || !instance || !instance.visuals.TryGetValue(visual, out var entry)) return;
+            entry.batch = null;
+            entry.refreshAt = 0;
+            if (!entry.hidden) return;
+            entry.renderer.forceRenderingOff = false;
+            entry.hidden = false;
+        }
         void Awake(){supported=SystemInfo.supportsInstancing;}
         void Refresh(Entry entry)
         {

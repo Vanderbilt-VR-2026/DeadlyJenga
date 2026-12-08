@@ -3,6 +3,7 @@ Shader "DeadlyJenga/Sea Life Splash"
     Properties
     {
         _Mode("Mark (ring, foam, sheet, droplets, mist)", Float) = 0
+        [HideInInspector] _CrestStrength("Displacement foam strength", Range(0,1)) = 1
         [HideInInspector] _Waterline("Waterline (world Y)", Float) = 0
         [HideInInspector] _ClipAtSurface("Clip breach to its own waterline", Float) = 0
     }
@@ -22,7 +23,7 @@ Shader "DeadlyJenga/Sea Life Splash"
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             CBUFFER_START(UnityPerMaterial)
-                float _Mode, _Waterline, _ClipAtSurface;
+                float _Mode, _Waterline, _ClipAtSurface, _CrestStrength;
             CBUFFER_END
             struct A { float4 positionOS:POSITION; float2 uv:TEXCOORD0; half4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct V { float4 positionCS:SV_POSITION; float2 uv:TEXCOORD0; half4 color:COLOR; float worldY:TEXCOORD1; UNITY_VERTEX_OUTPUT_STEREO };
@@ -93,11 +94,21 @@ Shader "DeadlyJenga/Sea Life Splash"
                     float wisp = noise(p * 4 + 8);
                     opacity = (1 - smoothstep(.24, .99, radius + (wisp - .5) * .2)) * (.34 + .64 * wisp);
                 }
-                else
+                else if (_Mode < 5.5)
                 {
                     float rim = 1 - smoothstep(.04, .17, abs(radius - .76));
                     float glint = 1 - smoothstep(.05, .29, length((p + float2(.17, -.17)) * 2));
                     opacity = (rim * .60 + glint * .76) * (1 - smoothstep(.88, 1, radius));
+                }
+                else
+                {
+                    float along = i.uv.x, side = abs(p.y) * 2;
+                    float grains = noise(float2(along * 19 - _Time.y * 1.9, i.uv.y * 5.0));
+                    float crest = 1 - smoothstep(.13, .86, side + .14 * (grains - .5));
+                    float edge = smoothstep(0, .045, along) * (1 - smoothstep(.25, 1, along));
+                    float ruffle = .63 + .37 * smoothstep(.22, .78, grains);
+                    opacity = crest * edge * ruffle * _CrestStrength;
+                    tint *= lerp(half3(.63, .83, .92), half3(1, 1, 1), crest);
                 }
                 if (_ClipAtSurface < -.5)
                 {
@@ -110,7 +121,7 @@ Shader "DeadlyJenga/Sea Life Splash"
                     // Transparent ocean does not write depth. The animal's own plane keeps airborne marks above it.
                     float height = i.worldY - _Waterline;
                     clip(min(height + .02, GetCameraPositionWS().y - _Waterline + .04));
-                    opacity *= _Mode > 1.5 ? smoothstep(-.02, .28, height) : 1;
+                    opacity *= _Mode > 1.5 && _Mode < 5.5 ? smoothstep(-.02, .28, height) : 1;
                 }
                 return half4(tint, i.color.a * opacity);
             }

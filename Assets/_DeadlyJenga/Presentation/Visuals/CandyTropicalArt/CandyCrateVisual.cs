@@ -41,6 +41,7 @@ namespace DeadlyJenga.CandyArt
             if (Application.isPlaying) CandyCrateBatchRenderer.Register(this);
         }
         void OnDisable() { CandyCrateBatchRenderer.Unregister(this); if(meshRenderer)meshRenderer.forceRenderingOff=false; }
+        internal System.Action<bool> ChangeBurnPalette;
         internal Mesh Mesh => filter ? filter.sharedMesh : null;
         internal MeshRenderer Renderer => meshRenderer ? meshRenderer : meshRenderer=GetComponent<MeshRenderer>();
         internal bool Distant => lastDetail > 0;
@@ -139,6 +140,29 @@ namespace DeadlyJenga.CandyArt
             if (!body) return;
             currentSlots ??= new List<Material>(3);
             renderer.GetSharedMaterials(currentSlots);
+            var coating = body.HasProperty("_BurnAmount") ? ChangeBurnPalette : null;
+            if (coating == null)
+            {
+                ApplySourceFastenerPalette(renderer, body, authored);
+                return;
+            }
+            if (currentSlots.Count == (authored ? 3 : 1)) return;
+
+            // Change the real palette and reapply the burn before any camera sees
+            // the new mesh, regardless of when the visual refresh was triggered.
+            coating(false);
+            try
+            {
+                body = renderer.sharedMaterial;
+                if (!body) return;
+                renderer.GetSharedMaterials(currentSlots);
+                ApplySourceFastenerPalette(renderer, body, authored);
+            }
+            finally { coating(true); }
+        }
+
+        void ApplySourceFastenerPalette(MeshRenderer renderer, Material body, bool authored)
+        {
             if (!authored)
             {
                 if (currentSlots.Count > 1)

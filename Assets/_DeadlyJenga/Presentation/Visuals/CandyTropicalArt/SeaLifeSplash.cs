@@ -283,4 +283,132 @@ namespace DeadlyJenga.CandyArt
             foreach (var ps in new[] { spray, mist, foam, sheets, rings, patches }) into.Add(ps.GetComponent<ParticleSystemRenderer>());
         }
     }
+
+    // One surface mesh per actor. Cross-sections put the bright line on a raised crest,
+    // with transparent edges so the ocean stays visible between its bow and aft waves.
+    internal sealed class SeaLifeDisplacement
+    {
+        static readonly int Strength = Shader.PropertyToID("_CrestStrength");
+        static Material paint;
+        readonly GameObject root;
+        readonly Mesh mesh;
+        readonly MeshRenderer renderer;
+        readonly MaterialPropertyBlock properties = new();
+
+        internal SeaLifeDisplacement(Transform parent, string subject, float length, float beam, Color tint)
+        {
+            if (!paint)
+            {
+                var shader = Resources.Load<Shader>("SeaLife/SeaLifeSplash");
+                if (!shader || !shader.isSupported) return;
+                paint = new Material(shader) { name = "Marine displacement crests", hideFlags = HideFlags.DontSave };
+                paint.SetFloat("_Mode", 6);
+            }
+
+            root = new GameObject(subject + " bow, hull and Kelvin waves", typeof(MeshFilter), typeof(MeshRenderer));
+            root.transform.SetParent(parent, false);
+            mesh = Build(length, beam, tint);
+            root.GetComponent<MeshFilter>().sharedMesh = mesh;
+            renderer = root.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = paint;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.lightProbeUsage = LightProbeUsage.Off;
+            renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            root.SetActive(false);
+        }
+
+        internal void Show(Vector3 at, Vector3 forward, float waterline, float amount)
+        {
+            if (!root) return;
+            forward.y = 0;
+            if (amount <= .015f || forward.sqrMagnitude < .0001f)
+            {
+                Hide();
+                return;
+            }
+            at.y = waterline + .12f;
+            root.transform.SetPositionAndRotation(at, Quaternion.LookRotation(forward));
+            // The dock's walkable hull is scaled up. Mesh sizes are already measured in metres.
+            Vector3 scale = root.transform.parent.lossyScale;
+            root.transform.localScale = new Vector3(1 / Mathf.Max(.01f, Mathf.Abs(scale.x)),
+                1 / Mathf.Max(.01f, Mathf.Abs(scale.y)), 1 / Mathf.Max(.01f, Mathf.Abs(scale.z)));
+            properties.SetFloat(Strength, Mathf.Clamp01(amount));
+            SeaLifeSplash.ConfigureSurfaceClip(properties, waterline);
+            renderer.SetPropertyBlock(properties);
+            if (!root.activeSelf) root.SetActive(true);
+        }
+
+        internal void Hide() { if (root && root.activeSelf) root.SetActive(false); }
+
+        internal void Dispose()
+        {
+            if (root) Object.Destroy(root);
+            if (mesh) Object.Destroy(mesh);
+        }
+
+        static Mesh Build(float length, float beam, Color tint)
+        {
+            var vertices = new List<Vector3>();
+            var uv = new List<Vector2>();
+            var colors = new List<Color>();
+            var indices = new List<int>();
+            const int segments = 10;
+            float arms = .354f; // Tangent of the Kelvin envelope's roughly 19.5 degree half-angle.
+            float height = Mathf.Clamp(length * .015f, .045f, .23f);
+
+            void Ribbon(System.Func<float, Vector2> shape, float width, float lift, float opacity)
+            {
+                int start = vertices.Count;
+                for (int row = 0; row <= segments; row++)
+                {
+                    float along = row / (float)segments;
+                    Vector2 here = shape(along);
+                    Vector2 delta = shape(Mathf.Min(1, along + .02f)) - shape(Mathf.Max(0, along - .02f));
+                    Vector2 side = new Vector2(delta.y, -delta.x).normalized;
+                    float halfWidth = width * Mathf.Lerp(.45f, 1, along);
+                    for (int cross = -1; cross <= 1; cross++)
+                    {
+                        Vector2 foot = here + side * (halfWidth * cross);
+                        vertices.Add(new Vector3(foot.x, cross == 0 ? lift * Mathf.Lerp(1, .28f, along) : 0, foot.y));
+                        uv.Add(new Vector2(along, (cross + 1) * .5f));
+                        colors.Add(new Color(tint.r, tint.g, tint.b, opacity));
+                    }
+                    if (row == segments) continue;
+                    for (int cross = 0; cross < 2; cross++)
+                    {
+                        int a = start + row * 3 + cross;
+                        indices.Add(a); indices.Add(a + 3); indices.Add(a + 1);
+                        indices.Add(a + 1); indices.Add(a + 3); indices.Add(a + 4);
+                    }
+                }
+            }
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                // A rounded leading wave begins just past the nose and wraps back to the waterline.
+                Ribbon(t => new Vector2(side * beam * (.025f + .50f * Mathf.Sin(t * 1.57f)),
+                        length * (.55f - .59f * t)), beam * .11f, height, 1);
+                Ribbon(t => new Vector2(side * beam * (.43f + t * .22f),
+                        length * (.13f - t * .59f)), beam * .09f, height * .62f, .74f);
+                // A distinct pair of divergent crests carries away from the stern outside the turbulent center.
+                for (int row = 0; row < 2; row++)
+                {
+                    float spacing = row * length * .24f;
+                    Ribbon(t => new Vector2(side * (beam * .30f + t * length * arms),
+                            -length * (.47f + 1.21f * t) - spacing),
+                        beam * (.13f - row * .035f), height * .64f, .72f - row * .19f);
+                }
+            }
+            Ribbon(t => new Vector2(beam * .06f * Mathf.Sin(t * 9f), -length * (.47f + t * .69f)),
+                beam * .23f, height * .41f, .79f);
+            var result = new Mesh { name = "Displacement crests", hideFlags = HideFlags.DontSave };
+            result.SetVertices(vertices);
+            result.SetUVs(0, uv);
+            result.SetColors(colors);
+            result.SetTriangles(indices, 0);
+            return result;
+        }
+    }
+
 }

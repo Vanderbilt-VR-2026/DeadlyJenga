@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using DeadlyJenga.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -16,6 +17,7 @@ namespace DeadlyJenga.CandyArt
             public Transform root;
             public float radius, angle, speed, bob, length, wakeDistance;
             public bool clockwise;
+            public SeaLifeDisplacement crests;
         }
 
         readonly GameObject root;
@@ -25,6 +27,9 @@ namespace DeadlyJenga.CandyArt
         readonly List<(Mesh mesh, Material finish)> marinaFittings = new();
         readonly ParticleSystem wake;
         readonly Material wakePaint;
+        readonly Transform mooredHull;
+        SeaLifeDisplacement mooredCrests;
+        const float MooredModelLength = 4.8f;
         const float WakeSpacing = .76f;
 
         public CandyBenchyFleet(Transform parent, bool moored=false)
@@ -43,12 +48,13 @@ namespace DeadlyJenga.CandyArt
                 mooredWhite = MarinaFinish("MarinaBenchyHullFinish", "BenchyWhiteAO", white);
                 mooredTrimMesh = LoadMesh("MarinaBenchyTrimBody");
                 mooredRed = MarinaFinish("MarinaBenchyTrimFinish", "BenchyRedAO", red);
-                const float length = 4.8f;
+                const float length = MooredModelLength;
                 bool fittedHull = whiteMesh && redMesh;
                 var display = fittedHull ? BuildBenchy("Harbor launch", length, true) : Build("Harbor launch", 1.65f);
                 display.SetParent(root.transform, false);
                 if (fittedHull) AddMarinaFittings(display, length);
                 CandyAudio.CandyBoatAudio.Attach(display, CandyAudio.CandyBoatAudio.Kind.Moored);
+                mooredHull = display;
                 return;
             }
             (wake, wakePaint) = BuildWake(root.transform);
@@ -66,7 +72,9 @@ namespace DeadlyJenga.CandyArt
                 boat.SetParent(root.transform, false);
                 CandyAudio.CandyBoatAudio.Attach(boat, CandyAudio.CandyBoatAudio.Kind.Boat);
                 boats.Add(new Boat { root = boat, radius = f.radius, angle = f.start * Mathf.Deg2Rad,
-                    speed = f.speed, bob = i * 1.7f, length = length, clockwise = f.clockwise });
+                    speed = f.speed, bob = i * 1.7f, length = length, clockwise = f.clockwise,
+                    crests = new SeaLifeDisplacement(root.transform, name, length, length * .5f,
+                        new Color(.79f, .95f, 1f)) });
             }
         }
 
@@ -251,10 +259,29 @@ namespace DeadlyJenga.CandyArt
             return boat;
         }
 
-        public void Animate()
+        public void Animate(IWorldQuery water = null)
         {
             if (!root) return;
             float dt = Time.deltaTime, time = Time.time;
+            if (mooredHull)
+            {
+                if (water != null)
+                {
+                    // The dock announces the visual before it scales the hull for boarding.
+                    // First animation runs after the actual world size is available.
+                    if (mooredCrests == null)
+                    {
+                        float length = MooredModelLength * Mathf.Abs(mooredHull.lossyScale.z);
+                        mooredCrests = new SeaLifeDisplacement(root.transform, "Moored Benchy", length, length * .48f,
+                            new Color(.83f, .97f, 1f));
+                    }
+                    Vector3 position = mooredHull.position;
+                    // At the berth the wetted hull nudges short crests as it bobs in the swell.
+                    mooredCrests.Show(position, mooredHull.forward, water.WaterHeight(position),
+                        .27f + .1f * Mathf.Sin(time * .82f));
+                }
+                return;
+            }
             foreach (var b in boats)
             {
                 float sign = b.clockwise ? -1 : 1;
@@ -265,6 +292,9 @@ namespace DeadlyJenga.CandyArt
                 b.root.localPosition = position;
                 b.root.localRotation = Quaternion.LookRotation(forward) *
                     Quaternion.Euler(Mathf.Sin(time * .7f + b.bob) * 1.5f, 0, Mathf.Sin(time * .9f + b.bob) * 2.5f);
+                float sea = root.transform.position.y;
+                b.crests.Show(b.root.position, root.transform.TransformDirection(forward), sea,
+                    .75f + .16f * Mathf.Sin(time * 1.2f + b.bob));
                 EmitWake(b, position, forward, dt, time);
             }
         }
@@ -307,6 +337,8 @@ namespace DeadlyJenga.CandyArt
 
         public void Dispose()
         {
+            mooredCrests?.Dispose();
+            foreach (var boat in boats) boat.crests.Dispose();
             if (root) Object.Destroy(root);
             Object.Destroy(white); Object.Destroy(red); Object.Destroy(dark);
             if (mooredWhite && mooredWhite != white) Object.Destroy(mooredWhite);

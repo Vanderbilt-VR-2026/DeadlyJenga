@@ -70,7 +70,7 @@ namespace DeadlyJenga.CandyAudio.Editor
             AddDirect(entries, CandyDirectAudio.IslandCalls, "Offshore answering calls", "Map ambience / Extinction Event",
                 "ExtinctionSoundscape.Update", "Hollow low calls and a high answering whistle rotate between the three Jurassic islands.", "CandyAudio/Extinction/Island antiphony", CandyBus.Ambience, false);
             AddDirect(entries, CandyDirectAudio.BlackwaterEntry, "Spinosaurus water entry", "Map ambience / Extinction Event",
-                "ExtinctionSoundscape.WaterEntry", "The snout or chest enters the water at speed.", "CandyAudio/Extinction/Blackwater entry", CandyBus.Ambience, false);
+                "ExtinctionSoundscape.PatrolAudio.WaterEntry", "The snout or chest enters the water at speed.", "CandyAudio/Extinction/Blackwater entry", CandyBus.Ambience, false);
 
             AddDirect(entries, CandyDirectAudio.SpinoSnort, "Spino surfacing snort", "Map ambience / Extinction Event",
                 "FossilBasinSwimmer.SamplePose", "Muzzle clears the surface.", "CandyAudio/Extinction/Spino surfacing snort", CandyBus.Ambience, false);

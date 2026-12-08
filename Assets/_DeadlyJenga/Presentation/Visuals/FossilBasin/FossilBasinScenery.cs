@@ -14,13 +14,13 @@ namespace DeadlyJenga.Presentation
         public AudioClip swimmerCall;
         public Material swimmerSkin;
 
-        GameObject animal;
+        readonly GameObject[] animals = new GameObject[2];
         GameObject islands;
         Mesh islandMesh;
         Material islandHaze;
         void OnEnable()
         {
-            if (animal) animal.SetActive(true);
+            foreach (var animal in animals) if (animal) animal.SetActive(true);
             if (islands) islands.SetActive(true);
         }
 
@@ -29,9 +29,13 @@ namespace DeadlyJenga.Presentation
             gameObject.AddComponent<DeadlyJenga.CandyAudio.ExtinctionSoundscape>();
             if (islandProfiles) BuildIslandProfiles();
             if (!swimmerModel || !swimmerSkin) return;
-            animal = new GameObject("Circling Spinosaurus");
-            animal.transform.SetParent(transform, false);
-            animal.AddComponent<FossilBasinSwimmer>().Initialize(swimmerModel, swimmerSkin, swimmerCall);
+            for (int i = 0; i < animals.Length; i++)
+            {
+                var animal = new GameObject(i == 0 ? "Circling Spinosaurus" : "Outer-channel Spinosaurus");
+                animals[i] = animal;
+                animal.transform.SetParent(transform, false);
+                animal.AddComponent<FossilBasinSwimmer>().Initialize(swimmerModel, swimmerSkin, swimmerCall, i);
+            }
         }
 
         void BuildIslandProfiles()
@@ -120,7 +124,7 @@ namespace DeadlyJenga.Presentation
         void OnDisable()
         {
             if (islands) islands.SetActive(false);
-            if (animal) animal.SetActive(false);
+            foreach (var animal in animals) if (animal) animal.SetActive(false);
             if (fossilPipeline)
             {
                 if (QualitySettings.renderPipeline == fossilPipeline)

@@ -264,10 +264,18 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (phase == 1)
             {
-                sailSwimmer = map.GetComponentInChildren<FossilBasinSwimmer>();
+                var swimmers = map.GetComponentsInChildren<FossilBasinSwimmer>();
+                sailSwimmer = swimmers.FirstOrDefault(swimmer => swimmer.name == "Circling Spinosaurus");
                 if (!sailSwimmer && Time.fixedTime - clock < 15) return;
                 Check(sailSwimmer, "Live Extinction Event has its authored Spino swimmer");
                 if (!sailSwimmer) { End(); return; }
+                var outer = swimmers.FirstOrDefault(swimmer => swimmer.name == "Outer-channel Spinosaurus");
+                Check(swimmers.Length == 2 && outer && Vector3.Distance(outer.transform.position, sailSwimmer.transform.position) > 20,
+                    "Both authored Spinos occupy separated routes");
+                var roars = swimmers.SelectMany(swimmer => swimmer.GetComponentsInChildren<AudioSource>())
+                    .Where(source => source.clip && source.clip.name == "Blackwater territorial call").ToArray();
+                Check(roars.Length == 2 && roars.All(source => source.minDistance >= 20 && source.maxDistance >= 150),
+                    "Each swimmer has its own louder, longer-range spatial roar");
 
                 wakeFoam = wakeSpray = null;
                 worstWakeWaterGap = lastWakeSample = 0;
@@ -336,6 +344,12 @@ namespace DeadlyJenga.DevTools.Editor
             if (phase == 2 && seconds > 2f)
             {
                 Check(wakeFoam && count >= 2, "Fin-only moving patrol emits visible pooled foam");
+                var sea = map.transform.Find("Circling Spinosaurus bow, hull and Kelvin waves");
+                var displacement = sea ? sea.GetComponent<MeshFilter>().sharedMesh : null;
+                Check(sea && sea.gameObject.activeInHierarchy && displacement && displacement.bounds.max.z > 2 &&
+                    displacement.bounds.min.z < -6 && displacement.bounds.size.x > 4,
+                    "The moving Spino has a raised bow, hull-side and divergent stern surface footprint");
+
                 var renderer = wakeFoam ? wakeFoam.GetComponent<ParticleSystemRenderer>() : null;
                 Check(renderer && renderer.enabled && renderer.sharedMaterial && renderer.sharedMaterial.shader.isSupported &&
                     renderer.renderMode == ParticleSystemRenderMode.HorizontalBillboard &&

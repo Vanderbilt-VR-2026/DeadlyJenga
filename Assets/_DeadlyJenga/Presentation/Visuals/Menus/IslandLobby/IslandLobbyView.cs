@@ -155,6 +155,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void Update()
         {
+            dockBoat?.Animate(lobby as IWorldQuery);
             UpdateNextMatchHud();
             if (lobbyAimBeam) lobbyAimBeam.enabled = false;
             if (lobbyAimDot) lobbyAimDot.gameObject.SetActive(false);

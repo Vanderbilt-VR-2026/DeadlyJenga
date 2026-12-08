@@ -21,7 +21,7 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly string[] Birds={"Crow","Crow","Snowy Owl","Copperwing Bat","Lemon Peep"};
         static int index;
         static MapCreatureBoss boss;
-        static double deadline;
+        static double deadline, waitingForWildlifeAt;
         static string error;
         static readonly System.Collections.Generic.HashSet<string> playedClips=new();
         static bool checkedBanks;
@@ -32,11 +32,15 @@ namespace DeadlyJenga.DevTools.Editor
         static void CheckAudioBanks()
         {
             var banks=Resources.LoadAll<DeadlyJenga.CandyAudio.CandyAudioBank>("CreatureSounds");
-            var cues=banks.SelectMany(b=>b.cues).ToArray();
+            var cues=banks.SelectMany(bank=>bank.cues).Where(cue => (int)cue.sound is >= 38000 and <= 38074).ToArray();
             Check(banks.Length==20 && cues.Length==75 && cues.Select(c=>c.sound).Distinct().Count()==75,"Creature audio bank identity");
             var clips=cues.SelectMany(c=>c.variants).ToArray();
             Check(clips.Length==91 && clips.All(c=>c && c.length>.1f),"Approved creature recordings failed to import");
             Debug.Log("PASS 20 creature sound rigs, 75 trigger entries and 91 imported audio clips");
+            var loud = cues.Where(cue => (int)cue.sound >= 38019 && (int)cue.sound <= 38033).ToArray();
+            Check(loud.Length == 15 && loud.All(cue => cue.volume >= .95f && cue.maxDistance >= 110),
+                "Polar bear and Rimeback cues retain their increased spatial gain and range");
+            Debug.Log("PASS Louder polar bear and Rimeback cues import with their full range");
         }
         static bool observed;
         static TestDummy witness;
@@ -61,7 +65,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Directory.CreateDirectory("Logs/Warm");File.WriteAllText("Logs/Warm/exit.txt",SessionState.GetInt(Key+".result",1).ToString());SessionState.EraseInt(Key+".result");
                 }
                 if(s!=PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Key,false))return;
-                index=0;boss=null;error=null;checkedBanks=false;playedClips.Clear();DeadlyJenga.CandyAudio.CandyAudioEngine.SoundPlayed+=RecordClip;deadline=EditorApplication.timeSinceStartup+360;
+                index=0;boss=null;error=null;waitingForWildlifeAt=0;checkedBanks=false;playedClips.Clear();DeadlyJenga.CandyAudio.CandyAudioEngine.SoundPlayed+=RecordClip;deadline=EditorApplication.timeSinceStartup+360;
                 Application.logMessageReceived+=OnLog;EditorApplication.update+=Tick;
             };
         }
@@ -83,10 +87,40 @@ namespace DeadlyJenga.DevTools.Editor
                 if(!boss)
                 {
                     var actors=session.GetComponentsInChildren<CreaturePose>(true);
-                    Check(actors.Any(a=>a.name==Birds[index]),"Missing "+Birds[index]);
-                    if(index==0)foreach(var pair in new[]{("Midnight Marshal",12),("Sunwing Dromedary",10),("Tumbleweed",9)})
-                        Check(actors.Count(a=>a.name==pair.Item1)==pair.Item2,"Missing "+pair.Item1);
-                    if(index==2)Check(actors.Count(a=>a.name=="Polar Bear")==8,"Missing swimming bears");
+                    if (!actors.Any(actor => actor.name == Birds[index]))
+                    {
+                        if (waitingForWildlifeAt == 0) waitingForWildlifeAt = EditorApplication.timeSinceStartup;
+                        Check(EditorApplication.timeSinceStartup - waitingForWildlifeAt < 12, "Missing " + Birds[index]);
+                        return;
+                    }
+                    waitingForWildlifeAt = 0;
+                    if (index == 0)
+                    {
+                        foreach (var pair in new[] { ("Midnight Marshal", 12), ("Sunwing Dromedary", 10), ("Tumbleweed", 9) })
+                            Check(actors.Count(actor => actor.name == pair.Item1) == pair.Item2, "Missing " + pair.Item1);
+                        var land = actors.Where(actor => actor.name == "Midnight Marshal" || actor.name == "Sunwing Dromedary").ToArray();
+                        Check(land.All(actor => actor.Current != null) && land.Select(actor => actor.Current.name).Distinct().Count() >= 3,
+                            "Map land actors use authored staggered motion states");
+                        Debug.Log("PASS Map land wildlife uses staggered walking, brisk and idle actions");
+                    }
+                    if (index == 2)
+                    {
+                        var bears = actors.Where(actor => actor.name == "Polar Bear").ToArray();
+                        Check(bears.Length == 8, "Missing swimming bears");
+                        var world = Services.World;
+                        int land = 1 | (1 << Layers.Surface) | (1 << Layers.Block);
+                        Check(bears.All(bear =>
+                        {
+                            var at = bear.transform.position;
+                            float water = world.WaterHeight(at);
+                            var above = new Vector3(at.x, Mathf.Max(water + 2, world.PlayableBounds.max.y + 3), at.z);
+                            return at.y < water && bear.gameObject.activeInHierarchy &&
+                                !Physics.Raycast(above, Vector3.down, above.y - water + .72f, land, QueryTriggerInteraction.Ignore);
+                        }), "Every polar bear starts submerged in clear water");
+                        var waves = session.GetComponentsInChildren<MeshRenderer>()
+                            .Count(renderer => renderer.name.StartsWith("Polar Bear bow", StringComparison.Ordinal));
+                        Check(waves == 8, "Every swimming bear has an active surface-displacement mesh");
+                    }
                     var allowed=DemoDisasters.Prefabs;
                     Check(!allowed.Any(p=>p.name=="Kraken"),"Unexpected Kraken on "+Maps[index]);
                     Check(allowed.Count(p=>p.GetComponent<MapCreatureBoss>())==(index<2?2:1),"Wrong boss list "+Maps[index]);

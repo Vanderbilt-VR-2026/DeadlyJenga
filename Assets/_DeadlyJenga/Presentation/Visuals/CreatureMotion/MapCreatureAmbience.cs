@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using DeadlyJenga.Core;
+using DeadlyJenga.CandyArt;
 using UnityEngine;
 
 namespace DeadlyJenga.Presentation
@@ -10,11 +11,16 @@ namespace DeadlyJenga.Presentation
         {
             public CreaturePose pose;
             public float angle, radius, phase, speed, offset;
-            public bool flying, bear, weed, shore, onLand;
+            public bool flying, bear, weed, afloat;
+            public SeaLifeDisplacement waves;
+            public string landMotion;
+            public float landClock, pace, groundY;
+            public bool groundReady;
             public Vector3 groundNormal=Vector3.up;
         }
         readonly List<Actor> actors=new();
         IWorldQuery world;
+        string activeMap;
         GameObject group;
         float nextProbe;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -28,8 +34,7 @@ namespace DeadlyJenga.Presentation
         }
         void Populate(string id)
         {
-            if(group)Destroy(group);
-            actors.Clear();
+            Release();
             group=new GameObject("Map wildlife");group.transform.SetParent(transform,false);
             if(id=="mode-needlefrost-keep"){Add("Snowy Owl",5,2.0f,true);Add("Polar Bear",8,3.6f);}
             if(id=="mode-sphinx-junction")
@@ -40,24 +45,78 @@ namespace DeadlyJenga.Presentation
             if(id=="mode-twin-caldera")Add("Copperwing Bat",12,1.4f,true);
             if(id=="mode-gingerbread-kingdom")Add("Lemon Peep",8,1.5f,true);
         }
+        void Release()
+        {
+            foreach (var actor in actors) actor.waves?.Dispose();
+            actors.Clear();
+            if (group) Destroy(group);
+        }
+
+        void OnDestroy() => Release();
+
+        Vector3 RoutePoint(float radius, float angle) =>
+            world.Center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * radius;
+
+        bool BearWater(Vector3 position)
+        {
+            float water = world.WaterHeight(position);
+            var start = new Vector3(position.x, Mathf.Max(water + 2, world.PlayableBounds.max.y + 3), position.z);
+            int terrain = 1 | (1 << Layers.Surface) | (1 << Layers.Block);
+            return !Physics.Raycast(start, Vector3.down, start.y - water + .72f, terrain, QueryTriggerInteraction.Ignore);
+        }
+
+        bool ChooseBearOrbit(ref float radius, float phase)
+        {
+            for (int attempt = 0; attempt < 5; attempt++, radius += 6)
+            {
+                bool clear = true;
+                // Test a complete ring before creating a swimmer, with extra room for lateral drift.
+                for (int i = 0; i < 16 && clear; i++)
+                    clear = BearWater(RoutePoint(radius - 2.4f, phase + i * (Mathf.PI * 2 / 16)));
+                if (clear && BearWater(RoutePoint(radius, phase))) return true;
+            }
+            return false;
+        }
+
         void Add(string name,int count,float size,bool flying=false)
         {
+            bool bear = name == "Polar Bear";
             for(int i=0;i<count;i++)
             {
-                var p=CreaturePose.Create(name,group.transform,size*(.88f+.08f*(i%4)));
-                if(!p)return;
-                float phase=actors.Count*2.39996f;
-                actors.Add(new Actor{pose=p,angle=phase,phase=phase,offset=i%4,
-                    radius=world.Radius*(name=="Polar Bear" && i<6?1.12f+.055f*i:flying || name=="Polar Bear"?.56f+.045f*(i%7):1.05f+.055f*(i%7)),
+                float phase = actors.Count * 2.39996f;
+                float radius = world.Radius * (flying ? .56f + .045f * (i % 7) : 1.05f + .055f * (i % 7));
+                if (bear)
+                {
+                    var extents = world.PlayableBounds.extents;
+                    radius = Mathf.Max(world.Radius, extents.x, extents.z) * (1.08f + .037f * i) + 3f;
+                    if (!ChooseBearOrbit(ref radius, phase)) continue;
+                }
+                float length = size * (.88f + .08f * (i % 4));
+                var p = CreaturePose.Create(name, group.transform, length);
+                if (!p) return;
+                var actor = new Actor { pose=p, angle=phase, phase=phase, offset=i%4, radius=radius,
                     speed=(flying?6f:name=="Tumbleweed"?3.3f:1.35f)*(i%3==1?-1:1),
-                    flying=flying,bear=name=="Polar Bear",shore=name=="Polar Bear" && i>=6,weed=name=="Tumbleweed"});
+                    flying=flying, bear=bear, afloat=bear, weed=name=="Tumbleweed" };
+                if (bear)
+                {
+                    Vector3 spawn = RoutePoint(radius, phase);
+                    spawn.y = world.WaterHeight(spawn) - .85f;
+                    p.transform.position = spawn;
+                    actor.waves = new SeaLifeDisplacement(group.transform, p.name, length, length * .34f,
+                        new Color(.71f, .92f, .99f));
+                }
+                actors.Add(actor);
             }
         }
         void Update()
         {
-            if(!ReferenceEquals(world,Services.World))
+            var nextWorld = Services.World;
+            string nextMap = nextWorld != null ? MatchChoices.MapId : "";
+            if (!ReferenceEquals(world, nextWorld) || activeMap != nextMap)
             {
-                world=Services.World;Populate(world!=null?MatchChoices.MapId:"");
+                world = nextWorld;
+                activeMap = nextMap;
+                Populate(nextMap);
             }
             if(world==null)return;
             bool probe=Time.time>=nextProbe;
@@ -65,12 +124,17 @@ namespace DeadlyJenga.Presentation
             foreach(var a in actors)
             {
                 float t=Time.time+a.phase, radius=Mathf.Max(3,a.radius);
-                bool brisk=!a.bear && !a.flying && !a.weed && Mathf.Repeat(t,24)<7;
-                bool rest=a.bear && a.onLand && Mathf.Repeat(t,18)<6;
-                if(!rest)a.angle+=Time.deltaTime*a.speed*(brisk?2.8f:1f)/radius;
+                bool land = !a.bear && !a.flying;
+                float trailTime = Mathf.Repeat(t, 33);
+                float targetPace = a.weed ? 1 + .46f * Mathf.Max(0, Mathf.Sin(t * .55f)) :
+                    trailTime < 2 ? .65f : trailTime < 13 ? 1f : trailTime < 20 ? 2.12f : trailTime < 22 ? .35f : 0;
+                if (land) a.pace = Mathf.MoveTowards(a.pace, targetPace, Time.deltaTime * 1.4f);
+                float bearPhase = Mathf.Repeat(t, 23);
+                float swimSpeed = a.bear && bearPhase >= 12 && bearPhase < 17 ? 1.42f : 1;
+                a.angle += Time.deltaTime * a.speed * (land ? a.pace : swimSpeed) / radius;
                 var flat=new Vector3(Mathf.Cos(a.angle),0,Mathf.Sin(a.angle));
                 var heading=new Vector3(-flat.z,0,flat.x)*Mathf.Sign(a.speed);
-                var pos=world.Center+flat*(radius+1.6f*Mathf.Sin(t*.16f));
+                var pos=world.Center+flat*(radius+1.6f*Mathf.Sin((land && !a.weed ? a.angle : t*.16f)));
                 string clip;
                 if(a.flying)
                 {
@@ -80,41 +144,78 @@ namespace DeadlyJenga.Presentation
                 }
                 else if(a.bear)
                 {
-                    float water=world.WaterHeight(pos);
-                    if(probe && a.shore)
-                    {
-                        var origin=new Vector3(pos.x,world.PlayableBounds.max.y+5,pos.z);
-                        a.onLand=Physics.Raycast(origin,Vector3.down,out var hit,world.PlayableBounds.size.y+30,1<<Layers.Surface,QueryTriggerInteraction.Ignore) && hit.point.y>water && hit.normal.y>.72f;
-                        a.offset=a.onLand?hit.point.y:water;a.groundNormal=a.onLand?hit.normal:Vector3.up;
-                    }
-                    float phase=Mathf.Repeat(t,23);
-                    clip=phase<12?"Swim in place · route cycle":phase<17?"Fast swim":phase<20?"Head dip":"Resurface";
-                    pos.y=water-.85f+.12f*Mathf.Sin(t*1.6f);
-                    if(a.onLand){pos.y=a.offset;heading=Vector3.ProjectOnPlane(heading,a.groundNormal);clip=rest?"Stand and breathe":"Walk in place · route cycle";}
+                    float water = world.WaterHeight(pos);
+                    if (probe) a.afloat = BearWater(pos);
+                    float wake = bearPhase < 12 ? .76f : bearPhase < 17 ? .98f : bearPhase < 20 ? .22f : .85f;
+                    clip = bearPhase < 12 ? "Swim in place � route cycle" : bearPhase < 17 ? "Fast swim" :
+                        bearPhase < 20 ? "Head dip" : "Resurface";
+                    pos.y = water - .85f + .12f * Mathf.Sin(t * 1.6f);
+                    if (a.pose.gameObject.activeSelf != a.afloat) a.pose.gameObject.SetActive(a.afloat);
+                    if (a.afloat) a.waves.Show(pos, heading, water, wake);
+                    else a.waves.Hide();
                 }
                 else
                 {
-                    if(probe)
+                    if (probe || !a.groundReady)
                     {
-                        float sand=world.WaterHeight(pos);
-                        var origin=pos;origin.y=sand+2.5f;
-                        bool found=Physics.Raycast(origin,Vector3.down,out var hit,3f,
-                            (1<<Layers.Surface)|(1<<Layers.Block),QueryTriggerInteraction.Ignore);
-                        a.offset=found && hit.normal.y>.73f?Mathf.Max(sand,hit.point.y):sand;
-                        a.groundNormal=found && hit.normal.y>.73f?hit.normal:Vector3.up;
+                        float sand = world.WaterHeight(pos);
+                        var origin = new Vector3(pos.x, sand + 2.5f, pos.z);
+                        bool found = Physics.Raycast(origin, Vector3.down, out var hit, 3f,
+                            (1 << Layers.Surface) | (1 << Layers.Block), QueryTriggerInteraction.Ignore);
+                        bool walkable = found && hit.normal.y > .73f;
+                        a.groundY = walkable ? Mathf.Max(sand, hit.point.y) : sand;
+                        a.groundNormal = walkable ? hit.normal : Vector3.up;
+                        if (!a.groundReady) { a.offset = a.groundY; a.groundReady = true; }
                     }
-                    pos.y=a.offset;
-                    heading=Vector3.ProjectOnPlane(heading,a.groundNormal).normalized;
-                    clip=a.weed?(Mathf.Sin(t*.55f)>.82f?"Gust and hop":"Steady roll"):
-                        brisk?(a.pose.name=="Midnight Marshal"?"Brisk trot":"Brisk pace"):heading.y>.15f?"Climb incline":heading.y<-.15f?"Descend incline":"Walk in place · route cycle";
+                    a.offset = Mathf.MoveTowards(a.offset, a.groundY, Time.deltaTime * 2);
+                    pos.y = a.offset;
+                    heading = Vector3.ProjectOnPlane(heading, a.groundNormal).normalized;
+                    if (a.weed)
+                    {
+                        clip = Mathf.Sin(t * .55f) > .79f ? "Gust and hop" :
+                            Mathf.Sin(t * .32f) < -.60f ? "Bank around obstacle" : "Steady roll";
+                    }
+                    else
+                    {
+                        clip = trailTime < 2 ? "Set off" :
+                            trailTime > 29 ? "Look around" :
+                            trailTime > 22 ? "Browse and sniff" :
+                            trailTime > 20 ? "Slow to stand" :
+                            heading.y > .15f ? "Climb incline" :
+                            heading.y < -.15f ? "Descend incline" :
+                            trailTime > 13 ? (a.pose.name == "Midnight Marshal" ? "Brisk trot" : "Brisk pace") :
+                            "Walk in place \u00b7 route cycle";
+                    }
                 }
                 a.pose.transform.SetPositionAndRotation(pos,Quaternion.LookRotation(heading,a.groundNormal));
                 if(a.pose.gameObject.activeSelf)
                 {
-                    if(a.pose.Current.name!=clip)a.pose.Sample(clip,0);
-                    a.pose.Sample(clip,Mathf.Repeat(t/a.pose.Current.duration,1));
+                    if (land) SampleLand(a, clip);
+                    else
+                    {
+                        if(a.pose.Current.name!=clip)a.pose.Sample(clip,0);
+                        a.pose.Sample(clip,Mathf.Repeat(t/a.pose.Current.duration,1));
+                    }
                 }
             }
+        }
+        static void SampleLand(Actor actor, string motion)
+        {
+            if (!actor.pose.HasClip(motion)) motion = actor.weed ? "Steady roll" : "Walk in place \u00b7 route cycle";
+            bool oneShot = motion == "Set off" || motion == "Slow to stand" || motion == "Gust and hop";
+            if (actor.landMotion != motion)
+            {
+                bool moving = actor.pace > .55f && !oneShot &&
+                    actor.landMotion != "Browse and sniff" && actor.landMotion != "Look around" &&
+                    actor.landMotion != "Stand and breathe" && actor.landMotion != null;
+                if (!moving) actor.landClock = 0;
+                actor.landMotion = motion;
+                actor.pose.Sample(motion, actor.landClock);
+            }
+            float rate = oneShot || actor.pace < .55f ? 1 : Mathf.Clamp(actor.pace, .65f, 1.55f);
+            float end = actor.landClock + Time.deltaTime * rate / Mathf.Max(.15f, actor.pose.Current.duration);
+            actor.landClock = oneShot ? Mathf.Clamp01(end) : Mathf.Repeat(end, 1);
+            actor.pose.Sample(motion, actor.landClock);
         }
     }
 }

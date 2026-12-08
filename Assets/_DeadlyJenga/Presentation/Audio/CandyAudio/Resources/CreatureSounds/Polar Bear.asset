@@ -21,13 +21,13 @@ MonoBehaviour:
     variants:
     - {fileID: 8300000, guid: 0a15a29b11c65bd4af0250a9fec4f4ab, type: 3}
     bus: 2
-    volume: 0.68
+    volume: 1
     pitch: {x: 0.98, y: 1.02}
     cooldown: 1.1
     maxVoices: 2
-    priority: 178
-    minDistance: 3
-    maxDistance: 76
+    priority: 132
+    minDistance: 9
+    maxDistance: 120
     loop: 1
     output: {fileID: 0}
   - sound: 38020
@@ -38,13 +38,13 @@ MonoBehaviour:
     variants:
     - {fileID: 8300000, guid: 03092d1c43e5529594d13f508703c784, type: 3}
     bus: 2
-    volume: 0.68
+    volume: 1
     pitch: {x: 0.98, y: 1.02}
     cooldown: 1.1
     maxVoices: 2
-    priority: 178
-    minDistance: 3
-    maxDistance: 76
+    priority: 132
+    minDistance: 9
+    maxDistance: 120
     loop: 0
     output: {fileID: 0}
   - sound: 38021
@@ -55,13 +55,13 @@ MonoBehaviour:
     variants:
     - {fileID: 8300000, guid: 6791aab41de757d5a968f243c7b5d32d, type: 3}
     bus: 2
-    volume: 0.68
+    volume: 1
     pitch: {x: 0.98, y: 1.02}
     cooldown: 1.1
     maxVoices: 2
-    priority: 178
-    minDistance: 3
-    maxDistance: 76
+    priority: 132
+    minDistance: 9
+    maxDistance: 120
     loop: 0
     output: {fileID: 0}
   - sound: 38022
@@ -72,13 +72,13 @@ MonoBehaviour:
     variants:
     - {fileID: 8300000, guid: 6c0d4f2840b2556f96b8e643b09746d1, type: 3}
     bus: 2
-    volume: 0.68
+    volume: 1
     pitch: {x: 0.98, y: 1.02}
     cooldown: 1.1
     maxVoices: 2
-    priority: 178
-    minDistance: 3
-    maxDistance: 76
+    priority: 132
+    minDistance: 9
+    maxDistance: 120
     loop: 1
     output: {fileID: 0}
   - sound: 38023
@@ -89,13 +89,13 @@ MonoBehaviour:
     variants:
     - {fileID: 8300000, guid: 03c6b70fd5ee5df282812ebe6326cf39, type: 3}
     bus: 2
-    volume: 0.68
+    volume: 1
     pitch: {x: 0.98, y: 1.02}
     cooldown: 1.1
     maxVoices: 2
-    priority: 178
-    minDistance: 3
-    maxDistance: 76
+    priority: 132
+    minDistance: 9
+    maxDistance: 120
     loop: 0
     output: {fileID: 0}
   - sound: 38024
@@ -106,13 +106,13 @@ MonoBehaviour:
     variants:
     - {fileID: 8300000, guid: 60a70818101853eb8d9f03ef520b96ea, type: 3}
     bus: 2
-    volume: 0.68
+    volume: 1
     pitch: {x: 0.98, y: 1.02}
     cooldown: 1.1
     maxVoices: 2
-    priority: 178
-    minDistance: 3
-    maxDistance: 76
+    priority: 132
+    minDistance: 9
+    maxDistance: 120
     loop: 0
     output: {fileID: 0}
   - sound: 38025
@@ -123,12 +123,12 @@ MonoBehaviour:
     variants:
     - {fileID: 8300000, guid: 3e9388030f6c5e0fbcc5808469da99b5, type: 3}
     bus: 2
-    volume: 0.68
+    volume: 1
     pitch: {x: 0.98, y: 1.02}
     cooldown: 1.1
     maxVoices: 2
-    priority: 178
-    minDistance: 3
-    maxDistance: 76
+    priority: 132
+    minDistance: 9
+    maxDistance: 120
     loop: 0
     output: {fileID: 0}

@@ -129,8 +129,33 @@ namespace DeadlyJenga.DevTools.Editor
                 .Any(r => r.sharedMaterials.Where((m, i) => m && r.sharedMesh &&
                     i < r.sharedMesh.subMeshCount && r.sharedMesh.GetIndexCount(i) > 0)
                     .Any(m => m.name.Contains(finish)));
+            bool HasTwoSidedFinish(Transform actor, string finish) => actor.GetComponentsInChildren<SkinnedMeshRenderer>()
+                .SelectMany(renderer => renderer.sharedMaterials)
+                .Any(material => material && material.name.Contains(finish) && material.HasProperty("_Cull") &&
+                    material.GetFloat("_Cull") == (float)UnityEngine.Rendering.CullMode.Off);
             for (int i = 3; i < residents.Length; i++)
+            {
                 Soft(HasFinish(residents[i], sextet[i] + ":Midnight charro wool"), sextet[i] + " wears the authored color");
+                var skin = residents[i].GetComponentsInChildren<SkinnedMeshRenderer>()
+                    .SelectMany(r => r.sharedMaterials)
+                    .FirstOrDefault(m => DeadlyJenga.Characters.MarinaCast.IsSkin(m) &&
+                        m.name.StartsWith(sextet[i] + ":"));
+                Color color = skin ? skin.GetColor("_BaseColor") : Color.black;
+                bool matching = i switch
+                {
+                    3 => color.g > color.r && color.g > color.b,
+                    4 => color.b > color.g && color.g > color.r,
+                    _ => color.b > color.r && color.r > color.g
+                };
+                Soft(skin && matching, sextet[i] + " has the matching candy skin on the authored skin surfaces");
+            }
+            Soft(residents.All(actor => HasTwoSidedFinish(actor, "Midnight charro wool") &&
+                HasTwoSidedFinish(actor, "Vanilla silk")), "All six costumes have visible jacket and shirt backs");
+            var janitor = Find("Janitor");
+            Soft(janitor && new[] { janitor, added[0] }.All(actor =>
+                HasTwoSidedFinish(actor, "Matte midnight blueberry beard") &&
+                HasTwoSidedFinish(actor, "Indigo whisker roots")),
+                "Both mop janitors retain the filled beard and whisker surfaces");
             Soft(HasFinish(added[0], "DockJanitor:Sage workwear duck canvas"), "Dock janitor wears green workwear");
             Soft(HasFinish(added[1], "Custodian vacuum enamel") && HasFinish(added[2], "Custodian square frames") &&
                 HasFinish(added[2], "Custodian folded teal cloth"), "The vacuum, Square eyewear and washcloth all render");
@@ -143,6 +168,40 @@ namespace DeadlyJenga.DevTools.Editor
             var dock = lobby.transform.InverseTransformPoint(added[0].position);
             Soft(dock.x is > -20f and < -18f && dock.z is > -25f and < -24.2f,
                 $"The green janitor works within the east dock end ({dock})");
+
+            // Observe the live set before rendering a cold capture. A synchronous
+            // camera capture can spend the remainder of the audio clip compiling shaders.
+            var pivots = residents.Select(actor => actor.Find("Cast motion pivot")).ToArray();
+            bool anchoredRigs = pivots.All(pivot => pivot &&
+                pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name == "Instrument") &&
+                pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name == "Left palm") &&
+                pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name.StartsWith("Right finger")));
+            var performers = residents.Select(actor => actor.GetComponentInChildren<Animation>()).ToArray();
+            bool Playing() => recording.isPlaying && performers.All(animation => animation.IsPlaying("Perform"));
+            float deadline = Time.realtimeSinceStartup + 45;
+            while (!Playing() && Time.realtimeSinceStartup < deadline) yield return null;
+            var firstTurns = pivots.Select(pivot => pivot ? pivot.localRotation : Quaternion.identity).ToArray();
+            var swings = new float[pivots.Length];
+            float cleanerTilt = 0;
+            var cleanerPivots = new[] { janitor, added[0], added[1], added[2] }
+                .Where(actor => actor).Select(actor => actor.Find("Cast motion pivot")).ToArray();
+            float watchUntil = Time.realtimeSinceStartup + 1.15f;
+            int observedFrames = 0;
+            while (Time.realtimeSinceStartup < watchUntil && Playing())
+            {
+                yield return null;
+                if (!Playing()) break;
+                observedFrames++;
+                for (int i = 0; i < pivots.Length; i++)
+                    if (pivots[i]) swings[i] = Mathf.Max(swings[i], Quaternion.Angle(firstTurns[i], pivots[i].localRotation));
+                foreach (var pivot in cleanerPivots)
+                    if (pivot) cleanerTilt = Mathf.Max(cleanerTilt, Vector3.Angle(Vector3.up, pivot.localRotation * Vector3.up));
+            }
+            var swingsReport = string.Join(", ", swings.Select(swing => swing.ToString("F1")));
+            Soft(anchoredRigs && observedFrames > 2 && swings.All(swing => swing > 8),
+                $"Each musician swings its contact rig during the set ({swingsReport} degrees across {observedFrames} frames)");
+            Soft(cleanerPivots.Length == 4 && cleanerPivots.All(pivot => pivot) && cleanerTilt < .1f,
+                "The four cleaning rigs exaggerate movement without tilting the tool contact plane");
 
             Note($"MARIACHI profile target={EditorUserBuildSettings.activeBuildTarget} pipeline={UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.name}");
             var output = new CaptureOutput("marina-expanded-cast");
@@ -192,7 +251,6 @@ namespace DeadlyJenga.DevTools.Editor
                 var stageEye = stage.TransformPoint(new Vector3(3.95f,2.27f,-.95f));
                 var stageTarget = stage.TransformPoint(new Vector3(4.35f,1.15f,-6.48f));
                 float firstPink = Capture("mariachi-first-view", stageEye, stageTarget, inspectStage: true);
-                yield return Wait(.65f);
                 float secondPink = Capture("mariachi-sextet", stageEye, stageTarget, inspectStage: true, waitForShaders: true);
                 Note($"MARIACHI unexpected pink coverage at first sight {firstPink:P2}, after compiling {secondPink:P2}");
                 Soft(secondPink < .009f, "The composed stage shot has no error-magenta cast surfaces");
@@ -223,43 +281,58 @@ namespace DeadlyJenga.DevTools.Editor
                     foreach (var entry in priorFinish) entry.Key.sharedMaterials = entry.Value;
                     foreach (var material in emitted.Values) Object.Destroy(material);
                 }
-                var anchors = added.Select(a => a.position).ToArray();
-                var movementChecked = new bool[3];
+                var anchors = added.Select(actor => actor.position).ToArray();
                 var inAction = new bool[3];
-                var tools = added.Select(a => a.GetComponentsInChildren<Transform>()
-                    .FirstOrDefault(t => t.name == "Mop")).ToArray();
+                var tools = added.Select(actor => actor.GetComponentsInChildren<Transform>()
+                    .FirstOrDefault(bone => bone.name == "Mop")).ToArray();
+                var cleaners = added.Select(actor => actor.GetComponentInChildren<Animation>()).ToArray();
                 Vector3 LocalTool(int i) => tools[i] ?
                     Quaternion.Inverse(added[i].rotation) * (tools[i].position - added[i].position) : Vector3.zero;
                 var first = Enumerable.Range(0, added.Length).Select(LocalTool).ToArray();
-                var movedMetres = new float[3];
-                var toolMoved = new bool[3];
+                var routeMetres = new float[3];
+                var toolMetres = new float[3];
                 var names = new[] { "dock-janitor", "long-nose-vacuum", "kneeling-scrub" };
-                float until = Time.realtimeSinceStartup + 33;
-                while (Time.realtimeSinceStartup < until && (!movementChecked.All(v => v) || !inAction.All(v => v) || !toolMoved.All(v => v)))
+                // Check an entire normal work cycle on the simulation clock. Manual
+                // captures below can block the editor and must not consume this window.
+                float routeStart = Time.fixedTime;
+                float routeDeadline = Time.realtimeSinceStartup + 80;
+                while (Time.fixedTime - routeStart < 20 && Time.realtimeSinceStartup < routeDeadline)
                 {
                     for (int i = 0; i < added.Length; i++)
                     {
-                        var a = added[i];
-                        movementChecked[i] |= Vector3.Distance(anchors[i], a.position) > .12f;
-                        movedMetres[i] = Mathf.Max(movedMetres[i], Vector3.Distance(LocalTool(i), first[i]));
-                        toolMoved[i] |= tools[i] && movedMetres[i] > .007f;
-                        var player = a.GetComponentInChildren<Animation>();
-                        if (inAction[i] || !player.IsPlaying("Perform") || player["Perform"].weight < .9f) continue;
-                        inAction[i] = true;
-                        float aim = height * (i == 2 ? .36f : .46f);
-                        var look = a.position + Vector3.up * aim;
-                        float heightOffset = i == 2 ? .17f : .26f;
-                        Capture(names[i], look + a.forward * 1.28f + a.right * .94f + Vector3.up * heightOffset, look);
-                        if (i == 1)
-                            Capture("long-nose-vacuum-operator-side", look + a.forward * 1.04f - a.right * .9f + Vector3.up * .21f, look);
+                        routeMetres[i] = Mathf.Max(routeMetres[i], Vector3.Distance(anchors[i], added[i].position));
+                        toolMetres[i] = Mathf.Max(toolMetres[i], Vector3.Distance(LocalTool(i), first[i]));
+                        inAction[i] |= cleaners[i].IsPlaying("Perform") && cleaners[i]["Perform"].weight >= .9f;
                     }
-                    yield return Wait(.18f);
+                    if (routeMetres.All(metres => metres > .12f) && inAction.All(active => active) &&
+                        toolMetres.All(metres => metres > .007f)) break;
+                    yield return null;
                 }
                 for (int i = 0; i < added.Length; i++)
                 {
-                    Soft(movementChecked[i], names[i] + " changes world position while working its route");
+                    Soft(routeMetres[i] > .12f, $"{names[i]} changes world position on its route ({routeMetres[i]:F3} m over {Time.fixedTime - routeStart:F1} simulated seconds)");
                     Soft(inAction[i], names[i] + " enters the intended work animation");
-                    Soft(toolMoved[i], $"{names[i]} moves the bound tool in actor space ({movedMetres[i]:F3} m, bone={tools[i]})");
+                    Soft(tools[i] && toolMetres[i] > .007f,
+                        $"{names[i]} moves the bound tool in actor space ({toolMetres[i]:F3} m, bone={tools[i]})");
+                }
+
+                var photographed = new bool[3];
+                float photoDeadline = Time.realtimeSinceStartup + 33;
+                while (Time.realtimeSinceStartup < photoDeadline && !photographed.All(done => done))
+                {
+                    for (int i = 0; i < added.Length; i++)
+                    {
+                        if (photographed[i] || !cleaners[i].IsPlaying("Perform") || cleaners[i]["Perform"].weight < .9f) continue;
+                        photographed[i] = true;
+                        var actor = added[i];
+                        float aim = height * (i == 2 ? .36f : .46f);
+                        var look = actor.position + Vector3.up * aim;
+                        float heightOffset = i == 2 ? .17f : .26f;
+                        Capture(names[i], look + actor.forward * 1.28f + actor.right * .94f + Vector3.up * heightOffset, look);
+                        if (i == 1)
+                            Capture("long-nose-vacuum-operator-side", look + actor.forward * 1.04f - actor.right * .9f + Vector3.up * .21f, look);
+                    }
+                    yield return null;
                 }
                 output.SaveManifest();
             }

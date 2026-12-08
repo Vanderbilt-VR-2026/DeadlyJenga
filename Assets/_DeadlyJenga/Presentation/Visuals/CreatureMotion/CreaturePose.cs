@@ -51,6 +51,8 @@ namespace DeadlyJenga.Presentation
             if(action!=null)foreach(var e in action.events)if(e.name==cue)return e.time;
             return fallback;
         }
+        internal bool HasClip(string motion) => Array.Exists(asset.clips, action => action.name == motion);
+
         public void SampleIndex(int index,float phase)
         {
             if((uint)index < (uint)asset.clips.Length)Sample(asset.clips[index].name,phase);

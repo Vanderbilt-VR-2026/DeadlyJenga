@@ -393,7 +393,7 @@ namespace DeadlyJenga.CastleBots
             if(runtime.FireBotWeapon(gameObject,muzzle))
             {
                 WeaponShotsAccepted++;WeaponReason="Authoritative weapon shot accepted";burstShots++;
-                float delay=state.kind>EquipmentKind.PoweredArmor?Mathf.Max(.08f,spec.cooldown):
+                float delay=state.kind==EquipmentKind.ChainGun?.04f:state.kind>EquipmentKind.PoweredArmor?Mathf.Max(.08f,spec.cooldown):
                     state.kind==EquipmentKind.DualRifle?(alternate?.36f:.72f):
                     state.kind==EquipmentKind.SheriffHammer?(alternate?.34f:.82f):BotGunPolicy.IsGun(state.kind)?.52f:.98f;
                 gunReady=now+delay;

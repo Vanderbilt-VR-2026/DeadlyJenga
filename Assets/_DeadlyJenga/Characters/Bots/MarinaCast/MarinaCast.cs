@@ -58,6 +58,14 @@ namespace DeadlyJenga.Characters
         }
         static Color? UniformColor(Role role, string material)
         {
+            if (material.Contains("candy glaze"))
+                return role switch
+                {
+                    Role.GreenTrumpet => new Color(.22f,.72f,.36f),
+                    Role.BlueGuitar => new Color(.24f,.54f,.91f),
+                    Role.PurpleViolin => new Color(.70f,.38f,.86f),
+                    _ => null
+                };
             if (material == "Midnight charro wool")
                 return role switch {
                     Role.GreenTrumpet => new Color(.065f,.36f,.205f),
@@ -80,15 +88,23 @@ namespace DeadlyJenga.Characters
             return null;
         }
 
+        static bool IsBeard(string name) => name.Contains("beard") || name == "Indigo whisker roots";
+        static bool IsCharroTorso(string name) => name == "Midnight charro wool" || name.StartsWith("Vanilla silk");
+
         Material CostumeFinish(Material original, Role role)
         {
             if (!original || !finishes.TryGetValue(original.name,out var shared)) return original;
             var color=UniformColor(role,original.name);
-            if (!color.HasValue) return shared;
+            // Jackets have open seams and the beard includes fine relief layers. Permit
+            // the back of these surfaces to render during deep turns and close VR views.
+            bool backed = TakesStage(role) && IsCharroTorso(original.name) ||
+                UsesCart(role) && IsBeard(original.name);
+            if (!color.HasValue && !backed) return shared;
             var key=role+":"+original.name;
             if (finishes.TryGetValue(key,out var costume)) return costume;
             costume=new Material(shared){name=key};
-            costume.SetColor("_BaseColor",color.Value);
+            if (color.HasValue) costume.SetColor("_BaseColor",color.Value);
+            if (backed) costume.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
             finishes.Add(key,costume);
             return costume;
         }
@@ -98,7 +114,7 @@ namespace DeadlyJenga.Characters
             foreach(var renderer in visual.GetComponentsInChildren<SkinnedMeshRenderer>())
             {
                 var slots=renderer.sharedMaterials;
-                TurnSkinOutward(renderer,slots);
+                TurnShellsOutward(renderer,slots,UsesCart(role));
                 for(int i=0;i<slots.Length;i++)
                     slots[i]=CostumeFinish(slots[i],role);
                 renderer.sharedMaterials=slots;
@@ -123,12 +139,11 @@ namespace DeadlyJenga.Characters
             nose.sharedMaterial = finish;
         }
 
-        // Q87: the exported heads and hands are closed shells wound inside out, so from the front
-        // you looked through the face into the back of the head ("hollow head"). Each closed skin
-        // shell that encloses a negative volume gets its triangles and normals turned around.
+        // The exported skin, main beard and whisker roots include inward-facing shells.
+        // Correct inverted connected components and keep tangents coherent with the new winding.
         public static bool IsSkin(Material m) => m && (m.name.Contains("candy glaze") || m.name.Contains("shop attendant") || m.name.Contains("lemon rind"));
         readonly Dictionary<Mesh,Mesh> fixedMeshes=new();
-        void TurnSkinOutward(SkinnedMeshRenderer renderer,Material[] slots)
+        void TurnShellsOutward(SkinnedMeshRenderer renderer,Material[] slots,bool includeBeard)
         {
             var source=renderer.sharedMesh;
             if(!source || !source.isReadable) { Debug.LogWarning("Marina resident mesh is not readable: "+renderer.name); return; }
@@ -149,19 +164,19 @@ namespace DeadlyJenga.Characters
                 if(byPosition.TryGetValue(key,out var other)) parent[Root(i)]=Root(other); else byPosition.Add(key,i);
             }
             var outside=new bool[vertices.Length];
-            var skin=new List<int>();
+            var shells=new List<int>();
             for(int s=0;s<source.subMeshCount && s<slots.Length;s++)
             {
                 var triangles=source.GetTriangles(s);
-                if(IsSkin(slots[s])) { skin.Add(s); for(int t=0;t<triangles.Length;t+=3){ parent[Root(triangles[t])]=Root(triangles[t+1]); parent[Root(triangles[t+1])]=Root(triangles[t+2]); } }
+                if(IsSkin(slots[s]) || includeBeard && slots[s] && IsBeard(slots[s].name)) { shells.Add(s); for(int t=0;t<triangles.Length;t+=3){ parent[Root(triangles[t])]=Root(triangles[t+1]); parent[Root(triangles[t+1])]=Root(triangles[t+2]); } }
                 else foreach(var v in triangles) outside[v]=true;
             }
-            if(skin.Count==0) return;
+            if(shells.Count==0) return;
             // Signed volume of each shell around its own centre: negative means it faces inward.
             var centre=new Dictionary<int,Vector4>();
-            foreach(var s in skin) foreach(var v in source.GetTriangles(s)) { int r=Root(v); centre.TryGetValue(r,out var c); centre[r]=c+new Vector4(vertices[v].x,vertices[v].y,vertices[v].z,1); }
+            foreach(var s in shells) foreach(var v in source.GetTriangles(s)) { int r=Root(v); centre.TryGetValue(r,out var c); centre[r]=c+new Vector4(vertices[v].x,vertices[v].y,vertices[v].z,1); }
             var volume=new Dictionary<int,float>(); var size=new Dictionary<int,float>(); var count=new Dictionary<int,int>();
-            foreach(var s in skin)
+            foreach(var s in shells)
             {
                 var triangles=source.GetTriangles(s);
                 for(int t=0;t<triangles.Length;t+=3)
@@ -176,12 +191,12 @@ namespace DeadlyJenga.Characters
             var flip=new HashSet<int>();
             // Scale-free: most of the shell's volume must point inward (works in any import unit).
             foreach(var shell in volume) if(shell.Value < -.3f*size[shell.Key] && count[shell.Key]>=40) flip.Add(shell.Key);
-            Debug.Log($"[MarinaCast] {renderer.name}: {volume.Count} skin shells, turned {flip.Count} outward ({string.Join(", ",volume.Select(v=>$"{v.Value/Mathf.Max(1e-9f,size[v.Key]):F2}x{count[v.Key]}"))})");
+            Debug.Log($"[MarinaCast] {renderer.name}: {volume.Count} resident shells, turned {flip.Count} outward ({string.Join(", ",volume.Select(v=>$"{v.Value/Mathf.Max(1e-9f,size[v.Key]):F2}x{count[v.Key]}"))})");
             if(flip.Count==0) { fixedMeshes.Add(source,source); return; }
-            var mesh=Instantiate(source); mesh.name=source.name+" (outward skin)";
+            var mesh=Instantiate(source); mesh.name=source.name+" (outward resident surfaces)";
             var normals=mesh.normals; var tangents=mesh.tangents;
             var turned=new bool[vertices.Length];
-            foreach(var s in skin)
+            foreach(var s in shells)
             {
                 var triangles=mesh.GetTriangles(s);
                 for(int t=0;t<triangles.Length;t+=3)
@@ -210,6 +225,8 @@ namespace DeadlyJenga.Characters
         {
             public Rigidbody Body;
             public Animation Player;
+            public Transform MotionPivot;
+            public float MotionWeight, MotionTime;
             public Vector3 Home, Destination;
             public Quaternion Facing;
             public string Clip;
@@ -266,7 +283,14 @@ namespace DeadlyJenga.Characters
                     var cart = host.AddComponent<BoxCollider>();
                     cart.size=new Vector3(.48f,.50f,.79f); cart.center=new Vector3(.22f,.28f,.81f);
                 }
-                var visual=Instantiate(prefab,host.transform,false);
+                bool animateBody = TakesStage(role) || UsesCart(role) || CleansPlaza(role);
+                Transform pivot = null;
+                if (animateBody)
+                {
+                    pivot = new GameObject("Cast motion pivot").transform;
+                    pivot.SetParent(host.transform, false);
+                }
+                var visual=Instantiate(prefab,pivot ? pivot : host.transform,false);
                 Dress(visual,role);
                 foreach(var marker in visual.GetComponentsInChildren<Transform>(true))
                     if(marker.name=="CastForward_"+part.Model)
@@ -293,7 +317,7 @@ namespace DeadlyJenga.Characters
                 }
                 foreach(AnimationState motion in player)motion.wrapMode=WrapMode.Loop;
                 player["Ready"].wrapMode=WrapMode.ClampForever;
-                actors[i]=new Resident { Body=body,Player=player,Home=home,Destination=home,Facing=facing,
+                actors[i]=new Resident { Body=body,Player=player,MotionPivot=pivot,Home=home,Destination=home,Facing=facing,
                     Until=i*.5f,Role=role };
                 Play(actors[i],"Idle");
             }
@@ -302,7 +326,94 @@ namespace DeadlyJenga.Characters
         {
             if(a.Clip==name)return;
             a.Player.CrossFade(name,.18f); a.Clip=name;
+            if (name == "Perform") a.MotionTime = 0;
         }
+
+        void LateUpdate()
+        {
+            foreach (var actor in actors)
+            {
+                if (actor == null || !actor.MotionPivot || !actor.Body.gameObject.activeInHierarchy) continue;
+                bool working = actor.Clip == "Perform";
+                actor.MotionWeight = Mathf.MoveTowards(actor.MotionWeight, working ? 1 : 0, Time.deltaTime * 5);
+                if (actor.MotionWeight <= 0)
+                {
+                    actor.MotionPivot.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                    continue;
+                }
+                actor.MotionTime += Time.deltaTime;
+                if (TakesStage(actor.Role)) Dance(actor);
+                else Clean(actor);
+            }
+        }
+
+        static void Dance(Resident actor)
+        {
+            // Transform the whole authored rig, including its valves, bow and every fingertip.
+            // Independent procedural hand offsets would undo the instrument contact solves.
+            float phaseOffset = actor.Role switch
+            {
+                Role.Guitar => .12f, Role.Trumpet => .38f, Role.Violin => .63f,
+                Role.BlueGuitar => .79f, Role.GreenTrumpet => .51f, _ => .91f
+            };
+            bool brass = actor.Role is Role.Trumpet or Role.GreenTrumpet;
+            bool fiddle = actor.Role is Role.Violin or Role.PurpleViolin;
+            float beat = actor.MotionTime * (brass ? 2.22f : 2.08f) * Mathf.PI * 2;
+            float sway = Mathf.Sin(beat * .5f + phaseOffset * Mathf.PI * 2);
+            float phrase = Mathf.Sin(beat * .125f - .8f);
+            float lift = Mathf.Pow(Mathf.Max(0, Mathf.Sin(beat + phaseOffset)), 2);
+            float hit = Mathf.Pow(Mathf.Max(0, Mathf.Sin(beat * .25f + phaseOffset)), 3);
+            float weight = actor.MotionWeight;
+            var turn = Quaternion.Euler(weight * ((brass ? -12 : 8) * hit + 4 * phrase),
+                weight * (sway * (fiddle ? 18 : 25) + 5 * phrase), weight * sway * (fiddle ? 14 : 10));
+            // Raise tilted support corners off the stage, then add a small accented hop.
+            float support = Mathf.Abs((turn * Vector3.right).y) * .23f +
+                Mathf.Abs((turn * Vector3.forward).y) * .26f;
+            var step = new Vector3(.19f * sway * weight, support + weight * (.075f * lift + .04f * hit),
+                .055f * phrase * weight);
+            actor.MotionPivot.SetLocalPositionAndRotation(step, turn);
+            actor.Player["Perform"].speed = 1.25f + .22f * hit + (fiddle ? .14f : 0);
+        }
+
+        static void Clean(Resident actor)
+        {
+            // Move only along the floor plane. The mop, vacuum head and rag stay at
+            // the height authored into each contact clip while the actor leans into a stroke.
+            float phase = actor.MotionTime * Mathf.PI * 2;
+            float weight = actor.MotionWeight;
+            float side;
+            float forward;
+            float yaw;
+            float tempo;
+            if (actor.Role == Role.CustodianVacuum)
+            {
+                float push = Mathf.Sin(phase * .88f);
+                side = .065f * Mathf.Sin(phase * .44f);
+                forward = .205f * push + .037f * Mathf.Sin(phase * 1.76f);
+                yaw = 11 * Mathf.Sin(phase * .44f);
+                tempo = 1.32f + .29f * Mathf.Max(0, push);
+            }
+            else if (actor.Role == Role.CustodianScrub)
+            {
+                float stroke = Mathf.Sin(phase * 1.73f);
+                side = .125f * stroke;
+                forward = .115f * Mathf.Sin(phase * .865f);
+                yaw = 13 * stroke;
+                tempo = 1.48f + .31f * Mathf.Max(0, stroke);
+            }
+            else
+            {
+                float sweep = Mathf.Sin(phase * .93f);
+                side = (actor.Role == Role.DockJanitor ? .105f : .17f) * sweep;
+                forward = .08f * Mathf.Sin(phase * 1.86f);
+                yaw = 16 * sweep;
+                tempo = 1.24f + .25f * Mathf.Abs(sweep);
+            }
+            actor.MotionPivot.SetLocalPositionAndRotation(new Vector3(side, 0, forward) * weight,
+                Quaternion.Euler(0, yaw * weight, 0));
+            actor.Player["Perform"].speed = tempo;
+        }
+
         Vector3 Offset(float x,float z) => transform.TransformVector(new Vector3(x,0,z));
         float Range(float lo,float hi) => Mathf.Lerp(lo,hi,(float)random.NextDouble());
         static bool Walk(Resident a,Vector3 target,float speed)

@@ -523,7 +523,7 @@ namespace DeadlyJenga.Modes
             return movement.TryGetGrip(!weaponLeft, out _) && !movement.TryGetGrip(weaponLeft, out _);
         }
 
-        bool AttackEquipment(string id,EquipmentState state,EquipmentCommand command)
+        bool AttackEquipment(string id,EquipmentState state,EquipmentCommand command,bool scheduled=false)
         {
             var source=FindActor(id);
             var participant=simulation.Find(id);
@@ -535,7 +535,7 @@ namespace DeadlyJenga.Modes
             if (!CanUseEquipmentDuringTraversal(source, state.kind, command.handSpecific || xrMelee ? command.left : state.leftHanded)) return false;
             if(Physics.Linecast(source.ViewPose.position,command.position,(1<<Layers.Surface)|(1<<Layers.Block)|1,QueryTriggerInteraction.Ignore))return false;
             if(xrMelee && !AcceptXrMeleeSample(id,source,state,command))return false;
-            if(state.kind>EquipmentKind.PoweredArmor)return AttackArsenal(id,source,participant.frame,state,command);
+            if(state.kind>EquipmentKind.PoweredArmor)return AttackArsenal(id,source,participant.frame,state,command,scheduled);
             var specification=EquipmentSpecifications.Get(state.kind);
             if(specification.magazine>0){if(!state.magazineInitialized){state.magazineInitialized=true;state.rounds=specification.magazine;}if(state.reloadRemaining>0)return false;if(state.rounds==0){BeginMagazineReload(id,state);return false;}}
             if(!xrMelee && weaponCooldown.TryGetValue(id,out float ready)&&Time.time<ready)return false;

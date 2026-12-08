@@ -12,6 +12,14 @@ namespace DeadlyJenga.Wildlife
         readonly List<Transform> limbs = new List<Transform>();
         readonly List<Vector3> limbPivots = new List<Vector3>();
         Transform tail, leftWing, rightWing;
+        Transform jelly, gumdropFace;
+        static Material gumdropSugar;
+        Vector3 jellyRest, jellyScale, faceRest;
+        Quaternion faceRotation;
+        Vector3 jellyUp;
+        readonly List<Quaternion> limbRotations = new();
+        internal static bool IsGumdrop(string species) =>
+            species == "gumdrop-cherry" || species == "gumdrop-lime" || species == "gumdrop-grape";
         public string Species { get; private set; }
         public int PartCount => GetComponentsInChildren<MeshRenderer>().Length;
         static Color Cream => new Color(.98f,.89f,.68f);
@@ -24,6 +32,11 @@ namespace DeadlyJenga.Wildlife
         public void Build(string species)
         {
             Species = species;
+            if (IsGumdrop(species))
+            {
+                Gumdrop(species);
+                return;
+            }
             switch(species)
             {
                 case "otter": Otter(); break;
@@ -56,9 +69,94 @@ namespace DeadlyJenga.Wildlife
             }
             var go=new GameObject(name);go.transform.SetParent(transform,false);go.transform.localPosition=pivot;
             go.AddComponent<MeshFilter>().sharedMesh=mesh;go.AddComponent<MeshRenderer>().sharedMaterial=Material(color);
-            if(moving){limbs.Add(go.transform);limbPivots.Add(pivot);}
+            if(moving) AddLimb(go.transform);
             return go.transform;
         }
+        void AddLimb(Transform part)
+        {
+            limbs.Add(part);
+            limbPivots.Add(part.localPosition);
+            limbRotations.Add(part.localRotation);
+        }
+
+        void Gumdrop(string species)
+        {
+            string flavor = species == "gumdrop-cherry" ? "Cherry" : species == "gumdrop-lime" ? "Lime" : "Grape";
+            var prefab = Resources.Load<GameObject>("MarinaGumdrops/" + flavor);
+            if (!prefab) return;
+
+            var model = Instantiate(prefab, transform, false);
+            var parts = model.GetComponentsInChildren<Transform>(true);
+            Transform Named(string name) => System.Array.Find(parts, part => part.name == name);
+            jelly = Named("Jelly");
+            gumdropFace = Named("Face");
+            if (!jelly || !gumdropFace) return;
+
+            var upAxis = Named("GumdropUp");
+            var forwardAxis = Named("GumdropForward");
+            if (upAxis && forwardAxis)
+            {
+                var pivot = model.transform.position;
+                var up = transform.InverseTransformDirection(upAxis.position - pivot);
+                var forward = transform.InverseTransformDirection(forwardAxis.position - pivot);
+                model.transform.localRotation = Quaternion.Inverse(Quaternion.LookRotation(forward, up)) *
+                    model.transform.localRotation;
+            }
+            var renderers = model.GetComponentsInChildren<MeshRenderer>();
+            var bounds = renderers[0].bounds;
+            foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+            model.transform.localScale *= .92f / Mathf.Max(.00001f, bounds.size.y);
+            float floor = float.PositiveInfinity;
+            foreach (var renderer in renderers)
+                floor = Mathf.Min(floor, transform.InverseTransformPoint(renderer.bounds.min).y);
+            model.transform.localPosition -= Vector3.up * floor;
+            jellyRest = jelly.localPosition;
+            jellyScale = jelly.localScale;
+            jellyUp = jelly.InverseTransformDirection(transform.up);
+            faceRest = gumdropFace.localPosition;
+            faceRotation = gumdropFace.localRotation;
+            foreach (var name in new[] { "LegL", "LegR", "ArmL", "ArmR" })
+            {
+                var limb = Named(name);
+                if (limb) AddLimb(limb);
+            }
+
+            var flavorColor = flavor == "Cherry" ? new Color(.78f,.024f,.072f) :
+                flavor == "Lime" ? new Color(.23f,.72f,.04f) : new Color(.39f,.07f,.75f);
+            foreach (var renderer in renderers)
+            {
+                var slots = renderer.sharedMaterials;
+                for (int i = 0; i < slots.Length; i++)
+                {
+                    var source = slots[i];
+                    string label = source ? source.name.ToLowerInvariant() : "";
+                    Color color = Dark;
+                    if (renderer.transform == jelly)
+                    {
+                        if (label.Contains("sugar") || i > 0)
+                        {
+                            if (!gumdropSugar)
+                            {
+                                gumdropSugar = new Material(Material(Cream)) { name = "Gumdrop crystal sugar" };
+                                gumdropSugar.SetFloat("_Smoothness", .29f);
+                            }
+                            slots[i] = gumdropSugar;
+                            continue;
+                        }
+                        color = flavorColor;
+                    }
+                    else if (renderer.transform == gumdropFace)
+                    {
+                        if (label.Contains("iris") || label.Contains("molten") || i == 1) color = Gold;
+                        else if (label.Contains("orange") || label.Contains("fang")) color = Orange;
+                        else if (label.Contains("icing") || label.Contains("white") || i == 0) color = Cream;
+                    }
+                    slots[i] = Material(color);
+                }
+                renderer.sharedMaterials = slots;
+            }
+        }
+
         static void Ball(Builder b,float x,float y,float z,float rx,float ry,float rz)=>b.Sphere(new Vector3(x,y,z),new Vector3(rx,ry,rz));
         static void Stroke(Builder b, Vector3[] points, float radius)
         {
@@ -186,94 +284,165 @@ namespace DeadlyJenga.Wildlife
         internal float StrideRate => Species switch
         {
             "tortoise"=>3.5f,"seal"=>6,"penguin"=>8,"crab"=>14,"beetle"=>16,
-            "fox"=>11,"jaguar"=>7,"frog"=>8,"otter"=>10,"monkey"=>9,"boar"=>9,_=>7
+            "fox"=>10,"jaguar"=>8,"frog"=>8,"otter"=>9,"monkey"=>9,"boar"=>8,_=>9
         };
 
-        internal void Animate(float time,float stride,float motion,float lift,out float bob,out Vector3 tilt)
+        internal void Animate(float time, float stride, float motion, float lift, float turn,
+            out float bob, out Vector3 tilt)
         {
-            float step=Mathf.Sin(stride), doubleStep=Mathf.Cos(stride*2);
-            float idle=Mathf.Sin(time*1.8f);
-            bob=.004f*idle;
-            tilt=new Vector3(idle*.6f,0,0);
-            switch(Species)
+            float step = Mathf.Sin(stride);
+            float weightShift = Mathf.Cos(stride * 2);
+            float breath = Mathf.Sin(time * 1.8f);
+            float look = Mathf.Sin(time * .83f + Mathf.Sin(time * .38f) * .72f) * (1 - motion);
+            bob = .006f * breath;
+            tilt = new Vector3(breath * 1.2f, look * 3, -turn * motion * 6);
+
+            if (IsGumdrop(Species))
+            {
+                float stomp = Mathf.Abs(step);
+                float squash = 1 + (.06f * weightShift * motion + .025f * breath);
+                if (jelly)
+                {
+                    float sideways = 1 / Mathf.Sqrt(squash);
+                    var axes = new Vector3(Mathf.Abs(jellyUp.x), Mathf.Abs(jellyUp.y), Mathf.Abs(jellyUp.z));
+                    jelly.localScale = Vector3.Scale(jellyScale, Vector3.one * sideways + axes * (squash - sideways));
+                    jelly.localPosition = jellyRest;
+                }
+                if (gumdropFace)
+                {
+                    gumdropFace.localPosition = faceRest +
+                        gumdropFace.parent.InverseTransformVector(transform.up * (.42f * (squash - 1)));
+                    var basis = Quaternion.Inverse(gumdropFace.parent.rotation) * transform.rotation;
+                    gumdropFace.localRotation = basis * Quaternion.Euler(5 * step * motion, 11 * look, -5 * breath) *
+                        Quaternion.Inverse(basis) * faceRotation;
+                }
+                Foot(0, stride, motion, .020f, .028f, 34);
+                Foot(1, stride + Mathf.PI, motion, .020f, .028f, 34);
+                Pose(2, -18 + step * 29 * motion + look * 14, -9, -15);
+                Pose(3, -18 - step * 29 * motion - look * 14, 9, 15);
+                bob += stomp * .021f * motion;
+                tilt.z += step * 7 * motion;
+                return;
+            }
+
+            switch (Species)
             {
                 case "ray":
-                    float fin=Mathf.Sin(time*2.7f)*(1+motion*.14f);
-                    bob=.5f+.10f*fin;
-                    tilt=new Vector3(-5*fin,0,Mathf.Sin(time*.9f)*6);
-                    leftWing.localRotation=Quaternion.Euler(fin*5,0,fin*28);
-                    rightWing.localRotation=Quaternion.Euler(fin*5,0,-fin*28);
+                    float fin = Mathf.Sin(time * 2.7f);
+                    bob = .5f + .1f * fin;
+                    tilt = new Vector3(-5 * fin, 0, Mathf.Sin(time * .9f) * 6);
+                    leftWing.localRotation = Quaternion.Euler(fin * 5, 0, fin * 28);
+                    rightWing.localRotation = Quaternion.Euler(fin * 5, 0, -fin * 28);
                     break;
                 case "penguin":
-                    bob+=.017f*(1-doubleStep)*motion;
-                    tilt.z=step*11*motion;
-                    for(int i=0;i<limbs.Count;i++)
+                    tilt.z += step * 11 * motion;
+                    tilt.x += motion * (3 + 2 * weightShift);
+                    for (int i = 0; i < limbs.Count; i++)
                     {
-                        float side=i<2?-1:1;
-                        if(i%2==0)Pose(i,-step*side*13*motion,0,side*(8+doubleStep*7*motion));
-                        else Pose(i,step*side*22*motion,0,0,Mathf.Max(0,step*side)*.046f*motion);
+                        float side = i < 2 ? -1 : 1;
+                        if (i % 2 == 0) Pose(i, -step * side * 16 * motion, look * 5, side * (9 + (1 - weightShift) * 9 * motion));
+                        else Foot(i, stride + (i < 2 ? 0 : Mathf.PI), motion, .06f, .063f, 19);
                     }
                     break;
                 case "frog":
-                    bob+=Mathf.Abs(lift)*.025f;
-                    tilt.x=-lift*14;
-                    for(int i=0;i<limbs.Count;i++)
-                        Pose(i,lift*(i<2?-22:44)+step*(i<2?9:-12)*motion,0,(i%2==0?-1:1)*Mathf.Abs(lift)*14);
+                    bob -= lift == 0 ? Mathf.Max(0, step) * .022f * motion : 0;
+                    tilt.x -= lift * 19;
+                    for (int i = 0; i < limbs.Count; i++)
+                    {
+                        float side = i % 2 == 0 ? -1 : 1;
+                        Pose(i, lift * (i < 2 ? -33 : 54) + step * (i < 2 ? 12 : -15) * motion,
+                            side * (3 + Mathf.Abs(lift) * 11), side * Mathf.Abs(lift) * 13);
+                    }
                     break;
                 case "seal":
-                    bob+=.022f*(1-doubleStep)*motion;
-                    tilt.x+=step*10*motion;
-                    for(int i=0;i<limbs.Count;i++)
+                    bob += .026f * (1 - weightShift) * motion;
+                    tilt.x += step * 13 * motion;
+                    for (int i = 0; i < limbs.Count; i++)
                     {
-                        float side=i==0?-1:1;
-                        Pose(i,step*10*motion,side*(7+step*22*motion),side*(4+doubleStep*13*motion));
+                        float side = i == 0 ? -1 : 1;
+                        Pose(i, step * 12 * motion, side * (7 + step * 27 * motion),
+                            side * (4 + weightShift * 16 * motion), Mathf.Max(0, step) * .022f * motion);
                     }
                     break;
                 case "crab":
                 case "beetle":
-                    if(Species=="crab")tilt.y=90;
-                    tilt.z=step*3*motion;
-                    for(int i=0;i<6;i++)
+                    bool sideways = Species == "crab";
+                    if (sideways) tilt.y += 90;
+                    tilt.z += step * 3 * motion;
+                    for (int i = 0; i < 6; i++)
                     {
-                        float side=i%2==0?-1:1;
-                        float leg=Mathf.Sin(stride+(i%2+i/2)*Mathf.PI);
-                        Pose(i,0,leg*side*20*motion,Mathf.Max(0,leg)*side*20*motion,.019f*Mathf.Max(0,leg)*motion);
+                        float side = i % 2 == 0 ? -1 : 1;
+                        float phase = stride + (i % 2 + i / 2) * Mathf.PI;
+                        if (!sideways) Foot(i, phase, motion, .046f, .031f, 11, side * 10);
+                        else
+                        {
+                            float swing = Mathf.Sin(phase);
+                            Pose(i, 0, swing * side * 25 * motion, Mathf.Max(0, swing) * side * 23 * motion,
+                                .036f * Mathf.Max(0, swing) * motion, side * Mathf.Cos(phase) * .035f * motion);
+                        }
                     }
-                    for(int i=6;i<limbs.Count;i++)
+                    for (int i = 6; i < limbs.Count; i++)
                     {
-                        float side=i%2==0?-1:1;
-                        Pose(i,-8+idle*5+step*side*9*motion,side*idle*9,0);
+                        float side = i == 6 ? -1 : 1;
+                        Pose(i, -10 + look * side * 13 + step * side * 12 * motion, side * look * 17, -side * 5);
                     }
                     break;
                 default:
-                    float reach=Species switch
+                    var (reach, clearance, pitch, cadence) = Species switch
                     {
-                        "tortoise"=>13,"jaguar"=>33,"fox"=>37,"otter"=>29,"monkey"=>43,_=>24
+                        "tortoise" => (.039f, .027f, 14f, 1f),
+                        "otter" => (.11f, .055f, 27f, .54f),
+                        "fox" => (.14f, .095f, 31f, 1f),
+                        "jaguar" => (.17f, .12f, 41f, .37f),
+                        "monkey" => (.12f, .082f, 35f, .63f),
+                        "boar" => (.086f, .063f, 25f, .74f),
+                        _ => (.08f, .045f, 21f, 1f)
                     };
-                    float suspension=Species=="otter"||Species=="fox"||Species=="monkey"?.022f:.009f;
-                    bob+=suspension*(1-doubleStep)*motion;
-                    tilt.x+=doubleStep*(Species=="otter"?7:3)*motion;
-                    tilt.z+=step*(Species=="tortoise"?2:4)*motion;
-                    for(int i=0;i<limbs.Count;i++)
+                    bob += .014f * (1 - weightShift) * motion;
+                    tilt.x += weightShift * (Species == "otter" ? 6 : 3.7f) * motion;
+                    tilt.z += step * (Species == "tortoise" ? 2 : 4) * motion;
+                    for (int i = 0; i < limbs.Count; i++)
                     {
-                        float offset=Species=="jaguar"?(i%2)*Mathf.PI+(i/2)*1.1f:(i%2+i/2)*Mathf.PI;
-                        float leg=Mathf.Sin(stride+offset);
-                        Pose(i,leg*reach*motion,0,0,Mathf.Max(0,leg)*suspension*1.8f*motion);
+                        float side = i % 2 == 0 ? -1 : 1;
+                        float offset = (i % 2 + i / 2 * cadence) * Mathf.PI;
+                        Foot(i, stride + offset, motion, reach, clearance, pitch, side * turn * 12);
                     }
                     break;
             }
-            if(tail)
+            if (tail)
             {
-                float sweep=Species=="fox"||Species=="monkey"?19:11;
-                tail.localRotation=Quaternion.Euler(idle*5,Mathf.Sin(time*2.4f)*sweep,step*motion*6);
+                float sweep = Species == "fox" || Species == "monkey" ? 25 : 15;
+                tail.localRotation = Quaternion.Euler(breath * 6 + step * motion * 5,
+                    Mathf.Sin(time * 2.4f - stride * .22f) * sweep - turn * 15, step * motion * 9);
             }
         }
 
-        void Pose(int limb,float pitch,float yaw,float roll,float lift=0)
+        void Foot(int limb, float stride, float motion, float reach, float clearance, float pitch, float yaw = 0)
         {
-            if (limb < 0 || limb >= limbs.Count || limb >= limbPivots.Count) return;
-            limbs[limb].localPosition=limbPivots[limb]+Vector3.up*lift;
-            limbs[limb].localRotation=Quaternion.Euler(pitch,yaw,roll);
+            float cycle = Mathf.Repeat(stride / (Mathf.PI * 2), 1);
+            const float stance = .62f;
+            float swing = Mathf.InverseLerp(stance, 1, cycle);
+            float travel = cycle < stance ? Mathf.Lerp(1, -1, cycle / stance) :
+                Mathf.Lerp(-1, 1, Mathf.SmoothStep(0, 1, swing));
+            float lift = Mathf.Sin(swing * Mathf.PI);
+            Pose(limb, motion * pitch * Mathf.Lerp(-travel * .22f, .76f, lift), yaw * motion, 0,
+                clearance * lift * motion, 0, reach * travel * motion);
+        }
+
+        void Pose(int limb, float pitch, float yaw, float roll, float lift = 0, float side = 0, float forward = 0)
+        {
+            if (limb < 0 || limb >= limbs.Count) return;
+            var part = limbs[limb];
+            var offset = new Vector3(side, lift, forward);
+            var turn = Quaternion.Euler(pitch, yaw, roll);
+            if (IsGumdrop(Species))
+            {
+                offset = part.parent.InverseTransformVector(transform.TransformVector(offset));
+                var basis = Quaternion.Inverse(part.parent.rotation) * transform.rotation;
+                turn = basis * turn * Quaternion.Inverse(basis);
+            }
+            part.localPosition = limbPivots[limb] + offset;
+            part.localRotation = turn * limbRotations[limb];
         }
     }
 }

@@ -59,11 +59,12 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(users.Length >= 2 && users.Select(r => r.sharedMaterial).Distinct().Count() == 1,
                     $"{metal}: step and drum share one material ({users.Length} renderers)");
                 var m = users[0].sharedMaterial;
-                Check(m.shader.name == "Universal Render Pipeline/Lit" && m.enableInstancing,
-                    $"{metal}: stereo-safe URP Lit with instancing");
+                Check(m.shader.name == "Candy Tropical/Marina Podium Lustre" && m.enableInstancing &&
+                    m.shader.isSupported && !ShaderUtil.ShaderHasError(m.shader),
+                    $"{metal}: supported per-eye podium shader with instancing");
                 // Q88: on Quest (no reflection probe) full metal renders black, so the metals are
                 // tinted diffuse colour to avoid black results on mobile and a brushed normal map.
-                Check(m.GetFloat("_Metallic") is >= .15f and <= .30f && m.GetFloat("_Smoothness") is >= .5f and <= .8f && m.GetTexture("_BumpMap") && m.IsKeywordEnabled("_NORMALMAP"),
+                Check(m.GetFloat("_Metallic") is >= .15f and <= .30f && m.GetFloat("_Smoothness") is >= .5f and <= .8f && m.GetTexture("_BumpMap") && m.GetFloat("_Lustre") >= .4f,
                     $"{metal}: tinted low-metallic brushed finish (metallic {m.GetFloat("_Metallic"):F2}, smoothness {m.GetFloat("_Smoothness"):F2})");
                 Color.RGBToHSV(m.GetColor("_BaseColor"), out float h, out float s, out float v);
                 Check(v >= .6f, $"{metal}: albedo is bright, not near black (value {v:F2})");
@@ -256,6 +257,34 @@ namespace DeadlyJenga.DevTools.Editor
                     output.Add(path, "q88-podiums-no-reflections", "image", 1600, 900);
                     File.AppendAllText(Report, "CAPTURE FILE " + Path.GetFullPath(path) + "\n");
 
+                    var bright = picture.GetPixels32();
+                    var finishes = MarinaPodium.Metals.Select(MarinaPodium.Material).ToArray();
+                    var strengths = finishes.Select(material => material.GetFloat("_Lustre")).ToArray();
+                    Color32[] unpolished;
+                    try
+                    {
+                        foreach (var finish in finishes) finish.SetFloat("_Lustre", 0);
+                        RenderTexture.active = texture;
+                        camera.Render();
+                        RenderTexture.active = texture;
+                        picture.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0);
+                        picture.Apply();
+                        unpolished = picture.GetPixels32();
+                        RenderTexture.active = null;
+                    }
+                    finally
+                    {
+                        for (int i = 0; i < finishes.Length; i++) finishes[i].SetFloat("_Lustre", strengths[i]);
+                    }
+                    int highlightPixels = 0;
+                    for (int i = 0; i < bright.Length; i++)
+                    {
+                        var a = bright[i];
+                        var b = unpolished[i];
+                        if (a.r + a.g + a.b - b.r - b.g - b.b > 32) highlightPixels++;
+                    }
+                    Check(highlightPixels > 800, $"The metal produces visible lustre without probes ({highlightPixels} lit pixels)");
+
                     var steps = Member<Vector3[]>("FameSteps");
                     for (int i = 0; i < steps.Length; i++)
                     {
@@ -271,7 +300,8 @@ namespace DeadlyJenga.DevTools.Editor
                             for (int x = -3; x <= 3; x++)
                             for (int y = -3; y <= 3; y++)
                             {
-                                sum += picture.GetPixel(Mathf.Clamp(px + x, 0, 1599), Mathf.Clamp(py + y, 0, 899));
+                                var pixel = bright[Mathf.Clamp(py + y, 0, 899) * 1600 + Mathf.Clamp(px + x, 0, 1599)];
+                                sum += (Color)pixel;
                                 count++;
                             }
                         }
