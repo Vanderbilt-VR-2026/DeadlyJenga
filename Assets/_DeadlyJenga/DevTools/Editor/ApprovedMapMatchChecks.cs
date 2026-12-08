@@ -38,6 +38,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMixedDisastersWalledReference() => Start("mode-walled-castle::mixed-low");
         public static void RunWalledActivationRewind() => Start("mode-walled-castle::walled-activation-rewind");
         public static void RunMixedDisastersWalledLiveCompound() => Start("mode-walled-castle::mixed-walled-live-compound");
+        public static void RunWalledDetachedCompoundNativeImpulse() => Start("mode-walled-castle::walled-compound-native-impulse");
         public static void RunWalledDetachedCompoundContract() => Start("mode-walled-castle::walled-compound-contract");
         public static void RunWalledFarSolidContactContract() => Start("mode-walled-castle::walled-far-solid-contract");
         public static void RunMixedDisastersWalledFarBounded() => Start("mode-walled-castle::mixed-walled-far-bounded");
@@ -223,7 +224,7 @@ namespace DeadlyJenga.DevTools.Editor
             var map = catalog.maps[mapIndex];
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
-            bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render" or "mixed-walled-progressive" or "walled-activation-rewind" or "mixed-walled-far" or "mixed-walled-far-solid" or "mixed-walled-far-bounded" or "walled-far-solid-contract" or "walled-compound-contract" or "mixed-walled-live-compound"
+            bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render" or "mixed-walled-progressive" or "walled-activation-rewind" or "mixed-walled-far" or "mixed-walled-far-solid" or "mixed-walled-far-bounded" or "walled-far-solid-contract" or "walled-compound-contract" or "walled-compound-native-impulse" or "mixed-walled-live-compound"
                 or ExtinctionSolverBaseline or ExtinctionSolverDetached;
             var selected = mixedPerf
                 ? supported.FirstOrDefault(item => item.id == "demo")
@@ -470,6 +471,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else if (scope == "perf")
                 yield return MeasureDisasterPerf(session, mapId);
+            else if (scope == "walled-compound-native-impulse")
+                yield return CheckWalledDetachedCompoundNativeImpulse(world);
             else if (scope == "walled-compound-contract")
                 yield return CheckWalledDetachedCompoundContract(world);
             else if (scope == "walled-far-solid-contract")

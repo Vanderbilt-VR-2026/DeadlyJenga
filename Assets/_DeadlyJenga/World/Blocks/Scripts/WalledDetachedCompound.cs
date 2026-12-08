@@ -14,14 +14,15 @@ namespace DeadlyJenga.CastlePrototype
         const float MaxSpan = 4f;
         const float PositionTolerance = .002f;
         readonly List<Member> members = new();
+        Collider[] diagnosticHits;
         Rigidbody aggregate;
 
         sealed class Member
         {
             public CastleBlock block;
             public BoxCollider box;
-            public Vector3 localPosition;
-            public Quaternion localRotation;
+            public Vector3 localPosition, localCenterOfMass, inertia;
+            public Quaternion localRotation, localInertiaRotation;
             public CastleDebris.WalledFarColliderOverride filter;
             public CollisionDetectionMode detection;
             public RigidbodyInterpolation interpolation;
@@ -173,6 +174,9 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     block = block, box = box, localPosition = root.transform.InverseTransformPoint(body.position),
                     localRotation = Quaternion.Inverse(root.transform.rotation) * body.rotation,
+                    localCenterOfMass = root.transform.InverseTransformPoint(body.worldCenterOfMass),
+                    localInertiaRotation = Quaternion.Inverse(root.transform.rotation) * inertiaFrame,
+                    inertia = body.inertiaTensor,
                     detection = body.collisionDetectionMode, interpolation = body.interpolation
                 };
                 var child = new GameObject("Exact contact box") { layer = ProxyLayer };
@@ -218,6 +222,95 @@ namespace DeadlyJenga.CastlePrototype
                 GameEvents.RaisePushed(block.gameObject, deltaVelocity);
                 break;
             }
+        }
+
+        public bool TryApplyIsolatedDiagnosticDelta(Rigidbody original, Vector3 linearDelta, Vector3 angularDelta,
+            Bounds protectedArea, float waterHeight, float leadSeconds)
+        {
+            if (!aggregate || !original) return false;
+            var physics = aggregate.gameObject.scene.GetPhysicsScene();
+            if (physics == Physics.defaultPhysicsScene) return false;
+
+            Member receiver = null;
+            foreach (var member in members)
+                if (member.block && member.block.Body == original) { receiver = member; break; }
+            if (receiver == null) return false;
+
+            var proxy = aggregate;
+            if (Services.Session is not IWorldAuthority { HasWorldAuthority: true } || InteractionRequiresNative() ||
+                !Finite(linearDelta) || !Finite(angularDelta) || !Finite(protectedArea.center) ||
+                !Finite(protectedArea.extents) || protectedArea.extents.x <= 0 || protectedArea.extents.y <= 0 ||
+                protectedArea.extents.z <= 0 || !float.IsFinite(waterHeight) || !float.IsFinite(leadSeconds) ||
+                leadSeconds <= 0 || leadSeconds > .25f || !MatchesOriginalQueries())
+            {
+                Split();
+                return false;
+            }
+
+            var memberCenter = proxy.position + proxy.rotation * receiver.localCenterOfMass;
+            var memberFrame = proxy.rotation * receiver.localInertiaRotation;
+            var linearImpulse = original.mass * linearDelta;
+            var spinImpulse = memberFrame * Vector3.Scale(receiver.inertia, Quaternion.Inverse(memberFrame) * angularDelta);
+            var angularImpulse = spinImpulse + Vector3.Cross(memberCenter - proxy.worldCenterOfMass, linearImpulse);
+            var compoundFrame = proxy.rotation * proxy.inertiaTensorRotation;
+            var principalTorque = Quaternion.Inverse(compoundFrame) * angularImpulse;
+            var inertia = proxy.inertiaTensor;
+            var nextLinear = proxy.linearVelocity + linearImpulse / proxy.mass;
+            var nextAngular = proxy.angularVelocity + compoundFrame *
+                new Vector3(principalTorque.x / inertia.x, principalTorque.y / inertia.y, principalTorque.z / inertia.z);
+            if (!Finite(nextLinear) || !Finite(nextAngular) || nextAngular.sqrMagnitude >
+                proxy.maxAngularVelocity * proxy.maxAngularVelocity ||
+                !LocalForecastClear(physics, protectedArea, waterHeight, leadSeconds, nextLinear, nextAngular))
+            {
+                Split();
+                return false;
+            }
+
+            // The same fixed step may restore this compound before PhysX simulates. Update momentum now.
+            proxy.linearVelocity = nextLinear;
+            proxy.angularVelocity = nextAngular;
+            proxy.WakeUp();
+            return true;
+        }
+
+        static bool Finite(Vector3 value) =>
+            float.IsFinite(value.x) && float.IsFinite(value.y) && float.IsFinite(value.z);
+
+        bool LocalForecastClear(PhysicsScene physics, Bounds protectedArea, float waterHeight, float leadSeconds,
+            Vector3 nextLinear, Vector3 nextAngular)
+        {
+            diagnosticHits ??= new Collider[36];
+            var center = aggregate.worldCenterOfMass;
+            var predictedCenter = center + nextLinear * leadSeconds + Physics.gravity * (.5f * leadSeconds * leadSeconds);
+            var turn = nextAngular.magnitude * leadSeconds;
+            Quaternion rotation = turn > .0001f
+                ? Quaternion.AngleAxis(turn * Mathf.Rad2Deg, nextAngular.normalized)
+                : Quaternion.identity;
+            foreach (var member in members)
+            {
+                if (!member.block || !member.box || !member.block.isActiveAndEnabled) return false;
+                var body = member.block.Body;
+                var position = GetWorldPosition(member);
+                var shape = member.box.bounds;
+                float radius = shape.extents.magnitude + (shape.center - body.position).magnitude;
+                float angularArc = (position - center).magnitude * Mathf.Min(2, turn);
+                var envelope = new Bounds(position, Vector3.one * (2 * (radius + angularArc)));
+                envelope.Encapsulate(new Bounds(predictedCenter + rotation * (position - center),
+                    Vector3.one * (2 * radius)));
+                if (envelope.Intersects(protectedArea) || envelope.min.y <= waterHeight) return false;
+                int count = physics.OverlapBox(envelope.center, envelope.extents, diagnosticHits, Quaternion.identity,
+                    ContactLayers, QueryTriggerInteraction.Ignore);
+                bool clear = count < diagnosticHits.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    var hit = diagnosticHits[i];
+                    diagnosticHits[i] = null;
+                    if (!hit || hit.attachedRigidbody == aggregate || hit is BoxCollider own && Owns(own)) continue;
+                    clear = false;
+                }
+                if (!clear) return false;
+            }
+            return true;
         }
 
         public bool SyncOrSplit(Bounds protectedArea, float waterHeight, float leadSeconds)
