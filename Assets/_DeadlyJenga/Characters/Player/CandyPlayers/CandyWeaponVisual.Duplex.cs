@@ -225,7 +225,7 @@ namespace DeadlyJenga.CandyPlayers
                 state.magazineInitialized && state.rounds == 0)
                 return;
 
-            float interval = EquipmentSpecifications.Get(EquipmentKind.ChainGun).cooldown;
+            float interval = EquipmentSpecifications.Get(EquipmentKind.ChainGun).cooldown * .5f;
             chainBeltPhase = Mathf.Repeat(chainBeltPhase + Time.deltaTime / interval, 1);
             var frame = chainBeltFrames[(int)(chainBeltPhase * chainBeltFrames.Length)];
             if (chainBelt.sharedMesh != frame) chainBelt.sharedMesh = frame;
