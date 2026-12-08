@@ -358,6 +358,8 @@ namespace DeadlyJenga.CastlePrototype
                 var before=State;
                 if(flow.Tick(before.authorityTerm,step,ProfileAvailable(before.profileId,before.humanIds.Length),LobbyVisible))
                 {
+                    if(before.pending==GameFlowEffect.LoadGame && State.phase==GameFlowPhase.Failed)
+                        Debug.LogWarning($"Managed scene deadline expired: dispatched={dispatched==OperationKey(before)}. Last stage: {MatchStatus}", this);
                     if(before.pending==GameFlowEffect.ReturnLobby && State.phase==GameFlowPhase.Failed)
                         TraceMarinaReturn(State,$"return timed out; operation dispatched={dispatched==OperationKey(State)}");
                     CommitFlow();

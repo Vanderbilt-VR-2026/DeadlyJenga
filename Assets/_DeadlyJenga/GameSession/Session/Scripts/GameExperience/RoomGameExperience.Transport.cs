@@ -28,8 +28,8 @@ namespace DeadlyJenga.CastlePrototype
         {
             public int sequence, checkpointRevision=-1;
             public double lastCommand=-100;
-            public string digest="", returnDigest="";
-            public bool returnProbed, returnResent;
+            public string digest="", operationDigest="";
+            public bool operationProbed, operationResent;
         }
         readonly Dictionary<string,PeerReceipt> transportPeers=new Dictionary<string,PeerReceipt>(StringComparer.Ordinal);
         readonly Dictionary<string,CachedCheckpoint> transportSent=new Dictionary<string,CachedCheckpoint>(StringComparer.Ordinal);
@@ -135,7 +135,7 @@ namespace DeadlyJenga.CastlePrototype
                 var active=new HashSet<string>(StringComparer.Ordinal);
                 foreach(var peer in RemotePlayers())if(room.GameExperienceMemberId(transportRunner,peer,out var id))active.Add(id);
                 foreach(var id in transportPeers.Keys.Where(id=>!active.Contains(id)).ToArray())transportPeers.Remove(id);
-                RepairReturnReceipts();
+                RepairOperationReceipts();
             }
             bool initialGuest=transportRecovering&&!room.IsHost&&!transportMigration&&transportCache==null;
             if(initialGuest&&!initialLobbyClockStarted&&IslandLobby.Current)
@@ -224,11 +224,22 @@ namespace DeadlyJenga.CastlePrototype
                 $"revision={state.revision} modeStartRound={state.modeStartRound}");
         }
 
-        void RepairReturnReceipts()
+        static bool WaitingForModeStartReceipt(GameFlowState state) =>
+            state.phase == GameFlowPhase.LoadingGame && state.pending == GameFlowEffect.LoadGame &&
+            state.modeStartOperation == state.operationId && state.modeStartRound == state.round;
+
+        static string ReceiptProbeKind(GameFlowState state) =>
+            ReturningToMarina(state) ? "return-receipt" :
+            WaitingForModeStartReceipt(state) ? "launch-receipt" : null;
+
+        void RepairOperationReceipts()
         {
-            if (TransportRecovering || !ReturningToMarina(State) || transportCache == null ||
-                !ReturningToMarina(transportCache.state) || transportCache.state.operationId != State.operationId ||
-                transportCache.state.attempts != State.attempts) return;
+            if (TransportRecovering || transportCache == null) return;
+            var state = State;
+            string probe = ReceiptProbeKind(state);
+            if (probe == null || probe != ReceiptProbeKind(transportCache.state) ||
+                transportCache.state.operationId != state.operationId ||
+                transportCache.state.attempts != state.attempts) return;
             double age = TransportNow - transportLastPublish;
             if (age < 2) return;
             foreach (var peer in RemotePlayers())
@@ -237,22 +248,22 @@ namespace DeadlyJenga.CastlePrototype
                 if (!transportPeers.TryGetValue(id, out var receipt))
                     transportPeers[id] = receipt = new PeerReceipt();
                 if (receipt.digest == transportCache.digest) continue;
-                if (receipt.returnDigest != transportCache.digest)
+                if (receipt.operationDigest != transportCache.digest)
                 {
-                    receipt.returnDigest = transportCache.digest;
-                    receipt.returnProbed = receipt.returnResent = false;
+                    receipt.operationDigest = transportCache.digest;
+                    receipt.operationProbed = receipt.operationResent = false;
                 }
-                if (!receipt.returnProbed)
+                if (!receipt.operationProbed)
                 {
-                    receipt.returnProbed = true;
-                    Send(peer, new ExperiencePacket { kind = "return-receipt", epoch = transportEpoch, digest = transportCache.digest });
-                    TraceMarinaReturn(State, $"asked peer={peer} for cached return receipt");
+                    receipt.operationProbed = true;
+                    Send(peer, new ExperiencePacket { kind = probe, epoch = transportEpoch, digest = transportCache.digest });
+                    if (ReturningToMarina(state)) TraceMarinaReturn(state, $"asked peer={peer} for cached return receipt");
                 }
-                else if (age >= 6 && !receipt.returnResent)
+                else if (age >= 6 && !receipt.operationResent)
                 {
-                    receipt.returnResent = true;
+                    receipt.operationResent = true;
                     SendSnapshot(peer);
-                    TraceMarinaReturn(State, $"resent the signed return checkpoint once to peer={peer}");
+                    if (ReturningToMarina(state)) TraceMarinaReturn(state, $"resent the signed return checkpoint once to peer={peer}");
                 }
             }
         }
@@ -268,8 +279,8 @@ namespace DeadlyJenga.CastlePrototype
             if(!room.Connected)return;
             if(transportRunner==null||transportSigner==null)return;
             var state=CaptureSnapshot();var semantic=Semantic(state);
-            // Keep one signed revision for a pending return. Countdown changes do not alter its operation.
-            if(semantic==transportSemantic&&(ReturningToMarina(state)||TransportNow-transportLastPublish<1))return;
+            // Keep one signed revision while peers confirm the scene return or the round start.
+            if(semantic==transportSemantic&&(ReceiptProbeKind(state)!=null||TransportNow-transportLastPublish<1))return;
             string stage="serialize";
             try
             {
@@ -379,10 +390,10 @@ namespace DeadlyJenga.CastlePrototype
                 if(!TransportRecovering&&packet.epoch==transportEpoch&&transportCommands.Count>0&&packet.sequence==transportSequence+1)
                 {transportCommands.Dequeue();transportSequence=packet.sequence;transportLastSend=-100;}return;
             }
-            if(packet.kind=="return-receipt")
+            if(packet.kind=="return-receipt"||packet.kind=="launch-receipt")
             {
                 if(!TransportRecovering&&packet.epoch==transportEpoch&&transportCache!=null&&
-                    ReturningToMarina(transportCache.state)&&packet.digest==transportCache.digest)
+                    packet.kind==ReceiptProbeKind(transportCache.state)&&packet.digest==transportCache.digest)
                     Send(default,new ExperiencePacket{kind="cached",epoch=transportEpoch,digest=transportCache.digest});
                 return;
             }

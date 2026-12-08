@@ -97,6 +97,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         void FailMatch(string reason)
         {
+            Debug.LogWarning($"Managed match start failed: {reason} Last stage: {MatchStatus}", this);
             matchFailed=true;MatchStatus=reason;
             if(match&&match.HasWorldAuthority&&match.SurvivorBots!=null)match.SurvivorBots.AutoFill=false;
             var s=flow.State;
