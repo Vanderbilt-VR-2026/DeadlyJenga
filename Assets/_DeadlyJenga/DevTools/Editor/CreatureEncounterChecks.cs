@@ -86,7 +86,24 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(actors.Any(a=>a.name==Birds[index]),"Missing "+Birds[index]);
                     if(index==0)foreach(var pair in new[]{("Midnight Marshal",12),("Sunwing Dromedary",10),("Tumbleweed",9)})
                         Check(actors.Count(a=>a.name==pair.Item1)==pair.Item2,"Missing "+pair.Item1);
-                    if(index==2)Check(actors.Count(a=>a.name=="Polar Bear")==8,"Missing swimming bears");
+                    if (index == 2)
+                    {
+                        var bears = actors.Where(actor => actor.name == "Polar Bear").ToArray();
+                        Check(bears.Length == 8, "Missing swimming bears");
+                        var world = Services.World;
+                        int land = 1 | (1 << Layers.Surface) | (1 << Layers.Block);
+                        Check(bears.All(bear =>
+                        {
+                            var at = bear.transform.position;
+                            float water = world.WaterHeight(at);
+                            var above = new Vector3(at.x, Mathf.Max(water + 2, world.PlayableBounds.max.y + 3), at.z);
+                            return at.y < water && bear.gameObject.activeInHierarchy &&
+                                !Physics.Raycast(above, Vector3.down, above.y - water + .72f, land, QueryTriggerInteraction.Ignore);
+                        }), "Every polar bear starts submerged in clear water");
+                        var waves = session.GetComponentsInChildren<MeshRenderer>()
+                            .Count(renderer => renderer.name.StartsWith("Polar Bear · bow", StringComparison.Ordinal));
+                        Check(waves == 8, "Every swimming bear has an active surface-displacement mesh");
+                    }
                     var allowed=DemoDisasters.Prefabs;
                     Check(!allowed.Any(p=>p.name=="Kraken"),"Unexpected Kraken on "+Maps[index]);
                     Check(allowed.Count(p=>p.GetComponent<MapCreatureBoss>())==(index<2?2:1),"Wrong boss list "+Maps[index]);
