@@ -38,6 +38,11 @@ namespace DeadlyJenga.DevTools.Editor
                     StringComparer.Ordinal);
             var activeHeavy = new HashSet<string>(StringComparer.Ordinal);
             var running = new HashSet<string>(StringComparer.Ordinal);
+            var idleFrames = new List<double>(8192);
+            var heavyFrames = new List<double>(8192);
+            var postHeavyFrames = new List<double>(8192);
+            double beforeFrame = Time.realtimeSinceStartupAsDouble;
+            bool heavySeen = false;
             int warnings = 0, silences = 0, started = 0, ended = 0, maxHeavy = 0;
             string previousWarning = "", pendingWarning = "";
             float previousNext = 0;
@@ -74,7 +79,11 @@ namespace DeadlyJenga.DevTools.Editor
                 pendingWarning = "";
                 Check(running.Add(id), $"No duplicate active instance of {id}");
                 started++;
-                if (ScheduledHazardIsHeavy(id)) activeHeavy.Add(id);
+                if (ScheduledHazardIsHeavy(id))
+                {
+                    activeHeavy.Add(id);
+                    heavySeen = true;
+                }
                 maxHeavy = Math.Max(maxHeavy, activeHeavy.Count);
             }
 
@@ -97,6 +106,10 @@ namespace DeadlyJenga.DevTools.Editor
                     Time.realtimeSinceStartupAsDouble < deadline)
                 {
                     ObserveWarning();
+                    double now = Time.realtimeSinceStartupAsDouble;
+                    var phaseFrames = activeHeavy.Count > 0 ? heavyFrames : heavySeen ? postHeavyFrames : idleFrames;
+                    if (phaseFrames.Count < 32768) phaseFrames.Add((now - beforeFrame) * 1000);
+                    beforeFrame = now;
                     if (warnings + silences >= 2 && started > 0 && ended > 0 &&
                         runtime.Frame.elapsed >= Math.Max(85, lastSlot + 20))
                         break;
@@ -107,12 +120,29 @@ namespace DeadlyJenga.DevTools.Editor
                     $"Two natural slot attempts observed | warnings={warnings}, silence={silences}, elapsed={frame.elapsed:F3}s");
                 Check(started > 0 && ended > 0, $"Observed actual disaster start and end | started={started}, ended={ended}");
                 Check(maxHeavy <= 1, $"Automatic Survival never stacked heavy disasters (max={maxHeavy})");
+                ReportScheduledFrames("before-heavy", idleFrames);
+                ReportScheduledFrames("active-heavy", heavyFrames);
+                ReportScheduledFrames("post-heavy", postHeavyFrames);
             }
             finally
             {
                 GameEvents.HazardStarted -= Started;
                 GameEvents.HazardEnded -= Ended;
             }
+        }
+
+        static void ReportScheduledFrames(string phase, List<double> frames)
+        {
+            if (frames.Count == 0)
+            {
+                Note($"SCHEDULE WINDOW phase={phase} no observed frame samples");
+                return;
+            }
+            frames.Sort();
+            double p95 = frames[(int)Math.Ceiling(frames.Count * .95) - 1];
+            int stalls = frames.Count(value => value >= 100);
+            Note($"SCHEDULE WINDOW phase={phase} editor samples={frames.Count} frame_wall_p95={p95:F2}ms " +
+                $"max={frames[^1]:F2}ms frames_at_least_100ms={stalls}; no rendered-player performance claim");
         }
     }
 }
