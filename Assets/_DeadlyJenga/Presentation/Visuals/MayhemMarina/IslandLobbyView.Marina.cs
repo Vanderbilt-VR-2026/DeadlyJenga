@@ -620,7 +620,6 @@ namespace DeadlyJenga.CastlePrototype
         partial void UpdateMayhemMarina()
         {
             if(!marina)return;
-            dockBoat?.Animate(lobby as IWorldQuery);
             if (!wardrobeOpen)
             {
                 if (ConfirmingJoin)

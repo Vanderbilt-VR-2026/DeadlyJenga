@@ -101,7 +101,7 @@ namespace DeadlyJenga.DevTools.Editor
                                 !Physics.Raycast(above, Vector3.down, above.y - water + .72f, land, QueryTriggerInteraction.Ignore);
                         }), "Every polar bear starts submerged in clear water");
                         var waves = session.GetComponentsInChildren<MeshRenderer>()
-                            .Count(renderer => renderer.name.StartsWith("Polar Bear · bow", StringComparison.Ordinal));
+                            .Count(renderer => renderer.name.StartsWith("Polar Bear bow", StringComparison.Ordinal));
                         Check(waves == 8, "Every swimming bear has an active surface-displacement mesh");
                     }
                     var allowed=DemoDisasters.Prefabs;

@@ -305,7 +305,7 @@ namespace DeadlyJenga.CandyArt
                 paint.SetFloat("_Mode", 6);
             }
 
-            root = new GameObject(subject + " · bow, hull and Kelvin waves", typeof(MeshFilter), typeof(MeshRenderer));
+            root = new GameObject(subject + " bow, hull and Kelvin waves", typeof(MeshFilter), typeof(MeshRenderer));
             root.transform.SetParent(parent, false);
             mesh = Build(length, beam, tint);
             root.GetComponent<MeshFilter>().sharedMesh = mesh;

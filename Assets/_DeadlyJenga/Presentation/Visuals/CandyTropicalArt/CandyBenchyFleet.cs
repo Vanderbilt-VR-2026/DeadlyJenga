@@ -27,7 +27,8 @@ namespace DeadlyJenga.CandyArt
         readonly ParticleSystem wake;
         readonly Material wakePaint;
         readonly Transform mooredHull;
-        readonly SeaLifeDisplacement mooredCrests;
+        SeaLifeDisplacement mooredCrests;
+        const float MooredModelLength = 4.8f;
         const float WakeSpacing = .76f;
 
         public CandyBenchyFleet(Transform parent, bool moored=false)
@@ -45,13 +46,10 @@ namespace DeadlyJenga.CandyArt
             {
                 // The moored boat is seen up close: clear-coat candy plastic with baked ambient occlusion and shadows.
                 mooredWhite = Glossy("BenchyWhiteAO", white); mooredRed = Glossy("BenchyRedAO", red);
-                var display = whiteMesh && redMesh ? BuildBenchy("Harbor launch",4.8f,true) : Build("Harbor launch",1.65f);
+                var display = whiteMesh && redMesh ? BuildBenchy("Harbor launch",MooredModelLength,true) : Build("Harbor launch",1.65f);
                 display.SetParent(root.transform,false);
                 CandyAudio.CandyBoatAudio.Attach(display, CandyAudio.CandyBoatAudio.Kind.Moored);
                 mooredHull = display;
-                float length = 4.8f * parent.lossyScale.z;
-                mooredCrests = new SeaLifeDisplacement(root.transform, "Moored Benchy", length, length * .48f,
-                    new Color(.83f, .97f, 1f));
                 return;
             }
             (wake, wakePaint) = BuildWake(root.transform);
@@ -240,8 +238,16 @@ namespace DeadlyJenga.CandyArt
             {
                 if (water != null)
                 {
+                    // The dock announces the visual before it scales the hull for boarding.
+                    // First animation runs after the actual world size is available.
+                    if (mooredCrests == null)
+                    {
+                        float length = MooredModelLength * Mathf.Abs(mooredHull.lossyScale.z);
+                        mooredCrests = new SeaLifeDisplacement(root.transform, "Moored Benchy", length, length * .48f,
+                            new Color(.83f, .97f, 1f));
+                    }
                     Vector3 position = mooredHull.position;
-                    // A boat at its berth has short pulses from the swell rather than a powered trail.
+                    // At the berth the wetted hull nudges short crests as it bobs in the swell.
                     mooredCrests.Show(position, mooredHull.forward, water.WaterHeight(position),
                         .27f + .1f * Mathf.Sin(time * .82f));
                 }
