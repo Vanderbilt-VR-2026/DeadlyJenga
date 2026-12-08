@@ -29,6 +29,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         const string SingleHazardPerf = "quake-only-perf";
         const string PacedQuakePerf = "quake-paced-perf";
+        const string SolverQuakePerf = "quake-solver-perf";
 
         public static void RunCastleSingleEarthquakePerformance() =>
             Start("mode-walled-castle:demo:" + SingleHazardPerf);
@@ -36,7 +37,10 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCastlePacedEarthquakePerformance() =>
             Start("mode-walled-castle:demo:" + PacedQuakePerf);
 
-        static IEnumerator CheckSingleHazardPerf(CastlePlaySession session, string mapId, bool paced)
+        public static void RunCastleSolverEarthquakePerformance() =>
+            Start("mode-walled-castle:demo:" + SolverQuakePerf);
+
+        static IEnumerator CheckSingleHazardPerf(CastlePlaySession session, string mapId, string scope)
         {
             var world = Services.World;
             if (!Check(session.HasWorldAuthority && session.Multiplayer == null && world?.Blocks?.Count == 4183,
@@ -65,41 +69,59 @@ namespace DeadlyJenga.DevTools.Editor
             yield return SampleMixedPhase(mapId, "single-quake-before", world, 5, 50, quiet, profile);
             Check(quiet.Completed && MovedShare(original, .25f) < .03f, "Complete map stands untouched before the quake");
 
-            void Started(HazardType type, Vector3 position) => observed.Add(type);
-            GameEvents.HazardStarted += Started;
-            var quake = new MixedPhase();
-            int oldLimit = BasicDisaster.EarthquakeWakeLimitForTrial;
+            bool paced = scope == PacedQuakePerf;
+            int[] previousSolver = null;
+            if (scope == SolverQuakePerf)
+            {
+                previousSolver = original.Select(item => item.body.solverIterations).ToArray();
+                for (int i = 0; i < original.Count; i++)
+                    original[i].body.solverIterations = Mathf.Min(previousSolver[i], Mathf.Max(2, previousSolver[i] / 2));
+                Check(previousSolver.Any(value => value > 2), $"quake trial halves native position iterations on {previousSolver.Count(value => value > 2)} bodies, floor 2");
+            }
             try
             {
-                BasicDisaster.EarthquakeWakeLimitForTrial = paced ? 4 : oldLimit;
-                Note($"quake direct wakes per rendered frame: {(paced ? 4 : 18)}");
-                if (!Check(DemoDisasters.ExecuteForMode(session, quakePrefab.name, values),
-                    "Normal session route starts the authored Low Earthquake")) yield break;
-                yield return SampleMixedPhase(mapId, "single-quake-impact", world, 8, 130, quake, profile);
+                void Started(HazardType type, Vector3 position) => observed.Add(type);
+                GameEvents.HazardStarted += Started;
+                var quake = new MixedPhase();
+                int oldLimit = BasicDisaster.EarthquakeWakeLimitForTrial;
+                try
+                {
+                    BasicDisaster.EarthquakeWakeLimitForTrial = paced ? 4 : oldLimit;
+                    Note($"quake direct wakes per rendered frame: {(paced ? 4 : 18)}");
+                    if (!Check(DemoDisasters.ExecuteForMode(session, quakePrefab.name, values),
+                        "Normal session route starts the authored Low Earthquake")) yield break;
+                    yield return SampleMixedPhase(mapId, "single-quake-impact", world, 8, 130, quake, profile);
+                }
+                finally
+                {
+                    BasicDisaster.EarthquakeWakeLimitForTrial = oldLimit;
+                    GameEvents.HazardStarted -= Started;
+                    DemoDisasters.StopAll(session);
+                }
+                var impact = MeasureQuakeBodies(original, rotations);
+                float displaced = MovedShare(original, 1);
+                Check(quake.Completed && displaced > 0 && observed.SetEquals(new[] { quakePrefab.GetComponent<IHazard>().Type }),
+                    $"Only Earthquake ran, completing its window and moving {displaced:P1} of the original blocks over 1 m");
+                var recovery = new MixedPhase();
+                yield return SampleMixedPhase(mapId, "single-quake-recovery", world, 5, 70, recovery, profile);
+                Check(recovery.Completed, "Real Castle completes the separate Earthquake recovery window");
+                var end = MeasureQuakeBodies(original, rotations);
+                using var evidence = new StreamWriter(ProjectPath.Report("SingleQuakeBlocks.csv"));
+                evidence.WriteLine("index,start_x,start_y,start_z,impact_m,impact_degrees,impact_retired,recovery_m,recovery_degrees,recovery_retired");
+                for (int i = 0; i < original.Count; i++)
+                {
+                    var pos = original[i].position;
+                    evidence.WriteLine(FormattableString.Invariant(
+                        $"{i},{pos.x:F4},{pos.y:F4},{pos.z:F4},{impact[i].metres:F4},{impact[i].degrees:F3},{impact[i].retired},{end[i].metres:F4},{end[i].degrees:F3},{end[i].retired}"));
+                }
+                Note($"original bodies tracked={original.Count}, displaced over 25 cm after recovery={end.Count(item => item.retired || item.metres > .25f)}, retired={end.Count(item => item.retired)}");
             }
             finally
             {
-                BasicDisaster.EarthquakeWakeLimitForTrial = oldLimit;
-                GameEvents.HazardStarted -= Started;
-                DemoDisasters.StopAll(session);
+                if (previousSolver != null)
+                    for (int i = 0; i < original.Count; i++)
+                        if (original[i].body) original[i].body.solverIterations = previousSolver[i];
             }
-            var impact = MeasureQuakeBodies(original, rotations);
-            float displaced = MovedShare(original, 1);
-            Check(quake.Completed && displaced > 0 && observed.SetEquals(new[] { quakePrefab.GetComponent<IHazard>().Type }),
-                $"Only Earthquake ran, completing its window and moving {displaced:P1} of the original blocks over 1 m");
-            var recovery = new MixedPhase();
-            yield return SampleMixedPhase(mapId, "single-quake-recovery", world, 5, 70, recovery, profile);
-            Check(recovery.Completed, "Real Castle completes the separate Earthquake recovery window");
-            var end = MeasureQuakeBodies(original, rotations);
-            using var evidence = new StreamWriter(ProjectPath.Report("SingleQuakeBlocks.csv"));
-            evidence.WriteLine("index,start_x,start_y,start_z,impact_m,impact_degrees,impact_retired,recovery_m,recovery_degrees,recovery_retired");
-            for (int i = 0; i < original.Count; i++)
-            {
-                var pos = original[i].position;
-                evidence.WriteLine(FormattableString.Invariant(
-                    $"{i},{pos.x:F4},{pos.y:F4},{pos.z:F4},{impact[i].metres:F4},{impact[i].degrees:F3},{impact[i].retired},{end[i].metres:F4},{end[i].degrees:F3},{end[i].retired}"));
-            }
-            Note($"original bodies tracked={original.Count}, displaced over 25 cm after recovery={end.Count(item => item.retired || item.metres > .25f)}, retired={end.Count(item => item.retired)}");
         }
 
         static (float metres, float degrees, bool retired)[] MeasureQuakeBodies(
