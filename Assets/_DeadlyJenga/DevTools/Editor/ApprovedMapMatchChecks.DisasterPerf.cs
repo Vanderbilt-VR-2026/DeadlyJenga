@@ -132,7 +132,8 @@ namespace DeadlyJenga.DevTools.Editor
             Start(maps.Select(id => id + (tier == MapDisasterTier.High ? "::mixed-high" : "::mixed-low")).ToArray());
         }
 
-        static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier)
+        static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier,
+            bool walledReplayProducer = false)
         {
             var world = Services.World;
             var bounds = world.PlayableBounds;
@@ -170,6 +171,8 @@ namespace DeadlyJenga.DevTools.Editor
 
             using var circuitLoads = world is TidalCircuitMap circuit ? new CircuitLoadWitness(circuit) : null;
             var hazards = new MixedHazards(prefabs, bounds);
+            var producer = walledReplayProducer ? WalledReplayProducer.TryCreate(session, world, mapId, tier, hazards) : null;
+            if (walledReplayProducer && producer == null) yield break;
             try
             {
                 if (prefabs[0])
@@ -189,6 +192,14 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(hazards.Start(session, i, tier), $"launch authored {MixedHazardIds[i]} through the live hazard runtime");
 
                 var overlap = new MixedPhase();
+                if (producer != null)
+                {
+                    yield return SampleMixedPhase(mapId, "replay-producer", world, 13, 135, overlap, bodyProfile,
+                        () => producer.Finished, afterPhysics: producer.Record);
+                    producer.Complete();
+                    yield break;
+                }
+
                 yield return SampleMixedPhase(mapId, "overlap", world, 12, 135, overlap, bodyProfile, hazards: hazards);
                 circuitLoads?.End();
                 Check(overlap.Completed, "completed the mixed-hazard timing window");
@@ -263,6 +274,10 @@ namespace DeadlyJenga.DevTools.Editor
             DeadlyJenga.World.Hazards.TsunamiHazard wave;
             float tornadoReach;
 
+            public DeadlyJenga.World.Hazards.TsunamiHazard WaveHazard => wave;
+            public float[][] ConfiguredValues { get; } = new float[MixedHazardIds.Length][];
+            public bool HasFullCatalog => prefabs.All(prefab => prefab);
+            public string ParameterId(int hazard, int parameter) => DemoDisasters.Parameters(prefabs[hazard])[parameter].id;
             public int EffectiveSamples { get; private set; }
             public int ContactedOverlapSamples { get; private set; }
             public int PeakWaveTargets { get; private set; }
@@ -286,6 +301,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (parameters[p].id == "warning") values[p] = parameters[p].min;
                     if (index == 1 && parameters[p].id == "reach") tornadoReach = values[p];
                 }
+                ConfiguredValues[index] = values;
                 Note($"MIXED configuring {prefab.name} {tier} " +
                     string.Join(" ", parameters.Select((parameter, p) => $"{parameter.id}={values[p]:F2}")));
                 var random = UnityEngine.Random.state;
@@ -316,22 +332,30 @@ namespace DeadlyJenga.DevTools.Editor
                     offset - state.depth * .5f <= extent;
             }
 
-            public void Observe()
+            public bool IsEffectiveOverlap(out Vector3 tornadoCenter)
             {
-                if (wave) PeakWaveTargets = Mathf.Max(PeakWaveTargets, wave.LastTargetCount);
-                if (prefabs[0] && !WaveReachesMap(0)) return;
+                tornadoCenter = Vector3.zero;
+                if (prefabs[0] && !WaveReachesMap(0)) return false;
                 for (int i = 1; i < instances.Length; i++)
                 {
                     if (!prefabs[i]) continue;
                     if (instances[i] is not Component component || !component || !instances[i].Active ||
                         instances[i] is not IDisasterState source ||
-                        source.Capture() is not { warning: <= 0, residualOnly: false } state) return;
+                        source.Capture() is not { warning: <= 0, residualOnly: false } state) return false;
                     if (i == 1)
                     {
+                        tornadoCenter = state.center;
                         var center = new Vector3(state.center.x, bounds.center.y, state.center.z);
-                        if (bounds.SqrDistance(center) > tornadoReach * tornadoReach) return;
+                        if (bounds.SqrDistance(center) > tornadoReach * tornadoReach) return false;
                     }
                 }
+                return true;
+            }
+
+            public void Observe()
+            {
+                if (wave) PeakWaveTargets = Mathf.Max(PeakWaveTargets, wave.LastTargetCount);
+                if (!IsEffectiveOverlap(out _)) return;
                 EffectiveSamples++;
                 if (wave && wave.LastTargetCount > 0) ContactedOverlapSamples++;
             }
@@ -443,13 +467,15 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static IEnumerator SampleMixedPhase(string mapId, string phase, IWorldQuery world, float simulationLimit,
-            float wallLimit, MixedPhase result, MixedBodyProfile bodyProfile, Func<bool> stop = null, MixedHazards hazards = null)
+            float wallLimit, MixedPhase result, MixedBodyProfile bodyProfile, Func<bool> stop = null, MixedHazards hazards = null,
+            Action<double> afterPhysics = null)
         {
             var frames = new List<double>(8192);
             var probe = new GameObject("Mixed disaster perf probe");
             var early = probe.AddComponent<DisasterPerfStepStart>();
             var late = probe.AddComponent<DisasterPerfStepEnd>();
             late.start = early;
+            late.afterPhysics = afterPhysics;
             var bodyExposure = bodyProfile.NewPhase();
             var recorders = StartPerfRecorders(includeFrameDetails: true);
             double start = Time.fixedTimeAsDouble, wall = Time.realtimeSinceStartupAsDouble, previous = wall, nextBodySample = start;
@@ -669,6 +695,7 @@ namespace DeadlyJenga.DevTools.Editor
     {
         internal DisasterPerfStepStart start;
         internal readonly List<PerfStep> steps = new(4096);
+        internal Action<double> afterPhysics;
         static readonly WaitForFixedUpdate AfterPhysics = new();
         double scriptMs;
         long scriptEnd;
@@ -691,6 +718,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (steps.Count < steps.Capacity)
                     steps.Add(new PerfStep { scriptMs = scriptMs, physicsMs = total - scriptMs,
                         scriptBytes = Math.Max(0, scriptEnd - start.bytes), physicsBytes = Math.Max(0, now - scriptEnd) });
+                afterPhysics?.Invoke(total - scriptMs);
             }
         }
     }
