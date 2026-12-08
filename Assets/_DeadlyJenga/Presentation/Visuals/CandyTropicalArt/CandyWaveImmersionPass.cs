@@ -1,3 +1,4 @@
+using DeadlyJenga.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
@@ -31,6 +32,14 @@ namespace DeadlyJenga.CandyArt
             this.material = material;
             renderPassEvent = RenderPassEvent.BeforeRenderingPostProcessing;
             requiresIntermediateTexture = true;
+        }
+
+        internal static bool RoundEndOwnsView(Camera camera)
+        {
+            var session = Services.Session;
+            return session?.ActiveCamera == camera && session is not ILobbyControls &&
+                (session as ILobbyMatchVisitControls)?.VisitingLobby != true &&
+                MatchRuntime.Current?.Frame?.phase is RoundPhase.Victory or RoundPhase.Results;
         }
 
         public override void RecordRenderGraph(RenderGraph graph, ContextContainer frameData)

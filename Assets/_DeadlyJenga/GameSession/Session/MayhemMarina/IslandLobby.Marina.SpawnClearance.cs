@@ -22,12 +22,23 @@ namespace DeadlyJenga.CastlePrototype
             new(-13,.72f,-7),new(-13,.72f,-9),new(-7,.72f,-9),new(-10,.72f,-5.2f)
         };
         // Showtime Plaza floor in front of the band, clear of the performance marks.
-        static readonly Vector3[] MarinaRoundReturnPoints =
+        static readonly Vector3[] MarinaBandGatheringPoints =
         {
             new(2.2f,.72f,-3.3f), new(3.7f,.72f,-3.3f), new(5.2f,.72f,-3.3f), new(6.7f,.72f,-3.3f),
             new(1.5f,.72f,-1.8f), new(3f,.72f,-1.8f), new(4.5f,.72f,-1.8f), new(6f,.72f,-1.8f),
             new(7.5f,.72f,-1.8f), new(4.5f,.72f,-.3f)
         };
+        // The candy-tile medallion in Showtime Plaza, in front of the Hall of Fame.
+        static readonly Vector3 MarinaMosaicCenter = new(0, .71f, -7.45f);
+        static readonly Vector3 MarinaPodiumCenter = new(0, .71f, -2.8f);
+
+        static Vector3 MarinaArrivalPoint(int slot)
+        {
+            if (slot == 0) return MarinaMosaicCenter;
+            float angle = (slot - 1) * Mathf.PI * 2 / 9;
+            return MarinaMosaicCenter + new Vector3(Mathf.Sin(angle), 0, Mathf.Cos(angle)) * 1.95f;
+        }
+
         readonly Collider[] marinaSpawnOverlaps=new Collider[64];
         internal int PreferredMarinaHostSlot
         {
@@ -38,7 +49,7 @@ namespace DeadlyJenga.CastlePrototype
                 var feet=Player.transform.position;
                 for(int i=0;i<10;i++)
                 {
-                    var at=transform.TransformPoint(new Vector3(-2.4f+1.2f*(i%5),1.86f,6.2f+1.4f*(i/5)));
+                    var at=transform.TransformPoint(MarinaArrivalPoint(i));
                     float d=new Vector2(at.x-feet.x,at.z-feet.z).sqrMagnitude;
                     if(d<distance){nearest=i;distance=d;}
                 }
@@ -88,10 +99,10 @@ namespace DeadlyJenga.CastlePrototype
             if((radius+new Vector2(center.x,center.z).magnitude)*2+.1f>1.2f)
             {reason="Move your head and body toward your play-space center to finish lobby arrival.";return MarinaSpawnResult.Wait;}
             Physics.SyncTransforms();
-            var forward=Vector3.ProjectOnPlane(transform.forward,Vector3.up);
-            if(forward.sqrMagnitude<.01f){reason="Lobby orientation is invalid.";return MarinaSpawnResult.Rejected;}
-            var rotation=Quaternion.LookRotation(forward,Vector3.up);
-            var target=transform.TransformPoint(new Vector3(-2.4f+1.2f*(slot%5),1.86f,6.2f+1.4f*(slot/5)));
+            var target = transform.TransformPoint(MarinaArrivalPoint(slot));
+            var forward = Vector3.ProjectOnPlane(transform.TransformPoint(MarinaPodiumCenter) - target, Vector3.up);
+            if (forward.sqrMagnitude < .01f) { reason = "Lobby orientation is invalid."; return MarinaSpawnResult.Rejected; }
+            var rotation = Quaternion.LookRotation(forward, Vector3.up);
             float expected=gray?floor.bounds.max.y:target.y;
             var ray=new Ray(new Vector3(target.x,expected+.35f,target.z),Vector3.down);
             if(!floor.Raycast(ray,out var hit,1.2f)||Mathf.Abs(hit.point.y-expected)>.12f||hit.normal.y<.85f)
@@ -176,7 +187,7 @@ namespace DeadlyJenga.CastlePrototype
                 Player.Place(pose.position,pose.rotation);
         }
 
-        bool TryMarinaRecoveryPose(out P.Pose pose, Vector3[] points = null)
+        bool TryMarinaRecoveryPose(out P.Pose pose)
         {
             pose=default;
             Collider floor=marinaSpawnFloor;
@@ -186,7 +197,7 @@ namespace DeadlyJenga.CastlePrototype
             if (!MarinaFinite(center)||!float.IsFinite(radius)||!float.IsFinite(height)) return false;
             var rotation=Quaternion.Euler(0,transform.eulerAngles.y,0);
             Physics.SyncTransforms();
-            points ??= MarinaRecoveryPoints;
+            var points = MarinaRecoveryPoints;
             int count=points.Length;
             int first=Room&&Room.Connected?(int)((uint)Room.Runner.LocalPlayer.RawEncoded % (uint)count):0;
             for (int i=0;i<count;i++)
@@ -219,16 +230,24 @@ namespace DeadlyJenga.CastlePrototype
             bool connected=Room&&Room.Connected&&!VisitOwner;
             // Keep the same admission when the persistent lobby resumes on the same floor and room generation.
             bool alreadyAdmitted=CurrentMarinaAdmission;
-            if (returning && alreadyAdmitted && TryMarinaRecoveryPose(out var roundPose, MarinaRoundReturnPoints))
-            {
-                marinaReturnPose=false;
-                if (ApplyReservedMarinaSpawn(roundPose)) { marinaReturnPose=true; return true; }
-            }
+            if (returning) marinaReturnPose = false;
             if (marinaReturnPose && alreadyAdmitted) return true;
-            P.Pose pose;string reason;MarinaSpawnResult result;
-            if(connected)result=Room.TryGetLocalMarinaSpawn(out pose,out reason);
-            else result=TryMarinaSpawnPose(2,out pose,out reason,Player.gameObject);
-            if(result==MarinaSpawnResult.Accepted)return ApplyReservedMarinaSpawn(pose);
+            P.Pose pose;
+            string reason;
+            MarinaSpawnResult result;
+            if (connected) result = Room.TryGetLocalMarinaSpawn(out pose, out reason);
+            else
+            {
+                result = TryMarinaSpawnPose(0, out pose, out reason, Player.gameObject);
+                for (int slot = 1; result != MarinaSpawnResult.Accepted && marinaFloorSetupCompleted && slot < 10; slot++)
+                    result = TryMarinaSpawnPose(slot, out pose, out reason, Player.gameObject);
+            }
+            if (result == MarinaSpawnResult.Accepted)
+            {
+                bool placed = ApplyReservedMarinaSpawn(pose);
+                if (returning && placed) marinaReturnPose = true;
+                return placed;
+            }
             if((!connected||returning&&alreadyAdmitted)&&TryMarinaRecoveryPose(out pose))
                 return ApplyReservedMarinaSpawn(pose);
             marinaArrivalPending=true;SetupHint=reason;SetMenu(MenuOpen);nextMarinaArrival=Time.unscaledTime+.25f;
@@ -253,7 +272,7 @@ namespace DeadlyJenga.CastlePrototype
             int matched=-1;float nearest=float.PositiveInfinity;
             for(int i=0;i<10;i++)
             {
-                var at=transform.TransformPoint(new Vector3(-2.4f+1.2f*(i%5),1.86f,6.2f+1.4f*(i/5)));
+                var at=transform.TransformPoint(MarinaArrivalPoint(i));
                 float distance=new Vector2(at.x-pose.position.x,at.z-pose.position.z).sqrMagnitude;
                 if(distance<nearest){nearest=distance;matched=i;}
             }

@@ -397,7 +397,11 @@ namespace DeadlyJenga.Presentation
                 waterWorld = world;
                 underwater = dippedFor = hiddenDepth = 0;
             }
-            if (!eye || world == null) return;
+            if (!eye || world == null || CandyWaveImmersionPass.RoundEndOwnsView(eye))
+            {
+                underwater = dippedFor = hiddenDepth = 0;
+                return;
+            }
 
             var point = eye.transform.position;
             float water = world.WaterHeight(point);
@@ -449,7 +453,7 @@ namespace DeadlyJenga.Presentation
 
         void BeforeRender(ScriptableRenderContext context, Camera camera)
         {
-            if (camera != waterEye || underwater <= .005f ||
+            if (camera != waterEye || underwater <= .005f || CandyWaveImmersionPass.RoundEndOwnsView(camera) ||
                 (Services.Session is Component session && session.gameObject != gameObject) ||
                 !(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset)) return;
 

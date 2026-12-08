@@ -333,7 +333,7 @@ namespace DeadlyJenga.CandyArt
         void BeforeCamera(ScriptableRenderContext context, Camera camera)
         {
             if (owner != this) return;
-            bool local = camera == view;
+            bool local = camera == view && !CandyWaveImmersionPass.RoundEndOwnsView(camera);
             Shader.SetGlobalFloat(Inside, local ? immersion : 0);
             if (!local || immersion + splash < .005f ||
                 !(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset)) return;
