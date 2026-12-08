@@ -120,6 +120,16 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(bounds.size.y >= .68f && bounds.size.y <= 1.2f && bounds.size.x >= .45f,
                     $"gumdrop imports at readable lobby scale ({bounds.size.x:F2} x {bounds.size.y:F2} m)");
             }
+            foreach (var resident in residents)
+            {
+                var nodes = resident.GetComponentsInChildren<Transform>();
+                var up = nodes.FirstOrDefault(node => node.name == "GumdropUp");
+                var forward = nodes.FirstOrDefault(node => node.name == "GumdropForward");
+                Check(up && forward && up.parent == forward.parent &&
+                    Vector3.Dot((up.position - up.parent.position).normalized, resident.transform.up) > .94f &&
+                    Vector3.Dot((forward.position - forward.parent.position).normalized, resident.transform.forward) > .94f,
+                    "imported gumdrop crown is upright and its face follows the actor heading");
+            }
             var feet = parts.Select(set => set.First(part => part.name == "LegL").transform).ToArray();
             var rotations = feet.Select(foot => foot.localRotation).ToArray();
             var traveled = residents.Select(animal => animal.DistanceTravelled).ToArray();

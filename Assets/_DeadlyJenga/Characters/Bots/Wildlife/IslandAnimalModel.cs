@@ -16,6 +16,7 @@ namespace DeadlyJenga.Wildlife
         static Material gumdropSugar;
         Vector3 jellyRest, jellyScale, faceRest;
         Quaternion faceRotation;
+        Vector3 jellyUp;
         readonly List<Quaternion> limbRotations = new();
         internal static bool IsGumdrop(string species) =>
             species == "gumdrop-cherry" || species == "gumdrop-lime" || species == "gumdrop-grape";
@@ -91,10 +92,16 @@ namespace DeadlyJenga.Wildlife
             gumdropFace = Named("Face");
             if (!jelly || !gumdropFace) return;
 
-            var forward = model.transform.InverseTransformPoint(gumdropFace.position);
-            forward.y = 0;
-            if (forward.sqrMagnitude > 1e-10f)
-                model.transform.localRotation = Quaternion.Inverse(Quaternion.LookRotation(forward));
+            var upAxis = Named("GumdropUp");
+            var forwardAxis = Named("GumdropForward");
+            if (upAxis && forwardAxis)
+            {
+                var pivot = model.transform.position;
+                var up = transform.InverseTransformDirection(upAxis.position - pivot);
+                var forward = transform.InverseTransformDirection(forwardAxis.position - pivot);
+                model.transform.localRotation = Quaternion.Inverse(Quaternion.LookRotation(forward, up)) *
+                    model.transform.localRotation;
+            }
             var renderers = model.GetComponentsInChildren<MeshRenderer>();
             var bounds = renderers[0].bounds;
             foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
@@ -105,6 +112,7 @@ namespace DeadlyJenga.Wildlife
             model.transform.localPosition -= Vector3.up * floor;
             jellyRest = jelly.localPosition;
             jellyScale = jelly.localScale;
+            jellyUp = jelly.InverseTransformDirection(transform.up);
             faceRest = gumdropFace.localPosition;
             faceRotation = gumdropFace.localRotation;
             foreach (var name in new[] { "LegL", "LegR", "ArmL", "ArmR" })
@@ -295,13 +303,18 @@ namespace DeadlyJenga.Wildlife
                 float squash = 1 + (.06f * weightShift * motion + .025f * breath);
                 if (jelly)
                 {
-                    jelly.localScale = Vector3.Scale(jellyScale, new Vector3(1 / Mathf.Sqrt(squash), squash, 1 / Mathf.Sqrt(squash)));
+                    float sideways = 1 / Mathf.Sqrt(squash);
+                    var axes = new Vector3(Mathf.Abs(jellyUp.x), Mathf.Abs(jellyUp.y), Mathf.Abs(jellyUp.z));
+                    jelly.localScale = Vector3.Scale(jellyScale, Vector3.one * sideways + axes * (squash - sideways));
                     jelly.localPosition = jellyRest;
                 }
                 if (gumdropFace)
                 {
-                    gumdropFace.localPosition = new Vector3(faceRest.x, faceRest.y * squash, faceRest.z);
-                    gumdropFace.localRotation = faceRotation * Quaternion.Euler(5 * step * motion, 11 * look, -5 * breath);
+                    gumdropFace.localPosition = faceRest +
+                        gumdropFace.parent.InverseTransformVector(transform.up * (.42f * (squash - 1)));
+                    var basis = Quaternion.Inverse(gumdropFace.parent.rotation) * transform.rotation;
+                    gumdropFace.localRotation = basis * Quaternion.Euler(5 * step * motion, 11 * look, -5 * breath) *
+                        Quaternion.Inverse(basis) * faceRotation;
                 }
                 Foot(0, stride, motion, .020f, .028f, 34);
                 Foot(1, stride + Mathf.PI, motion, .020f, .028f, 34);
@@ -421,9 +434,15 @@ namespace DeadlyJenga.Wildlife
             if (limb < 0 || limb >= limbs.Count) return;
             var part = limbs[limb];
             var offset = new Vector3(side, lift, forward);
-            if (IsGumdrop(Species)) offset = part.parent.InverseTransformVector(transform.TransformVector(offset));
+            var turn = Quaternion.Euler(pitch, yaw, roll);
+            if (IsGumdrop(Species))
+            {
+                offset = part.parent.InverseTransformVector(transform.TransformVector(offset));
+                var basis = Quaternion.Inverse(part.parent.rotation) * transform.rotation;
+                turn = basis * turn * Quaternion.Inverse(basis);
+            }
             part.localPosition = limbPivots[limb] + offset;
-            limbs[limb].localRotation = limbRotations[limb] * Quaternion.Euler(pitch, yaw, roll);
+            part.localRotation = turn * limbRotations[limb];
         }
     }
 }
