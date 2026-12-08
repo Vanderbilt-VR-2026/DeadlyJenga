@@ -253,7 +253,12 @@ namespace DeadlyJenga.DevTools.Editor
                 setup.rules.roundSeconds = mode == "survival" ? 30 : 12;
                 setup.rules.victorySeconds = 2;
                 setup.rules.automaticDisasters = mode == "survival";
-                if (scope == ScheduledSurvival) setup.rules.roundSeconds = ScheduledRoundSeconds;
+                if (scope == ScheduledSurvival)
+                {
+                    setup.rules.roundSeconds = ScheduledRoundSeconds;
+                    // Prevent a solo loss from ending the two-slot timing observation early.
+                    setup.rules.deathEnabled = false;
+                }
                 if (extinctionSchedule)
                     setup.rules.roundSeconds = scope == "extinction-restart" ? ExtinctionRestartRoundSeconds : ExtinctionLongRoundSeconds;
                 if (scope == "flag-capture")

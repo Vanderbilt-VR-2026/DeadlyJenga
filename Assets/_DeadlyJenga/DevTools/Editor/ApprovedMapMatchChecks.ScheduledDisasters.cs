@@ -27,10 +27,10 @@ namespace DeadlyJenga.DevTools.Editor
             var runtime = session.Modes;
             var frame = runtime.Frame;
             if (!Check(session.HasWorldAuthority && frame.rules.mode == GameModeKind.Survival &&
-                frame.rules.automaticDisasters && frame.rules.roundSeconds >= ScheduledRoundSeconds &&
+                frame.rules.automaticDisasters && !frame.rules.deathEnabled && frame.rules.roundSeconds >= ScheduledRoundSeconds &&
                 MapDisasterProfile.AutomaticTier == MapDisasterTier.Low && frame.elapsed < 5 &&
                 MatchSetup.MapId == map && Services.World != null,
-                "Real local Development lobby to Game Survival with automatic Low disasters and live map authority"))
+                "Real local Development lobby to Game Survival with automatic Low disasters, observation-only no death, and live map authority"))
                 yield break;
 
             var warningTypes = DemoDisasters.Prefabs.Where(prefab => prefab)
