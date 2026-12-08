@@ -262,15 +262,17 @@ namespace DeadlyJenga.DevTools.Editor
 
         sealed class VipScoutFacts : IBotModeFacts
         {
-            public bool observed, remembered;
+            public bool observed, remembered, loot;
             public bool SupportsQuery(string name)=>true;
             public bool SupportsCondition(string name)=>true;
-            public bool SupportsInteraction(string name)=>false;
+            public bool SupportsInteraction(string name) => name == "collect-pickup";
             public bool Test(string name,BotDirectorActor actor,BotDirectorTarget target)=>name=="is-vip"&&actor.id=="bot-0";
             public void Query(string name,BotDirectorActor actor,List<BotDirectorTarget> results)
             {
                 if (name=="friendly-vip") results.Add(new BotDirectorTarget{id="bot-0",position=Vector3.zero});
                 if (name=="patrol") results.Add(new BotDirectorTarget{id="nearby",position=Vector3.left});
+                if (name == "pickups" && loot)
+                    results.Add(new BotDirectorTarget { id = "visible-loot", position = Vector3.forward, utility = 4 });
                 if (name=="opposing-vip"&&observed) results.Add(new BotDirectorTarget{id="contact",position=Vector3.right*4});
                 if (name=="remembered-vip" && remembered && !observed)
                     results.Add(new BotDirectorTarget{id="last-sighting",position=Vector3.right*4});
@@ -288,8 +290,9 @@ namespace DeadlyJenga.DevTools.Editor
             var director=new BotObjectiveDirector(definition,facts);
             director.Tick(0,actors);
             var goals=actors.Select(actor=>director.TryGet(actor.id,out var goal,out _) ? goal : default).ToArray();
-            Check(goals[0].id=="guard-vip-ground/nearby"&&goals.Count(goal=>goal.id=="escort-vip/bot-0")==2,
-                "VIP scouting displaced the VIP's guard or reserved escorts");
+            Check(goals[0].id == "patrol-vip-ground/nearby" && goals[0].kind == BotObjectiveKind.Travel &&
+                goals.Count(goal => goal.id == "escort-vip/bot-0") == 2,
+                "VIP scouting displaced the VIP's patrol or reserved escorts");
             var scouts=goals.Where(goal=>goal.id!=null&&goal.id.StartsWith("scout-vip/",StringComparison.Ordinal)).ToArray();
             Check(scouts.Length==2&&scouts.Select(goal=>goal.id).Distinct().Count()==2&&
                 scouts.All(goal=>goal.kind==BotObjectiveKind.Travel&&!goal.subject),
@@ -317,7 +320,15 @@ namespace DeadlyJenga.DevTools.Editor
                 ModeSearchGeometry.VipScoutUtility(new Vector3(19,0,0),Vector3.right*22,new Vector3(20,0,6),out var level) && upper>level &&
                 !ModeSearchGeometry.VipScoutUtility(new Vector3(19,0,0),Vector3.right*22,new Vector3(6,0,0),out _),
                 "Scouts near the public approach can circle cover and prefer a raised lookout within the search area");
-            lines.Add("PASS VIP scouts split forward public paths without displacing escorts or revealing the hidden VIP.");
+            var lootFacts = new VipScoutFacts { loot = true };
+            var lootDirector = new BotObjectiveDirector(definition, lootFacts);
+            lootDirector.Tick(0, Actors(6));
+            Check(lootDirector.TryGet("bot-0", out var vipGoal, out _) &&
+                vipGoal.id == "patrol-vip-ground/nearby", "The VIP abandons safety for equipment");
+            Check(Actors(6).Skip(1).Any(actor => lootDirector.TryGet(actor.id, out var goal, out _) &&
+                goal.id == "collect-equipment/visible-loot" && goal.kind == BotObjectiveKind.Travel),
+                "No non-VIP teammate can accept a visible equipment objective");
+            lines.Add("PASS VIP scouts split forward public paths, keep escorts and patrol, and let teammates collect equipment.");
         }
 
         static void InfectionSearch()
