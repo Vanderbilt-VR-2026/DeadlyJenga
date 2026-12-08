@@ -1593,7 +1593,25 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(held.RequestEquipmentTrigger(true,pose),"Held trigger accepted for "+kind);
                     float start=Time.time;while(Time.time-start<EquipmentSpecifications.Get(kind).charge-.12f){held.RequestEquipmentTrigger(true,pose);yield return new WaitForSeconds(.07f);}
                     Check(target.Health==before,"No early damage before spin-up: "+kind);
-                    while(Time.time-start<EquipmentSpecifications.Get(kind).charge+(kind==EquipmentKind.ChainGun?.9f:.3f)){held.RequestEquipmentTrigger(true,pose);yield return new WaitForSeconds(.07f);}held.RequestEquipmentTrigger(false,pose);
+                    var directDamage = new List<float>();
+                    void OnDamage(GameObject who, float amount) { if (who == target.gameObject) directDamage.Add(amount); }
+                    if (kind == EquipmentKind.ChainGun) GameEvents.Damaged += OnDamage;
+                    try
+                    {
+                        while (Time.time - start < EquipmentSpecifications.Get(kind).charge + (kind == EquipmentKind.ChainGun ? .9f : .3f))
+                        {
+                            held.RequestEquipmentTrigger(true, pose);
+                            yield return new WaitForSeconds(.07f);
+                        }
+                    }
+                    finally
+                    {
+                        GameEvents.Damaged -= OnDamage;
+                        held.RequestEquipmentTrigger(false, pose);
+                    }
+                    if (kind == EquipmentKind.ChainGun)
+                        Check(directDamage.Any(amount => Mathf.Abs(amount - 16.5f) < .05f),
+                            $"At least one physical Chaingun hit applies 16.5 damage (observed {string.Join(", ", directDamage.Select(amount => amount.ToString("F2")))})");
                 }
                 else if(EquipmentSpecifications.Get(kind).automatic)
                 {var held=(IHeldEquipmentRuntime)runtime;for(int i=0;i<4;i++){held.RequestEquipmentTrigger(true,pose);yield return new WaitForSeconds(.08f);}held.RequestEquipmentTrigger(false,pose);}
@@ -1609,20 +1627,31 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(!cooled.triggerHeld && cooled.reloadRemaining <= 0 && cooled.rounds > released.rounds,
                         "Released Chaingun passively regains heat capacity without a reload");
                     var held = (IHeldEquipmentRuntime)runtime;
-                    var safeMuzzle = new Pose(player.ViewPose.position,Quaternion.LookRotation(Vector3.up,Vector3.forward));
-                    float spinUp = EquipmentSpecifications.Get(kind).charge;
-                    float spinStart = Time.time;
-                    int available = cooled.rounds;
-                    int firstSequence = runtime.Frame.equipmentSequence;
-                    int peakPerFrame = 0;
+                    Pose SafeMuzzle() => new Pose(player.ViewPose.position + Vector3.up * .15f,
+                        Quaternion.LookRotation(Vector3.up, Vector3.forward));
+                    var safeMuzzle = SafeMuzzle();
+                    var hits = new RaycastHit[64];
+                    int overhead = Physics.SphereCastNonAlloc(safeMuzzle.position, EquipmentSpecifications.Get(kind).radius,
+                        Vector3.up, hits, EquipmentSpecifications.Get(kind).range,
+                        (1 << Layers.Block) | (1 << Layers.Surface) | (1 << Layers.Survivor) | 1,
+                        QueryTriggerInteraction.Collide);
+                    int available = cooled.rounds, firstSequence = runtime.Frame.equipmentSequence;
+                    int peakPerFrame = 0, acceptedInputs = 0, deniedInputs = 0;
                     var acceptedShots = new HashSet<int>();
+                    double firstShot = -1;
+                    double lastShot = -1;
+                    float maxFrame = 0;
+                    float deadline = Time.realtimeSinceStartup + 8f;
                     EquipmentState firedState;
                     try
                     {
-                        while (Time.time - spinStart < spinUp + 1.20f)
+                        while (Time.realtimeSinceStartup < deadline &&
+                            (firstShot < 0 || Time.timeAsDouble - firstShot < 1.20))
                         {
-                            held.RequestEquipmentTrigger(true, safeMuzzle);
+                            if (held.RequestEquipmentTrigger(true, SafeMuzzle())) acceptedInputs++;
+                            else deniedInputs++;
                             yield return null;
+                            maxFrame = Mathf.Max(maxFrame, Time.deltaTime);
                             int seenThisFrame = 0;
                             foreach (var action in runtime.Frame.equipmentActions)
                             {
@@ -1631,17 +1660,27 @@ namespace DeadlyJenga.DevTools.Editor
                                     !acceptedShots.Add(action.id)) continue;
                                 seenThisFrame++;
                             }
+                            if (seenThisFrame > 0)
+                            {
+                                if (firstShot < 0) firstShot = Time.timeAsDouble;
+                                lastShot = Time.timeAsDouble;
+                            }
                             peakPerFrame = Mathf.Max(peakPerFrame, seenThisFrame);
                         }
                         firedState = runtime.EquipmentFor(runtime.LocalActorId);
                     }
-                    finally { held.RequestEquipmentTrigger(false, safeMuzzle); }
+                    finally { held.RequestEquipmentTrigger(false, SafeMuzzle()); }
                     int spent = available - firedState.rounds;
-                    float window = Time.time - spinStart - spinUp;
-                    float expected = window / (EquipmentSpecifications.Get(kind).cooldown * .5f);
-                    Check(Mathf.Abs(acceptedShots.Count - expected) <= 4 && peakPerFrame <= 3,
+                    double window = firstShot < 0 ? 0 : lastShot - firstShot;
+                    double expected = 1 + window / (EquipmentSpecifications.Get(kind).cooldown * .5f);
+                    File.AppendAllText(Report,
+                        $"Cadence diagnostic: {acceptedShots.Count} accepted local shots, rounds {available}->{firedState.rounds} (spent={spent}), " +
+                        $"live={firedState.kind}/{firedState.drawn}, cooling={firedState.reloadRemaining:F3}, " +
+                        $"shot span={window:F3}s, max game frame={maxFrame:F3}s, peak={peakPerFrame}/frame, " +
+                        $"trigger input accepted={acceptedInputs} denied={deniedInputs}, preflight upward cast={overhead}/{hits.Length}.\n");
+                    Check(firstShot >= 0 && window >= 1.1 && Math.Abs(acceptedShots.Count - expected) <= 4 && peakPerFrame <= 3,
                         $"Held Chaingun fires at double the original rate ({acceptedShots.Count} unique local Shot IDs in {window:F2}s, expected {expected:F1}, peak {peakPerFrame}/frame)");
-                    Check(firedState.kind == EquipmentKind.ChainGun && firedState.reloadRemaining <= 0 &&
+                    Check(firedState.kind == EquipmentKind.ChainGun && firedState.drawn && firedState.reloadRemaining <= 0 &&
                         Mathf.Abs(spent - acceptedShots.Count) <= 2,
                         $"Scheduled shots consume the same number of heat units ({spent} spent, {acceptedShots.Count} accepted)");
 
@@ -1649,7 +1688,7 @@ namespace DeadlyJenga.DevTools.Editor
                     EquipmentState overheated;
                     do
                     {
-                        held.RequestEquipmentTrigger(true,safeMuzzle);
+                        held.RequestEquipmentTrigger(true,SafeMuzzle());
                         yield return new WaitForSeconds(.075f);
                         overheated = runtime.EquipmentFor(runtime.LocalActorId);
                     }

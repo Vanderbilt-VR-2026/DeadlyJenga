@@ -159,11 +159,15 @@ namespace DeadlyJenga.Modes
             float shotDamage = chaingun ? spec.damage * ChaingunDamageScale : spec.damage;
             int spreadStep=spec.magazine>0?spec.magazine-roundsAfterShot:0;
             if(spread>0)direction=(direction+Quaternion.LookRotation(direction)*new Vector3(Mathf.Sin(spreadStep*2.4f),Mathf.Cos(spreadStep*1.7f),0)*spread).normalized;
+            bool defer = chaingun && scheduled;
             int count=Physics.SphereCastNonAlloc(command.position,radius,direction,plasmaHits,range,(1<<Layers.Block)|(1<<Layers.Surface)|(1<<Layers.Survivor)|1,QueryTriggerInteraction.Collide);
             if(count==plasmaHits.Length)
             {
-                // The first contact is uncertain. An NPC can try again after a fresh check.
-                return !checkBotContact;
+                // Never resolve an uncertain contact. A bot can reassess; for a
+                // human the accepted Chaingun round still produces a muzzle shot without a tracer.
+                if (checkBotContact) return false;
+                if (chaingun) AnnounceEquipment(id, state, EquipmentAction.Shot, command.position, deferUntilTick: defer);
+                return true;
             }
             IModeActor target=null;float nearest=range;Vector3 endpoint=command.position+direction*range;bool contact=false;Vector3 contactPoint=endpoint;
             if(spec.melee)
@@ -181,7 +185,6 @@ namespace DeadlyJenga.Modes
                 CommitEquipmentShot(id,state,command,cooldown,spendsRound);
             }
             // TickEquipment publishes the full bounded batch once this frame.
-            bool defer = chaingun && scheduled;
             AnnounceEquipment(id,state,EquipmentAction.Shot,command.position,new[]{endpoint},deferUntilTick:defer);
             if(target!=null)
             {
