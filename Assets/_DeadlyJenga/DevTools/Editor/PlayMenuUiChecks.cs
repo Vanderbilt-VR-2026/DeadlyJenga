@@ -16,6 +16,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 using SimRig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
@@ -70,6 +71,9 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTerminalAudio() => Begin("terminal-audio", false);
         public static void RunLobbySocial() => Begin("lobby-social", false);
         public static void RunPublicBotMotion() => Begin("public-bot-motion", false);
+        public static void RunTravelAuditLobbyAndCargo() => Begin("travel-audit-lobby-cargo", false);
+        public static void RunTravelAuditIslands() => Begin("travel-audit-islands", false);
+        public static void RunTravelAuditCustom() => Begin("travel-audit-custom", false);
         public static void RunMarinaVisitIsolation() => Begin("marina-visit-isolation", false);
         public static void RunMarinaVisitRecovery() => Begin("marina-visit-recovery", false);
         public static void RunLobbyTablet() => Begin("lobby-tablet", false);
@@ -206,6 +210,11 @@ namespace DeadlyJenga.DevTools.Editor
             AudioListener.volume = 0;
             bool xr = SessionState.GetBool(Key + "Xr", false);
             if (xr) { SimRig.head = new Pose(new Vector3(0, 1.6f, 0), Quaternion.identity); SimRig.Start(); }
+            if (Stage.StartsWith("travel-audit-", StringComparison.Ordinal))
+            {
+                yield return TravelAudit();
+                yield break;
+            }
             yield return EnterPlayLobby(xr);
             switch (Stage)
             {
@@ -238,6 +247,241 @@ namespace DeadlyJenga.DevTools.Editor
                 case "auto-survival": yield return AutoCycle(PlayScope.Survival, "play-auto-survival", new[] { "play-custom", "play-survival" }, StopKind.Interval); break;
                 case "xr": yield return XrStart(); break;
             }
+        }
+
+        sealed class TravelFrames : IDisposable
+        {
+            readonly List<double> intervals = new(12000);
+            string phase;
+            int frame;
+            int rendered;
+            double previous;
+            double start;
+
+            public TravelFrames()
+            {
+                EditorApplication.update += Sample;
+                RenderPipelineManager.endCameraRendering += Rendered;
+            }
+
+            public void Phase(string next)
+            {
+                if (phase != null)
+                {
+                    double[] sorted = intervals.ToArray();
+                    Array.Sort(sorted);
+                    double Percentile(double quantile) => sorted.Length == 0 ? 0 :
+                        sorted[Math.Clamp((int)Math.Ceiling(sorted.Length * quantile) - 1, 0, sorted.Length - 1)];
+                    Note($"TIMING {phase}: elapsed={EditorApplication.timeSinceStartup - start:F2}s " +
+                        $"frames={sorted.Length} gameplayCameraRenders={rendered} p50={Percentile(.50):F2}ms " +
+                        $"p95={Percentile(.95):F2}ms p99={Percentile(.99):F2}ms max={Percentile(1):F2}ms " +
+                        $">=50ms={sorted.Count(value => value >= 50)} >=100ms={sorted.Count(value => value >= 100)}");
+                }
+                phase = next;
+                intervals.Clear();
+                rendered = 0;
+                frame = Time.frameCount;
+                start = previous = EditorApplication.timeSinceStartup;
+            }
+
+            void Sample()
+            {
+                if (phase == null || frame == Time.frameCount) return;
+                frame = Time.frameCount;
+                double now = EditorApplication.timeSinceStartup;
+                intervals.Add((now - previous) * 1000);
+                previous = now;
+            }
+
+            void Rendered(ScriptableRenderContext context, Camera camera)
+            {
+                if (phase != null && camera == Services.Session?.ActiveCamera) rendered++;
+            }
+
+            public void Dispose()
+            {
+                Phase(null);
+                EditorApplication.update -= Sample;
+                RenderPipelineManager.endCameraRendering -= Rendered;
+            }
+        }
+
+        sealed class BotIdleSample
+        {
+            public Vector3 origin;
+            public float since;
+            public float longest;
+            public bool tracking;
+        }
+
+        static IEnumerator TravelAudit()
+        {
+            using var measure = new TravelFrames();
+            measure.Phase("Home to Marina");
+            yield return EnterPlayLobby(false);
+            var approved = Play.PlayMaps("survival").Select(option => option.id).ToArray();
+            Note("PUBLIC SURVIVAL MAPS " + string.Join(", ", approved));
+
+            string[] ids = Stage switch
+            {
+                "travel-audit-lobby-cargo" => new[] { "castle" },
+                "travel-audit-islands" => new[] { "block-spires", "tidal-circuit", "mode-tycoon", "mode-walled-castle" },
+                _ => new[] { "fossil-basin", "mode-twin-caldera", "mode-sphinx-junction",
+                    "mode-needlefrost-keep", "mode-gingerbread-kingdom", "mode-shrine-city" },
+            };
+
+            measure.Phase("Marina steady");
+            if (Stage == "travel-audit-lobby-cargo") yield return AuditGreetingAndMovement();
+            else yield return Wait(6);
+
+            foreach (var map in ids)
+            {
+                if (!approved.Contains(map)) continue;
+                measure.Phase(map + " Marina to match");
+                Play.StartPlay("survival", map);
+                yield return PlayMatch("play:survival/" + map, "Public travel audit");
+
+                var game = Object.FindFirstObjectByType<CastlePlaySession>();
+                Require(game && game.Modes, map + " has the real match runtime");
+                measure.Phase(map + " live Survival");
+                yield return MeasureBotIdle(game.SurvivorBots, map, 20);
+
+                measure.Phase(map + " match to Marina");
+                yield return AuditMatchReturn(game, map, measure);
+                measure.Phase(map + " Marina after return");
+                yield return Wait(5);
+            }
+        }
+
+        static IEnumerator AuditMatchReturn(CastlePlaySession game, string map, TravelFrames measure)
+        {
+            var clock = (ModeSimulation)typeof(MatchModeRuntime).GetField("simulation", Any).GetValue(game.Modes);
+            var match = MatchRuntime.Current;
+            if (match.Frame.phase == RoundPhase.Playing && clock.Rules.roundSeconds > 0)
+                typeof(ModeSimulation).GetProperty(nameof(ModeSimulation.Elapsed))
+                    .SetValue(clock, clock.Rules.roundSeconds - .10f);
+
+            float deadline = Time.realtimeSinceStartup + 40;
+            while (game && match.Frame.phase != RoundPhase.Results && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            bool results = game && match.Frame.phase == RoundPhase.Results;
+            Check(results, map + " reaches production Results");
+            if (!results)
+            {
+                if (game) yield return EndMatchToLobby(map, false);
+                yield break;
+            }
+
+            measure.Phase(map + " Results to Marina");
+            deadline = Time.realtimeSinceStartup + 75;
+            while ((!ReferenceEquals(Services.Session, lobby) || game) && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Require(ReferenceEquals(Services.Session, lobby) && !game, map + " automatically returns to the retained lobby");
+        }
+
+        static IEnumerator AuditGreetingAndMovement()
+        {
+            var companions = lobby.SurvivorBots;
+            var greeting = CandySignatureSounds.Id("emote/FriendlyWave");
+            var voices = new HashSet<int>();
+            var waves = new HashSet<int>();
+            var nearbyWaves = new HashSet<int>();
+            void OnEmote(GameObject who, string cue)
+            {
+                if (!who || cue != "FriendlyWave" || !companions.Members.Contains(who)) return;
+                waves.Add(who.GetInstanceID());
+                var offset = lobby.Player.transform.position - who.transform.position;
+                if (offset.sqrMagnitude < 16 && !Physics.Linecast(who.transform.position + Vector3.up * 1.1f,
+                    lobby.Player.transform.position + Vector3.up * 1.1f, SocialBots.SightMask, QueryTriggerInteraction.Ignore))
+                    nearbyWaves.Add(who.GetInstanceID());
+            }
+            void OnSound(int id, CandySound cue, AudioClip clip)
+            {
+                if (cue == greeting && clip && clip.samples > 0) voices.Add(id);
+            }
+
+            var position = lobby.Player.transform.position;
+            var rotation = lobby.Player.transform.rotation;
+            GameEvents.Emoted += OnEmote;
+            CandyAudioEngine.OneShotPlayed += OnSound;
+            try
+            {
+                float deadline = Time.realtimeSinceStartup + 25;
+                while (companions.Count < 3 && Time.realtimeSinceStartup < deadline) yield return null;
+                Require(companions.Count >= 3, "Marina fills with companion bots");
+                var stop = lobby.transform.TransformPoint(new Vector3(4.5f, 1, -4.5f));
+                lobby.Player.Place(stop, Quaternion.identity);
+                yield return MeasureBotIdle(companions, "Marina lobby", 25);
+                Check(waves.Count >= 2, $"Distinct companions emitted friendly gestures ({waves.Count})");
+                Check(nearbyWaves.Count > 0, $"Companions greeted with the player nearby and unobstructed ({nearbyWaves.Count})");
+                Check(voices.Overlaps(nearbyWaves),
+                    $"The classic friendly cue reached the audio engine with a valid clip and matching bot owner ({voices.Count})");
+            }
+            finally
+            {
+                GameEvents.Emoted -= OnEmote;
+                CandyAudioEngine.OneShotPlayed -= OnSound;
+                lobby.Player.Place(position, rotation);
+            }
+        }
+
+        static IEnumerator MeasureBotIdle(ISurvivorBotPopulation population, string label, float seconds)
+        {
+            var candidates = new Dictionary<CastleSurvivor, BotIdleSample>();
+            float begun = Time.time;
+            float deadline = Time.realtimeSinceStartup + seconds * 3 + 8;
+            int hazards = 0;
+            int climbs = 0;
+            void OnHazard(HazardType type, Vector3 point) => hazards++;
+            GameEvents.HazardStarted += OnHazard;
+            try
+            {
+                while (Time.time - begun < seconds && Time.realtimeSinceStartup < deadline)
+                {
+                    float now = Time.time;
+                    foreach (var member in population.Members)
+                    {
+                        var bot = member ? member.GetComponent<CastleSurvivor>() : null;
+                        if (!bot) continue;
+                        if (!candidates.TryGetValue(bot, out var sample))
+                            candidates.Add(bot, sample = new BotIdleSample());
+                        if (!bot.Alive || !member.activeInHierarchy)
+                        {
+                            sample.tracking = false;
+                            continue;
+                        }
+                        var feet = bot.transform.position;
+                        if (!sample.tracking)
+                        {
+                            sample.origin = feet;
+                            sample.since = now;
+                            sample.tracking = true;
+                        }
+                        sample.longest = Mathf.Max(sample.longest, now - sample.since);
+                        if ((feet - sample.origin).sqrMagnitude >= .45f * .45f)
+                        {
+                            sample.origin = feet;
+                            sample.since = now;
+                        }
+                        if (bot.Climbing || bot.Vaulting) climbs++;
+                    }
+                    yield return Wait(.2f);
+                }
+            }
+            finally { GameEvents.HazardStarted -= OnHazard; }
+
+            float gameSeconds = Time.time - begun;
+            Check(gameSeconds >= seconds && candidates.Count >= 3,
+                $"{label}: completed {gameSeconds:F1}s with {candidates.Count} bots, {hazards} hazard starts");
+            var prolonged = candidates.Where(pair => pair.Value.longest > 5).ToArray();
+            foreach (var pair in prolonged)
+            {
+                var brain = pair.Key ? pair.Key.GetComponent<DeadlyJenga.CastleBots.CastleBotBrain>() : null;
+                Note($"IDLE {label}: {pair.Key?.name} {pair.Value.longest:F2}s " +
+                    $"action={brain?.CurrentAction} goal={brain?.ObjectiveId} state={brain?.MovementState}");
+            }
+            Check(prolonged.Length == 0, $"{label}: no living bot stayed within 0.45 m over 5s ({prolonged.Length}/{candidates.Count})");
+            if (label == "Marina lobby") Check(climbs == 0, $"Marina companions stayed grounded ({climbs} climb or vault samples)");
         }
 
         static IEnumerator LobbySocial()
