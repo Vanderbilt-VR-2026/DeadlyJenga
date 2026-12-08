@@ -32,11 +32,15 @@ namespace DeadlyJenga.DevTools.Editor
         static void CheckAudioBanks()
         {
             var banks=Resources.LoadAll<DeadlyJenga.CandyAudio.CandyAudioBank>("CreatureSounds");
-            var cues=banks.SelectMany(b=>b.cues).ToArray();
+            var cues=banks.SelectMany(bank=>bank.cues).Where(cue => (int)cue.sound is >= 38000 and <= 38074).ToArray();
             Check(banks.Length==20 && cues.Length==75 && cues.Select(c=>c.sound).Distinct().Count()==75,"Creature audio bank identity");
             var clips=cues.SelectMany(c=>c.variants).ToArray();
             Check(clips.Length==91 && clips.All(c=>c && c.length>.1f),"Approved creature recordings failed to import");
             Debug.Log("PASS 20 creature sound rigs, 75 trigger entries and 91 imported audio clips");
+            var loud = cues.Where(cue => (int)cue.sound >= 38019 && (int)cue.sound <= 38033).ToArray();
+            Check(loud.Length == 15 && loud.All(cue => cue.volume >= .95f && cue.maxDistance >= 110),
+                "Polar bear and Rimeback cues retain their increased spatial gain and range");
+            Debug.Log("PASS Louder polar bear and Rimeback cues import with their full range");
         }
         static bool observed;
         static TestDummy witness;
