@@ -286,7 +286,7 @@ namespace DeadlyJenga.CastlePrototype
                 }
             }
             string LobbyState() => $"scene={UnityEngine.SceneManagement.SceneManager.GetActiveScene().name}, room={room.Status}, " +
-                $"busy={room.Busy}, humans={room.HumanCount}, mirrors={IslandLobby.Current?.PeerCount}, home={(home ? home.Status : "closed")}";
+                $"busy={room.Busy}, humans={room.HumanCount}, mirrors={IslandLobby.Current?.PeerCount}, transport={(room.Connected && !room.IsHost ? room.Runner.CurrentConnectionType.ToString() : "host or offline")}, home={(home ? home.Status : "closed")}";
             string lastState = null;
             bool BothInMarina()
             {
