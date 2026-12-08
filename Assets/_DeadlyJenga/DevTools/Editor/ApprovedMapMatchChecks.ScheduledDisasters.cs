@@ -7,7 +7,7 @@ using DeadlyJenga.Modes;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEngine;
-using Unity.Profiling;
+using DeadlyJenga.World.Hazards;
 
 namespace DeadlyJenga.DevTools.Editor
 {
@@ -91,8 +91,14 @@ namespace DeadlyJenga.DevTools.Editor
             var heavyFrames = new List<double>(8192);
             var postHeavyFrames = new List<double>(8192);
             var activationFrames = new List<double>(256);
-            using var impactRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "DJ.MeteorImpact", 8192,
-                ProfilerRecorderOptions.SumAllSamplesInFrame);
+            var impactCpu = new List<double>();
+            int overlapShapes = 0, receiverApplications = 0;
+            void OnImpact(int shapes, int receivers, double milliseconds)
+            {
+                overlapShapes += shapes;
+                receiverApplications += receivers;
+                impactCpu.Add(milliseconds);
+            }
             double beforeFrame = Time.realtimeSinceStartupAsDouble;
             double measureActivationUntil = double.NegativeInfinity;
             bool heavySeen = false;
@@ -185,6 +191,7 @@ namespace DeadlyJenga.DevTools.Editor
                 $" tier={MapDisasterProfile.AutomaticTier} initialElapsed={frame.elapsed:F3}s participants={frame.players.Length}");
             GameEvents.HazardStarted += Started;
             GameEvents.HazardEnded += Ended;
+            if (checkStaging) BasicDisaster.MeteorImpactForTrial += OnImpact;
             try
             {
                 double deadline = Time.realtimeSinceStartupAsDouble + 540;
@@ -217,20 +224,23 @@ namespace DeadlyJenga.DevTools.Editor
                 ReportScheduledFrames("active-heavy", heavyFrames);
                 ReportScheduledFrames("post-heavy", postHeavyFrames);
                 if (checkStaging) ReportScheduledFrames("activation-first-second", activationFrames);
-                if (impactRecorder.Valid)
+                if (checkStaging)
                 {
-                    var samples = new List<ProfilerRecorderSample>();
-                    impactRecorder.CopyTo(samples);
-                    var impactCpu = samples.Where(sample => sample.Value > 0)
-                        .Select(sample => sample.Value / 1_000_000d).OrderBy(value => value).ToArray();
-                    if (impactCpu.Length > 0)
-                        Note($"SCHEDULE meteor hit CPU on frames containing impacts: frames={impactCpu.Length} " +
-                            $"p95={impactCpu[(int)Math.Ceiling(impactCpu.Length * .95) - 1]:F2}ms max={impactCpu[^1]:F2}ms");
+                    Check(impactCpu.Count > 0 && receiverApplications > 0,
+                        $"real meteor collisions resolved {receiverApplications} receiver applications across {impactCpu.Count} impacts");
+                    if (impactCpu.Count > 0)
+                    {
+                        impactCpu.Sort();
+                        Note($"SCHEDULE impact CPU per resolved hit: hits={impactCpu.Count} shapes={overlapShapes} " +
+                            $"receivers={receiverApplications} p95={impactCpu[(int)Math.Ceiling(impactCpu.Count * .95) - 1]:F2}ms " +
+                            $"max={impactCpu[^1]:F2}ms");
+                    }
                 }
             }
             finally
             {
                 GameEvents.HazardStarted -= Started;
+                if (checkStaging) BasicDisaster.MeteorImpactForTrial -= OnImpact;
                 GameEvents.HazardEnded -= Ended;
             }
         }

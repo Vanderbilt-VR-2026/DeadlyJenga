@@ -8,6 +8,9 @@ namespace DeadlyJenga.World.Hazards
     public abstract partial class BasicDisaster
     {
         static readonly ProfilerMarker MeteorImpactMarker = new("DJ.MeteorImpact");
+#if UNITY_EDITOR
+        public static event System.Action<int, int, double> MeteorImpactForTrial;
+#endif
         readonly List<DisasterPoint> meteors=new List<DisasterPoint>();
         readonly RaycastHit[] rayHits=new RaycastHit[64];
         float meteorClock;int meteorId;bool launched;
@@ -118,6 +121,10 @@ namespace DeadlyJenga.World.Hazards
         void MeteorImpact(Vector3 point,DisasterPoint meteor)
         {
             using var sample = MeteorImpactMarker.Auto();
+#if UNITY_EDITOR
+            var observe = MeteorImpactForTrial;
+            long startedAt = observe != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+#endif
             float radius=Mathf.Max(2,meteor.size*.8f);int n=Query(point,radius);receivers.Clear();
             float force=Kind=="PlanetKillerMeteor"?28:V("force");
             var blastDirection = meteor.velocity.normalized * .7f;
@@ -130,6 +137,14 @@ namespace DeadlyJenga.World.Hazards
                 AffectReceiver(push,health,body,(blastDirection+delta.normalized*.6f+Vector3.up*.25f)*force*falloff,force*falloff*.7f);
             }
             GameEvents.RaiseBlockHit(point,force);
+#if UNITY_EDITOR
+            if (observe != null)
+            {
+                double milliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - startedAt) *
+                    1000d / System.Diagnostics.Stopwatch.Frequency;
+                observe(n, receivers.Count, milliseconds);
+            }
+#endif
         }
     }
 }
