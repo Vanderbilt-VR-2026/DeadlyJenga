@@ -31,13 +31,14 @@ namespace DeadlyJenga.CastlePrototype
         {
             var existing = circular ? circularPlay : roundedPlay;
             if (existing) return existing;
-            int width = circular ? 192 : 320, height = circular ? 192 : 96;
-            float radius = circular ? 93 : 20;
+            int width = circular ? 192 : 1000, height = circular ? 192 : 200;
+            float density = circular ? 1 : height / 116f;
+            float radius = circular ? 93 : 24 * density;
             var texture = new Texture2D(width,height,TextureFormat.RGBA32,false)
                 { name = "Glossy Play button face", hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };
             var pixels = new Color32[width * height];
             var middle = new Vector2((width - 1) * .5f, (height - 1) * .5f);
-            var corners = middle - Vector2.one * (radius + 2);
+            var corners = middle - Vector2.one * (radius + 2 * density);
             for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
             {
@@ -45,13 +46,13 @@ namespace DeadlyJenga.CastlePrototype
                 var corner = new Vector2(Mathf.Max(0,Mathf.Abs(position.x)-corners.x), Mathf.Max(0,Mathf.Abs(position.y)-corners.y));
                 float depth = radius - corner.magnitude;
                 float up = y / (height - 1f);
-                float rim = Mathf.SmoothStep(.53f, 1f, Mathf.Clamp01(depth / 9f));
+                float rim = Mathf.SmoothStep(.53f, 1f, Mathf.Clamp01(depth / (9 * density)));
                 float reflection = .23f * Mathf.Exp(-Mathf.Pow((up - .74f) / .095f, 2));
                 float brightness = Mathf.Clamp01(Mathf.Lerp(.52f, .91f, up) * rim + reflection);
                 pixels[y * width + x] = new Color(brightness,brightness,brightness,Mathf.Clamp01(depth + .5f));
             }
             texture.SetPixels32(pixels);
-            texture.Apply();
+            texture.Apply(false, true);
             existing = Sprite.Create(texture,new Rect(0,0,width,height),Vector2.one*.5f);
             existing.hideFlags = HideFlags.HideAndDontSave;
             if (circular) circularPlay = existing;

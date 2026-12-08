@@ -56,6 +56,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMapTravelPreview() => Begin("map-travel-preview", true);
         public static void RunScreens() => Begin("screens", false);
         public static void RunMainEntryReview() => Begin("main-entry-review", false);
+        public static void RunTerminalClarity() => Begin("terminal-clarity", false);
         public static void RunPvpLoadout() => Begin("pvp-loadout", false);
         public static void RunPvpDisasters() => Begin("pvp-disasters", false);
         public static void RunTeamEliminationRoster() => Begin("team-elimination-roster", false);
@@ -220,6 +221,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "marina-visit-recovery": yield return MarinaVisitRecovery(); break;
                 case "screens": yield return Screens(); break;
                 case "main-entry-review": yield return MainEntryReview(); break;
+                case "terminal-clarity": CheckTerminalClarity(); break;
                 case "pvp-loadout": yield return PvpLoadout(); break;
                 case "pvp-disasters": yield return PvpDisasters(); break;
                 case "team-elimination-roster": yield return TeamEliminationRoster(); break;
@@ -480,6 +482,23 @@ namespace DeadlyJenga.DevTools.Editor
             finally { player.Place(position, rotation); }
         }
 
+        static void CheckTerminalClarity()
+        {
+            var button = Face("play-auto");
+            Require(button && Shown("play-custom"), "The live terminal offers Play and Custom Play");
+            var face = button.GetComponent<UnityEngine.UI.Image>();
+            var arrow = button.GetComponentInChildren<LobbyTerminalGlyph>();
+            var label = button.GetComponentsInChildren<UnityEngine.UI.Text>().Single(text => text.text == "PLAY");
+            Check(face.sprite.texture.width == 1000 && face.sprite.texture.height == 200 &&
+                arrow && arrow.symbol == LobbyTerminalGlyph.Symbol.Play && arrow.canvasRenderer != null &&
+                label.fontSize == 72 && !label.resizeTextForBestFit,
+                "The main Play button has a correctly proportioned high-resolution face, mesh arrow and fixed-size label");
+            var target = button.GetComponent<BoxCollider>();
+            Check(target && target.isTrigger && target.size.x == button.rect.width && target.size.y == button.rect.height,
+                "The Play hit target still exactly fits the displayed button");
+            Shot("settled");
+        }
+
         static IEnumerator EnterPlayLobby(bool xr)
         {
             float deadline = Time.realtimeSinceStartup + 40;
@@ -507,6 +526,21 @@ namespace DeadlyJenga.DevTools.Editor
                 (xr ? "Lobby and local player run in the simulated headset" : "Lobby and local player run on desktop") +
                 $" (mode={PlayerPrefs.GetInt(Mode)}, lobby={lobby.IsVR}, player={lobby.Player?.IsVR})");
             origin = lobby.transform.position;
+
+            if (Stage == "terminal-clarity")
+            {
+                var glass = lobby.GetComponentsInChildren<MeshRenderer>()
+                    .FirstOrDefault(renderer => renderer.sharedMaterial && renderer.sharedMaterial.name == "Marina TerminalGlass");
+                Require(glass, "Marina terminal window is present on the first available lobby render");
+                var material = glass.sharedMaterial;
+                Check(material.GetColor("_BaseColor").a < .1f &&
+                    material.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT") &&
+                    material.IsKeywordEnabled("_ENVIRONMENTREFLECTIONS_OFF") &&
+                    glass.reflectionProbeUsage == UnityEngine.Rendering.ReflectionProbeUsage.Off &&
+                    material.IsKeywordEnabled("_EMISSION") && material.GetColor("_EmissionColor").maxColorComponent > 0,
+                    "The first terminal window stays translucent and lit while the reflection probe initializes");
+                Shot("first-available");
+            }
 
             // Short timings for the cycle checks: 3 s between matches and 3 s of results.
             var provider = RoomGameExperience.Current;
