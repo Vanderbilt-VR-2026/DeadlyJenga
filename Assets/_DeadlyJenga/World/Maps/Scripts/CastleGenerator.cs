@@ -76,7 +76,6 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (Services.Session is IWorldAuthority authority && !authority.HasWorldAuthority) return;
 
-            bool hasOrganPipes = settings.layoutPreset == TwinCalderaLayout.Preset;
             foreach (var body in Bodies)
             {
                 if (!body) continue;
@@ -112,13 +111,6 @@ namespace DeadlyJenga.CastlePrototype
                 float water = WaterHeight(bounds.center);
                 float gap = bounds.min.y - water;
                 var velocity = body.linearVelocity;
-                // These pipes start embedded below the lava line. Apply liquid drag when
-                // they fall into it, not while the breakaway impulse lifts them clear.
-                if (hasOrganPipes && velocity.y > .6f && TwinCalderaRock.IsOrganPipe(body.name))
-                {
-                    if (wet) RestoreDryDamping(body);
-                    continue;
-                }
                 float step = Time.fixedDeltaTime;
                 float gravity = body.useGravity ? Physics.gravity.y : 0;
                 if (gap > Mathf.Max(0, -(velocity.y + gravity * step) * step))

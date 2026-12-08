@@ -38,10 +38,10 @@ namespace DeadlyJenga.CastlePrototype
                 float variation = ((uint)i * 2654435761u >> 24) / 255f;
                 block.breakawayResistance = Mathf.Lerp(4f, 9f, variation);
                 // Dense imported outcrops need to shed their individual stones under normal disaster tuning.
-                if (IsClusterDistrict(body.name))
+                if (TwinCalderaRock.IsPipeCrown(body.name))
+                    block.breakawayResistance *= .15f;
+                else if (IsObsidianDistrict(body.name))
                     block.breakawayResistance *= .42f;
-                if (TwinCalderaRock.IsOrganPipe(body.name))
-                    block.breakawayLift = 12f;
                 blocks[i] = block;
                 structure.Add(block);
             }
@@ -82,8 +82,7 @@ namespace DeadlyJenga.CastlePrototype
             return structure;
         }
 
-        static bool IsClusterDistrict(string name) =>
-            TwinCalderaRock.IsOrganPipe(name) ||
+        static bool IsObsidianDistrict(string name) =>
             name.StartsWith("Obsidian shard ", System.StringComparison.Ordinal) ||
             name.StartsWith("Obsidian terrace ", System.StringComparison.Ordinal);
     }

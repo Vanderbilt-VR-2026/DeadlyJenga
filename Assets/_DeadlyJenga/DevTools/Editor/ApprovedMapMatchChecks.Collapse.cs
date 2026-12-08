@@ -70,6 +70,9 @@ namespace DeadlyJenga.DevTools.Editor
                     $"{label} breaks apart under Low Earthquake with {moved}/{district.Length} pieces moving at least 1 m and {released} dynamic");
             }
             Inspect("Organ Pipes", organ);
+            var crowns = organ.Where(sample => sample.body.name.EndsWith(" crown", System.StringComparison.Ordinal)).ToArray();
+            if (Check(crowns.Length > 100, "The tall pipes have separate playable breakaway crowns"))
+                Inspect("Organ Pipe crowns", crowns);
             Inspect("Obsidian Ridge", obsidian);
             float total = MovedShare(bodies, 1);
             Check(total < .6f, $"The trial leaves most of Ragnarok standing ({total:P1} moved)");

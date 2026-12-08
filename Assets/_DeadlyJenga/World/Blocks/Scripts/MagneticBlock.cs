@@ -13,7 +13,6 @@ namespace DeadlyJenga.CastlePrototype
         public bool Broken { get; internal set; }
         public bool Supported { get; internal set; }
         public float breakawayResistance;
-        internal float breakawayLift;
         public float MaxHealth => breakawayResistance > 0 ? breakawayResistance : strength == 1 ? 3 : strength == 2 ? 8 : 20;
         public float Health => Broken ? 0 : Mathf.Max(0, MaxHealth - damage);
         float damage;

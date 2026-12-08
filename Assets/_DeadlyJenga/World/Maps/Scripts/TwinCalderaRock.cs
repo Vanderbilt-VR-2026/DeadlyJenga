@@ -9,6 +9,9 @@ namespace DeadlyJenga.CastlePrototype
         internal static bool IsOrganPipe(string name) =>
             name.StartsWith("Organ pipe ", System.StringComparison.Ordinal);
 
+        internal static bool IsPipeCrown(string name) =>
+            IsOrganPipe(name) && name.EndsWith(" crown", System.StringComparison.Ordinal);
+
         // Eight clipped corners and a broken crown give each stone a distinct
         // silhouette. Both the visible rock and collision use these faces.
         internal static void Fit(CastleBlock block,TwinCalderaLayout.Piece piece,int index,Material material)
@@ -26,7 +29,7 @@ namespace DeadlyJenga.CastlePrototype
             hull.convex=true;
             // The imported pipes interlock horizontally. Leave clearance for loose rocks
             // while keeping the visible shape and the survivor's climbing contact intact.
-            var physicsMesh = IsOrganPipe(piece.name) ? NarrowPipeHull(mesh) : mesh;
+            var physicsMesh = IsPipeCrown(piece.name) ? NarrowPipeHull(mesh) : mesh;
             hull.sharedMesh=physicsMesh;
             hull.excludeLayers=(1<<Layers.Survivor)|(1<<Layers.Surface);
 
