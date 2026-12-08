@@ -20,7 +20,8 @@ namespace DeadlyJenga.CastlePrototype
         sealed class Member
         {
             public CastleBlock block;
-            public BoxCollider box;
+            public BoxCollider box, contact;
+            public int queryPriority;
             public Vector3 localPosition, localCenterOfMass, inertia;
             public Quaternion localRotation, localInertiaRotation;
             public CastleDebris.WalledFarColliderOverride filter;
@@ -190,7 +191,10 @@ namespace DeadlyJenga.CastlePrototype
                 contact.contactOffset = box.contactOffset;
                 contact.excludeLayers = ~ContactLayers;
                 contact.layerOverridePriority = int.MaxValue - 1;
+                member.contact = contact;
                 member.filter = new CastleDebris.WalledFarColliderOverride(box);
+                // Unity clamps the requested priority. Keep the effective value for later validation.
+                member.queryPriority = box.layerOverridePriority;
                 members.Add(member);
                 body.collisionDetectionMode = CollisionDetectionMode.Discrete;
                 body.interpolation = RigidbodyInterpolation.None;
@@ -266,7 +270,8 @@ namespace DeadlyJenga.CastlePrototype
                 rejection = (box
                     ? $"original query rights invalid collider={box.GetInstanceID()} enabled={box.enabled} " +
                       $"trigger={box.isTrigger} layer={box.gameObject.layer} exclude={box.excludeLayers.value:X8} " +
-                      $"priority={box.layerOverridePriority}"
+                      $"priority={box.layerOverridePriority} installed={member.queryPriority} " +
+                      $"contactPriority={(member.contact ? member.contact.layerOverridePriority : -1)}"
                     : "original query box missing", null);
             }
 
@@ -426,7 +431,8 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var member in members)
                 if (!member.box || !member.box.enabled || member.box.isTrigger ||
                     member.box.gameObject.layer != Layers.Block || member.box.excludeLayers.value != ~0 ||
-                    member.box.layerOverridePriority != int.MaxValue) return member;
+                    member.box.layerOverridePriority != member.queryPriority ||
+                    !member.contact || member.queryPriority < member.contact.layerOverridePriority) return member;
             return null;
         }
 

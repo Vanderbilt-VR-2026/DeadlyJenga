@@ -27,6 +27,8 @@ namespace DeadlyJenga.DevTools.Editor
             const float step = .02f;
             var protectedArea = new Bounds(new Vector3(30, 8, 30), Vector3.one);
             var crates = MakeFallingCubes(scene, reference, z: 0);
+            var originalBoxes = crates.Select(crate => crate.GetComponent<BoxCollider>()).ToArray();
+            var originalFilters = originalBoxes.Select(box => (box.excludeLayers, box.layerOverridePriority)).ToArray();
             var foreign = WitnessBox(scene, Layers.Block, new Vector3(0, 5, 35), Vector3.one, kinematic: false)
                 .attachedRigidbody;
             foreign.useGravity = false;
@@ -60,6 +62,20 @@ namespace DeadlyJenga.DevTools.Editor
                     {
                         var original = crates[0].Body;
                         var proxy = group.Body;
+                        var contacts = proxy.GetComponentsInChildren<BoxCollider>();
+                        bool originalQueries = originalBoxes.All(box =>
+                        {
+                            var origin = box.bounds.center + Vector3.up * 2;
+                            const int blockMask = 1 << Layers.Block;
+                            return box.excludeLayers.value == ~0 &&
+                                contacts.All(contact => box.layerOverridePriority >= contact.layerOverridePriority) &&
+                                physics.Raycast(origin, Vector3.down, out var rayHit, 4, blockMask, QueryTriggerInteraction.Ignore) &&
+                                physics.SphereCast(origin, .05f, Vector3.down, out var sweepHit, 4, blockMask, QueryTriggerInteraction.Ignore) &&
+                                rayHit.collider == box && sweepHit.collider == box;
+                        });
+                        Check(contacts.Length == originalBoxes.Length && originalQueries,
+                            $"grouped original rays and sweeps retain exact identity at effective priorities " +
+                            $"{originalBoxes[0].layerOverridePriority}/{contacts.FirstOrDefault()?.layerOverridePriority}");
                         var beforeLinear = proxy.linearVelocity;
                         var beforeSpin = proxy.angularVelocity;
                         var expectedLinear = original.mass * observedLinear;
@@ -88,8 +104,10 @@ namespace DeadlyJenga.DevTools.Editor
                             Check(!group.Body && crates.Select((crate, i) => !crate.Body.isKinematic && crate.CanClimb &&
                                 (crate.Body.linearVelocity - expectedVelocity[i]).sqrMagnitude < .0001f &&
                                 (crate.Body.angularVelocity - expectedSpin).sqrMagnitude < .0001f &&
-                                (crate.Body.position - positions[i]).sqrMagnitude < .0001f).All(pass => pass),
-                                "same-step split before PhysX keeps the entire applied impulse");
+                                (crate.Body.position - positions[i]).sqrMagnitude < .0001f &&
+                                originalBoxes[i].excludeLayers == originalFilters[i].excludeLayers &&
+                                originalBoxes[i].layerOverridePriority == originalFilters[i].layerOverridePriority).All(pass => pass),
+                                "same-step split preserves the applied impulse, traversal and exact original contact overrides");
                         }
                     }
                 }
@@ -113,6 +131,7 @@ namespace DeadlyJenga.DevTools.Editor
                         $"the exact sentry support rejects the projected impulse and restores bodies without partial momentum " +
                         $"(sentry={sentry.GetInstanceID()} result={support.Detail ?? "accepted"})");
                 }
+                CheckCompoundContactOwnership(scene, physics, reference, protectedArea);
             }
             finally
             {
@@ -124,6 +143,39 @@ namespace DeadlyJenga.DevTools.Editor
             while (unload != null && !unload.isDone && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(unload != null && unload.isDone, "local momentum witness unloaded");
+        }
+
+        static void CheckCompoundContactOwnership(Scene scene, PhysicsScene physics, BoxCollider reference, Bounds protectedArea)
+        {
+            const float z = 24;
+            var originals = MakeFallingCubes(scene, reference, z);
+            Physics.SyncTransforms();
+            using var group = WalledDetachedCompound.TryCreate(scene, originals, protectedArea);
+            if (!Check(group != null, "create an independent compound solver-pair witness")) return;
+
+            var proxy = group.Body;
+            proxy.useGravity = false;
+            proxy.linearVelocity = Vector3.zero;
+            var nativeShapes = proxy.GetComponentsInChildren<BoxCollider>();
+            var start = new Vector3(.5f, 5, z - 2);
+            var probe = WitnessBox(scene, Layers.Block, start, Vector3.one * .35f, kinematic: false);
+            probe.sharedMaterial = reference.sharedMaterial;
+            float Travel(bool enableNativeShapes)
+            {
+                foreach (var shape in nativeShapes) shape.enabled = enableNativeShapes;
+                probe.attachedRigidbody.position = start;
+                probe.attachedRigidbody.linearVelocity = Vector3.forward * 8;
+                Physics.SyncTransforms();
+                for (int i = 0; i < 20; i++) physics.Simulate(.02f);
+                return probe.attachedRigidbody.position.z;
+            }
+
+            float queryOnlyEnd = Travel(false);
+            float nativeEnd = Travel(true);
+            Check(nativeShapes.Length == originals.Length && queryOnlyEnd > z + .6f && nativeEnd < z - .3f &&
+                proxy.linearVelocity.z > .005f,
+                $"same solver probe crosses query-only originals and transfers momentum when proxy contacts are enabled " +
+                $"(endZ={queryOnlyEnd:F3}/{nativeEnd:F3}, proxyVz={proxy.linearVelocity.z:F3})");
         }
     }
 }
