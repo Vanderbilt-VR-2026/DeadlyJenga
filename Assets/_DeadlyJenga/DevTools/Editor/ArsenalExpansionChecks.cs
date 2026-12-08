@@ -1490,9 +1490,7 @@ namespace DeadlyJenga.DevTools.Editor
                 block.name = "Late-swing XR block contact";
                 block.layer = Layers.Block;
                 block.transform.localScale = new Vector3(.35f, .65f, .35f);
-                var airMuzzle = equipment.MuzzlePose;
-                var lateDirection = Quaternion.AngleAxis(50, Vector3.up) * (airMuzzle.rotation * Vector3.forward);
-                block.transform.position = airMuzzle.position + lateDirection * .95f + Vector3.right * .10f;
+                block.transform.position = player.ViewPose.position + Vector3.right * 5;
                 Physics.SyncTransforms();
                 try
                 {
@@ -1505,12 +1503,11 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(!runtime.Frame.equipmentActions.Any(entry => entry.id > stroke &&
                         entry.kind == EquipmentKind.BarbedBat && entry.action == EquipmentAction.Impact),
                         "The beginning of the tracked swing passes clear of the block");
-                    for (int sample = 0; sample < 6; sample++)
-                    {
-                        SimRig.right.position += Vector3.right * .014f;
-                        SimRig.right.rotation = Quaternion.Euler(-42, -17 + sample * 4, 0);
-                        yield return null;
-                    }
+                    var lateMuzzle = equipment.MuzzlePose;
+                    block.transform.position = lateMuzzle.position + lateMuzzle.rotation * Vector3.forward * .85f;
+                    Physics.SyncTransforms();
+                    SimRig.right.position += Vector3.right * .025f;
+                    SimRig.right.rotation = Quaternion.Euler(-42, -18, 0);
                     deadline = Time.realtimeSinceStartup + .35f;
                     while (Time.realtimeSinceStartup < deadline && !runtime.Frame.equipmentActions.Any(entry =>
                         entry.id > stroke && entry.kind == EquipmentKind.BarbedBat && entry.action == EquipmentAction.Impact))
