@@ -291,7 +291,7 @@ namespace DeadlyJenga.DevTools.Editor
             director.Tick(0,actors);
             var goals=actors.Select(actor=>director.TryGet(actor.id,out var goal,out _) ? goal : default).ToArray();
             Check(goals[0].id == "patrol-vip-ground/nearby" && goals[0].kind == BotObjectiveKind.Travel &&
-                goals.Count(goal => goal.id == "escort-vip/bot-0") == 2,
+                goals.Count(goal => goal.id == "escort-vip/bot-0") == 1,
                 "VIP scouting displaced the VIP's patrol or reserved escorts");
             var scouts=goals.Where(goal=>goal.id!=null&&goal.id.StartsWith("scout-vip/",StringComparison.Ordinal)).ToArray();
             Check(scouts.Length==2&&scouts.Select(goal=>goal.id).Distinct().Count()==2&&

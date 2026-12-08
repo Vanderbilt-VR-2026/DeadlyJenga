@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "vip",
-  "description": "Protect the designated teammate, intercept observed threats, investigate the last seen VIP position, search from public map areas, and engage the opposing VIP only when seen. The VIP prioritizes survival.",
+  "description": "Assign one escort per team and leave teammates free to scout, collect equipment, and engage observed rivals. The VIP moves between safe positions and disengages from threats.",
   "objectives": [
     {
       "id": "survive",
@@ -61,7 +61,7 @@
       "query": "friendly-vip",
       "skill": "Escort",
       "tier": 1,
-      "maximum": 2,
+      "maximum": 1,
       "utility": 3,
       "radius": 2.5,
       "timeout": 90,
