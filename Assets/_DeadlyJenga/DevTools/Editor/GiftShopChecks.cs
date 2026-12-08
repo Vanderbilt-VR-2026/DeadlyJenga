@@ -468,7 +468,12 @@ namespace DeadlyJenga.DevTools.Editor
             float wormTop = visual.InverseTransformPoint(wormBounds.center).y + wormBounds.extents.y;
             Check(wormBottom > 4.61f + .10f && wormTop < 5.81f - .10f,
                 $"Sour worm clears the valance and the ceiling ({wormBottom:F3} to {wormTop:F3} m)");
-            Check(SolidTop(13.51f, -1.15f, wormBottom - .003f), "Sour worm shelf is physically solid under the display");
+            float wormCenter = visual.InverseTransformPoint(wormBounds.center).x;
+            float wormHalfWidth = Mathf.Abs(Vector3.Dot(wormBounds.extents, visual.right));
+            Check(wormCenter - wormHalfWidth > 9.55f + .15f &&
+                wormCenter + wormHalfWidth < 13.25f - .15f,
+                "Sour worm fits between the two neighboring pennant rows");
+            Check(SolidTop(11.65f, -1.15f, wormBottom - .003f), "Sour worm shelf is physically solid under the display");
 
             var shelf = (ILobbyCandyRuntime)lobby;
             var saltBar = new Vector2(10.26f, 4.10f);
@@ -490,7 +495,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             Capture(World(8.82f, 3.40f, 4.1f), World(15.7f, 3.40f, 4.1f), 63, "marked-shop-overview.png");
             Capture(World(9.49f, 3.18f, 4.12f), World(10.30f, 2.59f, 4.10f), 70, "marked-salt-bar.png");
-            Capture(World(13.5f, 4.05f, 1.55f), World(13.51f, 4.90f, -1.15f), 55, "marked-sour-worm-wall.png");
+            Capture(World(11.65f, 4.05f, 1.55f), World(11.65f, 4.90f, -1.15f), 55, "marked-sour-worm-wall.png");
         }
 
         static void CheckRepairs(IslandLobby lobby, MayhemMarina marina, Transform visual, Transform dressing)
