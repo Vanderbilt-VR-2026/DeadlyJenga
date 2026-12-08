@@ -40,6 +40,7 @@ namespace DeadlyJenga.CandyArt
         sealed class CharredLook
         {
             public Renderer renderer;
+            public CandyCrateVisual crate;
             public BurnSurface[] surfaces;
             public float burn, heat, appliedBurn = -1, appliedHeat = -1;
         }
@@ -154,7 +155,10 @@ namespace DeadlyJenga.CandyArt
                     if (!renderer || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
                     bool first = seenCharred.Add(renderer);
                     if (!charred.TryGetValue(renderer, out var look))
-                        charred[renderer] = look = new CharredLook { renderer = renderer };
+                    {
+                        look = new CharredLook { renderer = renderer, crate = renderer.GetComponent<CandyCrateVisual>() };
+                        charred[renderer] = look;
+                    }
                     float heat = remaining > 0 ? 1 : .28f * Mathf.Clamp01(smokeRemaining / 10);
                     look.burn = first ? amount : Mathf.Max(look.burn, amount);
                     look.heat = first ? heat : Mathf.Max(look.heat, heat);
@@ -369,7 +373,13 @@ namespace DeadlyJenga.CandyArt
                 burnSlots[i] = charredMaterial;
                 changed = true;
             }
-            if (changed) renderer.SetSharedMaterials(burnSlots);
+            if (changed)
+            {
+                renderer.SetSharedMaterials(burnSlots);
+                if (look.crate && look.crate.RestoreBurnPalette == null)
+                    look.crate.RestoreBurnPalette = () => RestoreCharred(look);
+                CandyCrateBatchRenderer.Invalidate(look.crate);
+            }
             if (!changed && !burnChanged) return;
             for (int i = 0; i < look.surfaces.Length; i++)
             {
@@ -430,7 +440,13 @@ namespace DeadlyJenga.CandyArt
                 }
                 look.renderer.SetPropertyBlock(surface.original.isEmpty ? null : surface.original, i);
             }
-            if (changed) look.renderer.SetSharedMaterials(burnSlots);
+            if (changed)
+            {
+                look.renderer.SetSharedMaterials(burnSlots);
+                CandyCrateBatchRenderer.Invalidate(look.crate);
+            }
+            if (look.crate) look.crate.RestoreBurnPalette = null;
+            look.surfaces = null;
         }
         void ClearCharred(){if(fireGlow)fireGlow.enabled=false;fireShells.Clear();smoulders.Clear();fireSmokePuffs.Clear();nearFlameSubjects.Clear();nearFireBodies.Clear();detailedFireCounts.Clear();oldNearFireBodies.Clear();flameSubjects.Clear();fireTips.Clear();fireLowTips.Clear();FireTongueTriangleCount=0;foreach(var look in charred.Values)RestoreCharred(look);charred.Clear();burnRenderers.Clear();seenCharred.Clear();}
         public void ReleaseFireSurfaces()=>ClearCharred();

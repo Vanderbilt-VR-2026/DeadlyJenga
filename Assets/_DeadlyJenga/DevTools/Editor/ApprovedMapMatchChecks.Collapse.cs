@@ -150,10 +150,12 @@ namespace DeadlyJenga.DevTools.Editor
             Note("source shaders: " + string.Join(", ", cases.Values.SelectMany(items => items)
                 .Where(material => material).Select(material => material.shader.name).Distinct().OrderBy(name => name)));
 
-            var sample = cases.Keys.Where(renderer => renderer && renderer.gameObject.activeInHierarchy &&
-                renderer.sharedMaterials.Any(material => material && material.shader == shader))
-                .OrderByDescending(renderer => renderer.bounds.size.sqrMagnitude).FirstOrDefault();
-            if (sample) Check(CaptureColdChar(mapId, sample), "rendered cold char is dark and textured with no pale panels");
+            var sample = cases.Keys.Where(renderer => renderer && renderer.enabled && !renderer.forceRenderingOff &&
+                renderer.gameObject.activeInHierarchy && renderer.sharedMaterials.Any(material => material && material.shader == shader))
+                .OrderBy(renderer => renderer is MeshRenderer mesh && mesh.TryGetComponent<MeshFilter>(out var filter) &&
+                    filter.sharedMesh && filter.sharedMesh.subMeshCount == 1 ? 1 : 0)
+                .ThenByDescending(renderer => renderer.bounds.size.sqrMagnitude).FirstOrDefault();
+            if (Check(sample, "a visible charred renderer is available for a pixel witness")) Check(CaptureColdChar(mapId, sample), "rendered cold char is dark and textured with no pale panels");
 
             Object.Destroy(scars);
             yield return null;
