@@ -382,12 +382,16 @@ namespace DeadlyJenga.Modes
             void SurvivalRoam(BotDirectorActor actor, List<BotDirectorTarget> results)
             {
                 if (Sim.Find(actor.id)?.grounded != true) return;
+                bool waterpark = MatchChoices.MapId == "mode-tycoon";
+                // Broad, connected decks can offer longer walks within the same probe budget.
+                // Keep local steps as fallback candidates behind the existing crossing objectives.
+                float rotation = waterpark ? actor.id[^1] % 8 * 45f : 0f;
                 if (owner.botDirector.TryGet(actor.id, out var current, out _) &&
                     current.id.StartsWith("walk-the-platform/", StringComparison.Ordinal) &&
                     Footing(actor, current.position, out var previousFloor, .65f) &&
                     Mathf.Abs(previousFloor.y - current.position.y) < .2f)
                 {
-                    Add(results, PointId(current.position), current.position, null, 0, current.radius);
+                    Add(results, PointId(current.position), current.position, null, waterpark ? -1.5f : 0f, current.radius);
                     return;
                 }
 
@@ -397,15 +401,20 @@ namespace DeadlyJenga.Modes
                 anchor.z = Mathf.Round(anchor.z);
                 for (int probe = 0; probe < 8 && results.Count < 3; probe++)
                 {
-                    float bearing = probe * 45;
-                    var offset = Quaternion.Euler(0, bearing, 0) * Vector3.forward * 2;
+                    float bearing = rotation + probe * 45;
+                    float stride = waterpark && (probe & 1) == 0 ? 5f : 2f;
+                    var offset = Quaternion.Euler(0, bearing, 0) * Vector3.forward * stride;
                     var sample = anchor + offset;
                     if ((sample - actor.position).sqrMagnitude < 1.5f ||
                         !Footing(actor, sample, out var floor, .65f) ||
                         Mathf.Abs(floor.y - anchor.y) > .35f ||
                         !Footing(actor, Vector3.Lerp(actor.position, floor, .5f), out var midway, .65f) ||
                         Mathf.Abs(midway.y - anchor.y) > .35f) continue;
-                    var candidate = new BotDirectorTarget { id = PointId(floor), position = floor, radius = .65f };
+                    var candidate = new BotDirectorTarget
+                    {
+                        id = PointId(floor), position = floor, radius = .65f,
+                        utility = waterpark ? -1.5f : 0f
+                    };
                     if (!TestTactic("visited", actor, candidate)) results.Add(candidate);
                 }
             }
