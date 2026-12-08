@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Profiling;
 using UnityEngine;
 using DeadlyJenga.Core;
 
@@ -186,9 +187,13 @@ namespace DeadlyJenga.CastlePrototype
             return BeginInstance(instance, hazard, out started);
         }
 
+        static readonly ProfilerMarker PreloadAutomaticMarker = new("DJ.Disaster.PreloadAutomatic");
+        static readonly ProfilerMarker LaunchAutomaticMarker = new("DJ.Disaster.LaunchPreloaded");
+
         internal static bool TryPreloadForMode(CastlePlaySession session, GameObject prefab, float[] values,
             int seed, string payload, out GameObject preloaded)
         {
+            using var measure = PreloadAutomaticMarker.Auto();
             preloaded = null;
             if (!session || !prefab || !session.HasWorldAuthority ||
                 prefab.GetComponent<IHazard>() is not IMapHazard definition ||
@@ -213,6 +218,7 @@ namespace DeadlyJenga.CastlePrototype
         internal static bool LaunchPreloadedForMode(CastlePlaySession session, GameObject instance, out IHazard started)
         {
             started = null;
+            using var measure = LaunchAutomaticMarker.Auto();
             var network = session ? session.GetComponent<CastleFusionSession>() : null;
             if (!session || !instance || !session.HasWorldAuthority || network && !network.IsHost ||
                 instance.transform.parent != session.transform || !session.gameObject.activeInHierarchy || instance.activeSelf ||

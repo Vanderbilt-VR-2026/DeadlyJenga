@@ -45,12 +45,18 @@ namespace DeadlyJenga.DevTools.Editor
             var warningTypes = DemoDisasters.Prefabs.Where(prefab => prefab)
                 .ToDictionary(prefab => prefab.name, prefab => ScheduledHazardKey(DemoDisasters.Label(prefab)),
                     StringComparer.Ordinal);
+            var preparedKinds = DemoDisasters.Prefabs.Where(prefab => prefab &&
+                prefab.GetComponent<IScheduledHazardPreparation>() != null)
+                .Select(prefab => ScheduledHazardKey(prefab.GetComponent<IHazard>().Type.name))
+                .ToHashSet(StringComparer.Ordinal);
             var activeHeavy = new HashSet<string>(StringComparer.Ordinal);
             var running = new HashSet<string>(StringComparer.Ordinal);
             var idleFrames = new List<double>(8192);
             var heavyFrames = new List<double>(8192);
             var postHeavyFrames = new List<double>(8192);
+            var activationFrames = new List<double>(256);
             double beforeFrame = Time.realtimeSinceStartupAsDouble;
+            double measureActivationUntil = double.NegativeInfinity;
             bool heavySeen = false;
             int warnings = 0, silences = 0, started = 0, ended = 0, maxHeavy = 0;
             string previousWarning = "", pendingWarning = "";
@@ -100,13 +106,14 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 string id = ScheduledHazardKey(type ? type.name : "");
                 ObserveWarning();
-                if (checkStaging && (id == "meteorshower" || id == "planetkiller"))
+                if (checkStaging && preparedKinds.Contains(id))
                 {
                     bool reused = stagedMeteors.TryGetValue(type, out var stage) && stage.instance &&
                         stage.instance.activeInHierarchy && stage.instance.GetComponent<IHazard>().Active;
                     double age = reused ? Time.realtimeSinceStartupAsDouble - stage.time : 0;
                     Check(reused && age >= 5, $"Same preloaded meteor instance launched after {age:F3}s real time");
                     if (reused && age >= 5) stagedStarts++;
+                    measureActivationUntil = Time.realtimeSinceStartupAsDouble + 1;
                 }
                 Check(id != "" && id == pendingWarning,
                     $"Scheduled start matches latest warning | hazard={id}, warning={pendingWarning}, elapsed={runtime.Frame.elapsed:F3}s");
@@ -143,7 +150,9 @@ namespace DeadlyJenga.DevTools.Editor
                     ObserveWarning();
                     double now = Time.realtimeSinceStartupAsDouble;
                     var phaseFrames = activeHeavy.Count > 0 ? heavyFrames : heavySeen ? postHeavyFrames : idleFrames;
-                    if (phaseFrames.Count < 32768) phaseFrames.Add((now - beforeFrame) * 1000);
+                    double wallMs = (now - beforeFrame) * 1000;
+                    if (phaseFrames.Count < 32768) phaseFrames.Add(wallMs);
+                    if (now <= measureActivationUntil && activationFrames.Count < 256) activationFrames.Add(wallMs);
                     beforeFrame = now;
                     if (warnings + silences >= 2 && started > 0 && ended > 0 &&
                         runtime.Frame.elapsed >= Math.Max(85, lastSlot + 20))
@@ -159,6 +168,7 @@ namespace DeadlyJenga.DevTools.Editor
                 ReportScheduledFrames("before-heavy", idleFrames);
                 ReportScheduledFrames("active-heavy", heavyFrames);
                 ReportScheduledFrames("post-heavy", postHeavyFrames);
+                if (checkStaging) ReportScheduledFrames("activation-first-second", activationFrames);
             }
             finally
             {
