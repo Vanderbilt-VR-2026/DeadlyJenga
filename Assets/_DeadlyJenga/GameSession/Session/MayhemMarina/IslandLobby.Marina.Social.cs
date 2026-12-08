@@ -9,9 +9,10 @@ namespace DeadlyJenga.CastlePrototype
         sealed class MarinaCompanion
         {
             public ISocialBot Bot;
-            public Vector3 LookAt;
-            public float NextWave, NextWalk, FaceGuestUntil;
-            public int Stop;
+            public Vector3 LookAt, Destination, LastStep;
+            public float NextWave, NextWalk, FaceGuestUntil, LastStepAt;
+            public int Stop, Detour;
+            public bool Walking;
         }
 
         readonly Dictionary<GameObject, MarinaCompanion> marinaCompanions = new();
@@ -32,7 +33,7 @@ namespace DeadlyJenga.CastlePrototype
             int index = 0;
             foreach (var member in lobbyBots.Members)
             {
-                if (!member || !member.activeInHierarchy || index >= 10) continue;
+                if (!member || !member.activeInHierarchy) continue;
                 int slot = index++;
                 if (!marinaCompanions.TryGetValue(member, out var companion))
                 {
@@ -40,8 +41,8 @@ namespace DeadlyJenga.CastlePrototype
                     if (bot == null) continue;
                     companion = new MarinaCompanion
                     {
-                        Bot = bot, NextWalk = now + 2 + (slot / 3) * 2,
-                        NextWave = now + 2 + slot * .7f, Stop = 1 - (slot / 3) % 2,
+                        Bot = bot, NextWalk = now + 1 + (slot % 10) * .16f,
+                        NextWave = now + 2 + (slot % 10) * .7f, Stop = 1 - (slot / 3) % 2,
                     };
                     marinaCompanions.Add(member, companion);
                     if (!Voice || !Voice.isActiveAndEnabled)
@@ -66,13 +67,10 @@ namespace DeadlyJenga.CastlePrototype
                 bool nearby = (player - feet).sqrMagnitude < 16f;
                 bool canSeePlayer = nearby && !Physics.Linecast(feet + Vector3.up * 1.1f,
                     player + Vector3.up * 1.1f, SocialBots.SightMask, QueryTriggerInteraction.Ignore);
-                bool walk = now >= companion.NextWalk;
-                if (walk) companion.Stop = 1 - companion.Stop;
                 var gathering = companion.Stop == 0 ? MarinaRoundReturnPoints : MarinaRecoveryPoints;
-                var destination = transform.TransformPoint(gathering[slot]);
                 if (now >= companion.FaceGuestUntil)
                     companion.LookAt = canSeePlayer ? player : transform.TransformPoint(
-                        gathering[Mathf.Min(slot / 3 * 3 + 1, gathering.Length - 1)]);
+                        gathering[Mathf.Min(slot % gathering.Length / 3 * 3 + 1, gathering.Length - 1)]);
 
                 if (now >= companion.NextWave)
                 {
@@ -97,19 +95,63 @@ namespace DeadlyJenga.CastlePrototype
                     if (greet)
                     {
                         companion.LookAt = guest;
-                        companion.FaceGuestUntil = now + 2;
+                        companion.FaceGuestUntil = now + 1.5f;
+                        body.HesitateUntil = now + 1.2f;
                         body.PlayEmote(SocialEmote.Friendly);
                     }
                     companion.NextWave = now + (greet ? 6 + slot % 4 : 1.5f);
                 }
 
-                if (walk)
+                if (companion.Walking)
                 {
-                    // Neighbors share a destination group but get individual spaces to stand.
-                    body.SeekPoint(destination, 10);
-                    companion.NextWalk = now + 12 + slot % 3;
+                    float remaining = FlatDistanceSquared(feet, companion.Destination);
+                    if (FlatDistanceSquared(feet, companion.LastStep) >= .30f * .30f)
+                    {
+                        companion.LastStep = feet;
+                        companion.LastStepAt = now;
+                    }
+                    if (remaining < .55f * .55f)
+                    {
+                        companion.Walking = false;
+                        companion.NextWalk = now + .9f + (slot % 3) * .25f;
+                    }
+                    else if (now - companion.LastStepAt >= 2.2f && now >= companion.FaceGuestUntil)
+                    {
+                        var forward = Vector3.ProjectOnPlane(companion.Destination - feet, Vector3.up).normalized;
+                        float angle = (companion.Detour++ % 4) switch { 0 => 80, 1 => -80, 2 => 150, _ => -150 };
+                        BeginMarinaWalk(companion, feet, feet + Quaternion.Euler(0, angle, 0) * forward * 1.6f, now);
+                    }
+                    else if (now >= companion.NextWalk)
+                    {
+                        // Refresh long walks before the ground-only driver expires the route.
+                        body.SeekPoint(companion.Destination, 8);
+                        companion.NextWalk = now + 7;
+                    }
+                }
+                else if (now >= companion.NextWalk && now >= companion.FaceGuestUntil)
+                {
+                    companion.Stop = 1 - companion.Stop;
+                    gathering = companion.Stop == 0 ? MarinaRoundReturnPoints : MarinaRecoveryPoints;
+                    int position = (slot + slot / gathering.Length * 3) % gathering.Length;
+                    BeginMarinaWalk(companion, feet, transform.TransformPoint(gathering[position]), now);
                 }
             }
+        }
+
+        static float FlatDistanceSquared(Vector3 first, Vector3 second)
+        {
+            var delta = first - second;
+            return delta.x * delta.x + delta.z * delta.z;
+        }
+
+        static void BeginMarinaWalk(MarinaCompanion companion, Vector3 feet, Vector3 destination, float now)
+        {
+            companion.Walking = true;
+            companion.Destination = destination;
+            companion.LastStep = feet;
+            companion.LastStepAt = now;
+            companion.NextWalk = now + 7;
+            companion.Bot.SeekPoint(destination, 8);
         }
     }
 }

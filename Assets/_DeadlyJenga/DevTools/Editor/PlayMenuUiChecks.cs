@@ -382,7 +382,6 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator AuditGreetingAndMovement()
         {
             var companions = lobby.SurvivorBots;
-            var greeting = CandySignatureSounds.Id("emote/FriendlyWave");
             var voices = new HashSet<int>();
             var waves = new HashSet<int>();
             var nearbyWaves = new HashSet<int>();
@@ -393,11 +392,14 @@ namespace DeadlyJenga.DevTools.Editor
                 var offset = lobby.Player.transform.position - who.transform.position;
                 if (offset.sqrMagnitude < 16 && !Physics.Linecast(who.transform.position + Vector3.up * 1.1f,
                     lobby.Player.transform.position + Vector3.up * 1.1f, SocialBots.SightMask, QueryTriggerInteraction.Ignore))
-                    nearbyWaves.Add(who.GetInstanceID());
+                {
+                    var audio = who.GetComponent<CandyPlayerAudio>();
+                    if (audio) nearbyWaves.Add(audio.GetInstanceID());
+                }
             }
             void OnSound(int id, CandySound cue, AudioClip clip)
             {
-                if (cue == greeting && clip && clip.samples > 0) voices.Add(id);
+                if (cue == CandySound.FriendlyWave && clip && clip.samples > 0) voices.Add(id);
             }
 
             var position = lobby.Player.transform.position;
