@@ -253,6 +253,7 @@ namespace DeadlyJenga.DevTools.Editor
                 setup.rules.roundSeconds = mode == "survival" ? 30 : 12;
                 setup.rules.victorySeconds = 2;
                 setup.rules.automaticDisasters = mode == "survival";
+                if (scope == ScheduledSurvival) setup.rules.roundSeconds = ScheduledRoundSeconds;
                 if (extinctionSchedule)
                     setup.rules.roundSeconds = scope == "extinction-restart" ? ExtinctionRestartRoundSeconds : ExtinctionLongRoundSeconds;
                 if (scope == "flag-capture")
@@ -289,6 +290,12 @@ namespace DeadlyJenga.DevTools.Editor
             if (extinctionSchedule)
             {
                 yield return CheckExtinctionSurvival(session, scope == "extinction-restart");
+                yield return ReturnFromMatch(session);
+                yield break;
+            }
+            if (scope == ScheduledSurvival)
+            {
+                yield return CheckScheduledSurvival(session, mapId);
                 yield return ReturnFromMatch(session);
                 yield break;
             }
