@@ -64,10 +64,36 @@ namespace DeadlyJenga.DevTools.Editor
                     if (keyboardRig) keyboardRig.enabled = false;
                     hand?.SetLeftHanded(false);
                 }
-                until = Time.realtimeSinceStartup + 10;
-                while (Time.realtimeSinceStartup < until && Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
-                    .Any(item => item.name == "Visual - lobby visit cover" && item.FadeAmount > .02f))
-                    yield return null;
+                var revealEye = lobby.ActiveCamera;
+                var target = revealEye.targetTexture;
+                var stereo = revealEye.stereoTargetEye;
+                var revealData = revealEye.GetUniversalAdditionalCameraData();
+                bool allowXR = revealData.allowXRRendering;
+                var preview = new RenderTexture(480, 270, 24);
+                try
+                {
+                    revealEye.targetTexture = preview;
+                    revealEye.stereoTargetEye = StereoTargetEyeMask.None;
+                    revealData.allowXRRendering = false;
+                    until = Time.realtimeSinceStartup + 9;
+                    while (session.VisitingLobby && Time.realtimeSinceStartup < until &&
+                        Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
+                            .Any(item => item.name == "Visual - lobby visit cover" && item.FadeAmount > .02f))
+                    {
+                        revealEye.Render();
+                        yield return Wait(.15f);
+                    }
+                }
+                finally
+                {
+                    revealEye.targetTexture = target;
+                    revealEye.stereoTargetEye = stereo;
+                    revealData.allowXRRendering = allowXR;
+                    preview.Release();
+                    Object.Destroy(preview);
+                }
+                if (!Check(session.VisitingLobby && revealEye.isActiveAndEnabled,
+                        "Rendered lobby frames reveal the annex while the match keeps running")) yield break;
                 player.Place(feet, lobby.transform.rotation);
 
                 IEnumerator Look(float seconds, bool toward = true)
