@@ -62,6 +62,7 @@ namespace DeadlyJenga.Modes
                 }
                 directorActors.Sort((a, b) => string.CompareOrdinal(a.id, b.id));
                 botFacts.BeginSample(); botDirector.Tick(Time.time, directorActors);
+                RefreshPvpBotSlots();
                 if(enemyDirector==null)
                 {
                     var infection=Resources.Load<TextAsset>("BotModes/Infection");if(!infection)throw new InvalidOperationException("Missing infected behavior for enemies");

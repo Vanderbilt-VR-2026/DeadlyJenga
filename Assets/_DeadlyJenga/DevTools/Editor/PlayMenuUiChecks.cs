@@ -52,6 +52,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunMatchCards() => Begin("match-cards", false);
         public static void RunVipHudAndResults() => Begin("vip-hud-results", false);
+        public static void RunVipHudAndResultsXr() => Begin("vip-hud-results", true);
         public static void RunMatchReturn() => Begin("match-return", false);
         public static void RunMapTravelPreview() => Begin("map-travel-preview", true);
         public static void RunScreens() => Begin("screens", false);
@@ -70,6 +71,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTerminalAudio() => Begin("terminal-audio", false);
         public static void RunLobbySocial() => Begin("lobby-social", false);
         public static void RunPublicBotMotion() => Begin("public-bot-motion", false);
+        public static void RunPvpBotEngagement() => Begin("pvp-bot-engagement", false);
         public static void RunMarinaVisitIsolation() => Begin("marina-visit-isolation", false);
         public static void RunMarinaVisitRecovery() => Begin("marina-visit-recovery", false);
         public static void RunLobbyTablet() => Begin("lobby-tablet", false);
@@ -213,6 +215,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "terminal-audio": yield return TerminalAudio(); break;
                 case "lobby-tablet": yield return LobbyTablet(); break;
                 case "lobby-social": yield return LobbySocial(); break;
+                case "pvp-bot-engagement": yield return PvpBotEngagement(); break;
                 case "public-bot-motion": yield return LobbySocial(); yield return SurvivalBotMotion(); break;
                 case "marina-visit-isolation": yield return MarinaVisitIsolation(); break;
                 case "marina-visit-recovery": yield return MarinaVisitRecovery(); break;
@@ -281,6 +284,55 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(climbed.Count == 0, $"Lobby gatherings use ground movement without climbing terminals ({climbed.Count} climbed or vaulted)");
             }
             finally { GameEvents.Emoted -= OnEmote; }
+        }
+
+        static IEnumerator PvpBotEngagement()
+        {
+            BotObjectiveContractChecks.Run();
+            Require(BotObjectiveContractChecks.LastPassed, "Authored bot objective contracts pass");
+            var approved = Play.PlayMaps("vip");
+            Require(approved.Count > 0, "Public VIP offers a playable map");
+            string map = approved[0].id;
+            Play.StartPlay("vip", map);
+            yield return PlayMatch("play:vip/" + map, "Public VIP bot engagement");
+            var game = Object.FindFirstObjectByType<CastlePlaySession>();
+            var match = MatchRuntime.Current;
+            float until = Time.realtimeSinceStartup + 20;
+            while (game.SurvivorBots.Count < 4 && Time.realtimeSinceStartup < until) yield return null;
+            var bots = game.SurvivorBots.Members.Where(member => member)
+                .Select(member => member.GetComponent<DeadlyJenga.CastleBots.CastleBotBrain>())
+                .Where(brain => brain).ToArray();
+            Require(bots.Length >= 4 && match.Frame.teams.Length == 4, "Four-team public VIP fills with real survivor bots");
+            var starts = bots.Select(bot => bot.TravelDistance).ToArray();
+            var ids = new HashSet<string>(match.Frame.players.Where(player => player.bot).Select(player => player.id));
+            var actions = new Dictionary<int, EquipmentActionFrame>();
+            float started = Time.time;
+            until = Time.realtimeSinceStartup + 55;
+            while (Time.time - started < 24 && Time.realtimeSinceStartup < until &&
+                match.Frame.phase == RoundPhase.Playing)
+            {
+                foreach (var action in match.Frame.equipmentActions)
+                    if (ids.Contains(action.actor)) actions[action.id] = action;
+                yield return Wait(.18f);
+            }
+
+            int moved = 0;
+            for (int i = 0; i < bots.Length; i++)
+            {
+                var bot = bots[i];
+                if (!bot) continue;
+                float travel = bot.TravelDistance - starts[i];
+                if (travel > 1.5f) moved++;
+                Note($"VIP BOT {bot.name} moved={travel:F2}m objective={bot.ObjectiveId} " +
+                    $"action={bot.CurrentAction} shots={bot.WeaponShotsAccepted} equipment={bot.WeaponReason}");
+            }
+            var blasterUsers = actions.Values.Where(action => action.kind == EquipmentKind.Blaster &&
+                action.action == EquipmentAction.Shot).Select(action => action.actor).Distinct().Count();
+            var pickups = actions.Values.Count(action => action.action is EquipmentAction.Pickup or EquipmentAction.Swap &&
+                action.kind is not (EquipmentKind.Blaster or EquipmentKind.BarbedBat));
+            Check(moved >= (bots.Length + 1) / 2, $"Most public VIP bots moved beyond their spawn ({moved}/{bots.Length})");
+            Check(blasterUsers > 0, $"Authoritative PvP blaster firing from {blasterUsers} separate bots");
+            Note($"Observed {pickups} bot acquisitions/swaps of non-starter equipment");
         }
 
         static IEnumerator SurvivalBotMotion()
@@ -1730,6 +1782,18 @@ namespace DeadlyJenga.DevTools.Editor
                 label.transform.parent.GetComponentsInChildren<UnityEngine.UI.Image>().Any(image =>
                     image.name == "Candy objective emblem" && image.rectTransform.rect.width >= 38)),
                 "The rival VIP marker uses the larger diamond and action label");
+            var roleCue = labels.FirstOrDefault(label => label.transform.parent.name == "Your VIP role");
+            Check(roleCue && (own.isVip
+                    ? roleCue.text.Contains("YOU ARE THE VIP")
+                    : roleCue.text.Contains("PROTECT YOUR VIP") &&
+                        match.Frame.players.Any(row => row.team == own.team && row.isVip && roleCue.text.Contains(row.name))),
+                "The role cue explicitly identifies the viewer as VIP or names the teammate to protect");
+            var arrows = labels.Where(label => label.name == "VIP bearing arrow").ToArray();
+            Check(arrows.Length > 0 && arrows.All(arrow => arrow.fontSize >= 32 &&
+                float.IsFinite(arrow.rectTransform.localRotation.z)), "Offscreen VIPs have a large, oriented bearing arrow");
+            if (game.IsVR)
+                Check(hud.GetComponent<Canvas>().renderMode == RenderMode.WorldSpace,
+                    "Both simulated XR eyes render the same head-space VIP marker canvas");
             Check(vipHudSounds.Contains(CandySound.VipDesignationChanged), "Live round plays the VIP assignment chime");
             EyeShot(game.ActiveCamera, "04-vip-score-and-markers");
 

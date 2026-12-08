@@ -13,10 +13,12 @@ using UnityEngine.InputSystem.XR;
 namespace DeadlyJenga.Presentation
 {
     // One canvas for desktop or headset; receives only host-authored snapshot values.
+    [DefaultExecutionOrder(1700)]
     public sealed class CandyMatchHud : MonoBehaviour
     {
         Canvas canvas;RectTransform root;Text board,teams,claim,status,objective;Image claimFill;Camera camera;bool vr;float sampleAt, objectiveUntil; IMatchRuntime introMatch; CandyModeIntro introCard;RoundPhase lastPhase=(RoundPhase)(-1);GameModeKind lastMode=(GameModeKind)(-1);
         CandyWaypointLayer waypoints;int boardPage;
+        Text vipRoleCue;
         CandyEliminationFeed eliminationFeed;
         CandyDisasterWarningCard warning;
         CandyActiveDisasterCards activeDisasters;
@@ -44,7 +46,8 @@ namespace DeadlyJenga.Presentation
         Text menuHint;
         string standingsControl;
         float nextBoardPageAt;
-        void OnDisable(){Expanded=false;podium?.Hide();}
+        void OnEnable() => Application.onBeforeRender += RefreshVipBeforeRender;
+        void OnDisable(){Application.onBeforeRender -= RefreshVipBeforeRender;Expanded=false;podium?.Hide();}
         public static bool ScoreboardPinned;
         public static int FlagFocusIndex;
         public static bool Expanded {get;private set;}
@@ -93,6 +96,10 @@ namespace DeadlyJenga.Presentation
             CandyHudCards.Emblem(objective,"flag",new Color(.79f,.69f,1));
             introCard = new CandyModeIntro(root);
             waypoints=new CandyWaypointLayer(root);
+            vipRoleCue = CandyHudCards.Create(root, "Your VIP role", new Vector2(0, 203),
+                new Vector2(420, 58), 23, TextAnchor.MiddleCenter);
+            CandyHudCards.Badge(vipRoleCue);
+            CandyHudCards.Visible(vipRoleCue, false);
             menuHint=CandyHudCards.Create(root,"Open player tablet",new Vector2(425,-258),new Vector2(258,37),18,TextAnchor.MiddleCenter);
             CandyHudCards.Badge(menuHint);
             CandyHudCards.Tint(menuHint,CandyHudVisuals.Lavender,.55f);
@@ -612,24 +619,41 @@ namespace DeadlyJenga.Presentation
                     if(p.id!=own.id&&p.alive&&(own.role!="infected"&&p.role=="infected"||own.role=="infected"&&f.survivorsLeft<=2&&p.role!="infected"))Marker(p.viewPosition,p.color,"◉ "+p.name);
             }
         }
-        void LateUpdate()
+        void LateUpdate() => RefreshVipWaypoints();
+
+        [BeforeRenderOrder(6000)]
+        void RefreshVipBeforeRender()
+        {
+            if (vr && UnityEngine.XR.XRSettings.isDeviceActive) RefreshVipWaypoints();
+        }
+
+        void RefreshVipWaypoints()
         {
             var match = MatchRuntime.Current;
             var frame = match?.Frame;
-            if (waypoints == null || frame?.rules?.mode != GameModeKind.Vip) return;
+            if (waypoints == null) return;
+            if (frame?.rules?.mode != GameModeKind.Vip)
+            {
+                CandyHudCards.Visible(vipRoleCue, false);
+                return;
+            }
+            bool showRole = false;
             waypoints.Begin(false);
             if (canvas && canvas.enabled && !Expanded && frame.phase == RoundPhase.Playing)
             {
-                int localTeam = -1;
+                MatchPlayerFrame ownVip = null, own = null;
                 string localId = match.LocalActorId;
                 foreach (var player in frame.players)
-                    if (player.id == localId) { localTeam = player.team; break; }
+                    if (player.id == localId) { own = player; break; }
+                int localTeam = own?.team ?? -1;
                 if (localTeam >= 0)
                 {
                     foreach (var vip in frame.players)
                     {
-                        if (!vip.isVip || !vip.alive || vip.dying || vip.id == localId) continue;
+                        if (!vip.isVip || !vip.alive || vip.dying) continue;
                         bool friendly = vip.team == localTeam;
+                        if (friendly) ownVip = vip;
+                        if (vip.id == localId) continue;
                         var actor = match.FindActor(vip.id);
                         var position = actor?.Alive == true && actor.gameObject.activeInHierarchy
                             ? actor.ViewPose.position : vip.viewPosition;
@@ -638,8 +662,17 @@ namespace DeadlyJenga.Presentation
                         waypoints.Show(camera, position, friendly ? "PROTECT" : "KILL",
                             TeamColor(frame, vip.team), friendly ? "Friendly VIP blip" : "Rival VIP blip");
                     }
+                    if (own?.alive == true && !own.dying)
+                    {
+                        vipRoleCue.text = ownVip?.id == localId ? "<b>YOU ARE THE VIP</b>\nStay alive and stay with your team"
+                            : ownVip != null ? "<b>PROTECT YOUR VIP</b>\n" + CandyHudContent.Safe(ownVip.name, 26)
+                            : "YOUR TEAM · WAITING FOR A VIP";
+                        vipRoleCue.color = Color.Lerp(TeamColor(frame, localTeam), Color.white, .68f);
+                        showRole = true;
+                    }
                 }
             }
+            CandyHudCards.Visible(vipRoleCue, showRole);
             waypoints.End();
         }
         static Color TeamColor(MatchFrame f,int id){foreach(var team in f.teams)if(team.id==id)return team.color;return Color.white;}

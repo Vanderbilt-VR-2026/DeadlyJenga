@@ -99,9 +99,10 @@
       ]
     },
     {
-      "id": "guard-vip-ground",
+      "id": "patrol-vip-ground",
       "query": "patrol",
-      "skill": "Guard",
+      "skill": "Travel",
+      "completeWhen": "visited",
       "tier": 0,
       "maximum": 1,
       "utility": 2,
@@ -139,6 +140,19 @@
       "exclude": [
         "is-vip"
       ]
+    },
+    {
+      "id": "collect-equipment",
+      "query": "pickups",
+      "skill": "Travel",
+      "interaction": "collect-pickup",
+      "completeWhen": "pickup-collected",
+      "maximum": 1,
+      "utility": 0.7,
+      "radius": 1,
+      "timeout": 18,
+      "retry": 6,
+      "exclude": ["is-vip", "carrying", "threat-near"]
     },
     {
       "id": "patrol",
