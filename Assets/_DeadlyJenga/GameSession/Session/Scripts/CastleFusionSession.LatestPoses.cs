@@ -14,7 +14,9 @@ namespace DeadlyJenga.CastlePrototype
         readonly Dictionary<string, int> latestActorSequences = new Dictionary<string, int>();
         CastleLatestPoseProvider latestProvider;
         CastleLatestPoseInput latestInput;
-        int latestReadTick;
+        const float NativePoseRecoveryAfter = 2f, NativePoseRecoveryInterval = 1f;
+        float lastNativeInputAcceptedAt, nextNativePoseRecoveryAt;
+        int lastNativeInputAccepted, latestReadTick;
         bool readLatestTick, latestDownlinkSeen;
 
         void BindLatestPoses()
@@ -36,6 +38,9 @@ namespace DeadlyJenga.CastlePrototype
             latestPages.Clear();
             latestActorSequences.Clear();
             latestInput = default;
+            lastNativeInputAccepted = 0;
+            lastNativeInputAcceptedAt = 0;
+            nextNativePoseRecoveryAt = 0;
             readLatestTick = false;
             latestDownlinkSeen = false;
             latestProvider = null;
@@ -66,6 +71,7 @@ namespace DeadlyJenga.CastlePrototype
             int serial = LivePoseWindow.NextSequence(ref poseSequence);
             if (!CastleLatestPoseInput.TryPack(packed, serial, out latestInput)) return false;
             latestInput.SceneEpoch = sceneTag;
+            if (!runner.ProvideInput) lastNativeInputAcceptedAt = Time.unscaledTime;
             // Stay off during lobby, loading and the first world handshake.
             runner.ProvideInput = true;
             posesInFlight.Submitted(packed.Length);
@@ -156,8 +162,13 @@ namespace DeadlyJenga.CastlePrototype
                 foreach (var player in runner.ActivePlayers)
                 {
                     if (player.ToString() != actor.id || !AcceptLatestActor(actor.id, sequence)) continue;
-                    if (player == runner.LocalPlayer && acceptedInput != 0)
-                        posesInFlight.RetireThrough(acceptedInput, Time.unscaledTime);
+                    if (player == runner.LocalPlayer && acceptedInput != 0 &&
+                        LivePoseWindow.Newer(acceptedInput, lastNativeInputAccepted, lastNativeInputAccepted != 0))
+                    {
+                        lastNativeInputAccepted = acceptedInput;
+                        lastNativeInputAcceptedAt = Time.unscaledTime;
+                        posesInFlight.RetireThrough(acceptedInput, lastNativeInputAcceptedAt);
+                    }
                     if (!castle.FusionApplyLiveActor(actor)) return;
                     latestDownlinkSeen = true;
                     lastHostPose = Time.unscaledTime;

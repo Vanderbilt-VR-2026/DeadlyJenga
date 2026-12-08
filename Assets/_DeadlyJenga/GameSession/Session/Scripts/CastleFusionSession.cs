@@ -196,7 +196,7 @@ namespace DeadlyJenga.CastlePrototype
             internal static int NextSequence(ref int sequence){sequence=unchecked(sequence+1);if(sequence==0)sequence=1;return sequence;}
         }
 
-        sealed class Peer { public readonly WorldDeltaCodec.Sender world=new WorldDeltaCodec.Sender();public int worldResyncs;public float nextWorldResync;public byte[] pendingWorldResync;public bool probedWorldReceipt,probedWorldRecovery,replacedWorld,replacedArrivalWorld,worldAcknowledged;public int pendingWorldBytes, chunkOffset;public byte[] initialChunkPacket;public Action chunksSubmitted; public readonly LivePoseWindow posesInFlight = new LivePoseWindow(PoseWindow,384*1024,MaxLiveBatchSize+LivePoseCodec.HeaderBytes);public readonly LivePoseReceipts receipts=new LivePoseReceipts(); public int lastPoseSequence,lastNativePoseSequence;public float lastNativePoseAt;public bool hasPoseSequence; public bool ready; public string rules; public byte[] welcome; public float nextWelcomeAt; public int waiting; public float lastPose, sentAt, lastCommand; public string admin; public byte[] disasters; public byte[] match; public float lastModeCommand; public int mysteryRound=-1,trailCount; }
+        sealed class Peer { public readonly WorldDeltaCodec.Sender world=new WorldDeltaCodec.Sender();public int worldResyncs;public float nextWorldResync;public byte[] pendingWorldResync;public bool probedWorldReceipt,probedWorldRecovery,replacedWorld,replacedArrivalWorld,worldAcknowledged;public int pendingWorldBytes, chunkOffset;public byte[] initialChunkPacket;public Action chunksSubmitted; public readonly LivePoseWindow posesInFlight = new LivePoseWindow(PoseWindow,384*1024,MaxLiveBatchSize+LivePoseCodec.HeaderBytes);public readonly LivePoseReceipts receipts=new LivePoseReceipts(); public int lastPoseSequence,lastNativePoseSequence;public float lastNativePoseAt;public bool hasPoseSequence; public bool ready; public string rules; public byte[] welcome; public float nextWelcomeAt; public int waiting; public float lastPose, lastWorldReceipt, sentAt, lastCommand; public string admin; public byte[] disasters; public byte[] match; public float lastModeCommand; public int mysteryRound=-1,trailCount; }
         readonly Dictionary<PlayerRef, Peer> peers = new Dictionary<PlayerRef, Peer>();
         NetworkRunner runner;
         NetworkDelegates callbacks;
@@ -545,8 +545,12 @@ namespace DeadlyJenga.CastlePrototype
                 if (!welcomed || castle.WaitingForWorld) return;
                 if (!latestProvider && !posesInFlight.CanCapture()) return;
                 var raw = castle.FusionCapturePlayer();
-                if (!SendLatestInput(raw) && (!latestProvider || posesInFlight.CanCapture()))
-                    SendPose(default, LivePose, posesInFlight, poseReceipts, raw, now);
+                bool sentNative = SendLatestInput(raw);
+                if (sentNative && now - lastNativeInputAcceptedAt < NativePoseRecoveryAfter) return;
+                if (sentNative && now < nextNativePoseRecoveryAt) return;
+                if (!posesInFlight.CanCapture()) return;
+                if (SendPose(default, LivePose, posesInFlight, poseReceipts, raw, now) && sentNative)
+                    nextNativePoseRecoveryAt = now + NativePoseRecoveryInterval;
                 return;
             }
             if (!peers.Values.Any(peer => peer.ready && peer.worldAcknowledged)) return;
@@ -790,6 +794,7 @@ namespace DeadlyJenga.CastlePrototype
                                 TraceAdmission($"initial World receipt peer={player} serial={serial}");
                                 peer.lastPose = Time.unscaledTime;
                             }
+                            peer.lastWorldReceipt = Time.unscaledTime;
                             if (peer.probedWorldReceipt) TraceAdmission($"probed world receipt accepted peer={player} serial={serial}");
                             peer.waiting=0;peer.worldAcknowledged=true;peer.probedWorldReceipt=false;peer.probedWorldRecovery=false;peer.replacedWorld=false;
                             peer.pendingWorldBytes=0;peer.worldResyncs=0;peer.pendingWorldResync=null;
@@ -887,13 +892,14 @@ namespace DeadlyJenga.CastlePrototype
                 foreach (var pair in peers.ToArray())
                 {
                     ProbeStalledWorld(pair.Key, pair.Value, now);
-                    if (HostPeerExpired(pair.Value.worldAcknowledged, now - pair.Value.lastPose,
+                    float latestPeerTraffic = Mathf.Max(pair.Value.lastPose, pair.Value.lastWorldReceipt);
+                    if (HostPeerExpired(pair.Value.worldAcknowledged, now - latestPeerTraffic,
                         pair.Value.waiting != 0 && pair.Value.initialChunkPacket == null ? now - pair.Value.sentAt : 0,
                         pair.Value.posesInFlight.Expired(now)))
                     {
                         var peer=pair.Value;
                         TraceAdmission($"host watchdog disconnect peer={pair.Key} ready={peer.ready} admitted={peer.worldAcknowledged} " +
-                            $"lastPeerAge={now-peer.lastPose:F1}s worldSerial={peer.waiting} worldAckAge={now-peer.sentAt:F1}s " +
+                            $"lastPeerAge={now-latestPeerTraffic:F1}s lastPoseAge={now-peer.lastPose:F1}s worldSerial={peer.waiting} worldAckAge={now-peer.sentAt:F1}s " +
                             $"oldestPoseAckAge={peer.posesInFlight.Traffic.OldestPendingSeconds:F1}s");
                         runner.Disconnect(pair.Key); RemovePlayer(pair.Key);
                     }
