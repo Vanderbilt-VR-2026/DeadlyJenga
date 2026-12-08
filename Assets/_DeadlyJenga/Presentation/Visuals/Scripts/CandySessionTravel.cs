@@ -40,6 +40,35 @@ namespace DeadlyJenga.Presentation
         DeadlyJenga.CandyArt.Marina.MayhemMarina visitMarina;
         bool coverLobbyVisit, visitTimeoutReported;
         readonly List<Canvas> coveredVisitCanvases=new();
+        readonly List<Canvas> coveredTravelCanvases=new();
+        float nextCanvasCheck;
+        bool hidingTravelCanvases;
+
+        void UpdateTravelCanvases(bool covered)
+        {
+            if (!covered)
+            {
+                if (hidingTravelCanvases) RestoreTravelCanvases();
+                return;
+            }
+            if (hidingTravelCanvases && Time.unscaledTime < nextCanvasCheck) return;
+            hidingTravelCanvases = true;
+            nextCanvasCheck = Time.unscaledTime + .15f;
+            foreach (var canvas in FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (!canvas.enabled || canvas.transform.IsChildOf(transform)) continue;
+                canvas.enabled = false;
+                coveredTravelCanvases.Add(canvas);
+            }
+        }
+
+        void RestoreTravelCanvases()
+        {
+            foreach (var canvas in coveredTravelCanvases)
+                if (canvas) canvas.enabled = true;
+            coveredTravelCanvases.Clear();
+            hidingTravelCanvases = false;
+        }
 
         void HideVisitCanvases()
         {
@@ -487,6 +516,7 @@ namespace DeadlyJenga.Presentation
             // The opaque compositor layer remains directional coverage while Unity is between renders.
             // Regular stereo rendering handles the ramp in and out.
             bool solidWhite=fade>=.999f&&previewMix<=0;
+            UpdateTravelCanvases(fade>=.98f && !visualArrival);
             if (panorama && panorama.gameObject.activeSelf != solidWhite)
                 panorama.gameObject.SetActive(solidWhite);
         }
@@ -507,6 +537,7 @@ namespace DeadlyJenga.Presentation
             if(curtainMaterial)Destroy(curtainMaterial);if(curtainMesh)Destroy(curtainMesh);
             if(panoramaTexture)Destroy(panoramaTexture);
             mapPreview?.Dispose();
+            RestoreTravelCanvases();
             RestoreVisitCanvases();
             if(current==this)
             {

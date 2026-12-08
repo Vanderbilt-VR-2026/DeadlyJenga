@@ -41,7 +41,7 @@ namespace DeadlyJenga.CastlePrototype
                 if (IsClusterDistrict(body.name))
                     block.breakawayResistance *= .42f;
                 if (TwinCalderaRock.IsOrganPipe(body.name))
-                    block.breakawayLift = 8f;
+                    block.breakawayLift = 12f;
                 blocks[i] = block;
                 structure.Add(block);
             }
