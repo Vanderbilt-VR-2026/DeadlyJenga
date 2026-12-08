@@ -24,6 +24,61 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunDisasterPerfAndEgyptianCowboy() => Start("castle::perf", "block-spires::perf", "mode-sphinx-junction::perf",
             "mode-sphinx-junction", "mode-sphinx-junction:survival");
 
+        const string SingleHazardPerf = "quake-only-perf";
+
+        public static void RunCastleSingleEarthquakePerformance() =>
+            Start("mode-walled-castle:demo:" + SingleHazardPerf);
+
+        static IEnumerator CheckSingleHazardPerf(CastlePlaySession session, string mapId)
+        {
+            var world = Services.World;
+            if (!Check(session.HasWorldAuthority && session.Multiplayer == null && world?.Blocks?.Count == 4183,
+                "Live Castle demo has the authored 4,183-block structure and offline authority")) yield break;
+            if (session.SurvivorBots is { } bots)
+            {
+                bots.AutoFill = false;
+                bots.TargetPopulation = 0;
+                bots.Clear();
+            }
+            session.HandBots?.Clear();
+            var observed = new HashSet<HazardType>();
+            var quakePrefab = DemoDisasters.Prefabs.FirstOrDefault(item => item && item.name == "Earthquake");
+            if (!Check(quakePrefab, "Castle offers the actual Earthquake hazard")) yield break;
+            var parameters = DemoDisasters.Parameters(quakePrefab);
+            var values = parameters.Select(parameter => parameter.initial).ToArray();
+            MapDisasterProfile.ApplyMatchTier(quakePrefab, MapDisasterTier.Low, parameters, values);
+            for (int i = 0; i < parameters.Count; i++)
+                if (parameters[i].id == "warning")
+                    values[i] = parameters[i].min;
+
+            var profile = new MixedBodyProfile(world);
+            var original = Snapshot(world);
+            var quiet = new MixedPhase();
+            yield return SampleMixedPhase(mapId, "single-quake-before", world, 5, 50, quiet, profile);
+            Check(quiet.Completed && MovedShare(original, .25f) < .03f, "Complete map stands untouched before the quake");
+
+            void Started(HazardType type, Vector3 position) => observed.Add(type);
+            GameEvents.HazardStarted += Started;
+            var quake = new MixedPhase();
+            try
+            {
+                if (!Check(DemoDisasters.ExecuteForMode(session, quakePrefab.name, values),
+                    "Normal session route starts the authored Low Earthquake")) yield break;
+                yield return SampleMixedPhase(mapId, "single-quake-impact", world, 8, 130, quake, profile);
+            }
+            finally
+            {
+                GameEvents.HazardStarted -= Started;
+                DemoDisasters.StopAll(session);
+            }
+            float displaced = MovedShare(original, 1);
+            Check(quake.Completed && displaced > 0 && observed.SetEquals(new[] { quakePrefab.GetComponent<IHazard>().Type }),
+                $"Only Earthquake ran, completing its window and moving {displaced:P1} of the original blocks over 1 m");
+            var recovery = new MixedPhase();
+            yield return SampleMixedPhase(mapId, "single-quake-recovery", world, 5, 70, recovery, profile);
+            Check(recovery.Completed, "Real Castle completes the separate Earthquake recovery window");
+        }
+
         static readonly string[] PerfDisasters = { "Earthquake", "Tornado", "MeteorShower", "Tsunami" };
         const float PerfSeconds = 10;
 

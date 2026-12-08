@@ -299,6 +299,12 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return ReturnFromMatch(session);
                 yield break;
             }
+            if (scope == SingleHazardPerf)
+            {
+                yield return CheckSingleHazardPerf(session, mapId);
+                yield return ReturnFromMatch(session);
+                yield break;
+            }
             if (scope == ScheduledSurvival)
             {
                 yield return CheckScheduledSurvival(session, mapId);
