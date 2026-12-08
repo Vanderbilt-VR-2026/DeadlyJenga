@@ -14,6 +14,7 @@ namespace DeadlyJenga.DevTools.Editor
             Check(report, "substitution and silence preserve the queued heavy", SubstitutionAndSilence);
             Check(report, "failed launch retains the announced heavy", FailedLaunch);
             Check(report, "clear and reset remove all previous state", ClearAndReset);
+            Check(report, "configured cadence survives a saved authority handoff", ConfiguredCadence);
             Check(report, "migration guards against replay and preserves the queued heavy", ConservativeRestore);
             File.WriteAllLines(ProjectPath.Report("AutomaticDisasterSchedule.txt"), report);
             foreach (string result in report)
@@ -34,6 +35,23 @@ namespace DeadlyJenga.DevTools.Editor
             }
 #endif
             if (failed) throw new InvalidOperationException("Automatic disaster scheduler checks failed.");
+        }
+
+        static void ConfiguredCadence()
+        {
+            var schedule = new AutomaticDisasterSchedule();
+            var head = Entry("Earthquake", 13, 10);
+            schedule.Reset(7, new[] { head }, 10, 40);
+            Need(!schedule.Tick(10, 5, _ => false, Silent, UnexpectedLaunch), "Busy slot should defer.");
+            Need(schedule.Head == head && schedule.NextIn(10) == 40, "The configured retry cadence must keep the head.");
+            var restored = new AutomaticDisasterSchedule();
+            Need(restored.Restore(schedule.Capture(), 12), "Custom cadence checkpoint must restore.");
+            Need(restored.NextIn(12) == 40, "Restore must use the captured cadence for the safety delay.");
+            Need(!restored.Tick(51, 5, Ready, Silent, UnexpectedLaunch), "Restored slot opened early.");
+            Need(restored.Tick(52, 5, Ready, Silent, UnexpectedLaunch), "Configured slot did not open on time.");
+            Need(AutomaticDisasterSchedule.NormalizeCadence(float.NaN) == 60 &&
+                AutomaticDisasterSchedule.NormalizeCadence(1) == 35 &&
+                AutomaticDisasterSchedule.NormalizeCadence(400) == 180, "Cadence bounds must reject unsafe settings.");
         }
 
         static void Check(List<string> report, string title, Action run)

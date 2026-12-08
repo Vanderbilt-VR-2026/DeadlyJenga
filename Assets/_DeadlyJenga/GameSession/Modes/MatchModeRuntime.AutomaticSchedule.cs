@@ -24,6 +24,8 @@ namespace DeadlyJenga.Modes
         bool debrisSweepComplete;
         int debrisIndex;
         float debrisBusyUntil;
+        float automaticCadence = AutomaticDisasterSchedule.SlotSeconds;
+        float debrisQuietSeconds = 3;
 
         bool UseAutomaticSchedule => Rules.automaticDisasters && Rules.mode != GameModeKind.Demo &&
             Rules.mode != GameModeKind.MurderMystery;
@@ -62,6 +64,9 @@ namespace DeadlyJenga.Modes
             substitutesByType.Clear();
             automaticWeights.Clear();
             var profile = MapDisasterProfile.AutomaticScheduleProfile();
+            automaticCadence = AutomaticDisasterSchedule.NormalizeCadence(profile ? profile.automaticCadenceSeconds : 0);
+            float quiet = profile ? profile.automaticDebrisQuietSeconds : 3;
+            debrisQuietSeconds = float.IsFinite(quiet) ? Mathf.Clamp(quiet, 3, 15) : 3;
             foreach (var prefab in DemoDisasters.Prefabs)
             {
                 if (!prefab || PausedRotationDisaster(prefab.name) ||
@@ -83,17 +88,17 @@ namespace DeadlyJenga.Modes
             var queue = new List<AutomaticDisasterSchedule.Entry>();
             var legal = new List<string>();
             var used = new HashSet<string>(StringComparer.Ordinal);
-            float first = elapsed + (Rules.mode == GameModeKind.Survival ? 20 : AutomaticDisasterSchedule.SlotSeconds);
+            float first = elapsed + (Rules.mode == GameModeKind.Survival ? 20 : automaticCadence);
             float end = Rules.roundSeconds > 0 ? Rules.roundSeconds : elapsed + 600;
             if (survivalSchedule.Length > 0)
             {
                 first = BuildAuthoredAutomaticQueue(queue, random, elapsed, end);
-                automaticSchedule.Reset(seed, queue.ToArray(), first - ScheduledWarningLead());
+                automaticSchedule.Reset(seed, queue.ToArray(), first - ScheduledWarningLead(), automaticCadence);
                 return;
             }
             string previous = null;
             for (float launch = first; launch < end && queue.Count < AutomaticDisasterSchedule.MaximumEntries;
-                launch += AutomaticDisasterSchedule.SlotSeconds)
+                launch += automaticCadence)
             {
                 legal.Clear();
                 foreach (string id in automaticCatalog.Keys)
@@ -108,7 +113,7 @@ namespace DeadlyJenga.Modes
                 used.Add(selected);
                 previous = selected;
             }
-            automaticSchedule.Reset(seed, queue.ToArray(), first - ScheduledWarningLead());
+            automaticSchedule.Reset(seed, queue.ToArray(), first - ScheduledWarningLead(), automaticCadence);
         }
 
         string DrawAutomaticWeighted(List<string> choices, System.Random random)
@@ -138,7 +143,7 @@ namespace DeadlyJenga.Modes
             }
 
             for (float launch = Mathf.Max(elapsed, first); launch < end &&
-                queue.Count < AutomaticDisasterSchedule.MaximumEntries; launch += AutomaticDisasterSchedule.SlotSeconds)
+                queue.Count < AutomaticDisasterSchedule.MaximumEntries; launch += automaticCadence)
             {
                 int selected = -1;
                 for (int i = 0; i < due.Length; i++)
@@ -153,7 +158,7 @@ namespace DeadlyJenga.Modes
                     finiteWindow = item.continuous,
                     authored = true
                 });
-                due[selected] = item.continuous ? launch + AutomaticDisasterSchedule.SlotSeconds :
+                due[selected] = item.continuous ? launch + automaticCadence :
                     item.repeatSeconds > 0 ? launch + item.repeatSeconds : float.PositiveInfinity;
             }
             return float.IsPositiveInfinity(first) ? end : Mathf.Max(elapsed, first);
@@ -183,7 +188,7 @@ namespace DeadlyJenga.Modes
             checkDebris = true;
             debrisIndex = 0;
             debrisSweepComplete = false;
-            debrisBusyUntil = elapsed + 3;
+            debrisBusyUntil = elapsed + debrisQuietSeconds;
         }
 
         void ObserveDebris(float elapsed)
@@ -202,7 +207,7 @@ namespace DeadlyJenga.Modes
                 var body = bodies[debrisIndex++];
                 if (!body || !body.gameObject.activeInHierarchy || body.isKinematic || body.IsSleeping()) continue;
                 if (body.linearVelocity.sqrMagnitude > 1 || body.angularVelocity.sqrMagnitude > 4)
-                    debrisBusyUntil = elapsed + 3;
+                    debrisBusyUntil = elapsed + debrisQuietSeconds;
             }
         }
 

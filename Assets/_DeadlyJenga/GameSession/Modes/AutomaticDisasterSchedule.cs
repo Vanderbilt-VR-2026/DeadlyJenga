@@ -10,6 +10,9 @@ namespace DeadlyJenga.Modes
         public const int MaximumPayloadLength = 26 * 1024;
         public const float SlotSeconds = 60;
 
+        public static float NormalizeCadence(float seconds) =>
+            Finite(seconds) && seconds > 0 ? Mathf.Clamp(seconds, 35, 180) : SlotSeconds;
+
         [Serializable]
         public sealed class Entry
         {
@@ -31,6 +34,7 @@ namespace DeadlyJenga.Modes
             public int head;
             public int slot;
             public float next;
+            public float cadence;
             public float due;
             public Entry[] entries;
             public Entry announced;
@@ -46,10 +50,14 @@ namespace DeadlyJenga.Modes
         public float WarningIn(float now) => Warning != null ? Mathf.Max(0, state.due - now) : 0;
         public float NextIn(float now) => state != null && Warning == null && Head != null ? Mathf.Max(0, state.next - now) : 0;
 
-        public void Reset(int seed, Entry[] entries, float firstWarning)
+        public void Reset(int seed, Entry[] entries, float firstWarning, float cadence = SlotSeconds)
         {
             snapshot = null;
-            state = new State { seed = seed, entries = entries ?? Array.Empty<Entry>(), next = firstWarning };
+            state = new State
+            {
+                seed = seed, entries = entries ?? Array.Empty<Entry>(), next = firstWarning,
+                cadence = NormalizeCadence(cadence)
+            };
         }
 
         public void Clear()
@@ -80,7 +88,7 @@ namespace DeadlyJenga.Modes
             if (head == null || now < state.next) return false;
             snapshot = null;
             int slot = state.slot++;
-            state.next = now + SlotSeconds;
+            state.next = now + state.cadence;
             bool canStart = head.earliest <= now + warningLead && ready(head);
             var chosen = canStart ? head : substitute(unchecked(state.seed ^ ((slot + 1) * 486187739)));
             if (chosen == null) return false;
@@ -101,6 +109,7 @@ namespace DeadlyJenga.Modes
                 seed = state.seed,
                 slot = state.slot,
                 next = state.next,
+                cadence = state.cadence,
                 due = state.due,
                 entries = pending,
                 announced = state.announced,
@@ -139,7 +148,8 @@ namespace DeadlyJenga.Modes
             saved.announced = null;
             saved.announcedHeavy = false;
             saved.hasSubstitute = false;
-            saved.next = Mathf.Max(saved.next, elapsed + SlotSeconds);
+            saved.cadence = NormalizeCadence(saved.cadence);
+            saved.next = Mathf.Max(saved.next, elapsed + saved.cadence);
             state = saved;
             return true;
         }

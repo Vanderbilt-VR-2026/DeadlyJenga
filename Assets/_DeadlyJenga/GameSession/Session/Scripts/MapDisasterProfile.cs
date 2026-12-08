@@ -47,6 +47,11 @@ namespace DeadlyJenga.CastlePrototype
         public TierOverride[] tierOverrides = Array.Empty<TierOverride>();
         public ScheduledWeight[] scheduledWeights = Array.Empty<ScheduledWeight>();
 
+        [Tooltip("Seconds between automatic warning opportunities. Busy structure can defer the next heavy event.")]
+        [Range(35, 180)] public float automaticCadenceSeconds = 60;
+        [Tooltip("Minimum quiet simulation time required before preparing or starting the next heavy event.")]
+        [Range(3, 15)] public float automaticDebrisQuietSeconds = 3;
+
         internal static MapDisasterProfile AutomaticScheduleProfile() =>
             Find((Services.World as ISyncedWorld)?.SaveLayout() ?? "");
 
