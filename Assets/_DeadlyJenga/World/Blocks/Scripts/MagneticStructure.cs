@@ -78,9 +78,8 @@ namespace DeadlyJenga.CastlePrototype
             internal float tokens, updatedAt;
             internal bool started;
 
-            internal bool Take(float rate, float now)
+            internal bool Take(float rate, float burst, float now)
             {
-                float burst = Mathf.Max(1, rate * .5f);
                 tokens = started ? Mathf.Min(burst, tokens + rate * (now - updatedAt)) : burst;
                 started = true;
                 updatedAt = now;
@@ -109,8 +108,9 @@ namespace DeadlyJenga.CastlePrototype
         internal bool TakeHazardBreak(int group)
         {
             float rate = Mathf.Max(1, Blocks.Count * looseShare);
-            if (districtBudgets == null) return defaultBudget.Take(rate, Time.time);
-            return districtBudgets[group].Take(rate * districtShares[group], Time.time);
+            if (districtBudgets == null) return defaultBudget.Take(rate, rate * .5f, Time.time);
+            float districtRate = rate * districtShares[group];
+            return districtBudgets[group].Take(districtRate, Mathf.Max(1, districtRate * .5f), Time.time);
         }
 
         // How much of a disaster push a supported block takes as damage.
