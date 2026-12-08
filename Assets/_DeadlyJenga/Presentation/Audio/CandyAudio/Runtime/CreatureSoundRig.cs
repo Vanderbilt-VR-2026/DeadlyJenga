@@ -118,8 +118,9 @@ namespace DeadlyJenga.CandyAudio
             nextPass=Time.time+Random.Range(1f,8f);
         }
         public void ResetPose(){lastMotion=null;lastPhase=0;}
-        void Play(Cue cue)=>engine.PlayCue(cues[cue],owner.position,owner:owner.GetInstanceID());
-        void Loop(Cue cue)=>engine.LoopCue(cues[cue],owner,1);
+        float MixIntensity => species is "Polar Bear" or "Rimeback" ? 1.28f : 1;
+        void Play(Cue cue)=>engine.PlayCue(cues[cue],owner.position,MixIntensity,owner.GetInstanceID());
+        void Loop(Cue cue)=>engine.LoopCue(cues[cue],owner,MixIntensity);
         bool Crossed(float marker)=>phase>=marker && (entered || restarted || lastPhase<marker);
         bool CallDue()
         {
@@ -137,7 +138,7 @@ namespace DeadlyJenga.CandyAudio
         {
             float begin=marker-leadSeconds/duration;
             if(Crossed(Mathf.Max(0,begin)))
-                engine.PlayCueFrom(cues[cue],owner.position,1,owner.GetInstanceID(),1,false,
+                engine.PlayCueFrom(cues[cue],owner.position,MixIntensity,owner.GetInstanceID(),1,false,
                     Mathf.Max(0,(phase-begin)*duration));
         }
         void Bird(string motion,Cue wings,Cue call)
