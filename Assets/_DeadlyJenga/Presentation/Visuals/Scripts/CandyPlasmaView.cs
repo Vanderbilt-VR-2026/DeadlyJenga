@@ -20,6 +20,7 @@ namespace DeadlyJenga.Presentation
         BlasterFrame frame;
         float received;
         Material ribbon;
+        bool lobby;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen() => GameEvents.SessionStarted += host =>
@@ -29,6 +30,7 @@ namespace DeadlyJenga.Presentation
 
         void Awake()
         {
+            lobby = GetComponent<ILobbyControls>() != null;
             var shader = Resources.Load<Shader>("CandyOrdnance");
             if (!shader) { enabled = false; return; }
             ribbon = new Material(shader) { name = "Braided plasma energy" };
@@ -37,7 +39,7 @@ namespace DeadlyJenga.Presentation
 
         void Update()
         {
-            var state = MatchRuntime.Current?.Frame.blaster;
+            var state = lobby ? null : MatchRuntime.Current?.Frame.blaster;
             if (!ReferenceEquals(state, frame)) { frame = state; received = Time.time; }
             float elapsed = Mathf.Min(.25f, Time.time - received);
             visible.Clear();
