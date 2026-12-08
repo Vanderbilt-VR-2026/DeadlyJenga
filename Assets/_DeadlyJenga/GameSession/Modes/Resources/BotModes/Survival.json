@@ -45,11 +45,12 @@
       "query": "high-ground",
       "skill": "Travel",
       "completeWhen": "visited",
-      "maximum": 10,
+      "maximum": 1,
       "fraction": 0.15,
       "utility": 1,
       "radius": 0.65,
-      "timeout": 120
+      "timeout": 16,
+      "retry": 8
     },
     {
       "id": "explore-crossings",
