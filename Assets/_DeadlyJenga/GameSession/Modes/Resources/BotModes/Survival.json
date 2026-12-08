@@ -87,9 +87,9 @@
       "maximum": 1,
       "utility": 2.5,
       "radius": 0.65,
-      "timeout": 12,
-      "retry": 4,
-      "commitment": 2,
+      "timeout": 4.5,
+      "retry": 6,
+      "commitment": 1.2,
       "exclude": ["threat-near", "carrying"]
     },
     {

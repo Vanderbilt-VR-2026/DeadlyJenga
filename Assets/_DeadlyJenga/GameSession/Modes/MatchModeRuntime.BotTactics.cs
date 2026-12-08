@@ -395,9 +395,11 @@ namespace DeadlyJenga.Modes
                 Vector3 anchor = actor.position;
                 anchor.x = Mathf.Round(anchor.x);
                 anchor.z = Mathf.Round(anchor.z);
+                uint seed = 2166136261;
+                foreach (char character in actor.id) seed = unchecked((seed ^ character) * 16777619);
                 for (int probe = 0; probe < 8 && results.Count < 3; probe++)
                 {
-                    float bearing = probe * 45;
+                    float bearing = ((seed % 8 + probe) % 8) * 45;
                     var offset = Quaternion.Euler(0, bearing, 0) * Vector3.forward * 2;
                     var sample = anchor + offset;
                     if ((sample - actor.position).sqrMagnitude < 1.5f ||
@@ -405,7 +407,10 @@ namespace DeadlyJenga.Modes
                         Mathf.Abs(floor.y - anchor.y) > .35f ||
                         !Footing(actor, Vector3.Lerp(actor.position, floor, .5f), out var midway, .65f) ||
                         Mathf.Abs(midway.y - anchor.y) > .35f) continue;
-                    var candidate = new BotDirectorTarget { id = PointId(floor), position = floor, radius = .65f };
+                    var candidate = new BotDirectorTarget
+                    {
+                        id = PointId(floor), position = floor, radius = .65f, utility = -.12f * probe
+                    };
                     if (!TestTactic("visited", actor, candidate)) results.Add(candidate);
                 }
             }

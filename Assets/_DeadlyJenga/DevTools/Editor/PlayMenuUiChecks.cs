@@ -88,6 +88,13 @@ namespace DeadlyJenga.DevTools.Editor
             File.WriteAllText(Report, $"Q102 Play menu · stage {stage} · {(xr ? "PC-simulated XR headset" : "desktop")} · actual Unity Play Mode {DateTime.Now:s}\n" +
                 "No physical Quest. Solo host (no guests).\n");
             bool editFailed = false;
+            if (stage == "travel-audit-lobby-cargo")
+            {
+                BotObjectiveContractChecks.Run();
+                editFailed = !BotObjectiveContractChecks.LastPassed;
+                string contract = ProjectPath.Report("BotObjectiveContracts.txt");
+                if (File.Exists(contract)) File.AppendAllText(Report, File.ReadAllText(contract));
+            }
             if (stage is "screens" or "sprint-balance")
             {
                 // The edit-mode rules check lives in GameSession.Editor; call it by name so this assembly needs no new reference.
