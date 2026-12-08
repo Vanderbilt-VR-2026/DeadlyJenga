@@ -15,6 +15,8 @@ namespace DeadlyJenga.DevTools.Editor
 {
     public static partial class ApprovedMapMatchChecks
     {
+        public static void RunMarinaTableCargo() => Start("castle::marina-table");
+
         public static void RunMarinaTable() => Start("castle::marina-table", "mode-twin-caldera::marina-table",
             "mode-sphinx-junction::marina-table", "mode-needlefrost-keep::marina-table");
 
@@ -87,6 +89,18 @@ namespace DeadlyJenga.DevTools.Editor
                 }
 
                 yield return Look(1.5f);
+                var eye = lobby.ActiveCamera;
+                var behaviour = table.GetComponent("LobbyLiveMap") as Behaviour;
+                var status = table.Find("Match map status")?.GetComponent<TextMesh>();
+                var viewField = behaviour?.GetType().GetField("viewer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                var tableViewer = viewField?.GetValue(behaviour) as ISessionInfo;
+                Note($"Table gates: active={behaviour && behaviour.isActiveAndEnabled}, " +
+                    $"viewer={tableViewer?.GetType().Name}, visit={(tableViewer as ILobbyMatchVisitControls)?.VisitingLobby}, " +
+                    $"world={Services.World?.GetType().Name}, phase={MatchRuntime.Current?.Frame?.phase}, " +
+                    $"eye={eye && eye.isActiveAndEnabled}, vr={lobby.IsVR}, inputSuspended={player.InputSuspended}, " +
+                    $"range={Vector3.Distance(eye.transform.position, table.position):F2}, " +
+                    $"gaze={Vector3.Dot(eye.transform.forward, (aim - eye.transform.position).normalized):F2}, " +
+                    $"status={status?.text}/{status && status.gameObject.activeInHierarchy}, children={mini.childCount}");
                 string expected = mapId switch
                 {
                     "mode-twin-caldera" => "Lava",
