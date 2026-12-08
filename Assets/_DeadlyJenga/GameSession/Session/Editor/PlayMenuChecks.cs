@@ -102,8 +102,44 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                 MapDisasterProfile.ApplyMatchTier(null, MapDisasterTier.High, parameters, high);
                 Check(Mathf.Approximately(high[0], 23f) && Mathf.Approximately(high[1], 11.5f) && high[2] == 30 && high[3] == 0,
                     "Circuit High combines its authored 2x structural tuning with tier pressure and preserves timing");
+
+                CheckLowerAutomaticHazard("castle", "Tsunami");
+                CheckLowerAutomaticHazard("castle", "Tornado");
+                CheckLowerAutomaticHazard("tidal-circuit", "Tsunami");
+                CheckLowerAutomaticHazard("tidal-circuit", "Tornado");
             }
             finally { MatchChoices.MapId = previousMap; }
+        }
+
+        static void CheckLowerAutomaticHazard(string map, string hazard)
+        {
+            MatchChoices.MapId = map;
+            var prefab = DemoDisasters.Prefabs.FirstOrDefault(candidate => candidate.name == hazard);
+            if (!prefab)
+            {
+                Fail($"{map} has no {hazard} prefab for automatic tuning");
+                return;
+            }
+
+            var parameters = DemoDisasters.Parameters(prefab);
+            var original = parameters.Select(parameter => parameter.initial).ToArray();
+            var lowered = (float[])original.Clone();
+            MapDisasterProfile.ApplyMatchTier(null, MapDisasterProfile.AutomaticTier, parameters, original);
+            MapDisasterProfile.ApplyMatchTier(prefab, MapDisasterProfile.AutomaticTier, parameters, lowered);
+
+            for (int index = 0; index < parameters.Count; index++)
+            {
+                var parameter = parameters[index];
+                float expected = parameter.id switch
+                {
+                    "force" => original[index] * .8f,
+                    "height" => original[index] * .9f,
+                    "reach" => original[index] * .85f,
+                    _ => original[index]
+                };
+                Check(Mathf.Approximately(lowered[index], parameter.Clamp(expected)),
+                    $"{map} automatic {hazard} {parameter.id} changes from {original[index]:F2} to {lowered[index]:F2}");
+            }
         }
 
         static List<Pair> CatalogPairs()
