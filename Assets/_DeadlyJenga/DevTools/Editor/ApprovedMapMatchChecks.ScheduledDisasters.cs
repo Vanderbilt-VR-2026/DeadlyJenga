@@ -14,6 +14,8 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string ScheduledSurvival = "scheduled-survival";
         const int ScheduledRoundSeconds = 150;
+        const string CustomCadenceSurvival = "custom-cadence-survival";
+        const float TrialCadence = 75;
 
         public static void RunScheduledSurvivalCastle() => Start("mode-walled-castle:survival:" + ScheduledSurvival);
         public static void RunScheduledSurvivalPileup() => Start("block-spires:survival:" + ScheduledSurvival);
@@ -23,6 +25,39 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunScheduledSurvivalCustomEast() => Start(
             "mode-sphinx-junction:survival:" + ScheduledSurvival, "mode-needlefrost-keep:survival:" + ScheduledSurvival);
         public static void RunScheduledSurvivalExtinction() => Start("fossil-basin:survival:" + ScheduledSurvival);
+        public static void RunCustomCadenceSurvivalExtinction() =>
+            Start("fossil-basin:survival:" + CustomCadenceSurvival);
+
+        sealed class CadenceTrial : IDisposable
+        {
+            readonly MapDisasterProfile[] profiles;
+            readonly float[] originalCadences;
+            readonly float[] originalQuiet;
+
+            public CadenceTrial(string map)
+            {
+                profiles = Resources.LoadAll<MapDisasterProfile>("MapDisasterProfiles")
+                    .Where(profile => profile.mapId == map).ToArray();
+                originalCadences = profiles.Select(profile => profile.automaticCadenceSeconds).ToArray();
+                originalQuiet = profiles.Select(profile => profile.automaticDebrisQuietSeconds).ToArray();
+                foreach (var profile in profiles)
+                {
+                    profile.automaticCadenceSeconds = TrialCadence;
+                    profile.automaticDebrisQuietSeconds = 5;
+                }
+                Check(profiles.Length > 0, $"in-memory map profile for {TrialCadence:F0}s cadence and 5s quiet");
+            }
+
+            public void Dispose()
+            {
+                for (int i = 0; i < profiles.Length; i++)
+                {
+                    profiles[i].automaticCadenceSeconds = originalCadences[i];
+                    profiles[i].automaticDebrisQuietSeconds = originalQuiet[i];
+                }
+            }
+        }
+
         public static void RunScheduledSurvivalRagnarok() => Start("mode-twin-caldera:survival:" + ScheduledSurvival);
 
         static string ScheduledHazardKey(string name) => string.IsNullOrEmpty(name)
@@ -31,7 +66,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static bool ScheduledHazardIsHeavy(string id) => id != "" && id != "acidrain" && id != "poweroutage";
 
-        static IEnumerator CheckScheduledSurvival(CastlePlaySession session, string map)
+        static IEnumerator CheckScheduledSurvival(CastlePlaySession session, string map, bool customCadence)
         {
             var runtime = session.Modes;
             var frame = runtime.Frame;
@@ -79,6 +114,13 @@ namespace DeadlyJenga.DevTools.Editor
             }
             float previousNext = 0;
             float lastSlot = float.NegativeInfinity;
+            float shortestSlotGap = float.PositiveInfinity;
+
+            void RecordSlot(float elapsed)
+            {
+                shortestSlotGap = Mathf.Min(shortestSlotGap, elapsed - lastSlot);
+                lastSlot = elapsed;
+            }
 
             void ObserveWarning()
             {
@@ -89,13 +131,13 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     pendingWarning = warning;
                     warnings++;
-                    lastSlot = current.elapsed;
+                    RecordSlot(current.elapsed);
                     Note($"SCHEDULE warning={warning} elapsed={lastSlot:F3}s remaining={current.disasterWarningRemaining:F3}s");
                 }
-                if (warning == "" && previousWarning == "" && previousNext < 3 && current.disasterNextIn > 45)
+                if (warning == "" && previousWarning == "" && previousNext < 3 && current.disasterNextIn > 25)
                 {
                     silences++;
-                    lastSlot = current.elapsed;
+                    RecordSlot(current.elapsed);
                     Note($"SCHEDULE silent slot elapsed={lastSlot:F3}s next={current.disasterNextIn:F3}s");
                 }
                 previousWarning = warning;
@@ -163,6 +205,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(warnings + silences >= 2 && frame.elapsed >= 80,
                     $"Two natural slot attempts observed | warnings={warnings}, silence={silences}, elapsed={frame.elapsed:F3}s, phase={frame.phase}, survivors={frame.survivorsLeft}");
                 Check(started > 0 && ended > 0, $"Observed actual disaster start and end | started={started}, ended={ended}");
+                if (customCadence)
+                    Check(float.IsFinite(shortestSlotGap) && Mathf.Abs(shortestSlotGap - TrialCadence) <= 1,
+                        $"real automatic opportunities follow the authored cadence ({shortestSlotGap:F2}s)");
                 Check(maxHeavy <= 1, $"Automatic Survival never stacked heavy disasters (max={maxHeavy})");
                 if (checkStaging) Check(stagedStarts >= 2, $"Observed both actual planned meteor families reuse staged instances ({stagedStarts})");
                 ReportScheduledFrames("before-heavy", idleFrames);

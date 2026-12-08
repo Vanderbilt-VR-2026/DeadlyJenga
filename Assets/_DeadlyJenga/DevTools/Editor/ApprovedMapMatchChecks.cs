@@ -261,9 +261,10 @@ namespace DeadlyJenga.DevTools.Editor
                 "selected map and mode can launch from lobby")) yield break;
 
             bool extinctionSchedule = scope == "extinction-schedule" || scope == "extinction-restart";
+            bool scheduledSurvival = scope is ScheduledSurvival or CustomCadenceSurvival;
             var setup = room.Setup;
             setup.population = selected.id == "demo" || scope == "lantern-score" || scope == "perf" ||
-                scope == ScheduledSurvival || extinctionSchedule ? 1 : 3;
+                scheduledSurvival || extinctionSchedule ? 1 : 3;
             setup.hands = 0;
             setup.rules.healthEnabled = true;
             setup.rules.countdownSeconds = 0;
@@ -273,7 +274,7 @@ namespace DeadlyJenga.DevTools.Editor
                 setup.rules.roundSeconds = mode == "survival" ? 30 : 12;
                 setup.rules.victorySeconds = 2;
                 setup.rules.automaticDisasters = mode == "survival";
-                if (scope == ScheduledSurvival)
+                if (scheduledSurvival)
                 {
                     setup.rules.roundSeconds = ScheduledRoundSeconds;
                     // Prevent a solo loss from ending the two-slot timing observation early.
@@ -305,6 +306,7 @@ namespace DeadlyJenga.DevTools.Editor
                 setup.rules.roundSeconds = 100;
                 setup.rules.automaticDisasters = true;
             }
+            using var cadenceTrial = scope == CustomCadenceSurvival ? new CadenceTrial(mapId) : null;
             room.ConfigureSetup(setup);
             yield return null;
             room.Launch();
@@ -348,9 +350,9 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return ReturnFromMatch(session);
                 yield break;
             }
-            if (scope == ScheduledSurvival)
+            if (scheduledSurvival)
             {
-                yield return CheckScheduledSurvival(session, mapId);
+                yield return CheckScheduledSurvival(session, mapId, scope == CustomCadenceSurvival);
                 yield return ReturnFromMatch(session);
                 yield break;
             }
