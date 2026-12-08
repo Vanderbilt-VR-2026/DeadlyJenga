@@ -154,7 +154,7 @@ namespace DeadlyJenga.Presentation
                     if (probe || !a.groundReady)
                     {
                         float sand = world.WaterHeight(pos);
-                        var origin = pos + Vector3.up * (sand + 2.5f);
+                        var origin = new Vector3(pos.x, sand + 2.5f, pos.z);
                         bool found = Physics.Raycast(origin, Vector3.down, out var hit, 3f,
                             (1 << Layers.Surface) | (1 << Layers.Block), QueryTriggerInteraction.Ignore);
                         bool walkable = found && hit.normal.y > .73f;
@@ -201,7 +201,8 @@ namespace DeadlyJenga.Presentation
             if (actor.landMotion != motion)
             {
                 bool moving = actor.pace > .55f && !oneShot &&
-                    actor.landMotion != "Browse and sniff" && actor.landMotion != "Look around" && actor.landMotion != null;
+                    actor.landMotion != "Browse and sniff" && actor.landMotion != "Look around" &&
+                    actor.landMotion != "Stand and breathe" && actor.landMotion != null;
                 if (!moving) actor.landClock = 0;
                 actor.landMotion = motion;
                 actor.pose.Sample(motion, actor.landClock);

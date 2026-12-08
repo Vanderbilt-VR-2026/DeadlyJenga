@@ -84,8 +84,15 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     var actors=session.GetComponentsInChildren<CreaturePose>(true);
                     Check(actors.Any(a=>a.name==Birds[index]),"Missing "+Birds[index]);
-                    if(index==0)foreach(var pair in new[]{("Midnight Marshal",12),("Sunwing Dromedary",10),("Tumbleweed",9)})
-                        Check(actors.Count(a=>a.name==pair.Item1)==pair.Item2,"Missing "+pair.Item1);
+                    if (index == 0)
+                    {
+                        foreach (var pair in new[] { ("Midnight Marshal", 12), ("Sunwing Dromedary", 10), ("Tumbleweed", 9) })
+                            Check(actors.Count(actor => actor.name == pair.Item1) == pair.Item2, "Missing " + pair.Item1);
+                        var land = actors.Where(actor => actor.name == "Midnight Marshal" || actor.name == "Sunwing Dromedary").ToArray();
+                        Check(land.All(actor => actor.Current != null) && land.Select(actor => actor.Current.name).Distinct().Count() >= 3,
+                            "Map land actors use authored staggered motion states");
+                        Debug.Log("PASS Map land wildlife uses staggered walking, brisk and idle actions");
+                    }
                     if (index == 2)
                     {
                         var bears = actors.Where(actor => actor.name == "Polar Bear").ToArray();
