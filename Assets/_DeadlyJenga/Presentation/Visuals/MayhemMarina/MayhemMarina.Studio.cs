@@ -179,11 +179,23 @@ namespace DeadlyJenga.CandyArt.Marina
 
         static void TuneShopFinish(Material material)
         {
-            material.SetFloat("_Smoothness", Mathf.Min(material.GetFloat("_Smoothness"), .72f));
+            float furnitureLimit = material.name switch
+            {
+                "SS Carrara marble" => .66f,
+                "SS Honey wood" => .58f,
+                "SS Dark wood" => .54f,
+                "SS Teal enamel" => .62f,
+                "SS Gloss white" => .64f,
+                _ => .72f
+            };
+            material.SetFloat("_Smoothness", Mathf.Min(material.GetFloat("_Smoothness"), furnitureLimit));
             if (material.HasProperty("_ClearCoatMask"))
             {
                 material.SetFloat("_ClearCoatMask", Mathf.Min(material.GetFloat("_ClearCoatMask"), .42f));
                 material.SetFloat("_ClearCoatSmoothness", Mathf.Min(material.GetFloat("_ClearCoatSmoothness"), .70f));
+                if (material.name is "SS Honey wood" or "SS Dark wood" or "SS Carrara marble" &&
+                    material.HasProperty("_BumpScale"))
+                    material.SetFloat("_BumpScale", material.name == "SS Carrara marble" ? .18f : .32f);
             }
 
             float emissionCap = material.name switch

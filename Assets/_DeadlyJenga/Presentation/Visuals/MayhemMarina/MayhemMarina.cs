@@ -75,6 +75,7 @@ namespace DeadlyJenga.CandyArt.Marina
         Renderer paintedHorizon, paintedResorts;
         void LateUpdate()
         {
+            UpdateGiftShopCandy();
             if (waterOrigin == transform.position) return;
             waterOrigin = transform.position;
             if (ocean)
@@ -378,6 +379,9 @@ namespace DeadlyJenga.CandyArt.Marina
             Planting();
             mesh.UseLocalPlantFinishes = false;
             GiftShopWing();
+            BuildGiftShopCandy();
+            if (candyShop != null && !GetComponent<DeadlyJenga.Presentation.CandyEquipmentView>())
+                gameObject.AddComponent<DeadlyJenga.Presentation.CandyEquipmentView>();
             MarshAndBeach();BoatDock();
             mesh.Disk(new Vector3(0, OceanLevel - SeabedDepth - .12f, 3), 38, .12f, MarinaFinish.Sand, false, 80);
             mesh.Flush(visual,transform.TransformPoint(Vector3.up*OceanLevel).y);
@@ -630,6 +634,6 @@ namespace DeadlyJenga.CandyArt.Marina
             return t;
         }
         void OnDestroy()
-        {mesh?.Dispose();if(shoreHeights)Destroy(shoreHeights);foreach(var m in extraMeshes)if(m)Destroy(m);foreach(var m in extraMaterials)if(m)Destroy(m);if(volumeProfile)Destroy(volumeProfile);RestoreLighting();if(visual)Destroy(visual.gameObject);}
+        {ReleaseGiftShopCandy();mesh?.Dispose();if(shoreHeights)Destroy(shoreHeights);foreach(var m in extraMeshes)if(m)Destroy(m);foreach(var m in extraMaterials)if(m)Destroy(m);if(volumeProfile)Destroy(volumeProfile);RestoreLighting();if(visual)Destroy(visual.gameObject);}
     }
 }

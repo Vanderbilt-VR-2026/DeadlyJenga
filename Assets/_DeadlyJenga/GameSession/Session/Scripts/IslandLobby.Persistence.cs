@@ -22,6 +22,7 @@ namespace DeadlyJenga.CastlePrototype
         internal void RefreshRoundReturnBots(CastlePlaySession owner)
         {
             if (!MatchResident || !owner || owner.Modes?.Frame == null) return;
+            ReadResidentCandyPhase(owner);
             if (owner.Modes.Frame.phase == RoundPhase.Results)
             {
                 if (!roundBotsReturned) nextVisitingBotRefresh = 0;
@@ -87,8 +88,16 @@ namespace DeadlyJenga.CastlePrototype
             if(lobbyBots!=null){lobbyBots.Running=false;lobbyBots.Clear();}
             visitingBots.Clear();
         }
-        void OnEnable()=>GameEvents.HomeStarted+=HomeOpened;
-        void OnDisable()=>GameEvents.HomeStarted-=HomeOpened;
+        void OnEnable()
+        {
+            GameEvents.HomeStarted += HomeOpened;
+            GameEvents.RoundStarted += RestockCandy;
+        }
+        void OnDisable()
+        {
+            GameEvents.HomeStarted -= HomeOpened;
+            GameEvents.RoundStarted -= RestockCandy;
+        }
         void HomeOpened(GameObject home){if(Persistent==this)ParkForMatch();}
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetResidence(){Persistent=null;Current=null;}

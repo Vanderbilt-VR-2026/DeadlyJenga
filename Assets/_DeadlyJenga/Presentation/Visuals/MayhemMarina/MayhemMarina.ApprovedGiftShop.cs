@@ -90,6 +90,13 @@ namespace DeadlyJenga.CandyArt.Marina
 
             var opaque = ApprovedShopMaterial(false);
             var glass = ApprovedShopMaterial(true);
+            var furniture = new Material(opaque) { name = "Seaside Souvenirs satin furniture finish" };
+            furniture.SetFloat("_BumpScale", .22f);
+            furniture.SetFloat("_Smoothness", .62f);
+            extraMaterials.Add(furniture);
+            var displayGlass = new Material(glass) { name = "Seaside Souvenirs display glass finish" };
+            displayGlass.SetFloat("_Smoothness", .80f);
+            extraMaterials.Add(displayGlass);
             using var input = new GZipStream(new MemoryStream(approvedShopGeometry.bytes), CompressionMode.Decompress);
             using var reader = new BinaryReader(input);
             foreach (var batch in approvedShop.batches)
@@ -100,7 +107,8 @@ namespace DeadlyJenga.CandyArt.Marina
                 visualPart.transform.SetParent(mounts[batch.asset], false);
                 visualPart.GetComponent<MeshFilter>().sharedMesh = part;
                 var renderer = visualPart.GetComponent<MeshRenderer>();
-                renderer.sharedMaterial = batch.glass ? glass : opaque;
+                bool sculpture = batch.asset.StartsWith("XL ", StringComparison.Ordinal);
+                renderer.sharedMaterial = batch.glass ? (sculpture ? glass : displayGlass) : (sculpture ? opaque : furniture);
                 if (batch.glass) renderer.shadowCastingMode = ShadowCastingMode.Off;
             }
         }

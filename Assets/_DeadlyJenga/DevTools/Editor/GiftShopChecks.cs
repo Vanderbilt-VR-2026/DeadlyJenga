@@ -4,6 +4,9 @@ using System.IO;
 using System.Linq;
 using DeadlyJenga.CandyArt.Marina;
 using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -30,9 +33,12 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunShopRepairs() => Start(true);
 
-        static void Start(bool repairsOnly)
+        public static void RunEdibleCandy() => Start(false, edible: true);
+
+        static void Start(bool repairsOnly, bool edible = false)
         {
             SessionState.SetBool(Key + "RepairsOnly", repairsOnly);
+            SessionState.SetBool(Key + "Edible", edible);
             Directory.CreateDirectory(Shots);
             File.WriteAllText(Report, "Gift shop dressing, real Lobby.unity Play Mode, desktop only. No headset or network claim.\n");
             SessionState.SetBool(Key + "Legacy", SessionState.GetBool(IslandLobby.LegacyLobbyPreference, false));
@@ -110,6 +116,11 @@ namespace DeadlyJenga.DevTools.Editor
                 yield break;
             }
             var visual = dressing.parent;
+            if (SessionState.GetBool(Key + "Edible", false))
+            {
+                yield return CheckEdibleCandy(lobby, marina);
+                yield break;
+            }
             if (SessionState.GetBool(Key + "RepairsOnly", false))
             {
                 CheckRepairs(lobby, marina, visual, dressing);
@@ -192,6 +203,86 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Capture(visual.TransformPoint(new Vector3(21f, 6.2f, 19f)), visual.TransformPoint(new Vector3(13.4f, 3.6f, 12.5f)), 58, "q70-annex-roof.png");
             Capture(visual.TransformPoint(new Vector3(13.4f, 3.4f, 20.5f)), visual.TransformPoint(new Vector3(13.4f, 3.4f, 12.5f)), 60, "q70-annex-side.png");
+        }
+
+        static IEnumerator CheckEdibleCandy(IslandLobby lobby, MayhemMarina marina)
+        {
+            ILobbyCandyRuntime shelf = lobby;
+            var actor = lobby.Player.gameObject.GetComponent<IModeActor>();
+            var focus = lobby.Player.gameObject.GetComponent<ILobbyCandyFocus>();
+            var roots = marina.GetComponentsInChildren<Transform>(true)
+                .Where(t => t.name.StartsWith("Shop candy · ", StringComparison.Ordinal)).ToArray();
+            Check(shelf.CandySlots.Count == 12 && roots.Length == 12, "four real approved displays hold 12 independent candy pieces");
+            Check(shelf.CandySlots.All(s => shelf.CandyAvailable(s.Id)), "initial candy stock is full");
+            Check(!shelf.RequestTakeCandy(0, false), "out-of-range claim is rejected at ordinary lobby arrival");
+            Check(DeadlyJenga.CandyAudio.CandyAudioDefaults.Find(DeadlyJenga.CandyAudio.CandySound.MarinaCandyLift)?.variants.Length == 2 &&
+                DeadlyJenga.CandyAudio.CandyAudioDefaults.Find(DeadlyJenga.CandyAudio.CandySound.MarinaCandySnap)?.variants.Length == 2 &&
+                DeadlyJenga.CandyAudio.CandyAudioDefaults.Find(DeadlyJenga.CandyAudio.CandySound.MarinaCandyChew)?.variants.Length == 2,
+                "lift, hard bite and soft chew have authored two-variant runtime cues");
+            if (roots.Length != 12 || focus == null || actor == null) yield break;
+
+            var slot = shelf.CandySlots[6];
+            var food = roots.OrderBy(r => (r.position - slot.WorldPosition).sqrMagnitude).First();
+            var feet = slot.WorldPosition + Vector3.left * .82f;
+            feet.y = marina.transform.position.y + MayhemMarina.CinemaFloor + .025f;
+            float reach = Mathf.Clamp(actor.ViewPose.position.y - lobby.Player.transform.position.y, .9f, 1.8f);
+            var aim = Quaternion.LookRotation(slot.WorldPosition - (feet + Vector3.up * reach));
+            lobby.Player.Place(feet, aim);
+            lobby.SetMenu(false);
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            var activeCamera = lobby.ActiveCamera;
+            try
+            {
+                for (int i = 0; i < 12 && focus.FocusedCandy != slot.Id; i++)
+                {
+                    activeCamera.transform.rotation = Quaternion.LookRotation(slot.WorldPosition - activeCamera.transform.position);
+                    yield return null;
+                }
+                Check(focus.FocusedCandy == slot.Id, "actual desktop input selects the same physical candy exposed to the pink Eat tag");
+                var tag = marina.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c => c.name == "Focused pickup tag" && c.enabled);
+                Check(tag && tag.GetComponentsInChildren<UnityEngine.UI.Text>().Any(t => t.text.Contains("EAT")),
+                    "shared green pickup prefab renders a pink Eat tag for the selected candy");
+                Capture(activeCamera.transform.position, slot.WorldPosition + Vector3.up * .13f, 52, "candy-01-eat-prompt.png");
+
+                int claims = 0;
+                void Taken(LobbyCandyTake take) { if (take.Actor == lobby.Player.gameObject && take.Slot.Id == slot.Id) claims++; }
+                shelf.CandyTaken += Taken;
+                try
+                {
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(UnityEngine.InputSystem.Key.E));
+                    for (int i = 0; i < 4 && claims == 0; i++) yield return null;
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                    Check(claims == 1 && !shelf.CandyAvailable(slot.Id), "desktop E activates one accepted authoritative claim");
+                    Check(!food.gameObject.activeSelf, "taken candy disappears from its physical holder immediately");
+                    Check(!shelf.RequestTakeCandy(slot.Id, false), "a duplicate pickup cannot take the depleted item again");
+                    float bite = Time.realtimeSinceStartup + .56f;
+                    while (Time.realtimeSinceStartup < bite) yield return null;
+                    Check(marina.GetComponentsInChildren<Transform>(true).Any(t => t.name.StartsWith("Carried ", StringComparison.Ordinal)),
+                        "confection is visible through the actual reach, lift and bite animation");
+                    Capture(activeCamera.transform.position, slot.WorldPosition, 52, "candy-02-empty-holder.png");
+                    float cleanup = Time.realtimeSinceStartup + .72f;
+                    while (Time.realtimeSinceStartup < cleanup) yield return null;
+                    Check(!marina.GetComponentsInChildren<Transform>(true).Any(t => t.name.StartsWith("Carried ", StringComparison.Ordinal)),
+                        "transient hand-held confection is gone after consumption");
+                }
+                finally { shelf.CandyTaken -= Taken; }
+            }
+            finally { InputSystem.RemoveDevice(keyboard); }
+
+            Check(lobby.SelectMode("demo") && lobby.SelectMap("castle"), "real selected Demo and Cargo through the lobby");
+            lobby.StartOrCancel();
+            float deadline = Time.realtimeSinceStartup + 120;
+            CastlePlaySession match = null;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                match = Object.FindFirstObjectByType<CastlePlaySession>();
+                if (match && match.Modes?.Frame?.phase == RoundPhase.Playing) break;
+                yield return null;
+            }
+            Check(match && match.Modes?.Frame?.phase == RoundPhase.Playing && IslandLobby.Persistent == lobby,
+                "round starts through the real lobby while the same gift shop remains resident");
+            Check(shelf.CandySlots.All(s => shelf.CandyAvailable(s.Id)) && food.gameObject.activeSelf,
+                "new actual round restores original stock and the item above its holder");
         }
 
         static void CheckRepairs(IslandLobby lobby, MayhemMarina marina, Transform visual, Transform dressing)

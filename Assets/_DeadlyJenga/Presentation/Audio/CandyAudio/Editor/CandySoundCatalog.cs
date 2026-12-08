@@ -280,6 +280,7 @@ namespace DeadlyJenga.CandyAudio.Editor
 
         static string Category(CandySound sound)
         {
+            if (sound is CandySound.MarinaCandyLift or CandySound.MarinaCandySnap or CandySound.MarinaCandyChew) return "Lobby / Marina gift shop";
             if (sound >= CandySound.HomeHover && sound <= CandySound.HomeClick) return "UI / Menus and results";
             if (sound == CandySound.LastLightOverTheBasin) return "Music / Extinction Event";
             string s = sound.ToString();
@@ -428,6 +429,9 @@ namespace DeadlyJenga.CandyAudio.Editor
                 CandySound.RewindRelease => "Rewind finishes in the same session.",
                 CandySound.HomeHover => "A clickable Home button or lobby terminal control gains pointer focus.",
                 CandySound.HomeUnhover => "Pointer focus leaves a clickable Home button or lobby terminal control.",
+                CandySound.MarinaCandyLift => "Marina accepts a candy claim and the visible item leaves its display. CandyGiftShopSound.Lift.",
+                CandySound.MarinaCandySnap => "Hard candy reaches the mouth during an accepted claim. CandyGiftShopSound.Bite.",
+                CandySound.MarinaCandyChew => "Soft candy reaches the mouth during an accepted claim. CandyGiftShopSound.Bite.",
                 CandySound.HomeClick => "A mouse, gamepad or XR selection activates a Home button.",
                 CandySound.MarinaNavigate => "Accepted Marina terminal button opens a new menu. Hover and denied input are silent.",
                 CandySound.MarinaBack => "Accepted Back, tab paging, or scrolling at a main Marina terminal.",
