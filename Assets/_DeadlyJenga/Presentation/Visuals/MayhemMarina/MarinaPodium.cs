@@ -24,7 +24,10 @@ namespace DeadlyJenga.CandyArt.Marina
         public static Material Material(F finish)
         {
             if (shared.TryGetValue(finish, out var cached) && cached) return cached;
-            var m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Marina " + finish, enableInstancing = true };
+            bool engraved = finish == F.PodiumEngraving;
+            var lustre = engraved ? null : Resources.Load<Shader>("MayhemMarina/MarinaPodiumLustre");
+            var shader = lustre && lustre.isSupported ? lustre : Shader.Find("Universal Render Pipeline/Lit");
+            var m = new Material(shader) { name = "Marina " + finish, enableInstancing = true };
             // Keep enough diffuse colour for the lobby's mobile lighting as well as the brushed metal highlight.
             (Color color, float metal, float gloss) look = finish switch
             {
@@ -36,12 +39,17 @@ namespace DeadlyJenga.CandyArt.Marina
             m.SetColor("_BaseColor", look.color);
             m.SetFloat("_Metallic", look.metal);
             m.SetFloat("_Smoothness", look.gloss);
-            if (finish != F.PodiumEngraving)
+            if (!engraved)
             {
                 m.SetTexture("_BumpMap", Brushed());
-                m.SetFloat("_BumpScale", .52f);
-                m.SetTextureScale("_BaseMap", new Vector2(6, 6));
-                m.EnableKeyword("_NORMALMAP");
+                m.SetFloat("_BumpScale", .40f);
+                m.SetTextureScale("_BumpMap", new Vector2(4, 4));
+                if (m.HasProperty("_Lustre")) m.SetFloat("_Lustre", .46f);
+                else
+                {
+                    m.SetTextureScale("_BaseMap", new Vector2(4, 4));
+                    m.EnableKeyword("_NORMALMAP");
+                }
             }
             shared[finish] = m;
             return m;

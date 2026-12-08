@@ -8,6 +8,8 @@ namespace DeadlyJenga.Modes
     public sealed partial class MatchModeRuntime:IHeldEquipmentRuntime
     {
         const float WheelSpinUp=.60f, WheelLaunchInterval=.42f;
+        const float ChaingunIntervalScale = .5f, ChaingunSpreadScale = .5f, ChaingunDamageScale = 1.32f;
+        const int ChaingunShotsPerFrame = 3;
         float chaingunCoolingCredit;
 
         sealed class HeldWeapon {public Pose pose;public float seen,start;public bool down;public int burst;}
@@ -41,14 +43,23 @@ namespace DeadlyJenga.Modes
                 if(actor.IsBot)continue;
                 if(state.kind==EquipmentKind.StockPistol&&state.shotgun&&held.burst>=3)continue;
                 if(!spec.automatic&&!(state.kind==EquipmentKind.Chainsaw&&state.shotgun)&&held.burst>0)continue;
-                if(AttackEquipment(id,new EquipmentCommand{position=held.pose.position,forward=held.pose.rotation*Vector3.forward})&&heldWeapons.TryGetValue(id,out held))held.burst++;
+                var shot = new EquipmentCommand { position = held.pose.position, forward = held.pose.rotation * Vector3.forward };
+                int shots = state.kind == EquipmentKind.ChainGun ? ChaingunShotsPerFrame : 1;
+                for (int i = 0; i < shots; i++)
+                {
+                    // The held Chaingun stays on a time schedule. A slow frame can
+                    // consume a small number of due shots with the latest valid aim.
+                    if (!AttackEquipment(id, EquipmentFor(id), shot, scheduled: true) ||
+                        !heldWeapons.TryGetValue(id, out held)) break;
+                    held.burst++;
+                }
             }
             TickMagazines(dt);
             TickArsenalProjectiles(dt);
         }
         // The ordinary attack validator still checks actor, life, mode, muzzle and cover.
         bool AttackEquipment(string id,EquipmentCommand command)=>AttackEquipment(id,EquipmentFor(id),command);
-        bool AttackArsenal(string id,IModeActor source,MatchPlayerFrame sourceFrame,EquipmentState state,EquipmentCommand command)
+        bool AttackArsenal(string id,IModeActor source,MatchPlayerFrame sourceFrame,EquipmentState state,EquipmentCommand command,bool scheduled)
         {
             var spec=EquipmentSpecifications.Get(state.kind);float required=state.kind==EquipmentKind.Chainsaw&&state.shotgun?WheelSpinUp:spec.charge;
             if(required>0)
@@ -59,8 +70,21 @@ namespace DeadlyJenga.Modes
             PrepareRocketCandy(state);
             if(state.reloadRemaining>0||state.embedRemaining>0)return false;
             if(spec.magazine>0&&(!spec.melee||state.shotgun)){if(!state.magazineInitialized){state.rounds=spec.magazine;state.magazineInitialized=true;}if(state.rounds<=0){BeginMagazineReload(id,state);return false;}}
-            if(weaponCooldown.TryGetValue(id,out float ready)&&Time.time<ready)return false;
+            bool hasDeadline = weaponCooldown.TryGetValue(id, out float ready);
+            if (hasDeadline && Time.time < ready) return false;
+            bool chaingun = state.kind == EquipmentKind.ChainGun;
             float cooldown=state.kind==EquipmentKind.StockPistol&&state.shotgun?.095f:state.kind==EquipmentKind.LaserAxe&&state.shotgun?1.2f:state.kind==EquipmentKind.Chainsaw&&state.shotgun?WheelLaunchInterval:spec.cooldown;
+            if (chaingun)
+            {
+                cooldown *= ChaingunIntervalScale;
+                if (scheduled && hasDeadline && heldWeapons.TryGetValue(id, out var trigger) && trigger.burst > 0)
+                {
+                    // Carry the deadline through ordinary frame jitter, but never bank
+                    // a long blocked or stalled interval as an unbounded burst.
+                    float oldest = Time.time - cooldown * (ChaingunShotsPerFrame - 1);
+                    cooldown += Mathf.Max(oldest, ready) - Time.time;
+                }
+            }
             bool projectile=spec.projectileSpeed>0||state.kind==EquipmentKind.Chainsaw&&state.shotgun;
             if(projectile&&arsenalProjectiles.Count>=64)return false;
             var direction=command.forward.normalized;
@@ -123,6 +147,8 @@ namespace DeadlyJenga.Modes
             float range=state.kind==EquipmentKind.LaserAxe&&state.shotgun?35:spec.range;
             float radius=state.kind==EquipmentKind.LaserAxe&&state.shotgun?.5f:spec.radius;
             float spread=state.kind==EquipmentKind.StockPistol?(state.shotgun?.002f:spec.spread*(1+Mathf.Min(3,heldWeapons.TryGetValue(id,out var recoil)?recoil.burst*.15f:0))):spec.spread;
+            if (chaingun) spread *= ChaingunSpreadScale;
+            float shotDamage = chaingun ? spec.damage * ChaingunDamageScale : spec.damage;
             int spreadStep=spec.magazine>0?spec.magazine-roundsAfterShot:0;
             if(spread>0)direction=(direction+Quaternion.LookRotation(direction)*new Vector3(Mathf.Sin(spreadStep*2.4f),Mathf.Cos(spreadStep*1.7f),0)*spread).normalized;
             int count=Physics.SphereCastNonAlloc(command.position,radius,direction,plasmaHits,range,(1<<Layers.Block)|(1<<Layers.Surface)|(1<<Layers.Survivor)|1,QueryTriggerInteraction.Collide);
@@ -146,10 +172,12 @@ namespace DeadlyJenga.Modes
                     return false;
                 CommitEquipmentShot(id,state,command,cooldown,spendsRound);
             }
-            AnnounceEquipment(id,state,EquipmentAction.Shot,command.position,new[]{endpoint});
+            // TickEquipment publishes the full bounded batch once this frame.
+            bool defer = chaingun && scheduled;
+            AnnounceEquipment(id,state,EquipmentAction.Shot,command.position,new[]{endpoint},deferUntilTick:defer);
             if(target!=null)
             {
-                float damage=spec.damage;
+                float damage=shotDamage;
                 if(spec.melee&&!(state.kind==EquipmentKind.LaserAxe&&state.shotgun))
                 {
                     if(state.kind==EquipmentKind.Dagger)damage=target.MaxHealth*(target.Health>=target.MaxHealth-.01f?.34f:.5f)*EquipmentSpecifications.WeaponDamageBoost;
@@ -157,15 +185,15 @@ namespace DeadlyJenga.Modes
                     else if(state.kind==EquipmentKind.SawStaff||state.kind==EquipmentKind.Chainsaw||state.kind==EquipmentKind.LaserAxe)damage=target.MaxHealth*EquipmentSpecifications.WeaponDamageBoost;
                 }
                 bool alive=target.Alive;bool accepted=ArsenalDamage(source,target,damage,direction*spec.push+Vector3.up*.4f,contactPoint,!spec.melee||state.kind==EquipmentKind.LaserAxe&&state.shotgun);
-                if(accepted)AnnounceEquipment(id,state,EquipmentAction.Impact,contactPoint);
+                if(accepted)AnnounceEquipment(id,state,EquipmentAction.Impact,contactPoint,deferUntilTick:defer);
                 if(accepted && spec.melee && !state.shotgun)
                 {
                     bool heavyKill=alive&&!target.Alive&&state.kind is EquipmentKind.SawStaff or EquipmentKind.Chainsaw or EquipmentKind.LaserAxe;
                     RecordMeleeContact(id,state,target,contactPoint,heavyKill?.65f:.22f);
                 }
             }
-            else if(contact&&source!=null)AnnounceEquipment(id,state,EquipmentAction.Impact,contactPoint);
-            if (contact) ApplyContactSplash(source, spec.damage, contactPoint - direction * .05f, rangedHitscan, target);
+            else if(contact&&source!=null)AnnounceEquipment(id,state,EquipmentAction.Impact,contactPoint,deferUntilTick:defer);
+            if (contact) ApplyContactSplash(source, shotDamage, contactPoint - direction * .05f, rangedHitscan, target);
             return true;
         }
         void RecordMeleeContact(string id, EquipmentState state, IModeActor target, Vector3 point, float duration)

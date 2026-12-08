@@ -1610,6 +1610,20 @@ namespace DeadlyJenga.DevTools.Editor
                         "Released Chaingun passively regains heat capacity without a reload");
                     var held = (IHeldEquipmentRuntime)runtime;
                     var safeMuzzle = new Pose(player.ViewPose.position,Quaternion.LookRotation(Vector3.up,Vector3.forward));
+                    float spinUp = EquipmentSpecifications.Get(kind).charge;
+                    float spinStart = Time.time;
+                    int available = cooled.rounds;
+                    while (Time.time - spinStart < spinUp + 1.20f)
+                    {
+                        held.RequestEquipmentTrigger(true, safeMuzzle);
+                        yield return null;
+                    }
+                    int fired = available - runtime.EquipmentFor(runtime.LocalActorId).rounds;
+                    float window = Time.time - spinStart - spinUp;
+                    float expected = window / (EquipmentSpecifications.Get(kind).cooldown * .5f);
+                    Check(Mathf.Abs(fired - expected) <= 4,
+                        $"Held Chaingun fires at double the original rate ({fired} shots in {window:F2}s, expected {expected:F1})");
+
                     float heatDeadline = Time.realtimeSinceStartup + 20;
                     EquipmentState overheated;
                     do
