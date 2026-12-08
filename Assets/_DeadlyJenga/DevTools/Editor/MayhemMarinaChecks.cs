@@ -1123,7 +1123,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (controls?.Available != true) return false;
             var expected = controls.Species.Where(s => s != IslandLobby.MarinaLeftOutSpecies &&
-                s != IslandLobby.MarinaLeftOutRay).Concat(new[] { "crab", "crab" });
+                s != IslandLobby.MarinaLeftOutRay).Concat(new[] { "crab", "crab", "gumdrop-cherry", "gumdrop-lime", "gumdrop-grape" });
             return species.OrderBy(s => s).SequenceEqual(expected.OrderBy(s => s));
         }
 
@@ -1163,6 +1163,8 @@ namespace DeadlyJenga.DevTools.Editor
             bool InHabitat(string species, Vector2 p) => species switch
             {
                 "crab" or "penguin" => OnDock(p),
+                "gumdrop-cherry" or "gumdrop-lime" or "gumdrop-grape" =>
+                    p.x is > -6.1f and < 6.1f && p.y is > -9.7f and < -3.8f,
                 "fox" or "jaguar" or "boar" => p.x < -20 && p.y is > 2 and < 8.5f,
                 "frog" or "monkey" => p.x is > -20 and < -14 && p.y is > 14 and < 21,
                 _ => p.x < -20 && p.y is > 10 and < 18
