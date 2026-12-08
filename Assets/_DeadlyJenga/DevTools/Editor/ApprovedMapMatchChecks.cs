@@ -87,6 +87,7 @@ namespace DeadlyJenga.DevTools.Editor
         // One editor run for both Q96 and Q90.
         public static void RunRagnarokAndIceCastle() => Start("castle::collapse-check", "mode-twin-caldera::collapse-check",
             "mode-needlefrost-keep", "mode-needlefrost-keep:survival");
+        public static void RunLiveBossPreparationGuard() => Start("mode-sphinx-junction:survival:boss-preparation");
         public static void RunEgyptianCowboyBotRoaming() => RunPublicBotRoaming("mode-sphinx-junction");
         public static void RunIceCastleBotRoaming() => RunPublicBotRoaming("mode-needlefrost-keep");
         public static void RunWaterparkBotRoaming() => RunPublicBotRoaming("mode-tycoon");
@@ -284,6 +285,12 @@ namespace DeadlyJenga.DevTools.Editor
                     setup.rules.lanternTarget = 3;
                 }
             }
+            if (scope == "boss-preparation")
+            {
+                setup.population = 1;
+                setup.rules.roundSeconds = 120;
+                setup.rules.deathEnabled = false;
+            }
             if (botRoaming)
             {
                 setup.population = 9;
@@ -309,6 +316,12 @@ namespace DeadlyJenga.DevTools.Editor
 
             session.SetMenu(false);
             if (session.Social != null) session.Social.VoiceEnabled = false;
+            if (scope == "boss-preparation")
+            {
+                yield return CheckLiveBossPreparationGuard(session);
+                yield return ReturnFromMatch(session);
+                yield break;
+            }
             if (botRoaming)
             {
                 yield return CheckPublicBotRoaming(session, mode);
@@ -542,6 +555,75 @@ namespace DeadlyJenga.DevTools.Editor
             while (!(IslandLobby.Current && Services.Session is IslandLobby) && Time.realtimeSinceStartup < deadline)
                 yield return null;
             Check(IslandLobby.Current && Services.Session is IslandLobby, "match returns through the real lobby flow");
+        }
+
+        static IEnumerator CheckLiveBossPreparationGuard(CastlePlaySession session)
+        {
+            const string bossId = "Khetri Skyfall";
+            var bossPrefab = DemoDisasters.Prefabs.FirstOrDefault(prefab => prefab && prefab.name == bossId);
+            if (!Check(bossPrefab && bossPrefab.GetComponent<MapCreatureBoss>() &&
+                       bossPrefab.GetComponent<IScheduledHazardPreparation>() == null,
+                       "Egyptian Cowboy uses the live Khetri encounter")) yield break;
+
+            const System.Reflection.BindingFlags fields =
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var schedule = (AutomaticDisasterSchedule)typeof(MatchModeRuntime)
+                .GetField("automaticSchedule", fields)?.GetValue(session.Modes);
+            var preloadedField = typeof(MatchModeRuntime).GetField("preloadedHazard", fields);
+            if (!Check(schedule != null && preloadedField != null, "inspect the running automatic schedule")) yield break;
+            float deadline = Time.realtimeSinceStartup + 20f;
+            while (!schedule.Started && Time.realtimeSinceStartup < deadline) yield return null;
+            if (!Check(schedule.Started, "host started the automatic schedule")) yield break;
+
+            // Fix the order for this regression while leaving preparation and the encounter live.
+            const int seed = 14331;
+            var entry = new AutomaticDisasterSchedule.Entry
+            {
+                id = "MeteorShower", seed = seed, earliest = 0f, authored = true
+            };
+            schedule.Reset(seed, new[] { entry }, 95f);
+            deadline = Time.realtimeSinceStartup + 30f;
+            while (entry.payload == null && Time.realtimeSinceStartup < deadline) yield return null;
+            var before = preloadedField.GetValue(session.Modes) as GameObject;
+            if (!Check(entry.payload != null && before && !before.activeSelf,
+                       "real meteor payload and inactive instance staged before the boss")) yield break;
+
+            var values = DemoDisasters.Parameters(bossPrefab).Select(item => item.initial).ToArray();
+            if (!Check(DemoDisasters.ExecuteForMode(session, bossId, values), "the normal Khetri encounter starts"))
+                yield break;
+            var boss = session.GetComponentsInChildren<MapCreatureBoss>().FirstOrDefault(item => item.Active);
+            if (!Check(boss && entry.payload == null && preloadedField.GetValue(session.Modes) == null,
+                       "Khetri invalidates the staged meteor immediately")) yield break;
+
+            var origin = boss.Capture().center;
+            bool held = true;
+            float liveUntil = Time.time + 5f;
+            deadline = Time.realtimeSinceStartup + 25f;
+            while (boss && boss.Active && Time.time < liveUntil && Time.realtimeSinceStartup < deadline)
+            {
+                held &= entry.payload == null && preloadedField.GetValue(session.Modes) == null;
+                yield return null;
+            }
+            Check(held && boss && boss.Active && Vector3.Distance(origin, boss.Capture().center) > 1f,
+                "live Khetri moves without any new meteor preparation");
+            if (!boss || !boss.Active) yield break;
+            boss.End();
+
+            bool quiet = true;
+            float quietUntil = Time.time + 2.8f;
+            deadline = Time.realtimeSinceStartup + 15f;
+            while (Time.time < quietUntil && Time.realtimeSinceStartup < deadline)
+            {
+                quiet &= entry.payload == null && preloadedField.GetValue(session.Modes) == null;
+                yield return null;
+            }
+            Check(quiet && Time.time >= quietUntil, "preparation stays blocked while the structure settles");
+            deadline = Time.realtimeSinceStartup + 60f;
+            while (entry.payload == null && Time.realtimeSinceStartup < deadline) yield return null;
+            var after = preloadedField.GetValue(session.Modes) as GameObject;
+            Check(entry.payload != null && after && !after.activeSelf && after != before &&
+                  ReferenceEquals(entry, schedule.Head) && entry.seed == seed,
+                "same seeded entry prepares a fresh inactive instance after settlement");
         }
 
         sealed class BotTravelSample
