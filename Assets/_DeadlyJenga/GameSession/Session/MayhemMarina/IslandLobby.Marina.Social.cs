@@ -67,7 +67,7 @@ namespace DeadlyJenga.CastlePrototype
                 bool nearby = (player - feet).sqrMagnitude < 16f;
                 bool canSeePlayer = nearby && !Physics.Linecast(feet + Vector3.up * 1.1f,
                     player + Vector3.up * 1.1f, SocialBots.SightMask, QueryTriggerInteraction.Ignore);
-                var gathering = companion.Stop == 0 ? MarinaRoundReturnPoints : MarinaRecoveryPoints;
+                var gathering = companion.Stop == 0 ? MarinaBandGatheringPoints : MarinaRecoveryPoints;
                 if (now >= companion.FaceGuestUntil)
                     companion.LookAt = canSeePlayer ? player : transform.TransformPoint(
                         gathering[Mathf.Min(slot % gathering.Length / 3 * 3 + 1, gathering.Length - 1)]);
@@ -131,7 +131,7 @@ namespace DeadlyJenga.CastlePrototype
                 else if (now >= companion.NextWalk && now >= companion.FaceGuestUntil)
                 {
                     companion.Stop = 1 - companion.Stop;
-                    gathering = companion.Stop == 0 ? MarinaRoundReturnPoints : MarinaRecoveryPoints;
+                    gathering = companion.Stop == 0 ? MarinaBandGatheringPoints : MarinaRecoveryPoints;
                     int position = (slot + slot / gathering.Length * 3) % gathering.Length;
                     BeginMarinaWalk(companion, feet, transform.TransformPoint(gathering[position]), now);
                 }

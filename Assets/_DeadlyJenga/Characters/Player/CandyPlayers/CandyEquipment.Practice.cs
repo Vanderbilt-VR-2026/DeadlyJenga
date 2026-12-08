@@ -46,7 +46,7 @@ namespace DeadlyJenga.CandyPlayers
             if (!Local || !target || Services.Session is not ILobbyControls || Services.Session.Player != motor) return false;
             End();
             practice = new Practice(this, target);
-            nextFire = nextSwing = 0;
+            nextFire = 0;
             armed = handReady = false;
             AnnouncePractice(EquipmentAction.Draw, GripPose.position);
             return true;
