@@ -71,6 +71,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTerminalAudio() => Begin("terminal-audio", false);
         public static void RunLobbySocial() => Begin("lobby-social", false);
         public static void RunPublicBotMotion() => Begin("public-bot-motion", false);
+        public static void RunTravelAuditLobbyOnly() => Begin("travel-audit-lobby-only", false);
         public static void RunTravelAuditLobbyAndCargo() => Begin("travel-audit-lobby-cargo", false);
         public static void RunTravelAuditIslands() => Begin("travel-audit-islands", false);
         public static void RunTravelAuditCustom() => Begin("travel-audit-custom", false);
@@ -331,6 +332,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             string[] ids = Stage switch
             {
+                "travel-audit-lobby-only" => Array.Empty<string>(),
                 "travel-audit-lobby-cargo" => new[] { "castle" },
                 "travel-audit-islands" => new[] { "block-spires", "tidal-circuit", "mode-tycoon", "mode-walled-castle" },
                 _ => new[] { "fossil-basin", "mode-twin-caldera", "mode-sphinx-junction",
@@ -338,7 +340,7 @@ namespace DeadlyJenga.DevTools.Editor
             };
 
             measure.Phase("Marina steady");
-            if (Stage == "travel-audit-lobby-cargo") yield return AuditGreetingAndMovement();
+            if (Stage is "travel-audit-lobby-only" or "travel-audit-lobby-cargo") yield return AuditGreetingAndMovement();
             else yield return Wait(6);
 
             foreach (var map in ids)
