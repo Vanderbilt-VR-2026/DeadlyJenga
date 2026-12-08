@@ -13,7 +13,7 @@ using Object = UnityEngine.Object;
 namespace DeadlyJenga.DevTools.Editor
 {
     // Marina Benchy art pass in the real Lobby.unity Play Mode (desktop only, no headset or network claim):
-    // the moored boat loads Blender's weighted normals, UVs and baked AO, uses the clear-coat candy template,
+    // the original fitted hull uses Blender-authored atlases and separately rendered hardware,
     // and keeps its Q52 scale and collision. Stills from the Q52 dock and side cameras.
     // Report: Logs/Validation/MarinaBenchyArtChecks.txt. Stills: Logs/Validation/MarinaBenchyArt/*.png.
     [InitializeOnLoad]
@@ -109,19 +109,39 @@ namespace DeadlyJenga.DevTools.Editor
             }
 
             var parts = launch.GetComponentsInChildren<MeshRenderer>(true);
-            Check(parts.Length == 2, $"Boat has its white and red parts ({parts.Length})");
-            int tris = 0;
-            foreach (var r in parts)
+            Check(parts.Length == 5, $"Original body plus three Blender detail meshes render ({parts.Length})");
+            var bodyFinish = new[] { ("BenchyWhite", "MarinaBenchyHullFinish"), ("MarinaBenchyTrimBody", "MarinaBenchyTrimFinish") };
+            int bodyTriangles = 0;
+            foreach (var (meshName, atlasName) in bodyFinish)
             {
-                var mesh = r.GetComponent<MeshFilter>().sharedMesh; var m = r.sharedMaterial;
-                tris += mesh.triangles.Length / 3;
-                Check(mesh.uv.Length == mesh.vertexCount && mesh.normals.Length == mesh.vertexCount, $"{mesh.name} carries Blender normals and UVs ({mesh.vertexCount} vertices)");
-                Check(m && m.IsKeywordEnabled("_CLEARCOAT") && m.GetFloat("_ClearCoatMask") > .9f, $"{mesh.name} uses the clear-coat candy material ({m?.shader.name})");
-                var ao = m ? m.GetTexture("_BaseMap") : null;
-                Check(ao && ao.name == mesh.name + "AO", $"{mesh.name} has its baked AO map ({ao?.name})");
-                Check(r.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.On && r.receiveShadows, $"{mesh.name} casts and receives shadows");
+                var renderer = parts.FirstOrDefault(part => part.GetComponent<MeshFilter>().sharedMesh.name == meshName);
+                Check(renderer, $"Fitted body part {meshName} renders");
+                if (!renderer) continue;
+                var mesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+                bodyTriangles += mesh.triangles.Length / 3;
+                var material = renderer.sharedMaterial;
+                var atlas = material ? material.GetTexture("_BaseMap") as Texture2D : null;
+                Check(mesh.uv.Length == mesh.vertexCount && mesh.normals.Length == mesh.vertexCount,
+                    $"{meshName} carries the authored normals and UVs");
+                Check(atlas && atlas.name == atlasName && atlas.width == 2048 && atlas.height == 2048,
+                    $"{meshName} uses the authored 2K finish ({atlas?.name})");
+                Check(material && material.IsKeywordEnabled("_CLEARCOAT") && material.GetFloat("_ClearCoatMask") > .1f,
+                    $"{meshName} uses controlled clear-coat highlights");
+                Check(renderer.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.On && renderer.receiveShadows,
+                    $"{meshName} casts and receives shadows");
             }
-            Check(tris > 0 && tris < 10000, $"Boat stays under 10k triangles ({tris})");
+            Check(bodyTriangles == 8649, $"Fitted body subtracts only the two loose bow rings ({bodyTriangles} triangles)");
+
+            var hardwareNames = new[] { "MarinaBenchyBronze", "MarinaBenchyRubber", "MarinaBenchyLettering" };
+            int fittings = 0;
+            foreach (var name in hardwareNames)
+            {
+                var renderer = parts.FirstOrDefault(part => part.GetComponent<MeshFilter>().sharedMesh.name == name);
+                Check(renderer && renderer.enabled && renderer.gameObject.activeInHierarchy, $"{name} renders in the moored boat");
+                if (renderer) fittings += renderer.GetComponent<MeshFilter>().sharedMesh.triangles.Length / 3;
+            }
+            Check(fittings > 0 && fittings <= 5600, $"Hardware stays within the moored-only mesh budget ({fittings} triangles)");
+            Check(launch.GetComponentsInChildren<Collider>(true).Length == 0, "Art adds no colliders to the fitted boat");
 
             // ---------- Stills (same cameras as the Q52 / boarding-step evidence, lobby-relative) ----------
             Directory.CreateDirectory(Shots);
@@ -129,6 +149,13 @@ namespace DeadlyJenga.DevTools.Editor
             Capture(o + new Vector3(-25.6f, 2.6f, -22.6f), o + new Vector3(-22.6f, 1.0f, -26.5f), 50, "Marina-Benchy-Art-Dock.png", 2560, 1440);
             Capture(o + new Vector3(-6, 7, -44), o + new Vector3(-20.8f, 2.2f, -28.5f), 50, "Marina-Benchy-Art-Side.png", 2560, 1440);
             Capture(o + new Vector3(-14f, 2.4f, -36f), o + new Vector3(-20.8f, 2.6f, -28.5f), 50, "Marina-Benchy-Art-Close.png", 2560, 1440);
+            if (hull)
+            {
+                Capture(hull.TransformPoint(new Vector3(-2.8f, 1.8f, -3.2f)),
+                    hull.TransformPoint(new Vector3(0, .44f, -.9f)), 46, "Marina-Benchy-Art-Transom.png");
+                Capture(hull.TransformPoint(new Vector3(.62f, 1.49f, -1.87f)),
+                    hull.TransformPoint(new Vector3(-.10f, .48f, -.01f)), 57, "Marina-Benchy-Art-Deck.png");
+            }
         }
 
         static void Capture(Vector3 eye, Vector3 target, float fov, string file, int w = 1440, int h = 900)
