@@ -169,6 +169,40 @@ namespace DeadlyJenga.DevTools.Editor
             Soft(dock.x is > -20f and < -18f && dock.z is > -25f and < -24.2f,
                 $"The green janitor works within the east dock end ({dock})");
 
+            // Observe the live set before rendering a cold capture. A synchronous
+            // camera capture can spend the remainder of the audio clip compiling shaders.
+            var pivots = residents.Select(actor => actor.Find("Cast motion pivot")).ToArray();
+            bool anchoredRigs = pivots.All(pivot => pivot &&
+                pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name == "Instrument") &&
+                pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name == "Left palm") &&
+                pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name.StartsWith("Right finger")));
+            var performers = residents.Select(actor => actor.GetComponentInChildren<Animation>()).ToArray();
+            bool Playing() => recording.isPlaying && performers.All(animation => animation.IsPlaying("Perform"));
+            float deadline = Time.realtimeSinceStartup + 45;
+            while (!Playing() && Time.realtimeSinceStartup < deadline) yield return null;
+            var firstTurns = pivots.Select(pivot => pivot ? pivot.localRotation : Quaternion.identity).ToArray();
+            var swings = new float[pivots.Length];
+            float cleanerTilt = 0;
+            var cleanerPivots = new[] { janitor, added[0], added[1], added[2] }
+                .Where(actor => actor).Select(actor => actor.Find("Cast motion pivot")).ToArray();
+            float watchUntil = Time.realtimeSinceStartup + 1.15f;
+            int observedFrames = 0;
+            while (Time.realtimeSinceStartup < watchUntil && Playing())
+            {
+                yield return null;
+                if (!Playing()) break;
+                observedFrames++;
+                for (int i = 0; i < pivots.Length; i++)
+                    if (pivots[i]) swings[i] = Mathf.Max(swings[i], Quaternion.Angle(firstTurns[i], pivots[i].localRotation));
+                foreach (var pivot in cleanerPivots)
+                    if (pivot) cleanerTilt = Mathf.Max(cleanerTilt, Vector3.Angle(Vector3.up, pivot.localRotation * Vector3.up));
+            }
+            var swingsReport = string.Join(", ", swings.Select(swing => swing.ToString("F1")));
+            Soft(anchoredRigs && observedFrames > 2 && swings.All(swing => swing > 8),
+                $"Each musician swings its contact rig during the set ({swingsReport} degrees across {observedFrames} frames)");
+            Soft(cleanerPivots.Length == 4 && cleanerPivots.All(pivot => pivot) && cleanerTilt < .1f,
+                "The four cleaning rigs exaggerate movement without tilting the tool contact plane");
+
             Note($"MARIACHI profile target={EditorUserBuildSettings.activeBuildTarget} pipeline={UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.name}");
             var output = new CaptureOutput("marina-expanded-cast");
             var camera = new GameObject("Marina cast review").AddComponent<Camera>();
@@ -217,27 +251,6 @@ namespace DeadlyJenga.DevTools.Editor
                 var stageEye = stage.TransformPoint(new Vector3(3.95f,2.27f,-.95f));
                 var stageTarget = stage.TransformPoint(new Vector3(4.35f,1.15f,-6.48f));
                 float firstPink = Capture("mariachi-first-view", stageEye, stageTarget, inspectStage: true);
-                var pivots = residents.Select(actor => actor.Find("Cast motion pivot")).ToArray();
-                bool anchoredRigs = pivots.All(pivot => pivot &&
-                    pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name == "Instrument") &&
-                    pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name == "Left palm") &&
-                    pivot.GetComponentsInChildren<Transform>().Any(bone => bone.name.StartsWith("Right finger")));
-                float yawTravel = 0, cleanerTilt = 0;
-                var firstTurns = pivots.Select(pivot => pivot ? pivot.localRotation : Quaternion.identity).ToArray();
-                var cleanerPivots = new[] { janitor, added[0], added[1], added[2] }
-                    .Where(actor => actor).Select(actor => actor.Find("Cast motion pivot")).ToArray();
-                float watchUntil = Time.realtimeSinceStartup + .8f;
-                while (Time.realtimeSinceStartup < watchUntil && recording.isPlaying)
-                {
-                    yield return null;
-                    for (int i = 0; i < pivots.Length; i++)
-                        if (pivots[i]) yawTravel = Mathf.Max(yawTravel, Quaternion.Angle(firstTurns[i], pivots[i].localRotation));
-                    foreach (var pivot in cleanerPivots)
-                        if (pivot) cleanerTilt = Mathf.Max(cleanerTilt, Vector3.Angle(Vector3.up, pivot.localRotation * Vector3.up));
-                }
-                Soft(anchoredRigs && yawTravel > 15, $"The band swings its contact rigs together ({yawTravel:F1} degrees)");
-                Soft(cleanerPivots.Length == 4 && cleanerPivots.All(pivot => pivot) && cleanerTilt < .1f,
-                    "The four cleaning rigs exaggerate movement without tilting the tool contact plane");
                 float secondPink = Capture("mariachi-sextet", stageEye, stageTarget, inspectStage: true, waitForShaders: true);
                 Note($"MARIACHI unexpected pink coverage at first sight {firstPink:P2}, after compiling {secondPink:P2}");
                 Soft(secondPink < .009f, "The composed stage shot has no error-magenta cast surfaces");
