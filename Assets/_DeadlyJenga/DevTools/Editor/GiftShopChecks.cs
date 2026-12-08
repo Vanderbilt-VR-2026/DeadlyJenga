@@ -235,12 +235,26 @@ namespace DeadlyJenga.DevTools.Editor
             motor.Teleport(feet, aim);
             var keyboard = InputSystem.AddDevice<Keyboard>();
             var mouse = InputSystem.AddDevice<Mouse>();
-            var oldBackground = InputSystem.settings.backgroundBehavior;
-            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            var settings = InputSystem.settings;
+            var oldBackground = settings.backgroundBehavior;
+            var oldRouting = settings.editorInputBehaviorInPlayMode;
+            settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
             var camera = lobby.ActiveCamera;
             int claims = 0;
             int lastClaim = -1;
             float claimAt = float.NegativeInfinity;
+            bool observedKey = false, observedEdge = false, edgeOnCurrent = false;
+            int keyboardAtEdge = -1, focusAtEdge = -1;
+            void AfterInput()
+            {
+                if (keyboard.eKey.isPressed) observedKey = true;
+                if (!keyboard.eKey.wasPressedThisFrame) return;
+                observedEdge = true;
+                edgeOnCurrent |= Keyboard.current == keyboard;
+                keyboardAtEdge = Keyboard.current?.deviceId ?? -1;
+                focusAtEdge = focus.FocusedCandy;
+            }
             void Taken(LobbyCandyTake take)
             {
                 lastClaim = take.Slot.Id;
@@ -248,12 +262,18 @@ namespace DeadlyJenga.DevTools.Editor
                 if (take.Actor == lobby.Player.gameObject && take.Slot.Id == slot.Id) claims++;
             }
             shelf.CandyTaken += Taken;
+            InputSystem.onAfterUpdate += AfterInput;
             try
             {
                 lobby.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
                 motor.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
                 lobby.SetMenu(false);
-                yield return new WaitForSecondsRealtime(.65f);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null;
+                yield return null;
+                keyboard.MakeCurrent();
+                mouse.MakeCurrent();
+                yield return WaitForCandyTravelClear(motor.transform, .65f);
                 Check(!lobby.MenuOpen && !motor.InputSuspended && motor.HasInputFocus && shelf.CanTakeCandy && !motor.IsVR,
                     $"desktop input ready (menu={lobby.MenuOpen}, suspended={motor.InputSuspended}, focused={motor.HasInputFocus}, eligible={shelf.CanTakeCandy}, vr={motor.IsVR}, lock={Cursor.lockState})");
 
@@ -290,12 +310,34 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(expectedTag, $"shared pickup glass shows a pink Eat tag for the selected candy (mint={mint})");
                 Vector3 framedEye = camera.transform.position;
                 Vector3 framedTarget = framedEye + camera.transform.forward * 2.0f;
-                if (expectedTag) Capture(framedEye, framedTarget, camera.fieldOfView, "candy-01-eat-prompt.png", source: camera);
-                else Capture(framedEye, framedTarget, camera.fieldOfView, "candy-diagnostic-no-prompt.png", source: camera);
+                bool arrivalClear = !HasVisibleCandyArrival(motor.transform);
+                Check(arrivalClear, "local summoning column has cleared before the player-eye gift shop capture");
+                if (expectedTag && arrivalClear)
+                    Capture(framedEye, framedTarget, camera.fieldOfView, "candy-01-eat-prompt.png", source: camera);
+                else
+                    Capture(framedEye, framedTarget, camera.fieldOfView, "candy-diagnostic-obstructed-prompt.png", source: camera);
 
-                InputSystem.QueueStateEvent(keyboard, new KeyboardState(UnityEngine.InputSystem.Key.E));
-                for (int i = 0; i < 8 && lastClaim < 0; i++) yield return null;
+                // A warm editor can route native devices to the editor window after camera.Render.
+                // Use the same device initialization as the verified desktop tablet smoke.
+                lobby.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
+                motor.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
+                if (lobby.MenuOpen) lobby.SetMenu(false);
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null;
+                yield return null;
+                keyboard.MakeCurrent();
+                Log($"CANDY PRE-KEY device={keyboard.deviceId} enabled={keyboard.enabled} current={Keyboard.current?.deviceId} " +
+                    $"focus={focus.FocusedCandy} eligible={shelf.CanTakeCandy} menu={lobby.MenuOpen} suspended={motor.InputSuspended} motorFocus={motor.HasInputFocus}");
+                observedKey = observedEdge = edgeOnCurrent = false;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(UnityEngine.InputSystem.Key.E));
+                float keyDeadline = Time.realtimeSinceStartup + 5;
+                while (lastClaim < 0 && Time.realtimeSinceStartup < keyDeadline)
+                    yield return null;
+                Log($"CANDY KEY device={keyboard.deviceId} current={Keyboard.current?.deviceId} held={keyboard.eKey.isPressed} " +
+                    $"seenPressed={observedKey} seenEdge={observedEdge} edgeOnCurrent={edgeOnCurrent} deviceAtEdge={keyboardAtEdge} " +
+                    $"focusAtEdge={focusAtEdge} focusNow={focus.FocusedCandy} eligibleNow={shelf.CanTakeCandy} suspended={motor.InputSuspended}");
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                Check(observedKey && observedEdge && edgeOnCurrent, "warm Game View delivers an E press edge on the selected desktop keyboard");
                 Log($"CANDY CLAIM requested={slot.Id} last={lastClaim} claims={claims} stock={shelf.CandyAvailable(slot.Id)} " +
                     $"localVisible={food.gameObject.activeSelf} rendered={food.gameObject.activeInHierarchy}");
                 bool consumed = claims == 1 && !shelf.CandyAvailable(slot.Id);
@@ -326,9 +368,11 @@ namespace DeadlyJenga.DevTools.Editor
             finally
             {
                 shelf.CandyTaken -= Taken;
+                InputSystem.onAfterUpdate -= AfterInput;
                 InputSystem.RemoveDevice(keyboard);
                 InputSystem.RemoveDevice(mouse);
-                InputSystem.settings.backgroundBehavior = oldBackground;
+                settings.editorInputBehaviorInPlayMode = oldRouting;
+                settings.backgroundBehavior = oldBackground;
             }
 
             bool emptyBeforeDeparture = !shelf.CandyAvailable(slot.Id) && !food.gameObject.activeSelf;
@@ -353,17 +397,31 @@ namespace DeadlyJenga.DevTools.Editor
             match.VisitLobby();
             float visitDeadline = Time.realtimeSinceStartup + 15;
             while (!match.VisitingLobby && Time.realtimeSinceStartup < visitDeadline) yield return null;
-            yield return null;
-            yield return null;
+            if (match.VisitingLobby) yield return WaitForCandyTravelClear(lobby.Player.transform, .4f);
+            Log($"CANDY RETURN visiting={match.VisitingLobby} emptyBefore={emptyBeforeDeparture} " +
+                $"stock={shelf.CandyAvailable(slot.Id)} itemActive={food.gameObject.activeSelf} itemRendered={food.gameObject.activeInHierarchy} " +
+                $"mountDelta={Vector3.Distance(food.position, shelf.CandySlots[slot.Id].WorldPosition):F4}");
             Check(match.VisitingLobby && emptyBeforeDeparture && food.gameObject.activeInHierarchy &&
                 Vector3.Distance(food.position, shelf.CandySlots[slot.Id].WorldPosition) < .012f,
                 "returning to the real retained lobby reveals the replenished item at its original mount");
-            if (match.VisitingLobby)
+            if (match.VisitingLobby && !HasVisibleCandyArrival(lobby.Player.transform))
             {
                 Transform art = marina.transform;
                 Capture(art.TransformPoint(new Vector3(8.80f, 3.58f, 4.04f)), art.TransformPoint(new Vector3(14.15f, 2.87f, 4.08f)),
                     70, "candy-04-replenished-gift-shop.png");
             }
+        }
+
+        static bool HasVisibleCandyArrival(Transform survivor) =>
+            Object.FindObjectsByType<DeadlyJenga.Presentation.CandySummoningColumn>(FindObjectsSortMode.None)
+                .Any(column => column.Target == survivor && column.Visible);
+
+        static IEnumerator WaitForCandyTravelClear(Transform survivor, float initialSettle)
+        {
+            yield return new WaitForSecondsRealtime(initialSettle);
+            float deadline = Time.realtimeSinceStartup + 10;
+            while (HasVisibleCandyArrival(survivor) && Time.realtimeSinceStartup < deadline)
+                yield return null;
         }
 
         static void CheckRepairs(IslandLobby lobby, MayhemMarina marina, Transform visual, Transform dressing)
