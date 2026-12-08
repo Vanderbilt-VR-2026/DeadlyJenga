@@ -20,6 +20,7 @@ namespace DeadlyJenga.Presentation
         }
         readonly List<Actor> actors=new();
         IWorldQuery world;
+        string activeMap;
         GameObject group;
         float nextProbe;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]

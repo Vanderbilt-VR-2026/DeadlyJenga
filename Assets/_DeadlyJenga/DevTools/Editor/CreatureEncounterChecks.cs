@@ -21,7 +21,7 @@ namespace DeadlyJenga.DevTools.Editor
         static readonly string[] Birds={"Crow","Crow","Snowy Owl","Copperwing Bat","Lemon Peep"};
         static int index;
         static MapCreatureBoss boss;
-        static double deadline;
+        static double deadline, waitingForWildlifeAt;
         static string error;
         static readonly System.Collections.Generic.HashSet<string> playedClips=new();
         static bool checkedBanks;
@@ -65,7 +65,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Directory.CreateDirectory("Logs/Warm");File.WriteAllText("Logs/Warm/exit.txt",SessionState.GetInt(Key+".result",1).ToString());SessionState.EraseInt(Key+".result");
                 }
                 if(s!=PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Key,false))return;
-                index=0;boss=null;error=null;checkedBanks=false;playedClips.Clear();DeadlyJenga.CandyAudio.CandyAudioEngine.SoundPlayed+=RecordClip;deadline=EditorApplication.timeSinceStartup+360;
+                index=0;boss=null;error=null;waitingForWildlifeAt=0;checkedBanks=false;playedClips.Clear();DeadlyJenga.CandyAudio.CandyAudioEngine.SoundPlayed+=RecordClip;deadline=EditorApplication.timeSinceStartup+360;
                 Application.logMessageReceived+=OnLog;EditorApplication.update+=Tick;
             };
         }
