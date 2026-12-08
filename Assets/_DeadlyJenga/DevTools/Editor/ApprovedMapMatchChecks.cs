@@ -221,7 +221,7 @@ namespace DeadlyJenga.DevTools.Editor
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
             bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render"
-                or ExtinctionSolverBaseline or ExtinctionSolverDetached;
+                or ExtinctionSolverBaseline or ExtinctionSolverDetached or EgyptianAwake;
             var selected = mixedPerf
                 ? supported.FirstOrDefault(item => item.id == "demo")
                 : mode == null
@@ -298,6 +298,13 @@ namespace DeadlyJenga.DevTools.Editor
             Check(bounds.size.x > 0 && bounds.size.y > 0 && bounds.size.z > 0 &&
                 float.IsFinite(bounds.size.sqrMagnitude) && float.IsFinite(bounds.center.sqrMagnitude),
                 $"disaster bounds {bounds}");
+            if (scope == EgyptianAwake)
+            {
+                yield return ObserveEgyptianAwake(session, room);
+                Check(player.Alive && player.Grounded && player.StandingSurface, "observer remained on the normal match footing");
+                yield return ReturnFromMatch(session);
+                yield break;
+            }
             var initialSpawn = player.FootPosition;
             var arrival = session.GetComponent<PlayerSpawnArrival>();
             float arrivalWallStart = Time.realtimeSinceStartup, arrivalGameStart = Time.time;
