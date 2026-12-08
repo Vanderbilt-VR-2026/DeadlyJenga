@@ -15,6 +15,13 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunScheduledSurvivalCastle() => Start("mode-walled-castle:survival:" + ScheduledSurvival);
         public static void RunScheduledSurvivalPileup() => Start("block-spires:survival:" + ScheduledSurvival);
+        public static void RunScheduledSurvivalIslandMaps() => Start(
+            "castle:survival:" + ScheduledSurvival, "tidal-circuit:survival:" + ScheduledSurvival,
+            "mode-tycoon:survival:" + ScheduledSurvival);
+        public static void RunScheduledSurvivalCustomEast() => Start(
+            "mode-sphinx-junction:survival:" + ScheduledSurvival, "mode-needlefrost-keep:survival:" + ScheduledSurvival);
+        public static void RunScheduledSurvivalExtinction() => Start("fossil-basin:survival:" + ScheduledSurvival);
+        public static void RunScheduledSurvivalRagnarok() => Start("mode-twin-caldera:survival:" + ScheduledSurvival);
 
         static string ScheduledHazardKey(string name) => string.IsNullOrEmpty(name)
             ? ""
