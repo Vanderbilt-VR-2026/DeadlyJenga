@@ -350,6 +350,19 @@ namespace DeadlyJenga.DevTools.Editor
             var lava = world ? world.GetComponentsInChildren<Renderer>()
                 .SingleOrDefault(renderer => renderer.name == "Lava ocean") : null;
             Require(lava && !lava.forceRenderingOff, "The active Ragnarok lava renders normally in the match");
+            var worldScene = world.gameObject.scene;
+            var matchSun = Object.FindObjectsByType<Light>(FindObjectsSortMode.None)
+                .FirstOrDefault(light => light.type == LightType.Directional && light.enabled && light.gameObject.scene == worldScene);
+            var gradeObject = new GameObject("Visit test match grade");
+            if (gradeObject.scene != worldScene)
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(gradeObject, worldScene);
+            var grade = gradeObject.AddComponent<UnityEngine.Rendering.Volume>();
+            grade.isGlobal = true;
+            const string oceanScroll = "_CandyOceanScroll";
+            var originalScroll = Shader.GetGlobalVector(oceanScroll);
+            var testScroll = new Vector4(9, 2, 0, 0);
+            var originalReflection = RenderSettings.reflectionIntensity;
+            var originalSky = RenderSettings.skybox;
             session.VisitLobby();
             Require(session.VisitingLobby && lobby.ActiveCamera && ReferenceEquals(Services.World, world),
                 "Visiting the retained lobby preserves the live match world");
@@ -358,29 +371,40 @@ namespace DeadlyJenga.DevTools.Editor
             var canvases = lobby.GetComponentsInChildren<Canvas>(true);
             Require(canvases.Length > 0 && canvases.All(canvas => !canvas.enabled),
                 "Lobby terminal canvases stay hidden behind the opaque visit cover");
-            bool lavaIsolated = false, waveIsolated = false;
+            bool lavaIsolated = false, waveIsolated = false, gradeIsolated = false;
             void CheckCamera(UnityEngine.Rendering.ScriptableRenderContext _, Camera camera)
             {
                 if (camera != lobbyCamera) return;
                 lavaIsolated = lava.forceRenderingOff;
-                waveIsolated = Mathf.Approximately(Shader.GetGlobalFloat("_DJWaveContactActive"),0);
+                waveIsolated = Mathf.Approximately(Shader.GetGlobalFloat("_DJWaveContactActive"),0) &&
+                    Shader.GetGlobalVector(oceanScroll) == Vector4.zero;
+                gradeIsolated = !grade.enabled && (!matchSun || !matchSun.enabled) &&
+                    RenderSettings.skybox && RenderSettings.skybox != originalSky &&
+                    Mathf.Approximately(RenderSettings.reflectionIntensity, 1);
             }
 
             const string waveContact = "_DJWaveContactActive";
             float originalWave = Shader.GetGlobalFloat(waveContact);
             Shader.SetGlobalFloat(waveContact, 1);
+            Shader.SetGlobalVector(oceanScroll, testScroll);
             UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += CheckCamera;
             try
             {
                 Render(lobbyCamera, Path.Combine(Folder, Stage + "-white.png"));
                 Check(lavaIsolated && waveIsolated && !lava.forceRenderingOff &&
+                    Shader.GetGlobalVector(oceanScroll) == testScroll &&
                     Mathf.Approximately(Shader.GetGlobalFloat(waveContact), 1),
-                    "The visitor camera isolates match lava and wave mask and restores them after render");
+                    "The visitor camera isolates match lava, ocean scroll and wave mask, then restores them");
+                Check(gradeIsolated && grade.enabled && (!matchSun || matchSun.enabled) &&
+                    RenderSettings.skybox == originalSky && Mathf.Approximately(RenderSettings.reflectionIntensity, originalReflection),
+                    "The visitor gets Marina sky and reflection settings without the match sun or global grade, then restores the match look");
             }
             finally
             {
                 UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= CheckCamera;
                 Shader.SetGlobalFloat(waveContact, originalWave);
+                Shader.SetGlobalVector(oceanScroll, originalScroll);
+                Object.Destroy(gradeObject);
             }
 
             var visitTarget = new RenderTexture(640, 360, 24);

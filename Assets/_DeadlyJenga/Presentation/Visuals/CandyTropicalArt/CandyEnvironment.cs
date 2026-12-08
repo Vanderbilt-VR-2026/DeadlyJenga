@@ -1,6 +1,7 @@
 using DeadlyJenga.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 
 namespace DeadlyJenga.CandyArt
 {
@@ -16,7 +17,7 @@ namespace DeadlyJenga.CandyArt
         DeadlyJenga.Core.IWorldQuery activeWorld;
         bool openWater,coastReady,showingCaldera;
         bool priorWaterHidden,priorSandHidden;
-        Material priorSky;
+        Material priorSky, calderaSky;
         TwinCalderaLighting calderaLighting;
         Material tycoonSky, tycoonSkySource;
         static readonly Vector3 TycoonSun = new Vector3(48, -48, 0);
@@ -42,8 +43,11 @@ namespace DeadlyJenga.CandyArt
             showingCaldera=false;
             if(waterRenderer)waterRenderer.forceRenderingOff=priorWaterHidden;
             if(sandRenderer)sandRenderer.forceRenderingOff=priorSandHidden;
-            RenderSettings.skybox=priorSky;
-            calderaLighting?.Restore();
+            bool ownsScene = Services.Session is not ILobbyControls &&
+                SceneManager.GetActiveScene() == gameObject.scene;
+            if (ownsScene && RenderSettings.skybox == calderaSky) RenderSettings.skybox = priorSky;
+            calderaSky = null;
+            calderaLighting?.Restore(ownsScene);
             calderaLighting=null;
             if(seaLife)seaLife.gameObject.SetActive(true);
         }
@@ -74,8 +78,30 @@ namespace DeadlyJenga.CandyArt
                     return environment;
             return null;
         }
-        void OnEnable() { if(Application.isPlaying){if(!GetComponent<CandyWaveContactVisual>())gameObject.AddComponent<CandyWaveContactVisual>();if(!GetComponent<CandyTsunamiVisuals>())gameObject.AddComponent<CandyTsunamiVisuals>();if(!GetComponent<CandyDisasterVisuals>())gameObject.AddComponent<CandyDisasterVisuals>();if(!GetComponent<CandySceneSkins>())gameObject.AddComponent<CandySceneSkins>();} Refresh(); }
-        void Update() { if(Application.isPlaying){coastReady=true;if(!GetComponent<CandyHazardLighting>())gameObject.AddComponent<CandyHazardLighting>();if(!GetComponent<CandyWaveFeedback>())gameObject.AddComponent<CandyWaveFeedback>();}Refresh(); }
+        internal bool DrivesMatchWorld =>
+            isActiveAndEnabled && WorldOverride == null && Services.Session is not ILobbyControls &&
+            Services.World is { } world &&
+            (world is not Component map || map && map.gameObject.scene == gameObject.scene);
+
+        void OnEnable() => Refresh();
+
+        void Update()
+        {
+            if (Application.isPlaying && DrivesMatchWorld)
+            {
+                if (!coastReady)
+                {
+                    coastReady = true;
+                    if (!GetComponent<CandyWaveContactVisual>()) gameObject.AddComponent<CandyWaveContactVisual>();
+                    if (!GetComponent<CandyTsunamiVisuals>()) gameObject.AddComponent<CandyTsunamiVisuals>();
+                    if (!GetComponent<CandyDisasterVisuals>()) gameObject.AddComponent<CandyDisasterVisuals>();
+                    if (!GetComponent<CandySceneSkins>()) gameObject.AddComponent<CandySceneSkins>();
+                    if (!GetComponent<CandyHazardLighting>()) gameObject.AddComponent<CandyHazardLighting>();
+                    if (!GetComponent<CandyWaveFeedback>()) gameObject.AddComponent<CandyWaveFeedback>();
+                }
+            }
+            Refresh();
+        }
         void OnDisable()
         {
             RestoreCaldera();
@@ -195,6 +221,7 @@ namespace DeadlyJenga.CandyArt
                     priorWaterHidden=waterRenderer.forceRenderingOff;
                     priorSandHidden=sandRenderer.forceRenderingOff;
                     priorSky=RenderSettings.skybox;
+                    calderaSky=caldera.sky;
                     showingCaldera=true;
                     var key=sun ? sun : RenderSettings.sun;
                     if (!key)

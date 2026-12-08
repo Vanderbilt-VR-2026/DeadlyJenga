@@ -59,6 +59,8 @@ namespace DeadlyJenga.DevTools.Editor
             Start("mode-shrine-city:survival:profile", "mode-shrine-city:hill", "mode-shrine-city::move");
         public static void RunFinalGaps() => Start("mode-gingerbread-kingdom::move", "mode-walled-castle::hazards");
         public static void RunPileupMaterialHazards() => Start("block-spires::material-hazards");
+        public static void RunPowerOutageLifecycle() =>
+            Start("castle::power-outage-look", "mode-sphinx-junction::power-outage-look");
         public static void RunWaterparkWaveContacts() => Start("mode-tycoon::wave-1", "mode-tycoon::wave-2");
         // Ice Castle Play Approved review: developer demo and public Disaster Survival.
         public static void RunNeedlefrost() => Start("mode-needlefrost-keep", "mode-needlefrost-keep:survival");
@@ -445,6 +447,8 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return MeasureDisasterPerf(session, mapId);
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
+            else if (scope == "power-outage-look")
+                yield return CheckPowerOutageLifecycle(session);
             else if (scope == "hazards" || scope == "material-hazards")
             {
                 var pending = scope == "material-hazards"
@@ -1169,6 +1173,40 @@ namespace DeadlyJenga.DevTools.Editor
             yield return null;
             Check(!wave && !Tracked.Waves.Contains(wave) && ended == 1,
                 $"wave instance and live registration cleared with {ended} end event");
+        }
+
+        static IEnumerator CheckPowerOutageLifecycle(CastlePlaySession session)
+        {
+            const string id = "PowerOutage";
+            var prefab = DemoDisasters.Prefabs.FirstOrDefault(candidate => candidate.name == id);
+            if (!Check(prefab, "Power Outage is available in the active gameplay catalog")) yield break;
+            var settings = DemoDisasters.Values(session, prefab);
+            var options = prefab.GetComponent<IDemoHazard>();
+            for (int index = 0; index < options.Parameters.Count; index++)
+                if (options.Parameters[index].id == "warning") settings[index] = options.Parameters[index].Clamp(0);
+
+            yield return Wait(.75f);
+            var sky = RenderSettings.skybox;
+            var fog = RenderSettings.fog;
+            var ambient = RenderSettings.ambientSkyColor;
+            for (int attempt = 1; attempt <= 2; attempt++)
+            {
+                if (!Check(DemoDisasters.ExecuteForMode(session, id, settings),
+                    $"real map starts Power Outage ({attempt}/2)")) yield break;
+                yield return Wait(1.2f);
+                Check(Mathf.Approximately(Shader.GetGlobalFloat("_CandyOutage"), 1) &&
+                      RenderSettings.skybox && RenderSettings.skybox != sky &&
+                      RenderSettings.fog && RenderSettings.fogMode == FogMode.Linear &&
+                      RenderSettings.fogEndDistance <= 5 &&
+                      RenderSettings.ambientSkyColor.maxColorComponent < .1f,
+                    $"active Power Outage owns the sky, near fog and dark ambient after custom map updates ({attempt}/2)");
+                DemoDisasters.StopAll(session);
+                yield return Wait(.35f);
+                Check(Mathf.Approximately(Shader.GetGlobalFloat("_CandyOutage"), 0) &&
+                      RenderSettings.skybox == sky && RenderSettings.fog == fog &&
+                      RenderSettings.ambientSkyColor == ambient,
+                    $"ending Power Outage restores the same map lighting ({attempt}/2)");
+            }
         }
 
         static IEnumerator ExerciseHazard(CastlePlaySession session, IWorldQuery world, CastleSurvivor player, GameObject prefab)
