@@ -25,7 +25,7 @@ namespace DeadlyJenga.DevTools.Editor
             IslandLobby lobby = null;
             while (Time.realtimeSinceStartup < until)
             {
-                lobby = IslandLobby.Current;
+                lobby = IslandLobby.Persistent;
                 if (lobby && lobby.VisitingLobby && lobby.ActiveCamera) break;
                 yield return null;
             }
@@ -38,6 +38,9 @@ namespace DeadlyJenga.DevTools.Editor
             var hand = player.gameObject.GetComponent<IBlasterControls>();
             bool leftHanded = hand?.LeftHanded == true;
             var originalMode = survivor.controlMode;
+            const string controlPref = "DeadlyJenga.PreferredControlMode";
+            bool hadControlPref = PlayerPrefs.HasKey(controlPref);
+            int previousControlPref = PlayerPrefs.GetInt(controlPref);
             var originalEyeLocalRotation = lobby.ActiveCamera.transform.localRotation;
             var plinth = table;
             var direction = lobby.transform.forward;
@@ -51,6 +54,7 @@ namespace DeadlyJenga.DevTools.Editor
                 lobby.SetMenu(false);
                 if (xr)
                 {
+                    PlayerPrefs.SetInt(controlPref, 0);
                     survivor.controlMode = FlyingHand.ControlMode.VR;
                     Rig.head = new Pose(new Vector3(0, 1.55f, 0), Quaternion.Euler(42, 0, 0));
                     Rig.Start();
@@ -58,6 +62,10 @@ namespace DeadlyJenga.DevTools.Editor
                     if (keyboardRig) keyboardRig.enabled = false;
                     hand?.SetLeftHanded(false);
                 }
+                until = Time.realtimeSinceStartup + 10;
+                while (Time.realtimeSinceStartup < until && Object.FindObjectsByType<CandySessionTravel>(FindObjectsSortMode.None)
+                    .Any(item => item.name == "Visual - lobby visit cover" && item.FadeAmount > .02f))
+                    yield return null;
                 player.Place(feet, lobby.transform.rotation);
 
                 IEnumerator Look(float seconds, bool toward = true)
@@ -144,7 +152,12 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
-                if (xr) Rig.Stop();
+                if (xr)
+                {
+                    Rig.Stop();
+                    if (hadControlPref) PlayerPrefs.SetInt(controlPref, previousControlPref);
+                    else PlayerPrefs.DeleteKey(controlPref);
+                }
                 hand?.SetLeftHanded(leftHanded);
                 survivor.controlMode = originalMode;
                 if (lobby.ActiveCamera) lobby.ActiveCamera.transform.localRotation = originalEyeLocalRotation;
