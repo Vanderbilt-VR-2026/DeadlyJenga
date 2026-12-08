@@ -420,9 +420,13 @@ namespace DeadlyJenga.DevTools.Editor
             var marina = lobby;
             var mosaic = marina.transform.TransformPoint(MayhemMarina.PlazaCenter + Vector3.back * 3.85f);
             var podium = marina.transform.TransformPoint(new Vector3(0, .71f, -2.8f));
-            bool AtMosaic() => Vector3.ProjectOnPlane(marina.Player.transform.position - mosaic, Vector3.up).magnitude < 2.05f;
+            bool AtMosaic() => Mathf.Abs(marina.Player.transform.position.y - mosaic.y) < .4f &&
+                Vector3.ProjectOnPlane(marina.Player.transform.position - mosaic, Vector3.up).magnitude < 2.05f;
             bool FacesPodium() => Vector3.Dot(marina.Player.transform.forward,
                 Vector3.ProjectOnPlane(podium - marina.Player.transform.position, Vector3.up).normalized) > .94f;
+            float landingDeadline = Time.realtimeSinceStartup + 15;
+            while (!AtMosaic() && Time.realtimeSinceStartup < landingDeadline) yield return null;
+            yield return Wait(.5f);
             Check(AtMosaic() && FacesPodium(), $"Normal lobby entry stands on the candy mosaic facing the podiums ({marina.transform.InverseTransformPoint(marina.Player.transform.position)})");
             var validate = typeof(IslandLobby).GetMethod("TryMarinaSpawnPose", Any);
             var slots = new List<Vector3>();
@@ -497,7 +501,13 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 Require(match.Frame.phase == RoundPhase.Results && board && board.isActiveAndEnabled &&
                     !game.VisitingLobby, "The actual timed round opens the scoreboard after the underwater death");
+                yield return Wait(.45f);
                 var eye = game.ActiveCamera;
+                var reveal = board.GetComponentsInChildren<CanvasGroup>().FirstOrDefault();
+                Require(game.IsVR && board.renderMode == RenderMode.WorldSpace && reveal && reveal.alpha > .95f &&
+                    Vector3.Distance(board.transform.position, eye.transform.position) is > 1.2f and < 1.45f,
+                    "The simulated XR scoreboard fully reveals within arm's reach of the active camera");
+                EyeShot(eye, "03-scoreboard-as-played");
                 var original = eye.transform.position;
                 var previousBoard = board.transform.position;
                 var data = eye.GetUniversalAdditionalCameraData();
@@ -541,6 +551,7 @@ namespace DeadlyJenga.DevTools.Editor
             Require(ReferenceEquals(Services.Session, marina), "Results automatically return to the retained Marina");
             yield return Wait(.5f);
             Check(AtMosaic() && FacesPodium(), "Returning player lands on the central mosaic facing the podiums");
+            Render(marina.ActiveCamera, Path.Combine(Folder, Stage + "-04-return-mosaic.png"));
         }
 
         static IEnumerator MainEntryReview()
