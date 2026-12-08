@@ -51,6 +51,7 @@ namespace DeadlyJenga.World.Hazards
         const int ShelterX = 128, ShelterY = 48;
         readonly float[] shelterWeight = new float[ShelterX * ShelterY], shelterTop = new float[ShelterX * ShelterY];
         readonly float[] shelterRowWeight = new float[ShelterY], shelterRowTop = new float[ShelterY];
+        readonly float[] shelterFade = new float[ShelterY];
         struct WetPlace { public float alongMin, alongMax, acrossMin, acrossMax, bottom; }
         struct WetTarget
         {
@@ -271,6 +272,15 @@ namespace DeadlyJenga.World.Hazards
             float step = Time.fixedDeltaTime;
             var acceleration = direction * pushAcceleration + Vector3.up * liftAcceleration;
             var source = gameObject;
+            int reach = 0;
+            float inset = 0;
+            if (shelterOn && wetTargets.Count > 0)
+            {
+                reach = Mathf.CeilToInt(shelterRefill / depth * ShelterY);
+                inset = width / ShelterX * .5f;
+                int rows = Mathf.Min(reach, ShelterY);
+                for (int k = 0; k < rows; k++) shelterFade[k] = 1 - k / (float)(reach + 1);
+            }
             foreach (var wet in wetTargets.Values)
             {
                 var target = wet.target;
@@ -283,7 +293,7 @@ namespace DeadlyJenga.World.Hazards
                     resistance = Mathf.Max(.1f, resistance);
                     Vector3 velocity = target.motion?.HazardVelocity ?? (body ? body.linearVelocity : Vector3.zero);
                     float force = forceScale * submerged * step / resistance;
-                    if (shelterOn) force *= 1 - obstacleShelter * Shelter(wet.place);
+                    if (shelterOn) force *= 1 - obstacleShelter * Shelter(wet.place, reach, inset);
                     float carried = new Vector2(Mathf.Max(0, Vector3.Dot(velocity, direction)), Mathf.Max(0, velocity.y)).magnitude;
                     var push = Vector3.ClampMagnitude(acceleration * force, Mathf.Max(0, maximumCarriedSpeed - carried));
                     if (push.sqrMagnitude > .000001f) target.push.Push(push, source);
@@ -312,12 +322,11 @@ namespace DeadlyJenga.World.Hazards
         }
 
         // 0..1: how much an intact obstacle upstream (and at least as tall) blocks the water reaching this receiver.
-        float Shelter(WetPlace place)
+        float Shelter(WetPlace place, int reach, float inset)
         {
             // Only cells strictly upstream of the receiver's own front face, and only across its own width.
             int front = Mathf.FloorToInt((place.alongMin / depth + .5f) * ShelterY) - 1;
-            int reach = Mathf.CeilToInt(shelterRefill / depth * ShelterY);
-            float inset = width / ShelterX * .5f;   // ignore cells it merely grazes at its sides
+            // Ignore cells the receiver merely grazes at its sides.
             int x0 = Mathf.Max(0, Mathf.FloorToInt(((place.acrossMin + inset) / width + .5f) * ShelterX));
             int x1 = Mathf.Min(ShelterX - 1, Mathf.FloorToInt(((place.acrossMax - inset) / width + .5f) * ShelterX));
             if (x1 < x0) x0 = x1 = Mathf.Clamp(Mathf.FloorToInt(((place.acrossMin + place.acrossMax) * .5f / width + .5f) * ShelterX), 0, ShelterX - 1);
@@ -327,7 +336,7 @@ namespace DeadlyJenga.World.Hazards
             {
                 int y = front - k;
                 if (y < 0) break;
-                float fade = 1 - k / (float)(reach + 1);
+                float fade = shelterFade[k];
                 // Weight is at most one. Later rows cannot beat this upper bound.
                 if (fade <= best) break;
                 // Neither bound needs to be from the same cell. Rows that pass still use the original cell test.
