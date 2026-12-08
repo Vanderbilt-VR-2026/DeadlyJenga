@@ -468,7 +468,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator SampleMixedPhase(string mapId, string phase, IWorldQuery world, float simulationLimit,
             float wallLimit, MixedPhase result, MixedBodyProfile bodyProfile, Func<bool> stop = null, MixedHazards hazards = null,
-            Action<double> afterPhysics = null)
+            Action<double> afterPhysics = null, Action beforePhysics = null)
         {
             var frames = new List<double>(8192);
             var probe = new GameObject("Mixed disaster perf probe");
@@ -476,6 +476,7 @@ namespace DeadlyJenga.DevTools.Editor
             var late = probe.AddComponent<DisasterPerfStepEnd>();
             late.start = early;
             late.afterPhysics = afterPhysics;
+            early.beforePhysics = beforePhysics;
             var bodyExposure = bodyProfile.NewPhase();
             var recorders = StartPerfRecorders(includeFrameDetails: true);
             double start = Time.fixedTimeAsDouble, wall = Time.realtimeSinceStartupAsDouble, previous = wall, nextBodySample = start;
@@ -682,8 +683,10 @@ namespace DeadlyJenga.DevTools.Editor
         internal readonly Stopwatch watch = new();
         internal long bytes;
         internal bool begun;
+        internal Action beforePhysics;
         void FixedUpdate()
         {
+            beforePhysics?.Invoke();
             bytes = PerfHeap.Bytes();
             watch.Restart();
             begun = true;
