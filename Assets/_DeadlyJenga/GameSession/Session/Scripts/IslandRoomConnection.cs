@@ -19,7 +19,7 @@ namespace DeadlyJenga.CastlePrototype
     {
         readonly long playerUniqueId=BitConverter.ToInt64(Guid.NewGuid().ToByteArray(),0)|1L;
         const int Channel=0x49534C44, Ready=1, Pose=2, State=3, Ack=4, Spawn=5;
-        const float LobbyIdleTimeout = 20, LobbyStateRetryAfter = 4, LobbyPoseRetryAfter = 2;
+        const float LobbyIdleTimeout = 20, LobbyAdmissionTimeout = 60, LobbyStateRetryAfter = 4, LobbyPoseRetryAfter = 2;
         sealed class Peer {public P.Actor actor;public bool ready;public int waiting,sentSelection,ackedSelection=-1,arrivalAttempts,lastPose;public float seen,sent;}
         readonly Dictionary<PlayerRef,Peer> peers=new Dictionary<PlayerRef,Peer>();
         public static IslandRoomConnection Instance {get;private set;}
@@ -360,7 +360,7 @@ namespace DeadlyJenga.CastlePrototype
             var config=NetworkProjectConfig.Deserialize(NetworkProjectConfig.Serialize(NetworkProjectConfig.Global));
             config.Network.ReliableDataTransferModes=NetworkConfiguration.ReliableDataTransfers.ClientToServer;
             // Unity can block network updates while integrating a cold room scene.
-            config.Network.ConnectionTimeout = Math.Max(config.Network.ConnectionTimeout, 60f);
+            config.Network.ConnectionTimeout = Math.Max(config.Network.ConnectionTimeout, LobbyAdmissionTimeout);
             config.Simulation.InputTransferMode=SimulationConfig.InputTransferModes.LatestState;
             config.HostMigration.EnableAutoUpdate=false;config.HostMigration.UpdateDelay=2;return config;
         }
@@ -594,7 +594,9 @@ namespace DeadlyJenga.CastlePrototype
                     MapIndex=map;ModeIndex=mode;int count=P.Count(reader,10);var actors=new List<P.Actor>();
                     for(int i=0;i<count;i++){var actor=P.ReadActor(reader);if(actor.kind!=NetworkKinds.Survivor)throw new System.IO.InvalidDataException("Unexpected lobby hand");actors.Add(actor);}
                     SharedDemoControls=reader.ReadBoolean();ReadLobbyState(P.Text(reader,16000));if(reader.BaseStream.Position!=reader.BaseStream.Length)throw new System.IO.InvalidDataException("Trailing lobby state");
-                    IslandLobby.Current.ReceivePeers(actors,Runner.LocalPlayer.ToString());lastLobbyState=id;welcomed=true;lastServer=Time.unscaledTime;Send(default,Ack,Array.Empty<byte>(),id);
+                    IslandLobby.Current.ReceivePeers(actors,Runner.LocalPlayer.ToString());
+                    if(!welcomed)TraceRoomAdmission($"initial lobby state accepted actors={count}");
+                    lastLobbyState=id;welcomed=true;lastServer=Time.unscaledTime;Send(default,Ack,Array.Empty<byte>(),id);
                 }
             }
             catch(Exception e){Status="Rejected lobby message: "+e.Message;Debug.LogWarning(Status);if(IsHost)runner.Disconnect(source);else _=Leave();}
@@ -634,7 +636,7 @@ namespace DeadlyJenga.CastlePrototype
             if(IsHost)
             {
                 foreach(var pair in peers.ToArray())
-                    if(now-pair.Value.seen>LobbyIdleTimeout)
+                    if(now-pair.Value.seen>(pair.Value.ackedSelection<0?LobbyAdmissionTimeout:LobbyIdleTimeout))
                     {
                         TraceRoomAdmission($"lobby watchdog disconnect peer={pair.Key} idle={now-pair.Value.seen:F1}s");
                         Runner.Disconnect(pair.Key);ReleaseMarinaSpawn(pair.Key);marinaRecoverySpawns.Remove(pair.Key);
@@ -688,7 +690,7 @@ namespace DeadlyJenga.CastlePrototype
                     poseSentAt=now;
                     Send(default,Pose,P.Encode(P.Player,w=>P.Write(w,IslandLobby.Current.Capture(Runner.LocalPlayer.ToString()))),waitingPose);
                 }
-                if(now-lastServer>LobbyIdleTimeout){Status=welcomed?"Lobby connection lost.":"The host did not finish lobby setup.";Debug.LogWarning(Status);_=Leave();}
+                if(now-lastServer>(welcomed?LobbyIdleTimeout:LobbyAdmissionTimeout)){Status=welcomed?"Lobby connection lost.":"The host did not finish lobby setup.";Debug.LogWarning(Status);_=Leave();}
             }
         }
         byte[] EncodeLobbyActors(IReadOnlyList<P.Actor> actors,string roster)=>P.Encode(P.World,w=>
