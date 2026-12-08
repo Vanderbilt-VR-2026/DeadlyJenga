@@ -65,13 +65,15 @@ namespace DeadlyJenga.DevTools.Editor
                         var expectedLinear = original.mass * observedLinear;
                         var expectedAngular = InertiaTimes(original, observedSpin) +
                             Vector3.Cross(original.worldCenterOfMass - proxy.worldCenterOfMass, expectedLinear);
-                        Check(!group.TryApplyIsolatedDiagnosticDelta(foreign, linearInput, angularInput, protectedArea, -2, .1f)
-                            && group.Body == proxy && proxy.linearVelocity == beforeLinear,
-                            "the local compound rejects an unrelated native body without altering momentum");
+                        Check(!group.TryApplyIsolatedDiagnosticDelta(foreign, linearInput, angularInput, protectedArea, -2, .1f, out var outsider)
+                            && outsider.Detail.Contains("is not a member") && group.Body == proxy &&
+                            proxy.linearVelocity == beforeLinear,
+                            $"the local compound rejects an unrelated native body without altering momentum ({outsider.Detail})");
 
                         bool applied = group.TryApplyIsolatedDiagnosticDelta(original, linearInput, angularInput,
-                            protectedArea, -2, .1f);
-                        if (Check(applied && group.Body == proxy, "local detached receiver accepts the full known native deltas"))
+                            protectedArea, -2, .1f, out var acceptance);
+                        if (Check(applied && group.Body == proxy,
+                            $"local detached receiver accepts the full known native deltas ({acceptance.Detail ?? "accepted"})"))
                         {
                             var measuredLinear = (proxy.linearVelocity - beforeLinear) * proxy.mass;
                             var measuredAngular = InertiaTimes(proxy, proxy.angularVelocity - beforeSpin);
@@ -98,17 +100,18 @@ namespace DeadlyJenga.DevTools.Editor
                 if (Check(rejected != null, "start independent local support-boundary probe"))
                 {
                     var center = rejected.Body.position;
-                    WitnessBox(scene, 0, center + Vector3.forward * 2.05f,
+                    var sentry = WitnessBox(scene, 0, center + Vector3.forward * 2.05f,
                         new Vector3(6, 4, .3f), kinematic: true);
                     Physics.SyncTransforms();
                     var velocities = blocked.Select(crate =>
                         rejected.Body.GetPointVelocity(crate.Body.worldCenterOfMass)).ToArray();
                     bool retained = rejected.TryApplyIsolatedDiagnosticDelta(blocked[0].Body,
-                        Vector3.forward * 12, Vector3.zero, protectedArea, -2, .23f);
-                    Check(!retained && !rejected.Body &&
+                        Vector3.forward * 12, Vector3.zero, protectedArea, -2, .23f, out var support);
+                    Check(!retained && support.Support == sentry && !rejected.Body &&
                         blocked.Select((crate, i) => !crate.Body.isKinematic &&
                             (crate.Body.linearVelocity - velocities[i]).sqrMagnitude < .0001f).All(pass => pass),
-                        "a post-impulse support forecast refuses the request and restores bodies without a partial impulse");
+                        $"the exact sentry support rejects the projected impulse and restores bodies without partial momentum " +
+                        $"(sentry={sentry.GetInstanceID()} result={support.Detail ?? "accepted"})");
                 }
             }
             finally

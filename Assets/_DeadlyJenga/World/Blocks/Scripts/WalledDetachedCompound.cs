@@ -225,23 +225,52 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         public bool TryApplyIsolatedDiagnosticDelta(Rigidbody original, Vector3 linearDelta, Vector3 angularDelta,
-            Bounds protectedArea, float waterHeight, float leadSeconds)
+            Bounds protectedArea, float waterHeight, float leadSeconds, out (string Detail, Collider Support) rejection)
         {
-            if (!aggregate || !original) return false;
+            rejection = default;
+            if (!aggregate || !original)
+            {
+                rejection = ("missing aggregate or receiver", null);
+                return false;
+            }
             var physics = aggregate.gameObject.scene.GetPhysicsScene();
-            if (physics == Physics.defaultPhysicsScene) return false;
+            if (physics == Physics.defaultPhysicsScene)
+            {
+                rejection = ("default physics scene", null);
+                return false;
+            }
 
             Member receiver = null;
             foreach (var member in members)
                 if (member.block && member.block.Body == original) { receiver = member; break; }
-            if (receiver == null) return false;
+            if (receiver == null)
+            {
+                rejection = ($"original body {original.GetInstanceID()} is not a member", null);
+                return false;
+            }
 
             var proxy = aggregate;
-            if (Services.Session is not IWorldAuthority { HasWorldAuthority: true } || InteractionRequiresNative() ||
-                !Finite(linearDelta) || !Finite(angularDelta) || !Finite(protectedArea.center) ||
+            if (Services.Session is not IWorldAuthority { HasWorldAuthority: true })
+                rejection = ($"local world authority unavailable ({Services.Session?.GetType().Name ?? "no session"})", null);
+            else if (InteractionRequiresNative())
+                rejection = ($"native interaction required (transport={Services.Session?.Multiplayer != null})", null);
+            else if (!Finite(linearDelta) || !Finite(angularDelta) || !Finite(protectedArea.center) ||
                 !Finite(protectedArea.extents) || protectedArea.extents.x <= 0 || protectedArea.extents.y <= 0 ||
                 protectedArea.extents.z <= 0 || !float.IsFinite(waterHeight) || !float.IsFinite(leadSeconds) ||
-                leadSeconds <= 0 || leadSeconds > .25f || !MatchesOriginalQueries())
+                leadSeconds <= 0 || leadSeconds > .25f)
+                rejection = ($"invalid impulse or guard inputs linear={linearDelta:F4} angular={angularDelta:F4} " +
+                             $"protected={protectedArea} water={waterHeight:R} lead={leadSeconds:R}", null);
+            else if (FirstInvalidOriginalQuery() is { } member)
+            {
+                var box = member.box;
+                rejection = (box
+                    ? $"original query rights invalid collider={box.GetInstanceID()} enabled={box.enabled} " +
+                      $"trigger={box.isTrigger} layer={box.gameObject.layer} exclude={box.excludeLayers.value:X8} " +
+                      $"priority={box.layerOverridePriority}"
+                    : "original query box missing", null);
+            }
+
+            if (rejection.Detail != null)
             {
                 Split();
                 return false;
@@ -258,9 +287,14 @@ namespace DeadlyJenga.CastlePrototype
             var nextLinear = proxy.linearVelocity + linearImpulse / proxy.mass;
             var nextAngular = proxy.angularVelocity + compoundFrame *
                 new Vector3(principalTorque.x / inertia.x, principalTorque.y / inertia.y, principalTorque.z / inertia.z);
-            if (!Finite(nextLinear) || !Finite(nextAngular) || nextAngular.sqrMagnitude >
-                proxy.maxAngularVelocity * proxy.maxAngularVelocity ||
-                !LocalForecastClear(physics, protectedArea, waterHeight, leadSeconds, nextLinear, nextAngular))
+            if (!Finite(nextLinear) || !Finite(nextAngular))
+                rejection = ($"nonfinite proposed momentum linear={nextLinear:F4} spin={nextAngular:F4} inertia={inertia:F4}", null);
+            else if (nextAngular.sqrMagnitude > proxy.maxAngularVelocity * proxy.maxAngularVelocity)
+                rejection = ($"proposed spin exceeds limit spin={nextAngular:F4} limit={proxy.maxAngularVelocity:R}", null);
+            else
+                rejection = FirstLocalForecastObstruction(physics, protectedArea, waterHeight, leadSeconds, nextLinear, nextAngular);
+
+            if (rejection.Detail != null)
             {
                 Split();
                 return false;
@@ -276,8 +310,8 @@ namespace DeadlyJenga.CastlePrototype
         static bool Finite(Vector3 value) =>
             float.IsFinite(value.x) && float.IsFinite(value.y) && float.IsFinite(value.z);
 
-        bool LocalForecastClear(PhysicsScene physics, Bounds protectedArea, float waterHeight, float leadSeconds,
-            Vector3 nextLinear, Vector3 nextAngular)
+        (string Detail, Collider Support) FirstLocalForecastObstruction(PhysicsScene physics, Bounds protectedArea,
+            float waterHeight, float leadSeconds, Vector3 nextLinear, Vector3 nextAngular)
         {
             diagnosticHits ??= new Collider[36];
             var center = aggregate.worldCenterOfMass;
@@ -288,7 +322,8 @@ namespace DeadlyJenga.CastlePrototype
                 : Quaternion.identity;
             foreach (var member in members)
             {
-                if (!member.block || !member.box || !member.block.isActiveAndEnabled) return false;
+                if (!member.block || !member.box || !member.block.isActiveAndEnabled)
+                    return ("forecast member or query box inactive", null);
                 var body = member.block.Body;
                 var position = GetWorldPosition(member);
                 var shape = member.box.bounds;
@@ -297,20 +332,27 @@ namespace DeadlyJenga.CastlePrototype
                 var envelope = new Bounds(position, Vector3.one * (2 * (radius + angularArc)));
                 envelope.Encapsulate(new Bounds(predictedCenter + rotation * (position - center),
                     Vector3.one * (2 * radius)));
-                if (envelope.Intersects(protectedArea) || envelope.min.y <= waterHeight) return false;
+                if (envelope.Intersects(protectedArea))
+                    return ($"protected actor envelope member={body.GetInstanceID()} forecast={envelope}", null);
+                if (envelope.min.y <= waterHeight)
+                    return ($"water envelope member={body.GetInstanceID()} minY={envelope.min.y:R} water={waterHeight:R}", null);
                 int count = physics.OverlapBox(envelope.center, envelope.extents, diagnosticHits, Quaternion.identity,
                     ContactLayers, QueryTriggerInteraction.Ignore);
-                bool clear = count < diagnosticHits.Length;
+                Collider blocker = null;
                 for (int i = 0; i < count; i++)
                 {
                     var hit = diagnosticHits[i];
                     diagnosticHits[i] = null;
                     if (!hit || hit.attachedRigidbody == aggregate || hit is BoxCollider own && Owns(own)) continue;
-                    clear = false;
+                    if (!blocker) blocker = hit;
                 }
-                if (!clear) return false;
+                if (count == diagnosticHits.Length)
+                    return ($"support query full member={body.GetInstanceID()} hits={count} forecast={envelope}", null);
+                if (blocker)
+                    return ($"native support member={body.GetInstanceID()} collider={blocker.name} " +
+                            $"id={blocker.GetInstanceID()} layer={blocker.gameObject.layer} forecast={envelope}", blocker);
             }
-            return true;
+            return default;
         }
 
         public bool SyncOrSplit(Bounds protectedArea, float waterHeight, float leadSeconds)
@@ -377,13 +419,15 @@ namespace DeadlyJenga.CastlePrototype
             return false;
         }
 
-        internal bool MatchesOriginalQueries()
+        internal bool MatchesOriginalQueries() => FirstInvalidOriginalQuery() == null;
+
+        Member FirstInvalidOriginalQuery()
         {
             foreach (var member in members)
                 if (!member.box || !member.box.enabled || member.box.isTrigger ||
                     member.box.gameObject.layer != Layers.Block || member.box.excludeLayers.value != ~0 ||
-                    member.box.layerOverridePriority != int.MaxValue) return false;
-            return true;
+                    member.box.layerOverridePriority != int.MaxValue) return member;
+            return null;
         }
 
         Vector3 GetWorldPosition(Member member) => aggregate.position + aggregate.rotation * member.localPosition;
