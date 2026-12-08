@@ -142,25 +142,32 @@ namespace DeadlyJenga.DevTools.Editor
             var oldInput = motor.InputDriver;
             bool oldExternal = motor.externallyDriven;
             bool oldPause = motor.InputSuspended;
+            var oldHead = SimRig.head;
             try
             {
+                SimRig.head = new Pose(oldHead.position + new Vector3(.15f, 0, .06f), oldHead.rotation);
+                float HeadOffset() => Vector3.ProjectOnPlane(
+                    motor.ViewCamera.transform.position - motor.transform.position, Vector3.up).magnitude;
+                deadline = Time.realtimeSinceStartup + 2;
+                while (HeadOffset() < .06f && Time.realtimeSinceStartup < deadline) yield return null;
+                Check(HeadOffset() >= .06f, $"Simulated headset has a real horizontal tracking offset ({HeadOffset():F3} m)");
+
                 motor.InputDriver = new WalkToFittingDisk(center);
                 motor.externallyDriven = true;
                 motor.InputSuspended = false;
                 deadline = Time.realtimeSinceStartup + 4;
-                float distance;
-                do
-                {
-                    yield return null;
-                    distance = Vector3.ProjectOnPlane(motor.transform.position - center, Vector3.up).magnitude;
-                } while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline);
+                while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline) yield return null;
+                deadline = Time.realtimeSinceStartup + 2;
+                while (view.WardrobeOpen && !motor.Grounded && Time.realtimeSinceStartup < deadline) yield return null;
+                float distance = Vector3.ProjectOnPlane(motor.ViewCamera.transform.position - center, Vector3.up).magnitude;
                 var rise = motor.transform.position.y - floor.point.y;
-                Check(view.WardrobeOpen && distance <= .82f && rise > .065f && motor.Grounded,
-                    $"Production survivor motor walks up to the raised fitting deck without jumping and opens the wardrobe (distance {distance:F2} m, rise {rise:F3} m, grounded {motor.Grounded})");
+                Check(view.WardrobeOpen && distance < .025f && rise > .065f && motor.Grounded,
+                    $"Production survivor walks onto the raised disk and centers the tracked avatar (offset {distance:F3} m, rise {rise:F3} m, grounded {motor.Grounded})");
             }
             finally
             {
                 view.SetWardrobeOpen(false);
+                SimRig.head = oldHead;
                 motor.InputSuspended = oldPause;
                 motor.externallyDriven = oldExternal;
                 motor.InputDriver = oldInput;

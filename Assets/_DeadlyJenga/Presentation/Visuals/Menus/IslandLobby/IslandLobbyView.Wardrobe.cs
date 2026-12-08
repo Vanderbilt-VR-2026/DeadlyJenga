@@ -113,7 +113,19 @@ namespace DeadlyJenga.CastlePrototype
             var actor = wardrobePlayer.transform;
             originalFacing = actor.rotation;
             var outward = -transform.right;
-            actor.rotation = Quaternion.LookRotation(outward, Vector3.up);
+            var facing = Quaternion.LookRotation(outward, Vector3.up);
+            var landing = WardrobePosition;
+            if (fittingVr)
+            {
+                // The showcase follows the tracked eye horizontally, including a room-scale offset.
+                var eyeOffset = Quaternion.Inverse(originalFacing) * (fittingEye.transform.position - actor.position);
+                landing -= Vector3.ProjectOnPlane(facing * eyeOffset, Vector3.up);
+            }
+            if (wardrobePlayer is ITeleportable mover &&
+                Vector3.ProjectOnPlane(landing - actor.position, Vector3.up).sqrMagnitude > .000001f)
+                mover.Teleport(landing, facing);
+            else
+                actor.rotation = facing;
             trackingOrigin = fittingEye.transform.position;
             var gaze = Vector3.ProjectOnPlane(fittingEye.transform.forward, Vector3.up);
             fittingTrackingBasis = Quaternion.Inverse(Quaternion.LookRotation(gaze.sqrMagnitude > .001f ? gaze : outward));
@@ -228,7 +240,8 @@ namespace DeadlyJenga.CastlePrototype
                 -FittingYawLimit, FittingYawLimit);
             wardrobeOrbit.Pitch = Mathf.Clamp(wardrobeOrbit.Pitch, FittingPitchDown, FittingPitchUp);
 
-            var feet = wardrobePlayer.transform.position;
+            var feet = WardrobePosition;
+            feet.y = wardrobePlayer.transform.position.y;
             var target = feet + Vector3.up * .66f;
             var aim = Quaternion.Euler(wardrobeOrbit.Pitch, wardrobeOrbit.Yaw, 0);
             float distance = fittingVr ? 2.65f : Mathf.Clamp(wardrobeOrbit.Distance, 2.8f, 4.2f);

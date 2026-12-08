@@ -112,12 +112,17 @@ namespace DeadlyJenga.DevTools.Editor
             string saved = PlayerPrefs.GetString(Style);
             lobby.SetMenu(false);
             view.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
-            lobby.Player.Place(view.WardrobePosition, Quaternion.identity);
+            var center = view.WardrobePosition;
+            lobby.Player.Place(center - view.transform.right * .55f, Quaternion.identity);
+            Check(Vector3.ProjectOnPlane(lobby.Player.transform.position - center, Vector3.up).magnitude > .5f,
+                "Desktop fitting starts from the side of the wardrobe platform");
             bool inputWasSuspended = lobby.Player.InputSuspended;
             view.SetWardrobeOpen(true);
             deadline = Time.realtimeSinceStartup + 3;
             while (!view.WardrobeOpen && Time.realtimeSinceStartup < deadline) yield return null;
             Check(view.WardrobeOpen, "Wardrobe opens at the Marina boutique");
+            var centerError = Vector3.ProjectOnPlane(lobby.Player.transform.position - center, Vector3.up).magnitude;
+            Check(centerError < .015f, $"Opening places the desktop player on the platform center ({centerError:F3} m offset)");
             Check(avatar.Appearance.Equals(requested) && PlayerPrefs.GetString(Style) == saved,
                 "Opening does not normalize or rewrite the desired outfit");
             var status = (Text)typeof(IslandLobbyView).GetField("desktopWardrobeStatus", Instance).GetValue(view);
