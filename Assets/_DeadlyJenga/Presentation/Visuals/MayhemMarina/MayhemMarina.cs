@@ -134,18 +134,17 @@ namespace DeadlyJenga.CandyArt.Marina
                 if (environment.waterRenderer) visitMatchWater.Add(environment.waterRenderer);
                 if (environment.sandRenderer) visitMatchWater.Add(environment.sandRenderer);
             }
-            if (match.TryGetComponent<TwinCalderaScenery>(out var caldera))
-                visitMatchWater.AddRange(caldera.GetComponentsInChildren<Renderer>());
 
-            // Ice, tar and other authored waters may not belong to the common ocean renderer.
-            var area = new Bounds(transform.position, new Vector3(400, 80, 400));
-            foreach (var root in match.gameObject.scene.GetRootGameObjects())
-                foreach (var candidate in root.GetComponentsInChildren<Renderer>())
-                {
-                    var bounds = candidate.bounds;
-                    if ((bounds.size.x > 350 || bounds.size.z > 350) && bounds.Intersects(area))
-                        visitMatchWater.Add(candidate);
-                }
+            // The custom map water and foam renderers live under their own map root.
+            foreach (var candidate in match.GetComponentsInChildren<Renderer>())
+            {
+                var material = candidate.sharedMaterial;
+                if (material && material.shader && material.shader.name is
+                    "Candy Tropical/Ocean" or "Candy Tropical/Flow Water" or "Candy Tropical/Scenic Surface" or
+                    "DeadlyJenga/Needlefrost/Sea" or "DeadlyJenga/Caldera/Lava" or
+                    "DeadlyJenga/Shrine City/Moonlit Water" or "DeadlyJenga/Ninja/Water")
+                    visitMatchWater.Add(candidate);
+            }
         }
 
         void CollectVisitMatchLighting()
