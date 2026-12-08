@@ -110,9 +110,13 @@ namespace DeadlyJenga.Presentation
         }
         void Update()
         {
-            if(!ReferenceEquals(world,Services.World))
+            var nextWorld = Services.World;
+            string nextMap = nextWorld != null ? MatchChoices.MapId : "";
+            if (!ReferenceEquals(world, nextWorld) || activeMap != nextMap)
             {
-                world=Services.World;Populate(world!=null?MatchChoices.MapId:"");
+                world = nextWorld;
+                activeMap = nextMap;
+                Populate(nextMap);
             }
             if(world==null)return;
             bool probe=Time.time>=nextProbe;

@@ -87,7 +87,13 @@ namespace DeadlyJenga.DevTools.Editor
                 if(!boss)
                 {
                     var actors=session.GetComponentsInChildren<CreaturePose>(true);
-                    Check(actors.Any(a=>a.name==Birds[index]),"Missing "+Birds[index]);
+                    if (!actors.Any(actor => actor.name == Birds[index]))
+                    {
+                        if (waitingForWildlifeAt == 0) waitingForWildlifeAt = EditorApplication.timeSinceStartup;
+                        Check(EditorApplication.timeSinceStartup - waitingForWildlifeAt < 12, "Missing " + Birds[index]);
+                        return;
+                    }
+                    waitingForWildlifeAt = 0;
                     if (index == 0)
                     {
                         foreach (var pair in new[] { ("Midnight Marshal", 12), ("Sunwing Dromedary", 10), ("Tumbleweed", 9) })
