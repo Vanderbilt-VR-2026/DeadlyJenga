@@ -1564,6 +1564,12 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator MapTravelPreview()
         {
+            var sphere = typeof(CandySessionTravel).GetMethod("FullTravelSphere", Any).Invoke(null, null);
+            var sphereType = sphere.GetType();
+            Check((float)sphereType.GetProperty("CentralHorizontalAngleInDegrees").GetValue(sphere) >= 359.9f &&
+                (float)sphereType.GetProperty("UpperVerticalAngleInDegrees").GetValue(sphere) >= 89.9f &&
+                (float)sphereType.GetProperty("LowerVerticalAngleInDegrees").GetValue(sphere) <= -89.9f,
+                "OpenXR spherical fallback covers every heading and both poles");
             const string mode = "survival", map = "mode-twin-caldera";
             var selection = Play.PlayMaps(mode).FirstOrDefault(option => option.id == map);
             Require(selection != null, "Ragnarok is an approved Disaster Survival selection");
@@ -1594,8 +1600,10 @@ namespace DeadlyJenga.DevTools.Editor
                 Require(departed >= 0, "Normal lobby Play starts the Ragnarok departure");
                 while (Time.realtimeSinceStartup < departed + 1.1f) yield return null;
                 // This batch target does not draw Game View on every frame without an explicit render request.
-                // Draw the first white cover before expecting the deferred artwork to become ready.
+                // Draw on two distinct frames before expecting deferred artwork.
                 Render(lobby.ActiveCamera, Path.Combine(Folder, Stage + "-initial-white.png"));
+                yield return null;
+                lobby.ActiveCamera.Render();
                 while (Time.realtimeSinceStartup < departed + 2.8f) yield return null;
                 var card = GameObject.Find("Play map loading preview");
                 Require(card && card.GetComponent<CanvasGroup>().alpha > .9f, "Map and mode artwork fades in before load");
@@ -1626,22 +1634,31 @@ namespace DeadlyJenga.DevTools.Editor
                     .FirstOrDefault(item => item.name == "Visual - player summoning beacon");
                 Check(cover && cover.FadeAmount >= .99f && !GameObject.Find("Play map loading preview"),
                     "The 360 white cover returns before scene loading");
-                string whiteFrame = Path.Combine(Folder, Stage + "-white-before-load.png");
-                Render(eye, whiteFrame);
-                var pixels = new Texture2D(2, 2);
+                Check(RenderWhiteCorners(eye, "white-before-load"), "The lobby camera renders white at the center and corners before loading");
+                yield return PlayMatch("play:" + mode + "/" + map, "Ragnarok travel preview");
+                var game = Object.FindFirstObjectByType<CastlePlaySession>();
+                departed = -1;
+                game.Modes.ReturnToLobby();
+                until = Time.realtimeSinceStartup + 25;
+                while (departed < 0 && Time.realtimeSinceStartup < until) yield return null;
+                Require(departed >= 0, "The actual match starts the return-to-Marina transition");
+                while (Time.realtimeSinceStartup < departed + .98f) yield return null;
+                eye = game.ActiveCamera;
+                Require(eye, "The outgoing match camera remains present under the white cover");
+                Check(RenderWhiteCorners(eye, "return-white"), "The match-to-Marina cover renders white across the outgoing view");
+                var rotation = eye.transform.rotation;
                 try
                 {
-                    bool decoded = pixels.LoadImage(File.ReadAllBytes(whiteFrame));
-                    var corners = new[] { new Vector2(.05f,.05f), new Vector2(.95f,.05f),
-                        new Vector2(.05f,.95f), new Vector2(.95f,.95f), new Vector2(.5f,.5f) };
-                    Check(decoded && corners.All(point =>
-                    {
-                        var color = pixels.GetPixelBilinear(point.x, point.y);
-                        return Mathf.Min(color.r, Mathf.Min(color.g, color.b)) > .94f;
-                    }), "The final frame is rendered white across the lobby camera before loading");
+                    // No Unity frame can advance during the artificial hitch.
+                    System.Threading.Thread.Sleep(350);
+                    eye.transform.rotation = Quaternion.Euler(0, 180, 0) * rotation;
+                    Check(RenderWhiteCorners(eye, "return-white-after-stall"),
+                        "Returning cover stays white across the view after a staged 350 ms stall and 180° camera turn");
                 }
-                finally { Object.Destroy(pixels); }
-                yield return PlayMatch("play:" + mode + "/" + map, "Ragnarok travel preview");
+                finally { if (eye) eye.transform.rotation = rotation; }
+                until = Time.realtimeSinceStartup + 75;
+                while (!ReferenceEquals(Services.Session, lobby) && Time.realtimeSinceStartup < until) yield return null;
+                Check(ReferenceEquals(Services.Session, lobby), "The real return reaches the retained Marina");
             }
             finally
             {
@@ -1649,6 +1666,25 @@ namespace DeadlyJenga.DevTools.Editor
                 SimRig.headTracked = true;
                 GameEvents.DepartureStarted -= Depart;
             }
+        }
+
+        static bool RenderWhiteCorners(Camera camera, string name)
+        {
+            string file = Path.Combine(Folder, Stage + "-" + name + ".png");
+            Render(camera, file);
+            var pixels = new Texture2D(2, 2);
+            try
+            {
+                if (!pixels.LoadImage(File.ReadAllBytes(file))) return false;
+                var witnesses = new[] { new Vector2(.05f,.05f), new Vector2(.95f,.05f),
+                    new Vector2(.05f,.95f), new Vector2(.95f,.95f), new Vector2(.5f,.5f) };
+                return witnesses.All(point =>
+                {
+                    var color = pixels.GetPixelBilinear(point.x, point.y);
+                    return Mathf.Min(color.r, Mathf.Min(color.g, color.b)) > .94f;
+                });
+            }
+            finally { Object.Destroy(pixels); }
         }
 
         static IEnumerator EndMatchToLobby(string why, bool expectRoundEnd)

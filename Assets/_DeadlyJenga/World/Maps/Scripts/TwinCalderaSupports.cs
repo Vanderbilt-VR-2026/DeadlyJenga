@@ -17,7 +17,12 @@ namespace DeadlyJenga.CastlePrototype
             var structure = root.gameObject.AddComponent<MagneticStructure>();
             structure.UseBatchedBreakaway();
             structure.UseRestingSupport();
-            structure.looseShare = .02f;
+            int crowns = 0;
+            foreach (var body in bodies)
+                if (TwinCalderaRock.IsPipeCrown(body.name)) crowns++;
+            structure.looseShare = .02f * (bodies.Count - crowns) / bodies.Count;
+            // Split the existing release rate so one district cannot starve another.
+            structure.SetHazardBreakShares(.50f, .42f, .08f);
             structure.shelteredWear = .2f;
             // Loose stones sit on held ones, so they need a real shove to tumble clear.
             structure.looseKick = 7f;
@@ -37,6 +42,17 @@ namespace DeadlyJenga.CastlePrototype
                 block.strength = 3;
                 float variation = ((uint)i * 2654435761u >> 24) / 255f;
                 block.breakawayResistance = Mathf.Lerp(4f, 9f, variation);
+                // Dense imported outcrops need to shed their individual stones under normal disaster tuning.
+                if (TwinCalderaRock.IsPipeCrown(body.name))
+                {
+                    block.breakawayResistance *= .15f;
+                    block.hazardBreakGroup = 1;
+                }
+                else if (IsObsidianDistrict(body.name))
+                {
+                    block.breakawayResistance *= .42f;
+                    block.hazardBreakGroup = 2;
+                }
                 blocks[i] = block;
                 structure.Add(block);
             }
@@ -76,5 +92,9 @@ namespace DeadlyJenga.CastlePrototype
             structure.Recompute();
             return structure;
         }
+
+        static bool IsObsidianDistrict(string name) =>
+            name.StartsWith("Obsidian shard ", System.StringComparison.Ordinal) ||
+            name.StartsWith("Obsidian terrace ", System.StringComparison.Ordinal);
     }
 }

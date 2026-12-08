@@ -547,6 +547,8 @@ namespace DeadlyJenga.DevTools.Editor
             else if (mixedPerf)
                 yield return MeasureMixedDisasterPerf(session, mapId,
                     scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low);
+            else if (scope == "ragnarok-districts")
+                yield return MeasureRagnarokDistricts(session);
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "power-outage-look")

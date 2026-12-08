@@ -318,10 +318,91 @@ namespace DeadlyJenga.CastlePrototype
                 var corners=f[6].Split(';',',');
                 var triangles=new int[corners.Length];
                 for(int i=0;i<corners.Length;i++) triangles[i]=int.Parse(corners[i]);
-                Pieces.Add(new Piece{name=f[0],placement=new CastlePlacement(center,Quaternion.identity,
+                var piece = new Piece{name=f[0],placement=new CastlePlacement(center,Quaternion.identity,
                     CastleSection.Wall,Mathf.Max(0,Mathf.FloorToInt(center.y)),size),
-                    taper=1,hull=hull,triangles=triangles,kind=int.Parse(f[1]),fill=Read(f[4])});
+                    taper=1,hull=hull,triangles=triangles,kind=int.Parse(f[1]),fill=Read(f[4])};
+                if (TwinCalderaRock.IsOrganPipe(piece.name) && size.y >= 16f)
+                {
+                    // The roots are full-height, buried columns. Let the exposed crowns
+                    // shed as individual rocks without uprooting the buried foundations.
+                    float crownHeight = Mathf.Lerp(2.1f, 3.4f, (Pieces.Count % 7) / 6f);
+                    float seam = .5f - crownHeight / size.y;
+                    Pieces.Add(PipeSection(piece, seam, false));
+                    Pieces.Add(PipeSection(piece, seam, true));
+                }
+                else Pieces.Add(piece);
             }
+        }
+
+        static Piece PipeSection(Piece piece, float seam, bool crown)
+        {
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            var rim = new List<Vector3>();
+            var face = new Vector3[4];
+            for (int i = 0; i < piece.triangles.Length; i += 3)
+            {
+                int count = 0;
+                for (int edge = 0; edge < 3; edge++)
+                {
+                    Vector3 a = piece.hull[piece.triangles[i + edge]];
+                    Vector3 b = piece.hull[piece.triangles[i + (edge + 1) % 3]];
+                    bool insideA = crown ? a.y >= seam : a.y <= seam;
+                    bool insideB = crown ? b.y >= seam : b.y <= seam;
+                    if (insideA) face[count++] = a;
+                    if (insideA == insideB) continue;
+
+                    var cut = Vector3.LerpUnclamped(a, b, (seam - a.y) / (b.y - a.y));
+                    face[count++] = cut;
+                    if (!rim.Exists(point => (point - cut).sqrMagnitude < 1e-10f)) rim.Add(cut);
+                }
+                if (count < 3) continue;
+                int first = vertices.Count;
+                for (int corner = 0; corner < count; corner++) vertices.Add(face[corner]);
+                for (int corner = 1; corner + 1 < count; corner++)
+                {
+                    triangles.Add(first);
+                    triangles.Add(first + corner);
+                    triangles.Add(first + corner + 1);
+                }
+            }
+
+            var center = Vector3.zero;
+            foreach (var point in rim) center += point;
+            center /= rim.Count;
+            rim.Sort((a, b) => Mathf.Atan2(a.z - center.z, a.x - center.x)
+                .CompareTo(Mathf.Atan2(b.z - center.z, b.x - center.x)));
+            if (!crown) rim.Reverse();
+            int cap = vertices.Count;
+            vertices.Add(center);
+            vertices.AddRange(rim);
+            for (int i = 0; i < rim.Count; i++)
+            {
+                triangles.Add(cap);
+                triangles.Add(cap + 1 + i);
+                triangles.Add(cap + 1 + (i + 1) % rim.Count);
+            }
+
+            float bottom = crown ? seam : -.5f;
+            float top = crown ? .5f : seam;
+            float localCenter = (bottom + top) * .5f;
+            float height = top - bottom;
+            for (int i = 0; i < vertices.Count; i++)
+            {
+                var point = vertices[i];
+                point.y = (point.y - localCenter) / height;
+                vertices[i] = point;
+            }
+            var placement = piece.placement;
+            var position = placement.Position + Vector3.up * (placement.Size.y * localCenter);
+            var size = placement.Size;
+            size.y *= height;
+            piece.name += crown ? " crown" : " root";
+            piece.placement = new CastlePlacement(position, Quaternion.identity, CastleSection.Wall,
+                Mathf.Max(0, Mathf.FloorToInt(position.y)), size);
+            piece.hull = vertices.ToArray();
+            piece.triangles = triangles.ToArray();
+            return piece;
         }
 
         static float Read(string s)=>float.Parse(s,System.Globalization.CultureInfo.InvariantCulture);

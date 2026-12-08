@@ -13,6 +13,7 @@ namespace DeadlyJenga.CastlePrototype
         public bool Broken { get; internal set; }
         public bool Supported { get; internal set; }
         public float breakawayResistance;
+        internal int hazardBreakGroup;
         public float MaxHealth => breakawayResistance > 0 ? breakawayResistance : strength == 1 ? 3 : strength == 2 ? 8 : 20;
         public float Health => Broken ? 0 : Mathf.Max(0, MaxHealth - damage);
         float damage;
@@ -73,7 +74,7 @@ namespace DeadlyJenga.CastlePrototype
         void Wear(float amount, GameObject source)
         {
             if (Broken || amount <= 0 || float.IsNaN(amount)) return;
-            if (damage + amount >= MaxHealth && !Structure.TakeHazardBreak())
+            if (damage + amount >= MaxHealth && !Structure.TakeHazardBreak(hazardBreakGroup))
             {
                 damage = Mathf.Max(damage, MaxHealth - .001f);
                 return;

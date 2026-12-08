@@ -71,7 +71,32 @@ namespace DeadlyJenga.CastlePrototype
         public float pushRelease = .5f;
         // A hit by a moving body (relative m/s) that knocks a held block loose at once.
         public float hitRelease = 4f;
-        float lastHazard = -10, breakTokens = -1, lastRefill;
+        float lastHazard = -10;
+        struct BreakBudget
+        {
+            internal float tokens, updatedAt;
+            internal bool started;
+
+            internal bool Take(float rate, float burst, float now)
+            {
+                tokens = started ? Mathf.Min(burst, tokens + rate * (now - updatedAt)) : burst;
+                started = true;
+                updatedAt = now;
+                if (tokens < 1) return false;
+                tokens--;
+                return true;
+            }
+        }
+
+        BreakBudget defaultBudget;
+        BreakBudget[] districtBudgets;
+        float[] districtShares;
+
+        internal void SetHazardBreakShares(params float[] shares)
+        {
+            districtShares = shares;
+            districtBudgets = new BreakBudget[shares.Length];
+        }
         Vector3 center;
         float bottom, height = 1, reach = 1;
         bool measured;
@@ -79,15 +104,12 @@ namespace DeadlyJenga.CastlePrototype
         internal bool UnderHazard => Time.time - lastHazard < .5f;
 
         // A disaster may break one more held block now. Keeps one disaster from flattening the map.
-        internal bool TakeHazardBreak()
+        internal bool TakeHazardBreak(int group)
         {
             float rate = Mathf.Max(1, Blocks.Count * looseShare);
-            if (breakTokens < 0) breakTokens = rate * .5f;
-            else breakTokens = Mathf.Min(rate * .5f, breakTokens + rate * (Time.time - lastRefill));
-            lastRefill = Time.time;
-            if (breakTokens < 1) return false;
-            breakTokens--;
-            return true;
+            if (districtBudgets == null) return defaultBudget.Take(rate, rate * .5f, Time.time);
+            float districtRate = rate * districtShares[group];
+            return districtBudgets[group].Take(districtRate, Mathf.Max(1, districtRate * .5f), Time.time);
         }
 
         // How much of a disaster push a supported block takes as damage.
