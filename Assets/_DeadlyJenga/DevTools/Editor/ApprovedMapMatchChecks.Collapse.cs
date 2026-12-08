@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DeadlyJenga.CandyArt;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.World.Hazards;
@@ -149,6 +150,36 @@ namespace DeadlyJenga.DevTools.Editor
             Check(overlays == preservedOverlays, $"all {overlays} wet overlays retain their original material");
             Note("source shaders: " + string.Join(", ", cases.Values.SelectMany(items => items)
                 .Where(material => material).Select(material => material.shader.name).Distinct().OrderBy(name => name)));
+
+            if (mapId == "block-spires" && Camera.main)
+            {
+                var crate = cases.Keys.Select(renderer => renderer.GetComponent<CandyCrateVisual>())
+                    .FirstOrDefault(visual => visual && visual.GetComponent<MeshFilter>().sharedMesh.subMeshCount == 3);
+                if (Check(crate, "Pileup has a live three-slot detail crate"))
+                {
+                    var eye = Camera.main.transform;
+                    var before = new Pose(eye.position, eye.rotation);
+                    var mesh = crate.GetComponent<MeshFilter>();
+                    var renderer = crate.GetComponent<Renderer>();
+                    try
+                    {
+                        eye.position = crate.transform.position + Vector3.up * 500;
+                        crate.Refresh();
+                        Check(mesh.sharedMesh.subMeshCount == 1 && renderer.sharedMaterials.Length == 1 &&
+                            renderer.sharedMaterial.shader != shader, "near-to-far LOD recovers the real one-slot base palette");
+                        eye.position = crate.transform.position + Vector3.up * 2;
+                        crate.Refresh();
+                        Check(mesh.sharedMesh.subMeshCount == 3 && renderer.sharedMaterials.Length == 3 &&
+                            renderer.sharedMaterials.All(material => material && material.shader != shader),
+                            "far-to-near LOD recovers all three source surfaces");
+                    }
+                    finally { eye.SetPositionAndRotation(before.position, before.rotation); }
+                    yield return null;
+                    yield return null;
+                    Check(renderer.sharedMaterials.All(material => material && material.shader == shader),
+                        "the ongoing burn reapplies on every slot after the LOD swap");
+                }
+            }
 
             var sample = cases.Keys.Where(renderer => renderer && renderer.enabled && !renderer.forceRenderingOff &&
                 renderer.gameObject.activeInHierarchy && renderer.sharedMaterials.Any(material => material && material.shader == shader))
