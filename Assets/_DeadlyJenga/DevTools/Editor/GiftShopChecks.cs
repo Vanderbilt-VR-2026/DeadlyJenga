@@ -233,8 +233,10 @@ namespace DeadlyJenga.DevTools.Editor
             feet.y = marina.transform.position.y + MayhemMarina.CinemaFloor + .025f;
             var aim = Quaternion.LookRotation(Vector3.ProjectOnPlane(slot.WorldPosition - feet, Vector3.up));
             motor.Teleport(feet, aim);
-            var keyboard = InputSystem.AddDevice<Keyboard>();
-            var mouse = InputSystem.AddDevice<Mouse>();
+            var previousKeyboard = Keyboard.current;
+            var previousMouse = Mouse.current;
+            Keyboard keyboard = null;
+            Mouse mouse = null;
             var settings = InputSystem.settings;
             var oldBackground = settings.backgroundBehavior;
             var oldRouting = settings.editorInputBehaviorInPlayMode;
@@ -248,6 +250,7 @@ namespace DeadlyJenga.DevTools.Editor
             int keyboardAtEdge = -1, focusAtEdge = -1;
             void AfterInput()
             {
+                if (keyboard == null || !keyboard.enabled) return;
                 if (keyboard.eKey.isPressed) observedKey = true;
                 if (!keyboard.eKey.wasPressedThisFrame) return;
                 observedEdge = true;
@@ -268,10 +271,8 @@ namespace DeadlyJenga.DevTools.Editor
                 lobby.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
                 motor.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
                 lobby.SetMenu(false);
-                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-                yield return null;
-                yield return null;
-                keyboard.MakeCurrent();
+                mouse = InputSystem.AddDevice<Mouse>("Gift shop validation mouse");
+                InputSystem.EnableDevice(mouse);
                 mouse.MakeCurrent();
                 yield return WaitForCandyTravelClear(motor.transform, .65f);
                 Check(!lobby.MenuOpen && !motor.InputSuspended && motor.HasInputFocus && shelf.CanTakeCandy && !motor.IsVR,
@@ -322,11 +323,19 @@ namespace DeadlyJenga.DevTools.Editor
                 lobby.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
                 motor.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
                 if (lobby.MenuOpen) lobby.SetMenu(false);
+                keyboard = InputSystem.AddDevice<Keyboard>("Gift shop validation keyboard");
+                bool enabledOnAdd = keyboard.enabled;
+                InputSystem.EnableDevice(keyboard);
+                bool enabledAfterEnable = keyboard.enabled;
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                 yield return null;
                 yield return null;
+                bool enabledAfterNeutral = keyboard.enabled;
+                if (!enabledAfterNeutral) InputSystem.EnableDevice(keyboard);
                 keyboard.MakeCurrent();
-                Log($"CANDY PRE-KEY device={keyboard.deviceId} enabled={keyboard.enabled} current={Keyboard.current?.deviceId} " +
+                Check(keyboard.enabled, "isolated desktop keyboard is enabled after capture and neutral settle");
+                Log($"CANDY PRE-KEY device={keyboard.deviceId} enabledOnAdd={enabledOnAdd} enabledAfterEnable={enabledAfterEnable} " +
+                    $"enabledAfterNeutral={enabledAfterNeutral} enabled={keyboard.enabled} current={Keyboard.current?.deviceId} " +
                     $"focus={focus.FocusedCandy} eligible={shelf.CanTakeCandy} menu={lobby.MenuOpen} suspended={motor.InputSuspended} motorFocus={motor.HasInputFocus}");
                 observedKey = observedEdge = edgeOnCurrent = false;
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState(UnityEngine.InputSystem.Key.E));
@@ -369,10 +378,12 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 shelf.CandyTaken -= Taken;
                 InputSystem.onAfterUpdate -= AfterInput;
-                InputSystem.RemoveDevice(keyboard);
-                InputSystem.RemoveDevice(mouse);
+                if (keyboard?.added == true) InputSystem.RemoveDevice(keyboard);
+                if (mouse?.added == true) InputSystem.RemoveDevice(mouse);
                 settings.editorInputBehaviorInPlayMode = oldRouting;
                 settings.backgroundBehavior = oldBackground;
+                if (previousKeyboard?.added == true && previousKeyboard.enabled) previousKeyboard.MakeCurrent();
+                if (previousMouse?.added == true && previousMouse.enabled) previousMouse.MakeCurrent();
             }
 
             bool emptyBeforeDeparture = !shelf.CandyAvailable(slot.Id) && !food.gameObject.activeSelf;
