@@ -206,7 +206,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier,
-            float phaseLockedStep = 0)
+            float phaseLockedStep = 0, bool waveCallTree = false)
         {
             var world = Services.World;
             var bounds = world.PlayableBounds;
@@ -264,8 +264,12 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(hazards.Start(session, i, tier), $"launch authored {MixedHazardIds[i]} through the live hazard runtime");
 
                 var overlap = new MixedPhase();
-                yield return SampleMixedPhase(mapId, "overlap", world, 12, 135, overlap, bodyProfile,
-                    hazards: hazards, phaseLockedStep: phaseLockedStep);
+                using (var waveTrace = waveCallTree ? new WaveProfilerWindow(mapId) : null)
+                {
+                    yield return SampleMixedPhase(mapId, "overlap", world, 12, 135, overlap, bodyProfile,
+                        hazards: hazards, phaseLockedStep: phaseLockedStep);
+                    waveTrace?.Report();
+                }
                 circuitLoads?.End();
                 Check(overlap.Completed, "completed the mixed-hazard timing window");
                 Check(hazards.EffectiveSamples >= 2,

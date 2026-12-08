@@ -227,7 +227,7 @@ namespace DeadlyJenga.DevTools.Editor
             var supported = catalog.modes.Where(mode => mode.available && map.SupportsMode(mode.id)).ToArray();
             Note("supported modes: " + string.Join(", ", supported.Select(mode => mode.id)));
             bool mixedPerf = scope is "mixed-low" or "mixed-high" or "mixed-walled-rubble" or "mixed-render"
-                or ExtinctionSolverBaseline or ExtinctionSolverDetached or MixedPhaseLocked;
+                or ExtinctionSolverBaseline or ExtinctionSolverDetached or MixedPhaseLocked or WaveCallTree;
             var selected = mixedPerf
                 ? supported.FirstOrDefault(item => item.id == "demo")
                 : mode == null
@@ -483,7 +483,7 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return MeasurePhaseLockedMixedDisasters(session, mapId);
             else if (mixedPerf)
                 yield return MeasureMixedDisasterPerf(session, mapId,
-                    scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low);
+                    scope == "mixed-high" ? MapDisasterTier.High : MapDisasterTier.Low, waveCallTree: scope == WaveCallTree);
             else if (scope == "collapse" || scope == "collapse-check")
                 yield return MeasureCollapse(session, mapId, scope == "collapse" ? new[] { 1f, 2f } : new[] { 1f }, scope == "collapse-check");
             else if (scope == "hazards" || scope == "material-hazards")
