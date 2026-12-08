@@ -63,9 +63,10 @@ namespace DeadlyJenga.CastlePrototype
         bool finished, soloMixed, detailedPerformance, matchHoldTruncated;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        static void Launch()
+        static void Launch() => StartExplicit(Environment.GetCommandLineArgs());
+
+        internal static void StartExplicit(string[] args)
         {
-            var args = Environment.GetCommandLineArgs();
             if (!args.Contains("--dj-frame-profile") || args.Contains("--dj-motion-capture")) return;
             string folder = args.FirstOrDefault(value => value.StartsWith("--dj-smoke-dir=", StringComparison.Ordinal));
             string role = args.FirstOrDefault(value => value.StartsWith("--dj-smoke=", StringComparison.Ordinal));

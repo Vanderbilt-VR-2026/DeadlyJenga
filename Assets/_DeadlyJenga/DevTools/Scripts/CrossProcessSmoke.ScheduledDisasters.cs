@@ -13,7 +13,7 @@ namespace DeadlyJenga.CastlePrototype
     {
         const string ScheduledObservationOption = "--dj-scheduled-observation-map=";
 
-        static string ScheduledObservationMap => Environment.GetCommandLineArgs()
+        static string ScheduledObservationMap => SmokeArguments
             .FirstOrDefault(arg => arg.StartsWith(ScheduledObservationOption, StringComparison.Ordinal))
             ?.Substring(ScheduledObservationOption.Length);
 

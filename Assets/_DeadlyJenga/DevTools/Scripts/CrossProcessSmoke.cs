@@ -18,10 +18,28 @@ namespace DeadlyJenga.CastlePrototype
     public sealed partial class CrossProcessSmoke : MonoBehaviour
     {
         string folder,role;bool done;float deadline;
+#if UNITY_EDITOR
+        static Action<int> editorCompletion;
+        static string[] editorArguments;
+
+        public static void RunPreDemoEditorPeer(string role, string folder, string map, Action<int> completion)
+        {
+            editorCompletion = completion;
+            editorArguments = new[] { "--dj-smoke=" + role, "--dj-smoke-dir=" + folder, "--dj-managed-code",
+                "--dj-frame-profile", "--dj-frame-profile-match-hold", "--dj-scheduled-observation-map=" + map };
+            CrossProcessFrameEvidence.StartExplicit(editorArguments);
+            Launch();
+        }
+#endif
+        static string[] SmokeArguments =>
+#if UNITY_EDITOR
+            editorArguments ??
+#endif
+            Environment.GetCommandLineArgs();
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Launch()
         {
-            var args=Environment.GetCommandLineArgs();string role=args.FirstOrDefault(a=>a.StartsWith("--dj-smoke="));
+            var args=SmokeArguments;string role=args.FirstOrDefault(a=>a.StartsWith("--dj-smoke="));
             string folder=args.FirstOrDefault(a=>a.StartsWith("--dj-smoke-dir="));
             if(role==null||folder==null)return;
             var go=new GameObject(StackSolo ? "Explicit solo mixed-disaster smoke test" : "Explicit multiplayer smoke test");DontDestroyOnLoad(go);
@@ -45,7 +63,20 @@ namespace DeadlyJenga.CastlePrototype
             File.AppendAllText(Report,(ok?"COMPLETE ":"FAILED ")+message+"\n");
             Application.logMessageReceived-=Log;
             try { CrossProcessFrameEvidence.FinishMatchHold(); }
-            finally { Application.Quit(ok?0:1); }
+            finally
+            {
+#if UNITY_EDITOR
+                if (editorCompletion != null)
+                {
+                    var completed = editorCompletion;
+                    editorCompletion = null;
+                    editorArguments = null;
+                    completed(ok ? 0 : 2);
+                }
+                else
+#endif
+                    Application.Quit(ok ? 0 : 1);
+            }
         }
         void Require(bool ok,string message){File.AppendAllText(Report,(ok?"PASS ":"FAIL ")+message+"\n");if(!ok)throw new Exception(message);}
         IEnumerator Until(Func<bool> condition,string message,float seconds=45,Func<string> failureDetail=null)
@@ -69,7 +100,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         static bool WalledCastleTest => Environment.GetCommandLineArgs().Contains("--dj-walled-castle");
         static bool NearbyFlow => Environment.GetCommandLineArgs().Contains("--dj-nearby-lobby");
-        static bool ProductionCodeFlow => Environment.GetCommandLineArgs().Contains("--dj-managed-code");
+        static bool ProductionCodeFlow => SmokeArguments.Contains("--dj-managed-code");
         static bool LobbyHandoff => Environment.GetCommandLineArgs().Contains("--dj-lobby-handoff");
         bool ProbePoses => Environment.GetCommandLineArgs().Contains("--dj-pose-probe");
         const System.Reflection.BindingFlags PrivateField =
@@ -197,8 +228,8 @@ namespace DeadlyJenga.CastlePrototype
             bool host=role=="host";
             string scheduledMap = ScheduledObservationMap;
             if (scheduledMap != null)
-                Require(ProductionCodeFlow && (host || role == "guest") && scheduledMap == "block-spires",
-                    "The scheduled observation selects managed room-code Pileup Survival for a host and guest.");
+                Require(ProductionCodeFlow && (host || role == "guest") && PlayApprovedMaps.Contains(scheduledMap),
+                    "The scheduled observation selects managed room-code public Survival for a host and guest.");
             bool invite=Environment.GetCommandLineArgs().Contains("--dj-nearby-invite");
             Require(!ProductionCodeFlow || !NearbyFlow && !invite, "Choose either Nearby or production room-code entry");
             File.AppendAllText(Report, ProductionCodeFlow ? "ENTRY normal room code, production GO\n" : "ENTRY UDP Nearby, production GO\n");
@@ -381,6 +412,10 @@ namespace DeadlyJenga.CastlePrototype
             deadline = Mathf.Max(deadline, Time.realtimeSinceStartup + resultsTimeout + 185f);
             File.AppendAllText(Report, $"WAIT RESULTS matchSeconds={rules.roundSeconds:F1}, timeoutSeconds={resultsTimeout:F1}, stalledClockSeconds={stalledClockSeconds:F1}\n");
             double lastProgress = Time.realtimeSinceStartupAsDouble;
+#if UNITY_EDITOR
+            bool preDemo = editorCompletion != null;
+            if (preDemo) CrossProcessFrameEvidence.BeginMatchHold(out _, out _);
+#endif
             nextTrace = lastProgress + 30;
             var observedPhase = RoundPhase.Playing;
             float bestElapsed = -1f, bestVictoryRemaining = float.PositiveInfinity;
@@ -396,6 +431,10 @@ namespace DeadlyJenga.CastlePrototype
                     Require(false, "The pair lost its shared room before results | " + MatchState());
                 var current = game && game.Modes ? game.Modes.Frame : null;
                 scheduled?.Sample();
+#if UNITY_EDITOR
+                if (preDemo)
+                    CrossProcessFrameEvidence.ObserveMatchFrame(now, Time.unscaledDeltaTime * 1000d);
+#endif
                 if (current?.phase == RoundPhase.Results) return true;
                 if (current != null)
                 {

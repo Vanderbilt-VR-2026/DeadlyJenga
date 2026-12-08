@@ -14,6 +14,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static CrossProcessBuild()
         {
             if (SessionState.GetBool(LobbyHandoffKey, false)) EditorApplication.update += PollLobbyHandoff;
+            EditorApplication.playModeStateChanged += PreDemoPeerState;
             EditorApplication.playModeStateChanged += state =>
             {
                 if (state != PlayModeStateChange.EnteredEditMode) return;
@@ -77,6 +78,46 @@ namespace DeadlyJenga.CastlePrototype.Editor
         }
 
         // Runs a real host and guest on the same LAN adapter, with isolated logs per invocation.
+        const string PreDemoPeerKey = "DeadlyJenga.PreDemoPeer";
+
+        public static void RunPreDemoEgyptHost() => StartPreDemoPeer("host", "mode-sphinx-junction");
+        public static void RunPreDemoEgyptGuest() => StartPreDemoPeer("guest", "mode-sphinx-junction");
+
+        static void StartPreDemoPeer(string role, string map)
+        {
+            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                "Codex", "PreDemoPeer", "egypt-survival-f9ad");
+            if (File.Exists(Path.Combine(folder, role + ".txt")))
+                throw new InvalidOperationException("The exact peer test already owns this evidence directory.");
+            // Register through the static Play Mode hook so the request survives domain reload.
+            SessionState.SetString(PreDemoPeerKey + ".Role", role);
+            SessionState.SetString(PreDemoPeerKey + ".Map", map);
+            SessionState.SetString(PreDemoPeerKey + ".Folder", folder);
+            EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
+            EditorApplication.EnterPlaymode();
+        }
+
+        static void PreDemoPeerState(PlayModeStateChange state)
+        {
+            string role = SessionState.GetString(PreDemoPeerKey + ".Role", "");
+            if (role == "") return;
+            if (state == PlayModeStateChange.EnteredPlayMode)
+                CrossProcessSmoke.RunPreDemoEditorPeer(role, SessionState.GetString(PreDemoPeerKey + ".Folder", ""),
+                    SessionState.GetString(PreDemoPeerKey + ".Map", ""), code =>
+                    {
+                        SessionState.SetInt(PreDemoPeerKey, code);
+                        EditorApplication.ExitPlaymode();
+                    });
+            if (state != PlayModeStateChange.EnteredEditMode) return;
+            int result = SessionState.GetInt(PreDemoPeerKey, 2);
+            SessionState.EraseInt(PreDemoPeerKey);
+            SessionState.EraseString(PreDemoPeerKey + ".Role");
+            SessionState.EraseString(PreDemoPeerKey + ".Map");
+            SessionState.EraseString(PreDemoPeerKey + ".Folder");
+            if (string.IsNullOrEmpty(SessionState.GetString("DJWarm.id", ""))) EditorApplication.Exit(result);
+            else File.WriteAllText("Logs/Warm/exit.txt", result.ToString());
+        }
+
         public static void RunNearbyPairBatch() => RunPair("NearbyPair", "--dj-nearby-lobby");
         public static void RunVipPlaylistPairBatch() => RunPair("VipPlaylistPair", "--dj-scale --dj-match --dj-vip-playlist --dj-scale-players=2 --dj-match-bots=10 --dj-scale-seconds=30");
         public static void RunTidalCircuitPairBatch() => RunPair("TidalCircuitPair", "--dj-tidal-circuit");
