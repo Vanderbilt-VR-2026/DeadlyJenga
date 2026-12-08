@@ -6,6 +6,9 @@ namespace DeadlyJenga.CastlePrototype
 {
     internal static class TwinCalderaRock
     {
+        internal static bool IsOrganPipe(string name) =>
+            name.StartsWith("Organ pipe ", System.StringComparison.Ordinal);
+
         // Eight clipped corners and a broken crown give each stone a distinct
         // silhouette. Both the visible rock and collision use these faces.
         internal static void Fit(CastleBlock block,TwinCalderaLayout.Piece piece,int index,Material material)
@@ -21,7 +24,10 @@ namespace DeadlyJenga.CastlePrototype
             var hull=go.GetComponent<MeshCollider>();
             hull.sharedMaterial=box.sharedMaterial;
             hull.convex=true;
-            hull.sharedMesh=mesh;
+            // The imported pipes interlock horizontally. Leave clearance for loose rocks
+            // while keeping the visible shape and the survivor's climbing contact intact.
+            var physicsMesh = IsOrganPipe(piece.name) ? NarrowPipeHull(mesh) : mesh;
+            hull.sharedMesh=physicsMesh;
             hull.excludeLayers=(1<<Layers.Survivor)|(1<<Layers.Surface);
 
             hull.layerOverridePriority=11;
@@ -42,7 +48,23 @@ namespace DeadlyJenga.CastlePrototype
             var cleanup=stone.AddComponent<TwinCalderaMeshLifetime>();
             cleanup.mesh=mesh;
             cleanup.chipped=chipped;
+            cleanup.physicsMesh=physicsMesh;
 
+        }
+
+        static Mesh NarrowPipeHull(Mesh source)
+        {
+            var mesh = Object.Instantiate(source);
+            mesh.name = source.name + " physics hull";
+            var vertices = mesh.vertices;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                vertices[i].x *= .86f;
+                vertices[i].z *= .86f;
+            }
+            mesh.vertices = vertices;
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         // Slice a shallow corner off the render mesh. Clip in local coordinates
@@ -148,12 +170,13 @@ namespace DeadlyJenga.CastlePrototype
 
     internal sealed class TwinCalderaMeshLifetime : MonoBehaviour
     {
-        internal Mesh mesh, chipped;
+        internal Mesh mesh, chipped, physicsMesh;
 
         void OnDestroy()
         {
 
             if(chipped && chipped!=mesh)Destroy(chipped);
+            if(physicsMesh && physicsMesh!=mesh)Destroy(physicsMesh);
             if(mesh)Destroy(mesh);
         }
     }

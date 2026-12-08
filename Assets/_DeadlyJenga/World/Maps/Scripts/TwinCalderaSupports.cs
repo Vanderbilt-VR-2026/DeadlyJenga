@@ -40,7 +40,7 @@ namespace DeadlyJenga.CastlePrototype
                 // Dense imported outcrops need to shed their individual stones under normal disaster tuning.
                 if (IsClusterDistrict(body.name))
                     block.breakawayResistance *= .42f;
-                if (body.name.StartsWith("Organ pipe ", System.StringComparison.Ordinal))
+                if (TwinCalderaRock.IsOrganPipe(body.name))
                     block.breakawayLift = 8f;
                 blocks[i] = block;
                 structure.Add(block);
@@ -83,7 +83,7 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         static bool IsClusterDistrict(string name) =>
-            name.StartsWith("Organ pipe ", System.StringComparison.Ordinal) ||
+            TwinCalderaRock.IsOrganPipe(name) ||
             name.StartsWith("Obsidian shard ", System.StringComparison.Ordinal) ||
             name.StartsWith("Obsidian terrace ", System.StringComparison.Ordinal);
     }
