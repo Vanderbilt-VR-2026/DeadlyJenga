@@ -195,6 +195,10 @@ namespace DeadlyJenga.CastlePrototype
         IEnumerator CheckNearbyLobby()
         {
             bool host=role=="host";
+            string scheduledMap = ScheduledObservationMap;
+            if (scheduledMap != null)
+                Require(ProductionCodeFlow && (host || role == "guest") && scheduledMap == "block-spires",
+                    "The scheduled observation selects managed room-code Pileup Survival for a host and guest.");
             bool invite=Environment.GetCommandLineArgs().Contains("--dj-nearby-invite");
             Require(!ProductionCodeFlow || !NearbyFlow && !invite, "Choose either Nearby or production room-code entry");
             File.AppendAllText(Report, ProductionCodeFlow ? "ENTRY normal room code, production GO\n" : "ENTRY UDP Nearby, production GO\n");
@@ -292,7 +296,8 @@ namespace DeadlyJenga.CastlePrototype
                     "Host opens the ready check", 40, LobbyState);
             yield return Until(() => IslandLobby.Current.CanStart,
                 "Play's Marina GO button is available", 35, () => LobbyState()+" | "+room.GetComponent<RoomGameExperience>()?.GameStatus);
-            IslandLobby.Current.StartOrCancel();
+            if (host && scheduledMap != null) IslandLobby.Current.StartPlay("survival", scheduledMap);
+            else IslandLobby.Current.StartOrCancel();
             if (host) File.WriteAllText(Mark("host-pressed-go"), "ready");
             const int matchEntryTimeout = 125;
             CastlePlaySession game=null;
@@ -341,6 +346,7 @@ namespace DeadlyJenga.CastlePrototype
                     SeesMatchHuman();
             }, "This client enters the real Play round with the world and other avatar ready", matchEntryTimeout, MatchState);
             File.AppendAllText(Report, "MATCH READY " + MatchState() + "\n");
+            using var scheduled = scheduledMap == null ? null : new ScheduledDisasterObserver(this, game, host);
             var rules = game.Modes.Frame.rules;
             var localAdmission = new PlayAdmission
             {
@@ -387,6 +393,7 @@ namespace DeadlyJenga.CastlePrototype
                 if (!room.Connected || room.HumanCount != 2 || room.Code != address)
                     Require(false, "The pair lost its shared room before results | " + MatchState());
                 var current = game && game.Modes ? game.Modes.Frame : null;
+                scheduled?.Sample();
                 if (current?.phase == RoundPhase.Results) return true;
                 if (current != null)
                 {
@@ -410,6 +417,8 @@ namespace DeadlyJenga.CastlePrototype
                     Require(false, $"The round clock made no progress for {now - lastProgress:F1}s | " + MatchState());
                 return false;
             }, "This client reaches the full Play round results in the same room", resultsTimeout, MatchState);
+            scheduled?.CheckCoverage();
+            scheduled?.Dispose();
             File.AppendAllText(Report, "MATCH RESULTS " + MatchState() + "\n");
             yield return Until(BothInMarina,
                 "Guest follows host back to Marina without disconnecting",90,()=>room.Status);
