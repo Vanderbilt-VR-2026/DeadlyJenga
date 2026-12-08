@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.Profiling;
 using UnityEngine;
 using DeadlyJenga.Core;
 
@@ -6,6 +7,7 @@ namespace DeadlyJenga.World.Hazards
 {
     public abstract partial class BasicDisaster
     {
+        static readonly ProfilerMarker MeteorImpactMarker = new("DJ.MeteorImpact");
         readonly List<DisasterPoint> meteors=new List<DisasterPoint>();
         readonly RaycastHit[] rayHits=new RaycastHit[64];
         float meteorClock;int meteorId;bool launched;
@@ -115,13 +117,17 @@ namespace DeadlyJenga.World.Hazards
         }
         void MeteorImpact(Vector3 point,DisasterPoint meteor)
         {
+            using var sample = MeteorImpactMarker.Auto();
             float radius=Mathf.Max(2,meteor.size*.8f);int n=Query(point,radius);receivers.Clear();
             float force=Kind=="PlanetKillerMeteor"?28:V("force");
             var blastDirection = meteor.velocity.normalized * .7f;
             for(int i=0;i<n;i++)
             {
-                var delta=hits[i].bounds.center-point;float falloff=1-Mathf.Clamp01(delta.magnitude/radius);
-                Affect(hits[i],(blastDirection+delta.normalized*.6f+Vector3.up*.25f)*force*falloff,force*falloff*.7f);
+                var collider = hits[i];
+                // Compound blocks can contribute many shapes. The first shape still supplies the force point.
+                if (!TryClaimReceiver(collider, out var push, out var health, out var body)) continue;
+                var delta=collider.bounds.center-point;float falloff=1-Mathf.Clamp01(delta.magnitude/radius);
+                AffectReceiver(push,health,body,(blastDirection+delta.normalized*.6f+Vector3.up*.25f)*force*falloff,force*falloff*.7f);
             }
             GameEvents.RaiseBlockHit(point,force);
         }

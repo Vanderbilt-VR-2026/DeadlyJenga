@@ -7,6 +7,7 @@ using DeadlyJenga.Modes;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using UnityEngine;
+using Unity.Profiling;
 
 namespace DeadlyJenga.DevTools.Editor
 {
@@ -90,6 +91,9 @@ namespace DeadlyJenga.DevTools.Editor
             var heavyFrames = new List<double>(8192);
             var postHeavyFrames = new List<double>(8192);
             var activationFrames = new List<double>(256);
+            var impactCpu = new List<double>(256);
+            using var impactRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "DJ.MeteorImpact", 1,
+                ProfilerRecorderOptions.SumAllSamplesInFrame);
             double beforeFrame = Time.realtimeSinceStartupAsDouble;
             double measureActivationUntil = double.NegativeInfinity;
             bool heavySeen = false;
@@ -194,6 +198,8 @@ namespace DeadlyJenga.DevTools.Editor
                     var phaseFrames = activeHeavy.Count > 0 ? heavyFrames : heavySeen ? postHeavyFrames : idleFrames;
                     double wallMs = (now - beforeFrame) * 1000;
                     if (phaseFrames.Count < 32768) phaseFrames.Add(wallMs);
+                    if (impactRecorder.Valid && impactRecorder.LastValue > 0 && impactCpu.Count < 4096)
+                        impactCpu.Add(impactRecorder.LastValue / 1_000_000d);
                     if (now <= measureActivationUntil && activationFrames.Count < 256) activationFrames.Add(wallMs);
                     beforeFrame = now;
                     if (warnings + silences >= 2 && started > 0 && ended > 0 &&
@@ -214,6 +220,12 @@ namespace DeadlyJenga.DevTools.Editor
                 ReportScheduledFrames("active-heavy", heavyFrames);
                 ReportScheduledFrames("post-heavy", postHeavyFrames);
                 if (checkStaging) ReportScheduledFrames("activation-first-second", activationFrames);
+                if (impactCpu.Count > 0)
+                {
+                    impactCpu.Sort();
+                    Note($"SCHEDULE meteor hit CPU on frames containing impacts: frames={impactCpu.Count} " +
+                        $"p95={impactCpu[(int)Math.Ceiling(impactCpu.Count * .95) - 1]:F2}ms max={impactCpu[^1]:F2}ms");
+                }
             }
             finally
             {

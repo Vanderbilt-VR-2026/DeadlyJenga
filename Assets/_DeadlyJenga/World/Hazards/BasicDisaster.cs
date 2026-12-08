@@ -173,15 +173,34 @@ namespace DeadlyJenga.World.Hazards
             do {n=Physics.OverlapSphereNonAlloc(center,radius,hits,(1<<Layers.Block)|(1<<Layers.Survivor)|(1<<Layers.Surface),QueryTriggerInteraction.Collide);if(n<hits.Length||hits.Length>=32768)break;Array.Resize(ref hits,hits.Length*2);}while(true);
             return n;
         }
-        protected void Affect(Collider collider,Vector3 impulse,float damage)
+        bool TryClaimReceiver(Collider collider, out IPushable push, out IDamageable health, out Rigidbody body)
         {
-            if(!collider)return;
-            var push=HitAbilities.Get<IPushable>(collider);var health=HitAbilities.Get<IDamageable>(collider);var body=HitAbilities.Get<Rigidbody>(collider);
-            object key=(object)push??(object)health??body;
-            if(key==null||!receivers.Add(key))return;
-            if(impulse.sqrMagnitude>0)
-            {if(push!=null)push.Push(Vector3.ClampMagnitude(impulse*strength,30),gameObject);else if(body&&!body.isKinematic)body.AddForce(Vector3.ClampMagnitude(impulse*strength,30),ForceMode.VelocityChange);}
-            if(damage>0)health?.Damage(damage*strength,gameObject);
+            push = null;
+            health = null;
+            body = null;
+            if (!collider) return false;
+            push = HitAbilities.Get<IPushable>(collider);
+            health = HitAbilities.Get<IDamageable>(collider);
+            if (push == null) body = HitAbilities.Get<Rigidbody>(collider);
+            object key = (object)push ?? (object)health ?? body;
+            return key != null && receivers.Add(key);
+        }
+
+        protected void Affect(Collider collider, Vector3 impulse, float damage)
+        {
+            if (TryClaimReceiver(collider, out var push, out var health, out var body))
+                AffectReceiver(push, health, body, impulse, damage);
+        }
+
+        void AffectReceiver(IPushable push, IDamageable health, Rigidbody body, Vector3 impulse, float damage)
+        {
+            if (impulse.sqrMagnitude > 0)
+            {
+                var change = Vector3.ClampMagnitude(impulse * strength, 30);
+                if (push != null) push.Push(change, gameObject);
+                else if (body && !body.isKinematic) body.AddForce(change, ForceMode.VelocityChange);
+            }
+            if (damage > 0) health?.Damage(damage * strength, gameObject);
         }
         const int TornadoScanBudget=192,TornadoPushBudget=32,TornadoWakeBudget=6;
         static readonly ProfilerMarker TornadoForces=new ProfilerMarker("DJ.Tornado.Forces");
