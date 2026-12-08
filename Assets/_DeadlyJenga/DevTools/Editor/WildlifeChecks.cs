@@ -19,33 +19,36 @@ namespace DeadlyJenga.DevTools.Editor
     {
         const string Key="WildlifeChecks";
         static IEnumerator run;static int errors,checks;static bool failed;
+        static bool GumdropTrial => SessionState.GetBool(Key+"Gumdrops",false);
         static bool HazardTrial => SessionState.GetBool(Key+"Hazard",false);
-        static string Report=>HazardTrial ? NpcFixtureEvidence.Output(Key+"Evidence","WildlifeHazard.txt") : ProjectPath.Report("WildlifeChecks.txt");
+        static string Report=>GumdropTrial ? ProjectPath.Report("MarinaGumdrops.txt") : HazardTrial ? NpcFixtureEvidence.Output(Key+"Evidence","WildlifeHazard.txt") : ProjectPath.Report("WildlifeChecks.txt");
         [Serializable] sealed class Saved{public SceneSetup[] scenes;public string choices;public bool background,fromLobby,local;public float volume;}
         static WildlifeChecks(){EditorApplication.update+=Tick;EditorApplication.playModeStateChanged+=State;}
         public static void Run() => Begin(false);
+        public static void RunMarinaGumdrops() => Begin(false, true);
         public static void RunHazardBatch()
         {
             if(!Application.isBatchMode) throw new InvalidOperationException("Use a checked batch editor.");
             Begin(true);
         }
-        static void Begin(bool hazard)
+        static void Begin(bool hazard, bool gumdrops = false)
         {
             string root=Path.GetFullPath(Path.GetDirectoryName(Application.dataPath));
-            if(!hazard && Path.GetFullPath(File.ReadAllText(ProjectPath.Report("CandyTerminalDesign.owner")).Trim()).ToLowerInvariant()!=root.ToLowerInvariant())throw new InvalidOperationException("Wrong owned editor.");
+            if(!hazard && !gumdrops && Path.GetFullPath(File.ReadAllText(ProjectPath.Report("CandyTerminalDesign.owner")).Trim()).ToLowerInvariant()!=root.ToLowerInvariant())throw new InvalidOperationException("Wrong owned editor.");
             if(EditorApplication.isCompiling||EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Editor busy.");
             if(Enumerable.Range(0,SceneManager.sceneCount).Any(i=>SceneManager.GetSceneAt(i).isDirty))throw new InvalidOperationException("Unsaved scenes untouched.");
             SessionState.SetString(Key+"Saved",JsonUtility.ToJson(new Saved{scenes=EditorSceneManager.GetSceneManagerSetup(),choices=JsonUtility.ToJson(SpectatorRecordingPlan.Current()),background=Application.runInBackground,volume=AudioListener.volume,fromLobby=MatchSetup.FromLobby,local=MatchSetup.StartLocalSession}));
             SessionState.SetBool(Key+"Hazard",hazard);
+            SessionState.SetBool(Key+"Gumdrops",gumdrops);
             if(hazard) NpcFixtureEvidence.Begin(Key+"Evidence","NpcWildlifeHazard");
             SessionState.SetBool(Key,true);File.WriteAllText(Report,"Actual Unity wildlife validation\n"+root+"\n");
             MatchSetup.FromLobby=false;MatchSetup.StartLocalSession=false;MatchSetup.MapId="mode-christmas-town";MatchSetup.ModeId="demo";MatchSetup.BotTarget=10;MatchSetup.HandCount=0;
-            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));EditorApplication.EnterPlaymode();
+            EditorSceneManager.OpenScene(ProjectPath.Find(gumdrops ? "Lobby.unity" : "Game.unity"));EditorApplication.EnterPlaymode();
         }
         static void State(PlayModeStateChange state)
         {
             if(!SessionState.GetBool(Key,false))return;
-            if(state==PlayModeStateChange.EnteredPlayMode){errors=checks=0;failed=false;Application.logMessageReceived+=Log;AssetDatabase.DisallowAutoRefresh();EditorApplication.LockReloadAssemblies();run=Flatten(HazardTrial?ValidateHazard():Validate());}
+            if(state==PlayModeStateChange.EnteredPlayMode){errors=checks=0;failed=false;Application.logMessageReceived+=Log;AssetDatabase.DisallowAutoRefresh();EditorApplication.LockReloadAssemblies();run=Flatten(GumdropTrial ? ValidateGumdrops() : HazardTrial ? ValidateHazard() : Validate());}
             if(state==PlayModeStateChange.EnteredEditMode)
             {
                 Application.logMessageReceived-=Log;run=null;SessionState.SetBool(Key,false);
@@ -53,11 +56,12 @@ namespace DeadlyJenga.DevTools.Editor
                 SpectatorVideoCapture.ApplyChoices(JsonUtility.FromJson<SpectatorRecordingPlan>(saved.choices));
                 if(saved.scenes.Any(s=>!string.IsNullOrEmpty(s.path)))EditorSceneManager.RestoreSceneManagerSetup(saved.scenes);
                 AssetDatabase.AllowAutoRefresh();EditorApplication.UnlockReloadAssemblies();
-                if(HazardTrial)
+                if(HazardTrial || GumdropTrial)
                 {
                     int code=SessionState.GetInt(Key+"Code",1);
                     File.AppendAllText(Report,"Original editor scenes restored. Result="+code+"\n");
-                    NpcFixtureEvidence.Announce(Key+"Evidence","end code="+code);
+                    if(HazardTrial) NpcFixtureEvidence.Announce(Key+"Evidence","end code="+code);
+                    SessionState.EraseBool(Key+"Gumdrops");
                     SessionState.EraseBool(Key+"Hazard");
                     if(string.IsNullOrEmpty(SessionState.GetString("DJWarm.id",""))) EditorApplication.Exit(code);
                     else {Directory.CreateDirectory("Logs/Warm");File.WriteAllText("Logs/Warm/exit.txt",code.ToString());}
@@ -81,7 +85,7 @@ namespace DeadlyJenga.DevTools.Editor
                 return;
             }
             try{if(run.MoveNext())return;}catch(Exception e){failed=true;File.AppendAllText(Report,"FAIL "+e+"\n");}
-            if(HazardTrial) SessionState.SetInt(Key+"Code",failed||errors!=0?1:0);
+            if(HazardTrial || GumdropTrial) SessionState.SetInt(Key+"Code",failed||errors!=0?1:0);
             (run as IDisposable)?.Dispose();run=null;EditorApplication.ExitPlaymode();
         }
         static void Check(bool ok,string text){checks++;File.AppendAllText(Report,(ok?"PASS ":"FAIL ")+text+"\n");if(!ok)throw new Exception(text);}
@@ -97,6 +101,48 @@ namespace DeadlyJenga.DevTools.Editor
                 else yield return source.Current;
             }
         }
+        static IEnumerator ValidateGumdrops()
+        {
+            IslandAnimal[] Residents() => Object.FindObjectsByType<IslandAnimal>(FindObjectsSortMode.None)
+                .Where(animal => animal.Species.StartsWith("gumdrop-", StringComparison.Ordinal)).ToArray();
+            yield return Until(() => Residents().Length == 3, "all three authored gumdrop flavors spawn in the live Marina", 25);
+            var residents = Residents();
+            var lobby = IslandLobby.Current;
+            Check(lobby && residents.All(animal => animal.transform.IsChildOf(lobby.transform)),
+                "residents belong to the retained Marina");
+            var parts = residents.Select(animal => animal.GetComponentsInChildren<MeshRenderer>()).ToArray();
+            Check(parts.All(set => set.Length == 6 && set.All(part => part.sharedMaterial && part.sharedMaterial.shader.name.Contains("Universal"))),
+                "all six authored parts per gumdrop render through URP");
+            var feet = parts.Select(set => set.First(part => part.name == "LegL").transform).ToArray();
+            var rotations = feet.Select(foot => foot.localRotation).ToArray();
+            var traveled = residents.Select(animal => animal.DistanceTravelled).ToArray();
+            bool cuePlayed = false;
+            void Played(int owner, DeadlyJenga.CandyAudio.CandySound sound, AudioClip clip)
+            {
+                if (clip && clip.name.StartsWith("Wildlife gumdrop-",StringComparison.Ordinal) &&
+                    residents.Any(animal => animal.transform.GetInstanceID() == owner)) cuePlayed = true;
+            }
+            DeadlyJenga.CandyAudio.CandyAudioEngine.OneShotPlayed += Played;
+            try
+            {
+                bool footMoved = false;
+                float deadline = Time.realtimeSinceStartup + 24;
+                while (Time.realtimeSinceStartup < deadline)
+                {
+                    footMoved |= feet.Where((foot, index) => Quaternion.Angle(foot.localRotation, rotations[index]) > 10).Any();
+                    if (footMoved && cuePlayed && residents.Where((animal, index) => animal.DistanceTravelled - traveled[index] > .35f).Count() == 3) break;
+                    yield return null;
+                }
+                Check(footMoved, "authored gumdrop legs animate through walking poses");
+                Check(residents.Where((animal, index) => animal.DistanceTravelled - traveled[index] > .35f).Count() == 3,
+                    "all three residents roam on the live plaza");
+                Check(cuePlayed, "a gumdrop voice plays from its resident through the spatial audio engine");
+                Capture(residents[0].transform, "Marina-Gumdrop");
+            }
+            finally { DeadlyJenga.CandyAudio.CandyAudioEngine.OneShotPlayed -= Played; }
+            Check(errors == 0, "no runtime errors in the Marina gumdrop route");
+        }
+
         sealed class TestWave : IWaveState { public WaveFrame frame; public WaveFrame Wave => frame; }
         static IEnumerator ValidateHazard()
         {

@@ -12,7 +12,9 @@ namespace DeadlyJenga.Wildlife
         readonly List<IslandAnimal> animals=new List<IslandAnimal>();
         ISessionInfo session;
         IWorldQuery world;
-        int serial;
+        int serial, residentGumdrops;
+        float nextGumdropSpawn;
+        static readonly string[] Gumdrops = { "gumdrop-cherry", "gumdrop-lime", "gumdrop-grape" };
         readonly ShrinePandaGrove.Resident[] beachPandas = new ShrinePandaGrove.Resident[2];
         GameObject pandaModel;
         public IReadOnlyList<string> Species => species;
@@ -34,8 +36,9 @@ namespace DeadlyJenga.Wildlife
         }
         public GameObject Spawn(string id,bool tame)
         {
-            if(!Available){Status="Wildlife preview is local only; leave multiplayer to test animals.";return null;}
-            if(System.Array.IndexOf(species,id)<0){Status="Unknown animal species.";return null;}
+            bool gumdrop = IslandAnimalModel.IsGumdrop(id) && MarinaBeach && !tame;
+            if(!Available && !gumdrop){Status="Wildlife preview is local only; leave multiplayer to test animals.";return null;}
+            if(!gumdrop && System.Array.IndexOf(species,id)<0){Status="Unknown animal species.";return null;}
             if(Count>=24){Status="Wildlife limit reached (24). Clear some animals first.";return null;}
             var player=session.Player;
             if(player==null||!player.gameObject){Status="A player is needed to place wildlife safely.";return null;}
@@ -126,7 +129,7 @@ namespace DeadlyJenga.Wildlife
             }
             return !float.IsNegativeInfinity(best);
         }
-        internal enum Habitat { TikiBeach, TrainingCoast, PandaClearing, Dock }
+        internal enum Habitat { TikiBeach, TrainingCoast, PandaClearing, Dock, Promenade }
 
         bool MarinaBeach => session is ILobbyControls && world != null && world.Radius >= 30;
         static readonly Vector2[] DockHomes = { new(-23.2f,-25f), new(-20.9f,-25f), new(-18.5f,-25f) };
@@ -142,6 +145,9 @@ namespace DeadlyJenga.Wildlife
             }
             return id switch
             {
+                "gumdrop-cherry" => (Habitat.Promenade, new(-4.8f, -6.8f)),
+                "gumdrop-lime" => (Habitat.Promenade, new(-.3f, -8.5f)),
+                "gumdrop-grape" => (Habitat.Promenade, new(4.1f, -6.7f)),
                 "fox" => (Habitat.TrainingCoast, new(-22.7f, 4.6f)),
                 "jaguar" => (Habitat.TrainingCoast, new(-23.6f, 6.1f)),
                 "boar" => (Habitat.TrainingCoast, new(-21.3f, 6.3f)),
@@ -158,6 +164,7 @@ namespace DeadlyJenga.Wildlife
 
         static Rect HabitatBounds(Habitat habitat) => habitat switch
         {
+            Habitat.Promenade => Rect.MinMaxRect(-5.9f, -9.45f, 5.9f, -4.0f),
             Habitat.TrainingCoast => Rect.MinMaxRect(-25.3f, 2.5f, -20.3f, 8.1f),
             Habitat.PandaClearing => Rect.MinMaxRect(-19.7f, 14.7f, -14.2f, 20.7f),
             // Stay inside the dock edges and away from the bollards on its south edge.
@@ -278,7 +285,7 @@ namespace DeadlyJenga.Wildlife
         public void Clear()
         {
             foreach(var animal in animals)if(animal)Destroy(animal.gameObject);
-            animals.Clear();Status="Wildlife cleared.";
+            animals.Clear();residentGumdrops=Gumdrops.Length;Status="Wildlife cleared.";
         }
         void Update()
         {
@@ -286,6 +293,11 @@ namespace DeadlyJenga.Wildlife
             // Retained lobby animals sleep while the original lobby player is parked.
             bool present=!(session is ILobbyControls)||(session?.Player!=null&&session.Player.gameObject&&session.Player.gameObject.activeInHierarchy);
             bool active=present&&Available;
+            if (present && MarinaBeach && residentGumdrops < Gumdrops.Length && Time.unscaledTime >= nextGumdropSpawn)
+            {
+                nextGumdropSpawn = Time.unscaledTime + .8f;
+                if (Spawn(Gumdrops[residentGumdrops], false)) residentGumdrops++;
+            }
             if (present && session is ILobbyControls && world != null && world.Radius >= 30 && !pandaModel)
             {
                 var at=transform.TransformPoint(new Vector3(-17.8f,3,16.3f));
@@ -316,7 +328,7 @@ namespace DeadlyJenga.Wildlife
             for(int i=animals.Count-1;i>=0;i--)
             {
                 var animal=animals[i];if(!animal){animals.RemoveAt(i);continue;}
-                animal.gameObject.SetActive(active);
+                animal.gameObject.SetActive(active || present && IslandAnimalModel.IsGumdrop(animal.Species));
             }
         }
     }

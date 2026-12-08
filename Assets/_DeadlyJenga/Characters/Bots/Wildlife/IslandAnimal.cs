@@ -17,7 +17,7 @@ namespace DeadlyJenga.Wildlife
         uint random;
         IslandWildlife.Habitat? marinaHabitat;
         float sizeScale=1,visualBaseY;
-        float stridePhase,visualMotion,lastPoseAt;
+        float stridePhase,visualMotion,lastPoseAt,visualTurn;
         bool followBlocked, takingDetour;
         int detourSide;
         // The heading of the last refused step (a bank too steep to step up, or ground the beach rules
@@ -31,8 +31,8 @@ namespace DeadlyJenga.Wildlife
         public float DistanceTravelled {get;private set;}
         public int Decisions {get;private set;}
         public bool Hovering => Species=="ray";
-        internal static float BodyRadius(string species) => species=="crab"?.38f:.27f;
-        internal static float BodyHeight(string species) => species=="fox"?1.14f:species=="otter"||species=="monkey"?1.0f:species=="jaguar"||species=="penguin"?.92f:.72f;
+        internal static float BodyRadius(string species) => species=="crab"?.38f:IslandAnimalModel.IsGumdrop(species)?.42f:.27f;
+        internal static float BodyHeight(string species) => IslandAnimalModel.IsGumdrop(species)?.97f:species=="fox"?1.14f:species=="otter"||species=="monkey"?1.0f:species=="jaguar"||species=="penguin"?.92f:.72f;
         public void Initialize(IslandWildlife owner,string species,int seed)
         {
             sizeScale=owner.BodyScale;
@@ -64,7 +64,7 @@ namespace DeadlyJenga.Wildlife
 
         public void SetCompanion(Transform target){FollowTarget=target;home=transform.position;nextThink=0;followBlocked=takingDetour=false;detourSide=0;}
         float Next(){random^=random<<13;random^=random>>17;random^=random<<5;return (random&0xffffff)/16777216f;}
-        float Speed => Species=="tortoise"?.32f:Species=="seal"?.65f:Species=="boar"?1.05f:Species=="jaguar"?1.75f:1.25f;
+        float Speed => IslandAnimalModel.IsGumdrop(Species)?.87f:Species=="tortoise"?.32f:Species=="seal"?.65f:Species=="boar"?1.05f:Species=="jaguar"?1.75f:1.25f;
         void Update()
         {
             if(!population||!controller)return;
@@ -84,7 +84,7 @@ namespace DeadlyJenga.Wildlife
                 visualMotion=Mathf.MoveTowards(visualMotion,travel,dt*6);
                 stridePhase=Mathf.Repeat(stridePhase+dt*model.StrideRate*visualMotion,Mathf.PI*2);
                 float lift=Species=="frog"&&!controller.isGrounded?Mathf.Clamp(vertical/3.5f,-1,1):0;
-                model.Animate(now+phase,stridePhase,visualMotion,lift,out float bob,out Vector3 tilt);
+                model.Animate(now+phase,stridePhase,visualMotion,lift,visualTurn,out float bob,out Vector3 tilt);
                 visual.localPosition=Vector3.up*(visualBaseY+bob*sizeScale);
                 visual.localRotation=Quaternion.Euler(tilt);
             }
@@ -203,6 +203,8 @@ namespace DeadlyJenga.Wildlife
         {
             var direction=goal-transform.position;direction.y=0;
             bool go=direction.sqrMagnitude>.10f*sizeScale*sizeScale;
+            float turn = go ? Mathf.Clamp(Vector3.SignedAngle(transform.forward, direction, Vector3.up) / 65, -1, 1) : 0;
+            visualTurn = Mathf.MoveTowards(visualTurn, turn, dt * 5);
             if(go)
             {
                 direction.Normalize();

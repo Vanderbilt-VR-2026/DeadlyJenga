@@ -35,9 +35,12 @@ namespace DeadlyJenga.CandyAudio
             ["monkey"]=new Call(710,1160,.19f,.52f,3),
             ["seal"]=new Call(420,255,.47f,.53f,2),
             ["beetle"]=new Call(1270,880,.80f,.34f,3),
+            ["gumdrop-cherry"]=new Call(425,246,.26f,.58f,3),
+            ["gumdrop-lime"]=new Call(650,407,.22f,.42f,3),
+            ["gumdrop-grape"]=new Call(322,181,.37f,.64f,2),
         };
         static readonly Dictionary<string,CandyAudioCue> Cues=new Dictionary<string,CandyAudioCue>();
-        public static readonly string[] Species={"otter","fox","tortoise","jaguar","penguin","ray","crab","frog","boar","monkey","seal","beetle"};
+        public static readonly string[] Species={"otter","fox","tortoise","jaguar","penguin","ray","crab","frog","boar","monkey","seal","beetle","gumdrop-cherry","gumdrop-lime","gumdrop-grape"};
         readonly Dictionary<Transform,float> due=new Dictionary<Transform,float>();
         readonly List<Transform> expired=new List<Transform>();
         Transform panda;
@@ -155,6 +158,7 @@ namespace DeadlyJenga.CandyAudio
             const int rate=22050;
             var samples=new float[Mathf.CeilToInt(rate*shape.duration)];
             var random=new System.Random(2137+index*113);
+            bool gumdrop = species.StartsWith("gumdrop-", System.StringComparison.Ordinal);
             float phase=0,filtered=0;
             for(int i=0;i<samples.Length;i++)
             {
@@ -165,11 +169,14 @@ namespace DeadlyJenga.CandyAudio
                     (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.53f,.96f,syllable)));
                 float frequency=Mathf.Lerp(shape.pitch,shape.end,syllable)+
                     Mathf.Sin(time*(32+index))*shape.pitch*.045f;
+                if (gumdrop)
+                    frequency *= 1 + .18f * Mathf.Sin(syllable * Mathf.PI * 2) + .16f * Mathf.Sin(elapsed * 19);
                 phase+=frequency*2*Mathf.PI/rate;
                 float noise=(float)random.NextDouble()*2-1;
                 filtered=Mathf.Lerp(filtered,noise,.19f);
                 float breath=species=="crab"||species=="beetle"?noise-filtered:filtered*1.6f;
                 float voice=Mathf.Sin(phase)*.52f+Mathf.Sin(phase*2)*.17f+Mathf.Sin(phase*3)*.06f;
+                if (gumdrop) voice = (float)System.Math.Tanh(2.1f * (voice + .18f * Mathf.Sin(phase * .5f))) * .66f;
                 samples[i]=Mathf.Clamp(Mathf.Lerp(voice,breath,shape.breath)*envelope,-.8f,.8f);
             }
             var clip=AudioClip.Create("Wildlife "+species,samples.Length,1,rate,false);
@@ -180,7 +187,7 @@ namespace DeadlyJenga.CandyAudio
                 variants=new[]{clip},
                 bus=CandyBus.Character,
                 pitch=new Vector2(.94f,1.06f),
-                volume=.65f,
+                volume=gumdrop ? .73f : .65f,
                 minDistance=1.7f,
                 maxDistance=18,
                 cooldown=1,
