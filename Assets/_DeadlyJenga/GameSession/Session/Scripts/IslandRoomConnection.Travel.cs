@@ -103,19 +103,24 @@ namespace DeadlyJenga.CastlePrototype
         IEnumerator LoadAfterDeparture(int scene,bool networked,string destination,int connectionGeneration,int sequence,Action failed,Func<bool> stillCurrent,bool preview)
         {
             yield return new WaitForSecondsRealtime(preview?RoomGameFlow.PlayMapPreviewSeconds:DepartureSeconds);
-            // Let the lobby camera draw the final white frame before Unity or Fusion begins loading.
-            if(preview && IslandLobby.Current?.ActiveCamera is { } departureCamera && departureCamera)
+            // Give the stereo curtain and compositor two distinct frames before scene work begins.
+            bool staysInMarina = destination=="lobby" && IslandLobby.Persistent && IslandLobby.Persistent.PlayerAlreadyInMarina;
+            var departureCamera = Services.Session?.ActiveCamera;
+            if (!departureCamera) departureCamera = Camera.main;
+            if(!staysInMarina && departureCamera)
             {
-                bool rendered=false;
+                int rendered=0, lastFrame=-1;
                 void AfterCamera(ScriptableRenderContext _,Camera camera)
                 {
-                    if(camera==departureCamera)rendered=true;
+                    if(camera!=departureCamera || lastFrame==Time.frameCount)return;
+                    lastFrame=Time.frameCount;
+                    rendered++;
                 }
                 RenderPipelineManager.endCameraRendering+=AfterCamera;
                 try
                 {
                     double limit=Time.realtimeSinceStartupAsDouble+.75;
-                    while(!rendered&&departureCamera&&sequence==departureSequence&&
+                    while(rendered<2&&departureCamera&&sequence==departureSequence&&
                         Time.realtimeSinceStartupAsDouble<limit)yield return null;
                 }
                 finally{RenderPipelineManager.endCameraRendering-=AfterCamera;}

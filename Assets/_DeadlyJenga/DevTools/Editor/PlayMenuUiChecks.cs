@@ -948,6 +948,12 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator MapTravelPreview()
         {
+            var sphere = typeof(CandySessionTravel).GetMethod("FullTravelSphere", Any).Invoke(null, null);
+            var sphereType = sphere.GetType();
+            Check((float)sphereType.GetProperty("CentralHorizontalAngleInDegrees").GetValue(sphere) >= 359.9f &&
+                (float)sphereType.GetProperty("UpperVerticalAngleInDegrees").GetValue(sphere) >= 89.9f &&
+                (float)sphereType.GetProperty("LowerVerticalAngleInDegrees").GetValue(sphere) <= -89.9f,
+                "OpenXR spherical fallback covers every heading and both poles");
             const string mode = "survival", map = "mode-twin-caldera";
             var selection = Play.PlayMaps(mode).FirstOrDefault(option => option.id == map);
             Require(selection != null, "Ragnarok is an approved Disaster Survival selection");
@@ -978,8 +984,10 @@ namespace DeadlyJenga.DevTools.Editor
                 Require(departed >= 0, "Normal lobby Play starts the Ragnarok departure");
                 while (Time.realtimeSinceStartup < departed + 1.1f) yield return null;
                 // This batch target does not draw Game View on every frame without an explicit render request.
-                // Draw the first white cover before expecting the deferred artwork to become ready.
+                // Draw on two distinct frames before expecting deferred artwork.
                 Render(lobby.ActiveCamera, Path.Combine(Folder, Stage + "-initial-white.png"));
+                yield return null;
+                lobby.ActiveCamera.Render();
                 while (Time.realtimeSinceStartup < departed + 2.8f) yield return null;
                 var card = GameObject.Find("Play map loading preview");
                 Require(card && card.GetComponent<CanvasGroup>().alpha > .9f, "Map and mode artwork fades in before load");

@@ -29,9 +29,10 @@ namespace DeadlyJenga.Presentation
         CompositionLayer panorama;
         CandyMapTravelPreview mapPreview;
         GameObject pendingPreviewLobby;
-        bool playMapTravel, whiteFrameDrawn;
+        bool playMapTravel;
+        int whiteFrames, lastWhiteFrame = -1;
         Texture panoramaTexture;
-        float started,duration,finishedAt,finishFrom,fade,arrivalFade;
+        float started,duration,finishTime,finishFrom,fade,arrivalFade;
         Camera revealCamera;
         IWorldQuery revealWorld;
         Component visitLobby;
@@ -157,7 +158,11 @@ namespace DeadlyJenga.Presentation
         void AfterCamera(ScriptableRenderContext context,Camera camera)
         {
             if(pendingPreviewLobby && curtain && !curtain.forceRenderingOff && fade>=.999f &&
-                camera==ViewCamera)whiteFrameDrawn=true;
+                camera==ViewCamera && lastWhiteFrame!=Time.frameCount)
+            {
+                lastWhiteFrame=Time.frameCount;
+                whiteFrames++;
+            }
             if(!awaitingDepartureReveal && (!arrival || visualArrival || arrivalReadyAt>=0))return;
             var world = coverLobbyVisit ? visitLobby as IWorldQuery : Services.World;
             if(camera != ViewCamera || world is not Component map) return;
@@ -190,7 +195,7 @@ namespace DeadlyJenga.Presentation
                 return readyFrames >= 2 && waited >= .35f && (settled || waited >= RevealTimeout)
                     || waited >= RevealHardLimit && !visitMarina && !visitEnvironment;
             return (readyFrames >= 2 && waited >= .35f && settled) ||
-                (readyFrames >= 2 && waited >= RevealTimeout) || waited >= RevealHardLimit;
+                (readyFrames >= 2 && waited >= RevealTimeout) || !XRSettings.isDeviceActive && waited >= RevealHardLimit;
         }
 
         void Emoted(GameObject who,string emote)
@@ -240,7 +245,7 @@ namespace DeadlyJenga.Presentation
         void Finish(bool arrived)
         {
             if(finishing)return;
-            awaitingDepartureReveal=false;finishing=true;finishedAt=Time.unscaledTime;finishFrom=fade;
+            awaitingDepartureReveal=false;finishing=true;finishTime=0;finishFrom=fade;
             if(arrived)foreach(var column in columns)if(column)column.SetVisible(false);
         }
         void Build()
@@ -304,7 +309,7 @@ namespace DeadlyJenga.Presentation
                 sphere.SetPixels(pixels);
                 sphere.Apply(false, true);
                 panoramaTexture = sphere;
-                data = new EquirectMeshLayerData { Radius = 0, UpperVerticalAngleInDegrees = 90, LowerVerticalAngleInDegrees = 90 };
+                data = FullTravelSphere();
             }
             else return;
 
@@ -316,6 +321,14 @@ namespace DeadlyJenga.Presentation
             panorama.Order = 100;
             cover.AddComponent<TexturesExtension>().LeftTexture = panoramaTexture;
         }
+
+        static EquirectMeshLayerData FullTravelSphere() => new()
+        {
+            Radius = 0,
+            CentralHorizontalAngleInDegrees = 360,
+            UpperVerticalAngleInDegrees = 90,
+            LowerVerticalAngleInDegrees = -90
+        };
         // On Home there is no body, so the beam rises around the menu camera's floor point.
         void AddViewer()
         {
@@ -394,7 +407,7 @@ namespace DeadlyJenga.Presentation
             if(arrival&&!finishing){float now=Time.unscaledTime;arrivalTime=visualArrival?now-started:arrivalTime+Mathf.Clamp(now-arrivalTick,0,.05f);arrivalTick=now;}
             float nowUnscaled=Time.unscaledTime;
             // Loading artwork can upload a cold texture. Defer it until the player has seen white.
-            if(whiteFrameDrawn&&pendingPreviewLobby&&!finishing&&!arrival&&!awaitingDepartureReveal)
+            if(whiteFrames>=2&&pendingPreviewLobby&&!finishing&&!arrival&&!awaitingDepartureReveal)
             {
                 var lobby=pendingPreviewLobby;
                 pendingPreviewLobby=null;
@@ -417,7 +430,8 @@ namespace DeadlyJenga.Presentation
             // Safety net if travel never arrives; long Quest loads stay covered.
             float rescueWait=arrival?8:playMapTravel?36:20;
             if(!finishing&&!awaitingDepartureReveal&&Time.unscaledTime-started>duration+rescueWait)Finish(false);
-            Render();if(finishing&&Time.unscaledTime-finishedAt>.65f){replayQueuedArrival=true;Destroy(gameObject);}
+            if(finishing)finishTime+=Mathf.Min(Time.unscaledDeltaTime,.05f);
+            Render();if(finishing&&finishTime>.65f){replayQueuedArrival=true;Destroy(gameObject);}
         }
         void RecoverLobbyVisit()
         {
@@ -434,7 +448,7 @@ namespace DeadlyJenga.Presentation
         void Render()
         {
             float elapsed=arrival?arrivalTime:Time.unscaledTime-started,p=Mathf.Clamp01(elapsed/Mathf.Max(.3f,duration));
-            float end=finishing?Mathf.Clamp01((Time.unscaledTime-finishedAt)/.6f):0;
+            float end=finishing?Mathf.Clamp01(finishTime/.6f):0;
             if(finishing)fade=finishFrom*(1-Mathf.SmoothStep(0,1,end));
             else if(arrival)fade=arrivalFade*(1-Mathf.SmoothStep(0,1,arrivalReadyAt<0?0:(Time.unscaledTime-arrivalReadyAt)/.5f));
             else if(awaitingDepartureReveal)fade=1;
@@ -448,7 +462,7 @@ namespace DeadlyJenga.Presentation
                     : 0;
                 mapPreview.Render(ViewCamera,previewMix,elapsed);
             }
-            float strength=finishing?1-Mathf.SmoothStep(0,1,Mathf.Clamp01((Time.unscaledTime-finishedAt)/.35f)):arrival?1:Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.12f,p));
+            float strength=finishing?1-Mathf.SmoothStep(0,1,Mathf.Clamp01(finishTime/.35f)):arrival?1:Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.12f,p));
             var session = Services.Session;
             var rider = session?.Player;
             foreach (var column in columns)

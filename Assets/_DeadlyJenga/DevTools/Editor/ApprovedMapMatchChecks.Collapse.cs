@@ -31,6 +31,49 @@ namespace DeadlyJenga.DevTools.Editor
         static float cargoWorst;
 
         public static void RunWaterparkCrumbleCheck() => Start("mode-tycoon::collapse-check");
+        public static void RunRagnarokDistricts()
+        {
+            if (!UnityEditor.EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup"))
+                throw new System.InvalidOperationException("Disaster setup validator is unavailable.");
+            Start("mode-twin-caldera::ragnarok-districts");
+        }
+
+        static IEnumerator MeasureRagnarokDistricts(CastlePlaySession session)
+        {
+            var bodies = Snapshot(Services.World);
+            var organ = bodies.Where(sample => sample.body.name.StartsWith("Organ pipe ", System.StringComparison.Ordinal)).ToArray();
+            var obsidian = bodies.Where(sample => sample.body.name.StartsWith("Obsidian shard ", System.StringComparison.Ordinal) ||
+                sample.body.name.StartsWith("Obsidian terrace ", System.StringComparison.Ordinal)).ToArray();
+            if (!Check(organ.Length > 400 && obsidian.Length > 30, "Both imported rock districts are in the live map")) yield break;
+            yield return Wait(5);
+            Check(MovedShare(bodies, .25f) < .01f &&
+                organ.Concat(obsidian).All(sample => (sample.body.position - sample.position).sqrMagnitude < .25f * .25f),
+                "The original map and both imported districts stay put without an impact");
+
+            var prefab = DemoDisasters.Prefabs.FirstOrDefault(item => item && item.name == "Earthquake");
+            if (!Check(prefab, "Earthquake is offered on Ragnarok")) yield break;
+            var parameters = DemoDisasters.Parameters(prefab);
+            var values = parameters.Select(item => item.id == "warning" ? item.min :
+                item.id == "duration" ? item.Clamp(12) : item.initial).ToArray();
+            MapDisasterProfile.ApplyMatchTier(prefab, MapDisasterProfile.AutomaticTier, parameters, values);
+            if (!Check(DemoDisasters.ExecuteForMode(session, prefab.name, values),
+                    "The production Low Earthquake starts through the match hazard path")) yield break;
+            yield return Wait(12);
+            DemoDisasters.StopAll(session);
+            yield return Wait(2);
+
+            void Inspect(string label, (Rigidbody body, Vector3 position)[] district)
+            {
+                int moved = district.Count(sample => !sample.body || (sample.body.position - sample.position).sqrMagnitude >= 1);
+                int released = district.Count(sample => sample.body && !sample.body.isKinematic);
+                Check(moved >= Mathf.CeilToInt(district.Length * .08f),
+                    $"{label} breaks apart under Low Earthquake with {moved}/{district.Length} pieces moving at least 1 m and {released} dynamic");
+            }
+            Inspect("Organ Pipes", organ);
+            Inspect("Obsidian Ridge", obsidian);
+            float total = MovedShare(bodies, 1);
+            Check(total < .6f, $"The trial leaves most of Ragnarok standing ({total:P1} moved)");
+        }
 
         static IEnumerator MeasureCollapse(CastlePlaySession session, string mapId, float[] multipliers, bool assert)
         {
