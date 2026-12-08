@@ -484,16 +484,17 @@ namespace DeadlyJenga.Presentation
             return null;
         }
 
-        readonly EquipmentPickup trainingPickup=new EquipmentPickup { id=-1, kind=EquipmentKind.CompactSidearm, station=true };
+        readonly EquipmentPickup trainingPickup=new EquipmentPickup { id=-1, station=true };
         void Update()
         {
             var match=MatchRuntime.Current;var session=Services.Session;
             if (match?.Frame==null && session is ILobbyControls && session.Player!=null)
             {
                 var source=session.Player.gameObject.GetComponent<ILobbyCombatPractice>() as IEquipmentPickupSource;
-                if(source!=null && source.Kind==EquipmentKind.CompactSidearm)
+                if(source!=null && source.Kind!=EquipmentKind.None)
                 {
-                    if(!pickups.TryGetValue(-1,out var pickup)) pickups[-1]=pickup=CreatePickup(source.Kind,false);
+                    trainingPickup.kind=source.Kind;
+                    if(!pickups.TryGetValue(-1,out var pickup)) pickups[-1]=pickup=CreatePickup(trainingPickup.kind,false);
                     UpdatePickupModel(pickup);
                     trainingPickup.position=source.Position;
                     ShowPickup(pickup,trainingPickup,session,session.Player.gameObject.GetComponent<IEquipmentControls>()?.Equipment,false);

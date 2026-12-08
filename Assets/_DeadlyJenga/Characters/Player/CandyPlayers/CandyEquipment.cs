@@ -54,7 +54,21 @@ namespace DeadlyJenga.CandyPlayers
         bool TryPvpWeaponSelect(EquipmentState state, bool holsterPressed, bool vr)
         {
             if (practice != null)
-                return holsterPressed && practice.RequestPvpWeapon(state.kind == EquipmentKind.CompactSidearm);
+            {
+                if (!vr)
+                {
+                    if (Keyboard.current?.digit1Key.wasPressedThisFrame == true) return practice.RequestPvpWeapon(false);
+                    if (Keyboard.current?.digit2Key.wasPressedThisFrame == true) return practice.RequestPvpWeapon(true);
+                    holsterPressed |= DesktopGamepad.Current?.dpad.up.wasPressedThisFrame == true;
+                }
+                else if (!HybridXRInput.ControllerTracked(true) && !HybridXRInput.ControllerTracked(false) &&
+                    avatar.tracking && avatar.viewCamera && avatar.tracking.TryIndexTip(!left, out var tip))
+                {
+                    bool pinch = left ? avatar.tracking.RightPinchPressed : avatar.tracking.LeftPinchPressed;
+                    holsterPressed |= pinch && avatar.viewCamera.transform.InverseTransformPoint(tip).y <= -.04f;
+                }
+                return holsterPressed && practice.RequestPvpWeapon(state.drawn ? PistolEquipped : !PistolEquipped);
+            }
 
             var frame = MatchRuntime.Current?.Frame;
             if (Runtime is not IPvpLoadoutRuntime loadout ||
@@ -764,7 +778,7 @@ namespace DeadlyJenga.CandyPlayers
                 armed=false;
                 return;
             }
-            if(practice!=null && state.kind==EquipmentKind.CompactSidearm)
+            if(practice!=null && PistolEquipped)
             {
                 if(held && armed && state.drawn) { armed=false; FireOnce(); }
                 return;
@@ -787,6 +801,11 @@ namespace DeadlyJenga.CandyPlayers
                 var origin = avatar.tracking.trackingOrigin;
                 var localDirection = (origin ? Quaternion.Inverse(origin.rotation) : Quaternion.identity) *
                     (hand.rotation * Vector3.forward);
+                if (practice != null)
+                {
+                    if (!hand.tracked) practice.CancelSwing();
+                    else if (practice.SwingOpen) practice.ContinueSwing(MuzzlePose);
+                }
                 if (hand.tracked && handReady && Time.time >= nextSwing)
                 {
                     float elapsed = Mathf.Max(.001f, Time.deltaTime);

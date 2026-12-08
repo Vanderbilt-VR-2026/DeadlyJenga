@@ -74,7 +74,7 @@ namespace DeadlyJenga.CastlePrototype
             footerText.text=vr ? (inviting ? "Tap "+select+" to start" : index>0 ? "Tap "+select+" to go back" : "Movement tutorial") :
                 inviting ? "Enter to start" : index>0 ? "Left arrow to go back" : "Movement tutorial";
             if(gamepad) footerText.text=inviting?"Tap View to start":index>0?"Tap View to go back":"Movement tutorial";
-            if(combat && !inviting) footerText.text=index==0?"Combat practice":vr?"Tap stick to go back":gamepad?"Tap View to go back":"Left arrow to go back";
+            if(combat && !inviting) footerText.text="Combat practice";
             if(confirmationUntil>0) footerText.text=inviting?"Begin Tutorial?":combat?"Restart practice?":"Go Back?";
             skipLabel.text=gamepad?"Hold View to skip":vr ? "Hold "+select+" to skip" : inviting ? "Backspace to skip" : "Hold Backspace to skip";
             if(vr && combat && !inviting) skipLabel.text=left || right?"Hold stick to exit":"Hold high pinch to exit";
@@ -102,7 +102,6 @@ namespace DeadlyJenga.CastlePrototype
                     MoveLeft?"LeftHand":"RightHand");
                 held=(pad?.TryGetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("thumbstickClicked") ?? pad?.TryGetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("primary2DAxisClick"))?.isPressed==true ||
                     hands && !left && !right && Session.Player.SelectHeld && RaisedForExit(!dominantLeft);
-                back=!held && navArmed && skipHeld>0;
             }
             else if (vr)
             {
@@ -161,14 +160,13 @@ namespace DeadlyJenga.CastlePrototype
             if(fill>0) skipLabel.text="Skipping "+Mathf.RoundToInt(fill*100)+"%";
             else if(wasHolding) UpdateNavigationLabel();
             if (skipHeld>=duration) { if(vr) MenuAim.PulsePress(pressingDevice); Stop(true); return false; }
-            if ((accept || back && index>0) && confirmed==0)
+            if ((accept || back && !combat && index>0) && confirmed==0)
             {
                 actionPulse=Time.unscaledTime;
                 if(vr) MenuAim.PulsePress(pressingDevice);
                 if(confirmationUntil==0) { confirmationUntil=Time.unscaledTime+4; UpdateNavigationLabel(); }
                 else if(accept) { inviting=false; TutorialSound(CandyTutorialSounds.Cue.Start); if(combat) StartCombat(); else Show(0); }
-                else if (!combat) Show(index == (int)Motion.Settings && vr && !ar ? (int)Motion.Climb : index - 1);
-                else { ReleasePractice(); OfferCombat(); }
+                else Show(index == (int)Motion.Settings && vr && !ar ? (int)Motion.Climb : index - 1);
             }
             return true;
         }

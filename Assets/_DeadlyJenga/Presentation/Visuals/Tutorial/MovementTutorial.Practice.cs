@@ -23,7 +23,7 @@ namespace DeadlyJenga.CastlePrototype
         bool showDismount;
         int orbitFrame;
         RectTransform burnoutGripBar, burnoutGripFill;
-        const int SelectBatStep = 4, SelectGunStep = 5, PracticeCompleteStep = 6;
+        const int SelectBatStep = 3, SelectGunStep = 4, PracticeCompleteStep = 5;
         const string SlotTip = "In PvP, carry one melee weapon and one gun. Pick up different weapons on each map.";
         const string OrbitTitle = "1 / Circle the crate 360°";
         const string BurnoutTitle = "2 / Hold until grip runs out";
@@ -125,7 +125,8 @@ namespace DeadlyJenga.CastlePrototype
             practiceTarget.isTrigger=true; practiceTarget.excludeLayers=~0;
             Physics.SyncTransforms();
             if(!GetComponent<CandyEquipmentView>()) gameObject.AddComponent<CandyEquipmentView>();
-            practice=Session.Player.gameObject.GetComponent<ILobbyCombatPractice>();
+            lessonPlayer=Session.Player;
+            practice=lessonPlayer.gameObject.GetComponent<ILobbyCombatPractice>();
             if(practice==null || !practice.Begin(practiceTarget)) { Stop(true); return; }
             lastHits=0; index=0; stageSince=0; confirmed=0; ResetNavigation(); RefreshPanel();
         }
@@ -148,7 +149,7 @@ namespace DeadlyJenga.CastlePrototype
             titleText.rectTransform.sizeDelta=new Vector2(258,26);
             titleText.rectTransform.anchoredPosition=new Vector2(0,18);
             bodyText.text=inviting?"Try the weapons course?":"";
-            if(!inviting && index<4)
+            if(!inviting && index<SelectBatStep)
             {
                 controls.gameObject.SetActive(true);controls.anchoredPosition=new Vector2(65,30);
                 titleText.rectTransform.sizeDelta=new Vector2(115,50);
@@ -157,18 +158,17 @@ namespace DeadlyJenga.CastlePrototype
                 bool handInput=vr && !(left || right);
                 hand.SetParent(controls,false); hand.gameObject.SetActive(handInput);
                 picture.gameObject.SetActive(!handInput);
-                illustratedLeft=index==1 || index==3 ? (Single?left:!dominantLeft) : (Single?left:dominantLeft);
+                illustratedLeft=index==1 ? (Single?left:!dominantLeft) : (Single?left:dominantLeft);
                 pictureImage.texture=vr?(illustratedLeft?questLeft:questRight):gamepad?padArt:index==0 || index==2?mouse:keyboardArt;
                 caption.text=index==0?(vr?"Swing":gamepad?"RT":"Click"):index==1?(vr?"Grab":gamepad?"X":"E"):
-                    index==2?(vr?"Fire":gamepad?"RT":"Click"):(vr?(handInput?"Pinch":"Primary"):gamepad?"X":"R");
+                    vr?(handInput?"Pinch":"Fire"):gamepad?"RT":"Click";
                 cue=handInput?Cue.Gesture:Cue.Face; cap.gameObject.SetActive(!handInput);highlight.gameObject.SetActive(!handInput);
             }
             if(!inviting) titleText.text = index switch
             {
                 0 => "Hit the purple climbing crate",
-                1 => "Pick up the pistol",
+                1 => "Pick up the Alien Blaster",
                 2 => "Target practice",
-                3 => "Manual reload",
                 SelectBatStep => "Switch to the bat",
                 SelectGunStep => "Switch back to the gun",
                 _ => "Practice complete"
@@ -181,13 +181,13 @@ namespace DeadlyJenga.CastlePrototype
             bool celebrating=stageSince>0 && rewardAge<.55f;
             check.gameObject.SetActive(celebrating);
             if(celebrating) {checkShort.localScale=checkLong.localScale=Vector3.one;check.localScale=Vector3.one*(1.1f+.3f*Mathf.Sin(rewardAge*5));}
-            if(index>=4) return;
+            if(index>=SelectBatStep) return;
             float phase=Mathf.Repeat(Time.unscaledTime,1);
             bool press=phase>.31f && phase<.63f;
             if(hand.gameObject.activeSelf) { AnimateFingers(press); return; }
-            Vector2 pt=vr?(index==3?new Vector2(125,79):index==1?new Vector2(109,137):new Vector2(122,112)):
-                gamepad?(index==0 || index==2?new Vector2(191,47):new Vector2(177,96)):
-                index==1?new Vector2(67,108):index==3?new Vector2(82,108):new Vector2(104,77);
+            Vector2 pt=vr?(index==1?new Vector2(109,137):new Vector2(122,112)):
+                gamepad?(index==1?new Vector2(177,96):new Vector2(191,47)):
+                index==1?new Vector2(67,108):new Vector2(104,77);
             if(vr && illustratedLeft) pt.x=256-pt.x;
             MoveCap(pictureImage,cap,highlight,pt,Vector2.one*24,press?Vector2.down*2:Vector2.zero,press?.79f:1,press);
             picture.localRotation=Quaternion.Euler(0,0,index==0 && vr?18*Mathf.Sin(phase*Mathf.PI*2):0);
@@ -231,35 +231,39 @@ namespace DeadlyJenga.CastlePrototype
 
                 if(vr) CandyFeedback.Hand(Single?left:dominantLeft,.22f,.045f);
             }
+            var equipped = lessonPlayer?.gameObject.GetComponent<IEquipmentControls>()?.Equipment;
+            bool gunDrawn = practice.PistolEquipped && equipped?.drawn == true;
+            bool batDrawn = equipped?.kind == EquipmentKind.BarbedBat && equipped.drawn;
             var pickup=practice as IEquipmentPickupSource;
             pin.gameObject.SetActive(index==1 && pickup!=null);
             if(index==1 && pickup!=null) pin.position=pickup.Position;
             if(index==0) { bodyText.text=vr?"Swing the bat at the purple climbing crate":gamepad?"Right trigger · hit the purple climbing crate":"Left click · hit the purple climbing crate"; if(practice.BatHit)next=1; }
-            if(index==1) {bodyText.text=vr?"The pistol spawned on top of the crate. Climb up and grab it.":gamepad?"The pistol spawned on top of the crate. Climb up and press X to pick it up.":"The pistol spawned on top of the crate. Climb up and press E to pick it up."; if(practice.PistolEquipped)next=2;}
-            string slotButton = vr ? (Single ? "Tap the controller's upper face button without holding grip" :
+            if (index == 1)
+            {
+                string pickupInput = vr ? "grab it" : gamepad ? "press X to pick it up" : "press E to pick it up";
+                bodyText.text = "The Alien Blaster is on top of the purple climbing crate. Climb up and " + pickupInput + ".";
+                if (gunDrawn) next = 2;
+            }
+            string swap = vr ? (!left && !right ? "Pinch with your free hand below eye level" :
+                Single ? "Tap the upper face button without holding grip" :
                 dominantLeft ? "Tap Y on the left controller" : "Tap B on the right controller") :
-                gamepad ? "Tap the top face button (Y / Triangle)" : "Press V";
+                gamepad ? "Press Y / Triangle" : "Press V";
+            string drawGun = vr || gamepad ? swap : "Press 1";
             if (index == 2)
             {
-                bodyText.text = practice.PistolEquipped
-                    ? $"Hit the purple crate {Mathf.Min(practice.Hits, 3)}/3 times."
-                    : slotButton + " to draw the pistol.";
-                if (practice.Hits >= 3) next = 3;
-            }
-            if (index == 3)
-            {
-                bodyText.text = !practice.PistolEquipped ? slotButton + " to draw the pistol." :
-                    vr ? (Single ? "Press controller primary to reload" : left || right ? "Off-hand primary · reload" :
-                        "Off-hand pinch · reload") : gamepad ? "X · reload pistol" : "R · reload pistol";
-                if (practice.PistolEquipped && practice.ManualReloads > 0) next = SelectBatStep;
+                bodyText.text = gunDrawn
+                    ? $"Aim at the purple crate and land three shots ({Mathf.Min(practice.Hits, 3)}/3). The blaster vents on its own."
+                    : drawGun + " to draw the Alien Blaster.";
+                if (practice.Hits >= 3 && gunDrawn) next = SelectBatStep;
             }
             if (index is SelectBatStep or SelectGunStep)
             {
-                string button = slotButton;
-                bodyText.text = button + (index == SelectBatStep ? " to draw the bat." : " to draw the pistol.");
+                bodyText.text = index == SelectBatStep
+                    ? (vr || gamepad ? swap : "Press 2") + " to draw the bat."
+                    : drawGun + " to draw the Alien Blaster.";
                 routeReadout.text = "ONE MELEE WEAPON + ONE GUN";
-                if (index == SelectBatStep && !practice.PistolEquipped) next = SelectGunStep;
-                if (index == SelectGunStep && practice.PistolEquipped) next = PracticeCompleteStep;
+                if (index == SelectBatStep && batDrawn) next = SelectGunStep;
+                if (index == SelectGunStep && gunDrawn) next = PracticeCompleteStep;
             }
             if(index!=next)
             {
