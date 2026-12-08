@@ -8,13 +8,13 @@ using UnityEngine.Rendering;
 namespace DeadlyJenga.Presentation
 {
     [DefaultExecutionOrder(2100)]
-    internal sealed class LobbyLiveMap : MonoBehaviour
+    internal sealed partial class LobbyLiveMap : MonoBehaviour
     {
         const float BaseWidth = 1.9f;
         const float MapWidth = 1.72f;
         const float SampleInterval = 1f / 20f;
         const float WatchRange = 9;
-        float MarkerSize => Mathf.Min(.018f, scale * .32f);
+        float MarkerSize => Mathf.Clamp(scale * .39f, .010f, .023f);
         // The plinth: a square frustum from the floor up to the map, with rounded corners
         // and a slope that curves over into the flat top.
         internal const float PlinthHeight = .5f;
@@ -32,7 +32,7 @@ namespace DeadlyJenga.Presentation
         sealed class Participant
         {
             public Transform group, visual, marker;
-            public MeshRenderer markerRenderer;
+            public MeshRenderer markerRenderer, beaconRenderer;
             public readonly List<ReplicaMesh> meshes = new();
             public readonly Dictionary<Transform, Transform> bones = new();
         }
@@ -140,6 +140,7 @@ namespace DeadlyJenga.Presentation
             miniature.SetParent(transform, false);
             miniature.localPosition = Vector3.up * .051f;
             miniature.gameObject.SetActive(false);
+            BuildDisplayDetails(unlit);
         }
 
         // Builds the plinth from stacked rings. Each ring is a rounded square; the side profile
@@ -229,6 +230,7 @@ namespace DeadlyJenga.Presentation
                 miniature.gameObject.SetActive(false);
                 status.gameObject.SetActive(true);
                 status.text = "NO LIVE MATCH";
+                ClearZoom();
                 return;
             }
 
@@ -243,6 +245,7 @@ namespace DeadlyJenga.Presentation
             {
                 miniature.gameObject.SetActive(false);
                 status.gameObject.SetActive(false);
+                ClearZoom();
                 return;
             }
 
@@ -257,6 +260,7 @@ namespace DeadlyJenga.Presentation
                 return;
             }
 
+            UpdateZoom(eye);
             double now = Time.unscaledTimeAsDouble;
             if (now < nextSample) return;
             nextSample = now + SampleInterval;
@@ -276,13 +280,20 @@ namespace DeadlyJenga.Presentation
             map = world;
             runtime = match;
             revision = synced?.Revision ?? 0;
-            var sand = DeadlyJenga.CandyArt.CandyEnvironment.ForMap(world as Component)?.sandRenderer as MeshRenderer;
             miniature.localScale = Vector3.one * scale;
 
+            var environment = CandyEnvironment.ForMap(world as Component);
+            var renderers = root.GetComponentsInChildren<MeshRenderer>();
+            bool showIsland = !root.GetComponent<FossilBasinScenery>() &&
+                !root.GetComponent<ChristmasTownAtmosphere>() && !root.GetComponent<VillageFlatScenery>();
+            BuildMapSurface(root, renderers, environment, showIsland);
+            var sand = environment?.sandRenderer as MeshRenderer;
             var collected = new HashSet<MeshRenderer>();
             void Add(MeshRenderer renderer)
             {
-                if (!renderer || !renderer.enabled || !collected.Add(renderer)) return;
+                if (!renderer || !renderer.enabled || renderer == mapSurfaceSource ||
+                    renderer == environment?.waterRenderer || !collected.Add(renderer)) return;
+                if (renderer == sand && (surfaceKind != SurfaceKind.Ocean || !showIsland)) return;
                 var bounds = renderer.bounds;
                 if (bounds.size.x > footprint.size.x || bounds.size.z > footprint.size.z ||
                     !WithinFootprint(bounds.center) || bounds.max.y < origin.y - .2f) return;
@@ -291,8 +302,7 @@ namespace DeadlyJenga.Presentation
                 terrain.Add(mesh);
             }
 
-            foreach (var renderer in root.GetComponentsInChildren<MeshRenderer>()) Add(renderer);
-            var environment = DeadlyJenga.CandyArt.CandyEnvironment.ForMap(world as Component);
+            foreach (var renderer in renderers) Add(renderer);
             if (environment && !environment.transform.IsChildOf(root) && environment.transform != root)
                 foreach (var renderer in environment.GetComponentsInChildren<MeshRenderer>()) Add(renderer);
             foreach (var body in world.Blocks)
@@ -327,8 +337,7 @@ namespace DeadlyJenga.Presentation
                 float markerHeight = actor == null ? 1.7f : Mathf.Max(.6f, actor.ViewPose.position.y - position.y);
                 var marker = position + Vector3.up * markerHeight;
                 entry.marker.localPosition = marker - origin + Vector3.up * (MarkerSize * .65f / scale);
-                color.SetColor("_BaseColor", Color.Lerp(player.color, Color.white, .18f));
-                entry.markerRenderer.SetPropertyBlock(color);
+                SetMarkerColor(entry, player.color);
             }
 
             departed.Clear();
@@ -355,6 +364,7 @@ namespace DeadlyJenga.Presentation
             entry.marker = entry.markerRenderer.transform;
             entry.marker.SetParent(entry.group, false);
             entry.marker.localScale = Vector3.one * (MarkerSize / scale);
+            AddBeacon(entry);
             return entry;
         }
 
@@ -441,6 +451,8 @@ namespace DeadlyJenga.Presentation
         void ResetReplica()
         {
             for (int i = 0; i < miniature.childCount; i++) Remove(miniature.GetChild(i).gameObject);
+            ClearZoom();
+            mapSurfaceSource = null;
             terrain.Clear();
             participants.Clear();
             map = null;
@@ -460,6 +472,7 @@ namespace DeadlyJenga.Presentation
             Destroy(plinthMesh);
             Destroy(surface);
             Destroy(markers);
+            DestroyDisplayDetails();
             if(lettering)Destroy(lettering);
         }
     }
