@@ -9,6 +9,7 @@ namespace DeadlyJenga.CandyAudio
     {
         public static CandyAudioCue Find(CandySound sound)
         {
+            if (Array.IndexOf(CandyGiftShopSound.Sounds, sound) >= 0) return CandyGiftShopSound.DefaultCue(sound);
             if (sound == CandySound.LastLightOverTheBasin)
             {
                 // Keep the original resource key and cue ID for existing banks.
@@ -49,6 +50,7 @@ namespace DeadlyJenga.CandyAudio
         public static void AddMissing(Dictionary<CandySound, CandyAudioCue> cues)
         {
             Add(new[] { CandySound.LastLightOverTheBasin }, Find);
+            Add(CandyGiftShopSound.Sounds, CandyGiftShopSound.DefaultCue);
             Add(CandyBreathing.Sounds, CandyBreathing.DefaultCue);
             CandyMeteorSounds.AddDefaults(cues);
             CandyTsunamiSounds.AddDefaults(cues);

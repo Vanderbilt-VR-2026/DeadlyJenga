@@ -20,7 +20,7 @@ namespace DeadlyJenga.CastlePrototype
         readonly long playerUniqueId=BitConverter.ToInt64(Guid.NewGuid().ToByteArray(),0)|1L;
         const int Channel=0x49534C44, Ready=1, Pose=2, State=3, Ack=4, Spawn=5;
         const float LobbyIdleTimeout = 20, LobbyStateRetryAfter = 4, LobbyPoseRetryAfter = 2;
-        sealed class Peer {public P.Actor actor;public bool ready;public int waiting,sentSelection,ackedSelection=-1,arrivalAttempts,lastPose;public float seen,sent;}
+        sealed class Peer {public P.Actor actor;public bool ready;public int waiting,sentSelection,ackedSelection=-1,arrivalAttempts,lastPose;public float seen,sent,lastPoseAt,nextCandy;}
         readonly Dictionary<PlayerRef,Peer> peers=new Dictionary<PlayerRef,Peer>();
         public static IslandRoomConnection Instance {get;private set;}
         public NetworkRunner Runner {get;private set;}
@@ -556,7 +556,17 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     if(!runner.ActivePlayers.Contains(source))return;
                     if(!peers.TryGetValue(source,out var peer))peers[source]=peer=new Peer{seen=Time.unscaledTime};
-                    if(kind==LobbyCommand&&peer.ready&&data.Length<=8192){using var command=P.Reader(data.ToArray(),P.Player);ApplyLobbyAction(source.ToString(),JsonUtility.FromJson<LobbyAction>(P.Text(command,8000)));}
+                    if (kind == LobbyCommand && peer.ready && data.Length <= 8192)
+                    {
+                        using var command = P.Reader(data.ToArray(), P.Player);
+                        var action = JsonUtility.FromJson<LobbyAction>(P.Text(command, 8000));
+                        if (action?.verb == "eat-candy")
+                        {
+                            if (command.BaseStream.Position == command.BaseStream.Length)
+                                ReceiveCandyRequest(source, peer, action);
+                        }
+                        else ApplyLobbyAction(source.ToString(), action);
+                    }
                     else if(kind==Ready)
                     {
                         LobbyParticipant preferred=null;
@@ -571,7 +581,7 @@ namespace DeadlyJenga.CastlePrototype
                         if(CastleFusionSession.LivePoseWindow.Newer(id,peer.lastPose,peer.lastPose!=0))
                         {
                             actor.id=source.ToString();peer.actor=actor;peer.lastPose=id;
-                            peer.seen=Time.unscaledTime;IslandLobby.Current.ReceivePeer(actor);
+                            peer.lastPoseAt=peer.seen=Time.unscaledTime;IslandLobby.Current.ReceivePeer(actor);
                         }
                         Send(source,Ack,Array.Empty<byte>(),id);
                     }
@@ -591,8 +601,9 @@ namespace DeadlyJenga.CastlePrototype
                     if(map<0||map>=Catalog.maps.Length||mode<0||mode>=Catalog.modes.Length)throw new System.IO.InvalidDataException("Unsupported lobby selection");
                     MapIndex=map;ModeIndex=mode;int count=P.Count(reader,10);var actors=new List<P.Actor>();
                     for(int i=0;i<count;i++){var actor=P.ReadActor(reader);if(actor.kind!=NetworkKinds.Survivor)throw new System.IO.InvalidDataException("Unexpected lobby hand");actors.Add(actor);}
-                    SharedDemoControls=reader.ReadBoolean();ReadLobbyState(P.Text(reader,16000));if(reader.BaseStream.Position!=reader.BaseStream.Length)throw new System.IO.InvalidDataException("Trailing lobby state");
-                    IslandLobby.Current.ReceivePeers(actors,Runner.LocalPlayer.ToString());lastLobbyState=id;welcomed=true;lastServer=Time.unscaledTime;Send(default,Ack,Array.Empty<byte>(),id);
+                    SharedDemoControls=reader.ReadBoolean();var candy=ReadLobbyState(P.Text(reader,16000));if(reader.BaseStream.Position!=reader.BaseStream.Length)throw new System.IO.InvalidDataException("Trailing lobby state");
+                    IslandLobby.Current.ReceivePeers(actors,Runner.LocalPlayer.ToString());
+                    IslandLobby.Current.ReadCandyStock(candy);lastLobbyState=id;welcomed=true;lastServer=Time.unscaledTime;Send(default,Ack,Array.Empty<byte>(),id);
                 }
             }
             catch(Exception e){Status="Rejected lobby message: "+e.Message;Debug.LogWarning(Status);if(IsHost)runner.Disconnect(source);else _=Leave();}

@@ -246,7 +246,8 @@ namespace DeadlyJenga.Presentation
 
         void SetPickupTagPalette(EquipmentKind kind)
         {
-            if (styledTag == kind) return;
+            if (!styledCandy && styledTag == kind) return;
+            styledCandy = false;
             styledTag = kind;
             bool power = EquipmentSpecifications.Get(kind).power;
             var look = GetPowerupLook(kind);

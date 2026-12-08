@@ -35,9 +35,11 @@ namespace DeadlyJenga.CandyArt.Marina
             material.SetTexture("_BaseMap", Resources.Load<Texture2D>(StudioPath + "GiftShopPropPalette"));
             material.SetColor("_BaseColor", Color.white);
             material.SetFloat("_Metallic", 0);
-            material.SetFloat("_Smoothness", .68f);
-            material.SetFloat("_ClearCoatMask", .5f);
-            material.SetFloat("_ClearCoatSmoothness", .92f);
+            // The palette keeps the original authored colors. A broader satin reflection
+            // separates the furniture from the high-gloss and glass confections.
+            material.SetFloat("_Smoothness", .58f);
+            material.SetFloat("_ClearCoatMask", .32f);
+            material.SetFloat("_ClearCoatSmoothness", .69f);
             material.SetTexture("_EmissionMap", Resources.Load<Texture2D>(StudioPath + "GiftShopPropGlow"));
             material.SetColor("_EmissionColor", Color.white * GiftShopPropGlow);
             material.EnableKeyword("_EMISSION");

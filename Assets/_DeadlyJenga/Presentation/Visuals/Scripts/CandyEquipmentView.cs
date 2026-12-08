@@ -488,6 +488,7 @@ namespace DeadlyJenga.Presentation
         void Update()
         {
             var match=MatchRuntime.Current;var session=Services.Session;
+            if (session is ILobbyControls && PresentGiftShopCandy(session)) return;
             if (match?.Frame==null && session is ILobbyControls && session.Player!=null)
             {
                 var source=session.Player.gameObject.GetComponent<ILobbyCombatPractice>() as IEquipmentPickupSource;

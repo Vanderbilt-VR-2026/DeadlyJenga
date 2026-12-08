@@ -12,6 +12,7 @@ namespace DeadlyJenga.CharacterNetwork
         NetworkContext context;
         CandyPlayerRig rig;
         CandyAvatarFrame target, frame;
+        CandyEatingPose eatingCandy;
         int color;
         AvatarAppearance appearance;
         EnemySpawnSettings enemy;
@@ -44,7 +45,9 @@ namespace DeadlyJenga.CharacterNetwork
         public Pose ViewPose => initialized ? new Pose(frame.head,frame.headRotation) : new Pose(target.head,target.headRotation);
         public Pose HandPose(bool left)
         {
-            var f=initialized?frame:target;var hand=left?f.left:f.right;
+            var f=initialized?frame:target;
+            eatingCandy?.Apply(ref f);
+            var hand=left?f.left:f.right;
             var weapon=(MatchRuntime.Current as IEquipmentRuntime)?.EquipmentFor(ActorId);
             if(weapon?.kind==EquipmentKind.DualUzi&&weapon.drawn)
                 return CandyWeaponVisual.DrawnPose(weapon.kind,hand,left,f.scale);
@@ -149,6 +152,7 @@ namespace DeadlyJenga.CharacterNetwork
 
         public void Render(float dt)
         {
+            eatingCandy = CandyEatingPose.Track(gameObject, eatingCandy);
             if (!hasTarget || !active || !rig) return;
             float t = 1 - Mathf.Exp(-20 * dt);
             frame.feet = Vector3.Lerp(frame.feet, target.feet, t); frame.head = Vector3.Lerp(frame.head, target.head, t);
@@ -157,12 +161,13 @@ namespace DeadlyJenga.CharacterNetwork
             UpdateCollisionPose();
             bool generatedActor = IsBot || context.actorId?.StartsWith("lobby-bot:", System.StringComparison.Ordinal) == true;
             var rendered = generatedActor ? frame : CandyPlayerRig.UprightTrackingPose(frame);
+            bool eating = eatingCandy?.Apply(ref rendered) == true;
             bool grounded = !target.airborne;
             rig.ApplyFrame(rendered, grounded, dt);
             var equipment=(MatchRuntime.Current as IEquipmentRuntime)?.EquipmentFor(ActorId)??new EquipmentState();
             bool held = equipment.drawn && equipment.kind >= EquipmentKind.Blaster && equipment.kind != EquipmentKind.PoweredArmor;
             bool twoHanded = held && EquipmentSpecifications.Get(equipment.kind).twoHanded;
-            if (emote != null)
+            if (!eating && emote != null)
             {
                 float age = Time.time - emoteStart;
                 if (age >= emoteLength) emote = null;
@@ -201,6 +206,6 @@ namespace DeadlyJenga.CharacterNetwork
             to.position = Vector3.Lerp(from.position, to.position, t); to.rotation = Quaternion.Slerp(from.rotation, to.rotation, t); return to;
         }
 
-        void OnDestroy() { if (rig) Destroy(rig.gameObject); }
+        void OnDestroy() { eatingCandy?.Stop(); if (rig) Destroy(rig.gameObject); }
     }
 }
