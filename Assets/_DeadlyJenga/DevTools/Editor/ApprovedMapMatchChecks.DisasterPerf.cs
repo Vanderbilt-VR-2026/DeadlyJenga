@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
@@ -53,6 +55,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             var profile = new MixedBodyProfile(world);
             var original = Snapshot(world);
+            var rotations = original.Select(item => item.body.rotation).ToArray();
             var quiet = new MixedPhase();
             yield return SampleMixedPhase(mapId, "single-quake-before", world, 5, 50, quiet, profile);
             Check(quiet.Completed && MovedShare(original, .25f) < .03f, "Complete map stands untouched before the quake");
@@ -71,12 +74,38 @@ namespace DeadlyJenga.DevTools.Editor
                 GameEvents.HazardStarted -= Started;
                 DemoDisasters.StopAll(session);
             }
+            var impact = MeasureQuakeBodies(original, rotations);
             float displaced = MovedShare(original, 1);
             Check(quake.Completed && displaced > 0 && observed.SetEquals(new[] { quakePrefab.GetComponent<IHazard>().Type }),
                 $"Only Earthquake ran, completing its window and moving {displaced:P1} of the original blocks over 1 m");
             var recovery = new MixedPhase();
             yield return SampleMixedPhase(mapId, "single-quake-recovery", world, 5, 70, recovery, profile);
             Check(recovery.Completed, "Real Castle completes the separate Earthquake recovery window");
+            var end = MeasureQuakeBodies(original, rotations);
+            using var evidence = new StreamWriter(ProjectPath.Report("SingleQuakeBlocks.csv"));
+            evidence.WriteLine("index,start_x,start_y,start_z,impact_m,impact_degrees,impact_retired,recovery_m,recovery_degrees,recovery_retired");
+            for (int i = 0; i < original.Count; i++)
+            {
+                var pos = original[i].position;
+                evidence.WriteLine(FormattableString.Invariant(
+                    $"{i},{pos.x:F4},{pos.y:F4},{pos.z:F4},{impact[i].metres:F4},{impact[i].degrees:F3},{impact[i].retired},{end[i].metres:F4},{end[i].degrees:F3},{end[i].retired}"));
+            }
+            Note($"original bodies tracked={original.Count}, displaced over 25 cm after recovery={end.Count(item => item.retired || item.metres > .25f)}, retired={end.Count(item => item.retired)}");
+        }
+
+        static (float metres, float degrees, bool retired)[] MeasureQuakeBodies(
+            List<(Rigidbody body, Vector3 position)> original, Quaternion[] rotations)
+        {
+            var result = new (float, float, bool)[original.Count];
+            for (int i = 0; i < original.Count; i++)
+            {
+                var (body, pos) = original[i];
+                result[i] = body
+                    ? (Vector3.Distance(pos, body.position), Quaternion.Angle(rotations[i], body.rotation), !body.gameObject.activeInHierarchy)
+                    : (0, 0, true);
+            }
+            return result;
+
         }
 
         static readonly string[] PerfDisasters = { "Earthquake", "Tornado", "MeteorShower", "Tsunami" };
