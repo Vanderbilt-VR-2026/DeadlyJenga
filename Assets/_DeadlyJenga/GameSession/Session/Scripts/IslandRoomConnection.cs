@@ -20,6 +20,9 @@ namespace DeadlyJenga.CastlePrototype
         readonly long playerUniqueId=BitConverter.ToInt64(Guid.NewGuid().ToByteArray(),0)|1L;
         const int Channel=0x49534C44, Ready=1, Pose=2, State=3, Ack=4, Spawn=5;
         const float LobbyIdleTimeout = 20, LobbyAdmissionTimeout = 60, LobbyStateRetryAfter = 4, LobbyPoseRetryAfter = 2;
+        const float LobbyStaleStateTimeout = 40;
+        const int MaxLobbyStateBytes = 32000;
+        static readonly byte[] LobbyReceipt = { 1 };
         sealed class Peer {public P.Actor actor;public bool ready;public int waiting,sentSelection,ackedSelection=-1,arrivalAttempts,lastPose;public float seen,sent;}
         readonly Dictionary<PlayerRef,Peer> peers=new Dictionary<PlayerRef,Peer>();
         public static IslandRoomConnection Instance {get;private set;}
@@ -154,7 +157,7 @@ namespace DeadlyJenga.CastlePrototype
             catch (Exception error) { DiscoveryStatus = "Wi-Fi receive permission: " + error.Message + ". Room codes still work."; }
         }
         string RoomProtocol(string appVersion)=>(appVersion??"")+"/"+Catalog.NetworkVersion+
-            "/pose-reliable-recovery-1/server-data-c2s-1/world-chunks-1"+CastleFusionSession.LatestPoseProtocol;
+            "/pose-reliable-recovery-1/server-data-c2s-1/world-chunks-1/lobby-compression-1"+CastleFusionSession.LatestPoseProtocol;
         public void StartDiscovery()
         {
             if(Discovery!=null||!Catalog)return;
@@ -196,7 +199,7 @@ namespace DeadlyJenga.CastlePrototype
         const int SocialChannel=0x49534C56;
         public bool CanLaunch=>!transferringLobbyHost&&LocalIsLobbyHost&&!Busy&&!LaunchPending&&!Departing&&Catalog&&ModeIndex>=0&&ModeIndex<Catalog.modes.Length&&MapIndex>=0&&MapIndex<Catalog.maps.Length&&Catalog.modes[ModeIndex].available&&Catalog.maps[MapIndex].SupportsMode(Catalog.modes[ModeIndex].id);
         IslandLobby guestLobbyClock;
-        NetworkDelegates callbacks;float nextSend,nextHello,lastServer,poseSentAt;int serial,waitingPose,lastLobbyState,generation;bool leaving,transitioning,welcomed;
+        NetworkDelegates callbacks;float nextSend,nextHello,lastServer,lastLobbyStateAt,poseSentAt;int serial,waitingPose,lastLobbyState,generation;bool leaving,transitioning,welcomed;
         bool marinaLocalSpawnPending;
         bool marinaFreshReadyPending,marinaDeferredTrusted;
         NetworkRunner marinaDeferredRunner,marinaAppliedRunner;
@@ -551,7 +554,7 @@ namespace DeadlyJenga.CastlePrototype
                 if(kind!=1||data.Length<1||data.Length>3500||data[0]!=5)return;
                 SendVoice(source,2,id,Array.Empty<byte>());SocialReceived?.Invoke(IsHost?source.ToString():"host",data.ToArray());return;
             }
-            if(channel!=Channel||!IslandLobby.Current||data.Length>32000)return;
+            if(channel!=Channel||!IslandLobby.Current||data.Length>MaxLobbyStateBytes+CastleFusionSession.LivePoseCodec.HeaderBytes)return;
             try
             {
                 if(IsHost)
@@ -565,7 +568,7 @@ namespace DeadlyJenga.CastlePrototype
                         if(data.Length>0){using var identity=P.Reader(data.ToArray(),P.Player);preferred=JsonUtility.FromJson<LobbyParticipant>(P.Text(identity,512));if(identity.BaseStream.Position!=identity.BaseStream.Length)throw new System.IO.InvalidDataException("Trailing lobby identity");}
                         HandleMarinaReady(runner,source,peer,preferred);
                     }
-                    else if(kind==Ack&&peer.waiting!=0&&peer.waiting==id&&data.IsEmpty){peer.waiting=0;peer.seen=Time.unscaledTime;peer.ackedSelection=peer.sentSelection;}
+                    else if(kind==Ack&&peer.waiting!=0&&peer.waiting==id&&IsLobbyReceipt(data)){peer.waiting=0;peer.seen=Time.unscaledTime;peer.ackedSelection=peer.sentSelection;}
                     else if(kind==Pose&&peer.ready)
                     {
                         using var reader=P.Reader(data.ToArray(),P.Player);var actor=P.ReadActor(reader);
@@ -575,10 +578,14 @@ namespace DeadlyJenga.CastlePrototype
                             actor.id=source.ToString();peer.actor=actor;peer.lastPose=id;
                             peer.seen=Time.unscaledTime;IslandLobby.Current.ReceivePeer(actor);
                         }
-                        Send(source,Ack,Array.Empty<byte>(),id);
+                        Send(source,Ack,LobbyReceipt,id);
                     }
                 }
-                else if(kind==Ack&&waitingPose!=0&&waitingPose==id&&data.IsEmpty)waitingPose=0;
+                else if(kind==Ack&&waitingPose!=0&&waitingPose==id&&IsLobbyReceipt(data)&&TrustedServerData(runner,source,generation))
+                {
+                    waitingPose=0;
+                    lastServer=Time.unscaledTime;
+                }
                 else if(kind==Spawn)
                 {if(!TrustedServerData(runner,source,generation))return;using var r=P.Reader(data.ToArray(),P.Player);var pose=P.ReadPose(r);if(r.BaseStream.Position!=r.BaseStream.Length)throw new System.IO.InvalidDataException("Trailing lobby spawn");HandleMarinaSpawn(runner,source,pose);}
                 else if(kind==State)
@@ -586,17 +593,18 @@ namespace DeadlyJenga.CastlePrototype
                     if(!TrustedServerData(runner,source,generation))return;
                     if(!CastleFusionSession.LivePoseWindow.Newer(id,lastLobbyState,lastLobbyState!=0))
                     {
-                        if(id!=0&&id==lastLobbyState)Send(default,Ack,Array.Empty<byte>(),id);
+                        if(id!=0&&id==lastLobbyState)Send(default,Ack,LobbyReceipt,id);
                         return;
                     }
-                    using var reader=P.Reader(data.ToArray(),P.World);int map=reader.ReadInt32(),mode=reader.ReadInt32();
+                    byte[] raw=CastleFusionSession.LivePoseCodec.Unpack(data.ToArray(),MaxLobbyStateBytes);
+                    using var reader=P.Reader(raw,P.World);int map=reader.ReadInt32(),mode=reader.ReadInt32();
                     if(map<0||map>=Catalog.maps.Length||mode<0||mode>=Catalog.modes.Length)throw new System.IO.InvalidDataException("Unsupported lobby selection");
                     MapIndex=map;ModeIndex=mode;int count=P.Count(reader,10);var actors=new List<P.Actor>();
                     for(int i=0;i<count;i++){var actor=P.ReadActor(reader);if(actor.kind!=NetworkKinds.Survivor)throw new System.IO.InvalidDataException("Unexpected lobby hand");actors.Add(actor);}
                     SharedDemoControls=reader.ReadBoolean();ReadLobbyState(P.Text(reader,16000));if(reader.BaseStream.Position!=reader.BaseStream.Length)throw new System.IO.InvalidDataException("Trailing lobby state");
                     IslandLobby.Current.ReceivePeers(actors,Runner.LocalPlayer.ToString());
                     if(!welcomed)TraceRoomAdmission($"initial lobby state accepted actors={count}");
-                    lastLobbyState=id;welcomed=true;lastServer=Time.unscaledTime;Send(default,Ack,Array.Empty<byte>(),id);
+                    lastLobbyState=id;welcomed=true;lastLobbyStateAt=lastServer=Time.unscaledTime;Send(default,Ack,LobbyReceipt,id);
                 }
             }
             catch(Exception e){Status="Rejected lobby message: "+e.Message;Debug.LogWarning(Status);if(IsHost)runner.Disconnect(source);else _=Leave();}
@@ -626,7 +634,7 @@ namespace DeadlyJenga.CastlePrototype
                 // Home may connect before the lobby can receive its first state.
                 guestLobbyClock=IslandLobby.Current;
                 nextHello=nextSend=0;
-                lastServer=now;
+                lastLobbyStateAt=lastServer=now;
             }
             if(DeadlyJenga.CastleSocial.SocialWorld.RuntimeEnabled)
             {
@@ -690,15 +698,24 @@ namespace DeadlyJenga.CastlePrototype
                     poseSentAt=now;
                     Send(default,Pose,P.Encode(P.Player,w=>P.Write(w,IslandLobby.Current.Capture(Runner.LocalPlayer.ToString()))),waitingPose);
                 }
-                if(now-lastServer>(welcomed?LobbyIdleTimeout:LobbyAdmissionTimeout)){Status=welcomed?"Lobby connection lost.":"The host did not finish lobby setup.";Debug.LogWarning(Status);_=Leave();}
+                if(now-lastServer>(welcomed?LobbyIdleTimeout:LobbyAdmissionTimeout))
+                {Status=welcomed?"Lobby connection lost.":"The host did not finish lobby setup.";Debug.LogWarning(Status);_=Leave();}
+                else if(welcomed&&now-lastLobbyStateAt>LobbyStaleStateTimeout)
+                {Status="Lobby state stopped updating. Rejoin the room.";Debug.LogWarning(Status);_=Leave();}
             }
         }
-        byte[] EncodeLobbyActors(IReadOnlyList<P.Actor> actors,string roster)=>P.Encode(P.World,w=>
+        static bool IsLobbyReceipt(ReadOnlySpan<byte> data) => data.Length == 1 && data[0] == LobbyReceipt[0];
+
+        byte[] EncodeLobbyActors(IReadOnlyList<P.Actor> actors,string roster)
         {
-            w.Write(MapIndex);w.Write(ModeIndex);w.Write(actors.Count);
-            foreach(var actor in actors)P.Write(w,actor);
-            w.Write(SharedDemoControls);w.Write(roster);
-        });
+            byte[] raw=P.Encode(P.World,w=>
+            {
+                w.Write(MapIndex);w.Write(ModeIndex);w.Write(actors.Count);
+                foreach(var actor in actors)P.Write(w,actor);
+                w.Write(SharedDemoControls);w.Write(roster);
+            });
+            return CastleFusionSession.LivePoseCodec.Pack(raw,MaxLobbyStateBytes);
+        }
         async Task<bool> PushMigration(NetworkRunner runner)
         {
             try
