@@ -13,6 +13,9 @@ namespace DeadlyJenga.Presentation
             public float angle, radius, phase, speed, offset;
             public bool flying, bear, weed, afloat;
             public SeaLifeDisplacement waves;
+            public string landMotion;
+            public float landClock, pace, groundY;
+            public bool groundReady;
             public Vector3 groundNormal=Vector3.up;
         }
         readonly List<Actor> actors=new();
@@ -116,13 +119,17 @@ namespace DeadlyJenga.Presentation
             foreach(var a in actors)
             {
                 float t=Time.time+a.phase, radius=Mathf.Max(3,a.radius);
-                bool brisk=!a.bear && !a.flying && !a.weed && Mathf.Repeat(t,24)<7;
+                bool land = !a.bear && !a.flying;
+                float trailTime = Mathf.Repeat(t, 33);
+                float targetPace = a.weed ? 1 + .46f * Mathf.Max(0, Mathf.Sin(t * .55f)) :
+                    trailTime < 2 ? .65f : trailTime < 13 ? 1f : trailTime < 20 ? 2.12f : trailTime < 22 ? .35f : 0;
+                if (land) a.pace = Mathf.MoveTowards(a.pace, targetPace, Time.deltaTime * 1.4f);
                 float bearPhase = Mathf.Repeat(t, 23);
                 float swimSpeed = a.bear && bearPhase >= 12 && bearPhase < 17 ? 1.42f : 1;
-                a.angle += Time.deltaTime * a.speed * (brisk ? 2.8f : swimSpeed) / radius;
+                a.angle += Time.deltaTime * a.speed * (land ? a.pace : swimSpeed) / radius;
                 var flat=new Vector3(Mathf.Cos(a.angle),0,Mathf.Sin(a.angle));
                 var heading=new Vector3(-flat.z,0,flat.x)*Mathf.Sign(a.speed);
-                var pos=world.Center+flat*(radius+1.6f*Mathf.Sin(t*.16f));
+                var pos=world.Center+flat*(radius+1.6f*Mathf.Sin((land && !a.weed ? a.angle : t*.16f)));
                 string clip;
                 if(a.flying)
                 {
@@ -144,27 +151,65 @@ namespace DeadlyJenga.Presentation
                 }
                 else
                 {
-                    if(probe)
+                    if (probe || !a.groundReady)
                     {
-                        float sand=world.WaterHeight(pos);
-                        var origin=pos;origin.y=sand+2.5f;
-                        bool found=Physics.Raycast(origin,Vector3.down,out var hit,3f,
-                            (1<<Layers.Surface)|(1<<Layers.Block),QueryTriggerInteraction.Ignore);
-                        a.offset=found && hit.normal.y>.73f?Mathf.Max(sand,hit.point.y):sand;
-                        a.groundNormal=found && hit.normal.y>.73f?hit.normal:Vector3.up;
+                        float sand = world.WaterHeight(pos);
+                        var origin = pos + Vector3.up * (sand + 2.5f);
+                        bool found = Physics.Raycast(origin, Vector3.down, out var hit, 3f,
+                            (1 << Layers.Surface) | (1 << Layers.Block), QueryTriggerInteraction.Ignore);
+                        bool walkable = found && hit.normal.y > .73f;
+                        a.groundY = walkable ? Mathf.Max(sand, hit.point.y) : sand;
+                        a.groundNormal = walkable ? hit.normal : Vector3.up;
+                        if (!a.groundReady) { a.offset = a.groundY; a.groundReady = true; }
                     }
-                    pos.y=a.offset;
-                    heading=Vector3.ProjectOnPlane(heading,a.groundNormal).normalized;
-                    clip=a.weed?(Mathf.Sin(t*.55f)>.82f?"Gust and hop":"Steady roll"):
-                        brisk?(a.pose.name=="Midnight Marshal"?"Brisk trot":"Brisk pace"):heading.y>.15f?"Climb incline":heading.y<-.15f?"Descend incline":"Walk in place · route cycle";
+                    a.offset = Mathf.MoveTowards(a.offset, a.groundY, Time.deltaTime * 2);
+                    pos.y = a.offset;
+                    heading = Vector3.ProjectOnPlane(heading, a.groundNormal).normalized;
+                    if (a.weed)
+                    {
+                        clip = Mathf.Sin(t * .55f) > .79f ? "Gust and hop" :
+                            Mathf.Sin(t * .32f) < -.60f ? "Bank around obstacle" : "Steady roll";
+                    }
+                    else
+                    {
+                        clip = trailTime < 2 ? "Set off" :
+                            trailTime > 29 ? "Look around" :
+                            trailTime > 22 ? "Browse and sniff" :
+                            trailTime > 20 ? "Slow to stand" :
+                            heading.y > .15f ? "Climb incline" :
+                            heading.y < -.15f ? "Descend incline" :
+                            trailTime > 13 ? (a.pose.name == "Midnight Marshal" ? "Brisk trot" : "Brisk pace") :
+                            "Walk in place \u00b7 route cycle";
+                    }
                 }
                 a.pose.transform.SetPositionAndRotation(pos,Quaternion.LookRotation(heading,a.groundNormal));
                 if(a.pose.gameObject.activeSelf)
                 {
-                    if(a.pose.Current.name!=clip)a.pose.Sample(clip,0);
-                    a.pose.Sample(clip,Mathf.Repeat(t/a.pose.Current.duration,1));
+                    if (land) SampleLand(a, clip);
+                    else
+                    {
+                        if(a.pose.Current.name!=clip)a.pose.Sample(clip,0);
+                        a.pose.Sample(clip,Mathf.Repeat(t/a.pose.Current.duration,1));
+                    }
                 }
             }
+        }
+        static void SampleLand(Actor actor, string motion)
+        {
+            if (!actor.pose.HasClip(motion)) motion = actor.weed ? "Steady roll" : "Walk in place \u00b7 route cycle";
+            bool oneShot = motion == "Set off" || motion == "Slow to stand" || motion == "Gust and hop";
+            if (actor.landMotion != motion)
+            {
+                bool moving = actor.pace > .55f && !oneShot &&
+                    actor.landMotion != "Browse and sniff" && actor.landMotion != "Look around" && actor.landMotion != null;
+                if (!moving) actor.landClock = 0;
+                actor.landMotion = motion;
+                actor.pose.Sample(motion, actor.landClock);
+            }
+            float rate = oneShot || actor.pace < .55f ? 1 : Mathf.Clamp(actor.pace, .65f, 1.55f);
+            float end = actor.landClock + Time.deltaTime * rate / Mathf.Max(.15f, actor.pose.Current.duration);
+            actor.landClock = oneShot ? Mathf.Clamp01(end) : Mathf.Repeat(end, 1);
+            actor.pose.Sample(motion, actor.landClock);
         }
     }
 }
