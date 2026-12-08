@@ -463,10 +463,11 @@ namespace DeadlyJenga.DevTools.Editor
             var face = button.GetComponent<UnityEngine.UI.Image>();
             var arrow = button.GetComponentInChildren<LobbyTerminalGlyph>();
             var label = button.GetComponentsInChildren<UnityEngine.UI.Text>().Single(text => text.text == "PLAY");
+            Canvas.ForceUpdateCanvases();
             Check(face.sprite.texture.width == 1000 && face.sprite.texture.height == 200 &&
                 arrow && arrow.symbol == LobbyTerminalGlyph.Symbol.Play && arrow.canvasRenderer != null &&
-                label.fontSize == 72 && !label.resizeTextForBestFit,
-                "The main Play button has a correctly proportioned high-resolution face, mesh arrow and fixed-size label");
+                label.cachedTextGenerator.vertexCount >= 16,
+                "The Play button has a proportioned high-resolution face, mesh arrow and four visible glyphs");
             var target = button.GetComponent<BoxCollider>();
             Check(target && target.isTrigger && target.size.x == button.rect.width && target.size.y == button.rect.height,
                 "The Play hit target still exactly fits the displayed button");

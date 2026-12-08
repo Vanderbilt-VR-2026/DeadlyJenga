@@ -61,9 +61,7 @@ namespace DeadlyJenga.CandyArt.Marina
             playIcon.rectTransform.sizeDelta = new Vector2(63, 63);
             playIcon.UseVertexMesh();
             targets.Find(target => target.id == "play-auto").glyph = playIcon;
-            var playLabel = ActionText("PLAY", new Vector2(268, 86), 72, auto);
-            playLabel.resizeTextForBestFit = false;
-            playLabel.rectTransform.anchoredPosition = new Vector2(42, 0);
+            ActionText("PLAY", new Vector2(268, 86), 72, auto).rectTransform.anchoredPosition = new Vector2(42, 0);
             autoSubtitle = Text("Random Mode and Map", new Vector2(0, -54), new Vector2(540, 26), 20, start);
             autoSubtitle.color = Cream;
             var custom = Button("play-custom", new Vector2(0, -112), new Vector2(300, 46), Lilac, () => OpenPlayPage(PlayPage.Custom),
