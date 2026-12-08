@@ -32,6 +32,136 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunWaterparkCrumbleCheck() => Start("mode-tycoon::collapse-check");
 
+        static IEnumerator CheckBlockCharSurfaces(string mapId, IWorldQuery world)
+        {
+            var shader = Resources.Load<Shader>("CandyScenery/CandyCharredBlock");
+            if (!Check(shader && !ShaderUtil.ShaderHasError(shader), "charred surface shader compiles")) yield break;
+            var wet = Resources.Load<Shader>("CandyScenery/CandyWetSurface");
+            var scars = FireScars.For(world);
+            if (!Check(scars, "production fire aftermath attaches to this world")) yield break;
+            var cases = new Dictionary<Renderer, Material[]>();
+            int visibleBlocks = 0;
+            for (int i = 0; i < world.Blocks.Count; i++)
+            {
+                var body = world.Blocks[i];
+                if (!body || !body.gameObject.activeInHierarchy) continue;
+                var root = body.GetComponent<IClimbable>()?.Visual;
+                if (!root) root = body.transform;
+                bool found = false;
+                foreach (var renderer in root.GetComponentsInChildren<Renderer>())
+                {
+                    if (!renderer.enabled || (renderer is not MeshRenderer && renderer is not SkinnedMeshRenderer) ||
+                        renderer.GetComponent<TextMesh>()) continue;
+                    var materials = renderer.sharedMaterials;
+                    if (!materials.Any(material => material && material.shader != wet)) continue;
+                    cases[renderer] = materials;
+                    found = true;
+                }
+                if (!found) continue;
+                visibleBlocks++;
+                scars.Scorch(i, 0);
+            }
+
+            yield return null;
+            yield return null;
+            int eligible = 0, coated = 0, overlays = 0, preservedOverlays = 0;
+            var bad = new HashSet<string>();
+            var properties = new MaterialPropertyBlock();
+            foreach (var pair in cases)
+            {
+                if (!pair.Key || !pair.Key.gameObject.activeInHierarchy) continue;
+                var materials = pair.Key.sharedMaterials;
+                for (int i = 0; i < pair.Value.Length; i++)
+                {
+                    var original = pair.Value[i];
+                    if (!original) continue;
+                    if (original.shader == wet)
+                    {
+                        overlays++;
+                        if (i < materials.Length && materials[i] == original) preservedOverlays++;
+                        continue;
+                    }
+
+                    eligible++;
+                    if (i < materials.Length && materials[i] && materials[i].shader == shader)
+                    {
+                        pair.Key.GetPropertyBlock(properties, i);
+                        if (properties.GetFloat("_BurnAmount") >= .99f && properties.GetFloat("_Heat") == 0f)
+                        {
+                            coated++;
+                            continue;
+                        }
+                    }
+                    bad.Add(original.shader.name + " / " + pair.Key.name);
+                }
+            }
+            Check(visibleBlocks > 0 && eligible > 0 && coated == eligible,
+                $"all {eligible} visible block-material slots on {visibleBlocks} blocks reach cold char ({coated} coated); " +
+                $"uncovered: {string.Join(", ", bad.Take(12))}");
+            Check(overlays == preservedOverlays, $"all {overlays} wet overlays retain their original material");
+            Note("source shaders: " + string.Join(", ", cases.Values.SelectMany(items => items)
+                .Where(material => material).Select(material => material.shader.name).Distinct().OrderBy(name => name)));
+
+            var sample = cases.Keys.Where(renderer => renderer && renderer.gameObject.activeInHierarchy &&
+                renderer.sharedMaterials.Any(material => material && material.shader == shader))
+                .OrderByDescending(renderer => renderer.bounds.size.sqrMagnitude).FirstOrDefault();
+            if (sample) Check(CaptureColdChar(mapId, sample), "rendered cold char is dark and textured with no pale panels");
+
+            Object.Destroy(scars);
+            yield return null;
+            yield return null;
+            int stillCharred = cases.Keys.Count(renderer => renderer &&
+                renderer.sharedMaterials.Any(material => material && material.shader == shader));
+            Check(stillCharred == 0, $"surface cleanup leaves no charred material slots ({stillCharred} remain)");
+        }
+
+        static bool CaptureColdChar(string mapId, Renderer renderer)
+        {
+            const int Layer = 31;
+            const int Size = 320;
+            var view = new GameObject("Char surface evidence").AddComponent<Camera>();
+            view.enabled = false;
+            view.cullingMask = 1 << Layer;
+            view.clearFlags = CameraClearFlags.SolidColor;
+            view.backgroundColor = Color.green;
+            view.orthographic = true;
+            var bounds = renderer.bounds;
+            float radius = Mathf.Max(.4f, bounds.extents.magnitude);
+            view.orthographicSize = radius * 1.18f;
+            view.transform.position = bounds.center + new Vector3(1, .65f, -1).normalized * (radius * 3 + 1);
+            view.transform.LookAt(bounds.center);
+            view.farClipPlane = radius * 6 + 5;
+            var previous = RenderTexture.active;
+            var target = RenderTexture.GetTemporary(Size, Size, 24);
+            var pixels = new Texture2D(Size, Size, TextureFormat.RGB24, false);
+            int originalLayer = renderer.gameObject.layer;
+            try
+            {
+                renderer.gameObject.layer = Layer;
+                view.targetTexture = target;
+                view.Render();
+                RenderTexture.active = target;
+                pixels.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
+                pixels.Apply();
+                File.WriteAllBytes(ProjectPath.Report("BlockChar-" + mapId + ".png"), pixels.EncodeToPNG());
+                var texels = pixels.GetPixels32().Where(color => color.g < color.r + 60).ToArray();
+                int pale = texels.Count(color => Mathf.Min(color.r, Mathf.Min(color.g, color.b)) >= 181);
+                int darkest = texels.Length == 0 ? 0 : texels.Min(color => color.r);
+                int brightest = texels.Length == 0 ? 0 : texels.Max(color => color.r);
+                Note($"cold char render {renderer.name}: {texels.Length} subject pixels, {pale} pale, red range {darkest}-{brightest}");
+                return texels.Length >= 160 && pale <= texels.Length * .01f && brightest - darkest >= 8;
+            }
+            finally
+            {
+                renderer.gameObject.layer = originalLayer;
+                RenderTexture.active = previous;
+                view.targetTexture = null;
+                RenderTexture.ReleaseTemporary(target);
+                Object.Destroy(view.gameObject);
+                Object.Destroy(pixels);
+            }
+        }
+
         static IEnumerator MeasureCollapse(CastlePlaySession session, string mapId, float[] multipliers, bool assert)
         {
             bool checkWaterpark = assert && mapId == "mode-tycoon";
