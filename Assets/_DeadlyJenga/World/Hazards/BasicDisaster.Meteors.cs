@@ -41,9 +41,22 @@ namespace DeadlyJenga.World.Hazards
         void TickMeteors(float dt)
         {
             meteorClock-=dt;
-            if(Kind=="PlanetKillerMeteor")
-            {if(!launched){launched=true;SpawnMeteor(true);}}
-            else while(meteorClock<=0){meteorClock+=1/Mathf.Max(.5f,V("frequency"));if(meteors.Count<128)SpawnMeteor(false);}
+            if (preparedMeteors == null)
+            {
+                if(Kind=="PlanetKillerMeteor")
+                {if(!launched){launched=true;SpawnMeteor(true);}}
+                else while(meteorClock<=0){meteorClock+=1/Mathf.Max(.5f,V("frequency"));if(meteors.Count<128)SpawnMeteor(false);}
+            }
+            else if (Kind == "PlanetKillerMeteor")
+            {
+                if (!launched) { launched = true; SpawnPreparedMeteor(true, 0); }
+            }
+            else while (meteorClock <= 0)
+            {
+                meteorClock += 1 / Mathf.Max(.5f, V("frequency"));
+                int attempt = preparedAttempt++;
+                if (meteors.Count < 128) SpawnPreparedMeteor(false, attempt);
+            }
             for(int i=meteors.Count-1;i>=0;i--)
             {
                 var p=meteors[i];float distance=p.velocity.magnitude*dt;

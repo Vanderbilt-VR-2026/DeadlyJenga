@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using DeadlyJenga.Core;
@@ -94,6 +95,83 @@ namespace DeadlyJenga.World.Hazards.Editor
                 UnityEngine.Object.DestroyImmediate(castleObject);
                 UnityEngine.Object.DestroyImmediate(mapObject);
                 Services.World = previous;
+            }
+        }
+
+        public static void RunPreparedMeteorChecks()
+        {
+            var previous = Services.World;
+            var random = UnityEngine.Random.state;
+            var mapObject = new GameObject("Temporary prepared meteor map");
+            try
+            {
+                var map = mapObject.AddComponent<FakeWorldQuery>();
+                map.playableBounds = new Bounds(new Vector3(9200, 155, 3840), new Vector3(150, 50, 175));
+                Services.World = map;
+                const int seed = 214553;
+                foreach (string id in new[] { "MeteorShower", "PlanetKillerMeteor" })
+                {
+                    var prefab = Resources.Load<GameObject>("DemoDisasters/" + id);
+                    Require(prefab, $"Missing {id} resource");
+                    var tuning = prefab.GetComponent<IDemoHazard>();
+                    var settings = tuning.Parameters.Select(parameter => parameter.initial).ToArray();
+                    var preparation = prefab.GetComponent<IScheduledHazardPreparation>();
+                    if (id == "MeteorShower" && MatchChoices.MapId == "fossil-basin")
+                    {
+                        Require(!preparation.TryPrepareLaunch(map, seed, settings, out _), "Targeted rain should stay live");
+                        continue;
+                    }
+                    Require(preparation.TryPrepareLaunch(map, seed, settings, out string payload), $"Could not prepare {id}");
+                    Require(preparation.TryPrepareLaunch(map, seed + 1, settings, out string other), $"Could not prepare second {id}");
+                    Require(!preparation.TryPrepareLaunch(map, seed, new[] { float.NaN }, out _), "Invalid settings accepted");
+                    var first = SamplePreparedMeteor(prefab, seed, settings, payload, map);
+                    _ = UnityEngine.Random.value;
+                    var repeated = SamplePreparedMeteor(prefab, seed, settings, payload, map);
+                    var different = SamplePreparedMeteor(prefab, seed + 1, settings, other, map);
+                    Require(first.position.Equals(repeated.position) && first.velocity.Equals(repeated.velocity) &&
+                        first.size == repeated.size && first.life == repeated.life, $"{id} changed after delay/recreation");
+                    Require(!first.velocity.Equals(different.velocity), $"{id} did not vary with seed");
+                }
+                Debug.Log("Prepared meteor checks passed: payload bounds, seed identity, independent RNG and exact repeated paths.");
+                if (Application.isBatchMode) EditorApplication.delayCall += () => EditorApplication.Exit(0);
+            }
+            finally
+            {
+                Services.World = previous;
+                UnityEngine.Random.state = random;
+                UnityEngine.Object.DestroyImmediate(mapObject);
+            }
+        }
+
+        static DisasterPoint SamplePreparedMeteor(GameObject prefab, int seed, float[] settings, string payload, FakeWorldQuery map)
+        {
+            var instance = UnityEngine.Object.Instantiate(prefab);
+            var hazard = instance.GetComponent<BasicDisaster>();
+            var preparation = (IScheduledHazardPreparation)hazard;
+            try
+            {
+                hazard.Configure(settings);
+                var bounds = map.playableBounds;
+                map.playableBounds = new Bounds(bounds.center + Vector3.right, bounds.size);
+                Require(!preparation.ApplyPreparedLaunch(seed, payload), "Prepared launch accepted changed map bounds");
+                map.playableBounds = bounds;
+                Require(!preparation.ApplyPreparedLaunch(seed, new string('x', 769)), "Oversize payload accepted");
+                Require(!preparation.ApplyPreparedLaunch(seed + 1, payload), "Wrong seed accepted");
+                Require(preparation.ApplyPreparedLaunch(seed, payload), "Prepared payload failed to apply");
+                hazard.Begin();
+                Require(hazard.Active, "Prepared hazard did not enter the normal lifecycle");
+                var tick = typeof(BasicDisaster).GetMethod("TickMeteors",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Require(tick != null, "Missing meteor step");
+                tick.Invoke(hazard, new object[] { .02f });
+                var points = hazard.Capture().points;
+                Require(points.Length == 1, "Prepared meteor did not produce a single first launch");
+                return points[0];
+            }
+            finally
+            {
+                hazard.End();
+                UnityEngine.Object.DestroyImmediate(instance);
             }
         }
 
