@@ -184,6 +184,8 @@ namespace DeadlyJenga.Modes
             simulation.Eliminated+=OnEliminated;
             simulation.DeathRecorded+=OnCombatDeath;
             GameEvents.Damaged+=OnOtherDamage;
+            GameEvents.HazardStarted+=OnAutomaticPhysicsChanged;
+            GameEvents.HazardEnded+=OnAutomaticPhysicsChanged;
             simulation.PhaseChanged+=OnPhase;
             simulation.OwnershipChanged+=OnOwnership;
             simulation.PowerFinished+=OnPowerFinished;
@@ -213,6 +215,8 @@ namespace DeadlyJenga.Modes
         {
             ClearPreloadedHazard();
             GameEvents.Damaged-=OnOtherDamage;
+            GameEvents.HazardStarted-=OnAutomaticPhysicsChanged;
+            GameEvents.HazardEnded-=OnAutomaticPhysicsChanged;
             ResetObjectiveDirector("Session destroyed");
             ClearPickupTargets();ClearDemoCameras();ClearEnemyActions();equipmentAnnouncements.Clear();
             ClearMysteryBodies();

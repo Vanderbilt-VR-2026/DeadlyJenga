@@ -162,6 +162,30 @@ namespace DeadlyJenga.Modes
         float ScheduledWarningLead() => Mathf.Clamp(Rules.disasterWarningSeconds, 2,
             Rules.mode == GameModeKind.Survival ? 20 : 30);
 
+        void OnAutomaticPhysicsChanged(HazardType type, Vector3 _)
+        {
+            if (scheduledWorld == null || scheduledWorld != Services.World ||
+                !automaticSchedule.Started || !Authority || substitutesByType.Contains(type))
+                return;
+
+            // Live hazards can move the structure without changing its layout revision.
+            ClearPreloadedHazard();
+            if (automaticSchedule.Head is { payload: not null } head)
+            {
+                head.payload = null;
+                automaticSchedule.PreparedHeadChanged();
+            }
+            WaitForQuietStructure(simulation.Elapsed);
+        }
+
+        void WaitForQuietStructure(float elapsed)
+        {
+            checkDebris = true;
+            debrisIndex = 0;
+            debrisSweepComplete = false;
+            debrisBusyUntil = elapsed + 3;
+        }
+
         void ObserveDebris(float elapsed)
         {
             if (!checkDebris || scheduledWorld?.Blocks == null) return;
@@ -306,13 +330,7 @@ namespace DeadlyJenga.Modes
                 preloadedEntry = null;
             }
             if (!LaunchScheduled(entry.id, entry.parameters, entry.seed, entry.payload, prepared)) return false;
-            if (heavy)
-            {
-                checkDebris = true;
-                debrisIndex = 0;
-                debrisSweepComplete = false;
-                debrisBusyUntil = elapsed + 3;
-            }
+            if (heavy) WaitForQuietStructure(elapsed);
             return true;
         }
 
@@ -355,8 +373,7 @@ namespace DeadlyJenga.Modes
             }
             scheduledWorld = Services.World;
             if (scheduledWorld != null) ReadAutomaticCatalog(scheduledWorld);
-            checkDebris = true;
-            debrisBusyUntil = simulation.Elapsed + 3;
+            WaitForQuietStructure(simulation.Elapsed);
         }
     }
 }
