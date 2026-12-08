@@ -52,7 +52,8 @@ namespace DeadlyJenga.CastlePrototype
                 pixels[y * width + x] = new Color(brightness,brightness,brightness,Mathf.Clamp01(depth + .5f));
             }
             texture.SetPixels32(pixels);
-            texture.Apply(false, true);
+            // The Home circle uses the alpha channel to accept clicks inside its silhouette.
+            texture.Apply(false, !circular);
             existing = Sprite.Create(texture,new Rect(0,0,width,height),Vector2.one*.5f);
             existing.hideFlags = HideFlags.HideAndDontSave;
             if (circular) circularPlay = existing;
