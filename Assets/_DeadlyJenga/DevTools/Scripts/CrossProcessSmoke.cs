@@ -294,8 +294,10 @@ namespace DeadlyJenga.CastlePrototype
             if (!host)
                 yield return Until(() => File.Exists(Mark("host-pressed-go")),
                     "Host opens the ready check", 40, LobbyState);
-            yield return Until(() => IslandLobby.Current.CanStart,
-                "Play's Marina GO button is available", 35, () => LobbyState()+" | "+room.GetComponent<RoomGameExperience>()?.GameStatus);
+            yield return Until(() => IslandLobby.Current.CanStart && (host || scheduledMap == null ||
+                    IslandLobby.Current.GamePhase is RoomGamePhase.Selected or RoomGamePhase.WaitingReady),
+                "Play's Marina GO button is available for the current ready stage", 35,
+                () => LobbyState()+" | "+room.GetComponent<RoomGameExperience>()?.GameStatus);
             if (host && scheduledMap != null) IslandLobby.Current.StartPlay("survival", scheduledMap);
             else IslandLobby.Current.StartOrCancel();
             if (host) File.WriteAllText(Mark("host-pressed-go"), "ready");
