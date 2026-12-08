@@ -281,43 +281,58 @@ namespace DeadlyJenga.DevTools.Editor
                     foreach (var entry in priorFinish) entry.Key.sharedMaterials = entry.Value;
                     foreach (var material in emitted.Values) Object.Destroy(material);
                 }
-                var anchors = added.Select(a => a.position).ToArray();
-                var movementChecked = new bool[3];
+                var anchors = added.Select(actor => actor.position).ToArray();
                 var inAction = new bool[3];
-                var tools = added.Select(a => a.GetComponentsInChildren<Transform>()
-                    .FirstOrDefault(t => t.name == "Mop")).ToArray();
+                var tools = added.Select(actor => actor.GetComponentsInChildren<Transform>()
+                    .FirstOrDefault(bone => bone.name == "Mop")).ToArray();
+                var cleaners = added.Select(actor => actor.GetComponentInChildren<Animation>()).ToArray();
                 Vector3 LocalTool(int i) => tools[i] ?
                     Quaternion.Inverse(added[i].rotation) * (tools[i].position - added[i].position) : Vector3.zero;
                 var first = Enumerable.Range(0, added.Length).Select(LocalTool).ToArray();
-                var movedMetres = new float[3];
-                var toolMoved = new bool[3];
+                var routeMetres = new float[3];
+                var toolMetres = new float[3];
                 var names = new[] { "dock-janitor", "long-nose-vacuum", "kneeling-scrub" };
-                float until = Time.realtimeSinceStartup + 33;
-                while (Time.realtimeSinceStartup < until && (!movementChecked.All(v => v) || !inAction.All(v => v) || !toolMoved.All(v => v)))
+                // Check an entire normal work cycle on the simulation clock. Manual
+                // captures below can block the editor and must not consume this window.
+                float routeStart = Time.fixedTime;
+                float routeDeadline = Time.realtimeSinceStartup + 80;
+                while (Time.fixedTime - routeStart < 20 && Time.realtimeSinceStartup < routeDeadline)
                 {
                     for (int i = 0; i < added.Length; i++)
                     {
-                        var a = added[i];
-                        movementChecked[i] |= Vector3.Distance(anchors[i], a.position) > .12f;
-                        movedMetres[i] = Mathf.Max(movedMetres[i], Vector3.Distance(LocalTool(i), first[i]));
-                        toolMoved[i] |= tools[i] && movedMetres[i] > .007f;
-                        var player = a.GetComponentInChildren<Animation>();
-                        if (inAction[i] || !player.IsPlaying("Perform") || player["Perform"].weight < .9f) continue;
-                        inAction[i] = true;
-                        float aim = height * (i == 2 ? .36f : .46f);
-                        var look = a.position + Vector3.up * aim;
-                        float heightOffset = i == 2 ? .17f : .26f;
-                        Capture(names[i], look + a.forward * 1.28f + a.right * .94f + Vector3.up * heightOffset, look);
-                        if (i == 1)
-                            Capture("long-nose-vacuum-operator-side", look + a.forward * 1.04f - a.right * .9f + Vector3.up * .21f, look);
+                        routeMetres[i] = Mathf.Max(routeMetres[i], Vector3.Distance(anchors[i], added[i].position));
+                        toolMetres[i] = Mathf.Max(toolMetres[i], Vector3.Distance(LocalTool(i), first[i]));
+                        inAction[i] |= cleaners[i].IsPlaying("Perform") && cleaners[i]["Perform"].weight >= .9f;
                     }
-                    yield return Wait(.18f);
+                    if (routeMetres.All(metres => metres > .12f) && inAction.All(active => active) &&
+                        toolMetres.All(metres => metres > .007f)) break;
+                    yield return null;
                 }
                 for (int i = 0; i < added.Length; i++)
                 {
-                    Soft(movementChecked[i], names[i] + " changes world position while working its route");
+                    Soft(routeMetres[i] > .12f, $"{names[i]} changes world position on its route ({routeMetres[i]:F3} m over {Time.fixedTime - routeStart:F1} simulated seconds)");
                     Soft(inAction[i], names[i] + " enters the intended work animation");
-                    Soft(toolMoved[i], $"{names[i]} moves the bound tool in actor space ({movedMetres[i]:F3} m, bone={tools[i]})");
+                    Soft(tools[i] && toolMetres[i] > .007f,
+                        $"{names[i]} moves the bound tool in actor space ({toolMetres[i]:F3} m, bone={tools[i]})");
+                }
+
+                var photographed = new bool[3];
+                float photoDeadline = Time.realtimeSinceStartup + 33;
+                while (Time.realtimeSinceStartup < photoDeadline && !photographed.All(done => done))
+                {
+                    for (int i = 0; i < added.Length; i++)
+                    {
+                        if (photographed[i] || !cleaners[i].IsPlaying("Perform") || cleaners[i]["Perform"].weight < .9f) continue;
+                        photographed[i] = true;
+                        var actor = added[i];
+                        float aim = height * (i == 2 ? .36f : .46f);
+                        var look = actor.position + Vector3.up * aim;
+                        float heightOffset = i == 2 ? .17f : .26f;
+                        Capture(names[i], look + actor.forward * 1.28f + actor.right * .94f + Vector3.up * heightOffset, look);
+                        if (i == 1)
+                            Capture("long-nose-vacuum-operator-side", look + actor.forward * 1.04f - actor.right * .9f + Vector3.up * .21f, look);
+                    }
+                    yield return null;
                 }
                 output.SaveManifest();
             }
