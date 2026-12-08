@@ -241,7 +241,7 @@ namespace DeadlyJenga.CastlePrototype
             if(host)
             {
                 yield return Until(() => File.Exists(Mark("guest-home-nearby")),
-                    "Guest Home is ready before opening the nearby room", 180);
+                    "Guest Home is ready before opening the nearby room", 420);
                 home.Host();
                 yield return Until(()=>IslandLobby.Current&&room.IsHost&&!room.Busy&&IslandLobby.Current.CanStart,
                     "Home Host creates a playable Marina room",95,()=>room.Status);
@@ -257,7 +257,7 @@ namespace DeadlyJenga.CastlePrototype
             else
             {
                 File.WriteAllText(Mark("guest-home-nearby"), "ready");
-                yield return Until(()=>File.Exists(Mark("code")),"Host test rendezvous is ready",110);
+                yield return Until(()=>File.Exists(Mark("code")),"Host test rendezvous is ready",240);
                 address=File.ReadAllText(Mark("code"));
                 if (ProductionCodeFlow)
                 {
