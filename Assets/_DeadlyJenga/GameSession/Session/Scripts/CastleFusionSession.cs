@@ -375,6 +375,7 @@ namespace DeadlyJenga.CastlePrototype
             if (serial != receivingWorldSerial || receivingWorld == null) return;
             if (receivingWorld.Length != total) throw new InvalidDataException("Inconsistent chunked world size.");
             if (receivedWorldChunks[index]) return;
+            if (missingWorldChunks == count) TraceAdmission($"first initial chunk received serial={serial} index={index} count={count}");
             chunk.Slice(WorldChunkHeader).CopyTo(receivingWorld.AsSpan(offset));
             receivedWorldChunks[index] = true;
             if (--missingWorldChunks != 0) return;
@@ -857,7 +858,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             // An admitted guest with fresh peer traffic owns its bounded stale-world timeout.
             return peerAge > PeerIdleTimeout || poseReceiptExpired ||
-                !admitted && worldReceiptAge > PeerIdleTimeout;
+                !admitted && worldReceiptAge > InitialWorldTimeout;
         }
 
         void LateUpdate()
@@ -913,10 +914,13 @@ namespace DeadlyJenga.CastlePrototype
                 foreach (var pair in peers)
                 {
                     if (!pair.Value.ready || pair.Value.waiting != 0) continue;
-                    if(matchPacket!=null&&!ReferenceEquals(pair.Value.match,matchPacket)){var packet=matchPacket;Send(pair.Key,MatchState,packet,0,()=>pair.Value.match=packet);}
-                    if(disasterVisualPacket!=null&&!ReferenceEquals(pair.Value.disasters,disasterVisualPacket)){var packet=disasterVisualPacket;Send(pair.Key,DisasterVisuals,packet,0,()=>pair.Value.disasters=packet);}
-                    if(pair.Value.admin!=admin){Send(pair.Key,Admin,System.Text.Encoding.UTF8.GetBytes(admin),0,()=>pair.Value.admin=admin);}
-                    string rules=MatchSetup.CaptureRules(session.Player);if(pair.Value.rules!=rules){Send(pair.Key,Rules,System.Text.Encoding.UTF8.GetBytes(rules),0,()=>pair.Value.rules=rules);}
+                    if (pair.Value.worldAcknowledged)
+                    {
+                        if(matchPacket!=null&&!ReferenceEquals(pair.Value.match,matchPacket)){var packet=matchPacket;Send(pair.Key,MatchState,packet,0,()=>pair.Value.match=packet);}
+                        if(disasterVisualPacket!=null&&!ReferenceEquals(pair.Value.disasters,disasterVisualPacket)){var packet=disasterVisualPacket;Send(pair.Key,DisasterVisuals,packet,0,()=>pair.Value.disasters=packet);}
+                        if(pair.Value.admin!=admin){Send(pair.Key,Admin,System.Text.Encoding.UTF8.GetBytes(admin),0,()=>pair.Value.admin=admin);}
+                        string rules=MatchSetup.CaptureRules(session.Player);if(pair.Value.rules!=rules){Send(pair.Key,Rules,System.Text.Encoding.UTF8.GetBytes(rules),0,()=>pair.Value.rules=rules);}
+                    }
                     try
                     {
                         if (pair.Value.worldAcknowledged)
