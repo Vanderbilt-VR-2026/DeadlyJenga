@@ -529,6 +529,8 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return MeasureQuestPerf(session, mapId, player.ViewCamera, player.FootPosition);
             else if (scope == "marina")
                 yield return CheckMarinaViews(session);
+            else if (scope == "marina-table")
+                yield return CheckMarinaTable(session, mapId);
             else if (scope == "marina-audio")
             {
                 yield return CheckMarinaLiveAudio(session);
