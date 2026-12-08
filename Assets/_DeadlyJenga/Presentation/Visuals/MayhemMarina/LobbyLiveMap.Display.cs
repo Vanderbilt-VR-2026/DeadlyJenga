@@ -175,10 +175,12 @@ namespace DeadlyJenga.Presentation
                 foreach (var usage in controller.usages)
                 {
                     if (usage != (left ? CommonUsages.LeftHand : CommonUsages.RightHand)) continue;
-                    var grip = controller.TryGetChildControl<ButtonControl>("gripPressed");
-                    if (grip == null) continue;
+                    var button = controller.TryGetChildControl<ButtonControl>("gripPressed")
+                        ?? controller.TryGetChildControl<ButtonControl>("gripButton");
+                    var analog = controller.TryGetChildControl<AxisControl>("grip");
+                    if (button == null && analog == null) continue;
                     found = true;
-                    held |= grip.isPressed;
+                    held |= button?.isPressed == true || (analog != null && analog.ReadValue() >= .55f);
                 }
             }
             return found;

@@ -4,6 +4,7 @@ using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.Presentation;
+using DeadlyJenga.CandyArt;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
@@ -29,18 +30,18 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return null;
             }
             if (!Check(lobby && lobby.VisitingLobby && lobby.ActiveCamera, "Match visit has the real lobby camera")) yield break;
-            var table = lobby.GetComponentInChildren<LobbyLiveMap>();
-            if (!Check(table && table.Miniature, "Live map attached to Showtime Plaza")) yield break;
-            var mini = table.Miniature;
+            var mini = lobby.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "Visual-only miniature");
+            if (!Check(mini, "Live map attached to Showtime Plaza")) yield break;
+            var table = mini.parent;
             var player = lobby.Player;
             var survivor = player.gameObject.GetComponent<CastleSurvivor>();
             var hand = player.gameObject.GetComponent<IBlasterControls>();
             bool leftHanded = hand?.LeftHanded == true;
             var originalMode = survivor.controlMode;
             var originalEyeLocalRotation = lobby.ActiveCamera.transform.localRotation;
-            var plinth = table.transform;
+            var plinth = table;
             var direction = lobby.transform.forward;
-            var feet = plinth.position - direction * 1.47f - Vector3.up * (LobbyLiveMap.PlinthHeight - .03f);
+            var feet = plinth.position - direction * 1.47f - Vector3.up * (MayhemMarina.CinemaTable.y - MayhemMarina.CinemaFloor - .03f);
             var aim = plinth.position + Vector3.up * .23f;
             bool xr = mapId == "castle";
             try
