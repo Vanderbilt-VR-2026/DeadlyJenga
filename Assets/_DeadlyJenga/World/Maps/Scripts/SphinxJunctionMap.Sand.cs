@@ -91,8 +91,8 @@ namespace DeadlyJenga.CastlePrototype
 
                 Vector3 position = rb.position;
                 if (position.y - reach[rb] > sand || !Loose(rb, position)) continue;
-                var bounds = MemberBounds(position, shapesOf[rb]);
-                if (bounds.min.y > sand) continue;
+                SandBoundsY(position.y, shapesOf[rb], out float bottom, out float highest);
+                if (bottom > sand) continue;
 
                 nearSand.RemoveAt(i);
                 caught.Add(rb);
@@ -101,7 +101,7 @@ namespace DeadlyJenga.CastlePrototype
                     body = rb,
                     began = now,
                     entry = Mathf.Min(3, Mathf.Max(SinkPace, -rb.linearVelocity.y)),
-                    top = bounds.max.y - position.y
+                    top = highest - position.y
                 });
                 rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero;
                 rb.collisionDetectionMode = CollisionDetectionMode.Discrete;
@@ -186,17 +186,37 @@ namespace DeadlyJenga.CastlePrototype
             return start.y - now.y > .3f || moved.x * moved.x + moved.z * moved.z > 1 || rb.linearVelocity.y < -.5f;
         }
 
-        // Uses the colliders listed at build time: no allocation in the physics step.
-        static Bounds MemberBounds(Vector3 position, Collider[] shapes)
+        // Sand only reads Y. Retain Bounds.Encapsulate's min-point, then max-point rounding.
+        static void SandBoundsY(float bodyY, Collider[] shapes, out float bottom, out float top)
         {
             bool any = false;
-            var total = new Bounds(position, Vector3.zero);
+            float center = bodyY, extent = 0;
             foreach (var shape in shapes)
             {
                 if (!shape || shape.isTrigger || !shape.enabled) continue;
-                if (!any) { total = shape.bounds; any = true; } else total.Encapsulate(shape.bounds);
+                var bounds = shape.bounds;
+                float shapeCenter = bounds.center.y;
+                float shapeExtent = bounds.extents.y;
+                if (!any)
+                {
+                    center = shapeCenter;
+                    extent = shapeExtent;
+                    any = true;
+                    continue;
+                }
+                EncapsulateSandY(ref center, ref extent, shapeCenter - shapeExtent);
+                EncapsulateSandY(ref center, ref extent, shapeCenter + shapeExtent);
             }
-            return total;
+            bottom = center - extent;
+            top = center + extent;
+        }
+
+        static void EncapsulateSandY(ref float center, ref float extent, float point)
+        {
+            float min = Mathf.Min(center - extent, point);
+            float max = Mathf.Max(center + extent, point);
+            extent = (max - min) * .5f;
+            center = min + extent;
         }
     }
 }
