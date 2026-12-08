@@ -224,6 +224,8 @@ namespace DeadlyJenga.Presentation
             return Keyboard.current != null;
         }
 
+        void OnDisable() => ClearZoom();
+
         void OnApplicationFocus(bool focused)
         {
             zoomInputFocused = focused;

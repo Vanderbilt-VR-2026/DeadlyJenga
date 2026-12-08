@@ -4,7 +4,7 @@ using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.Presentation;
-using DeadlyJenga.CandyArt;
+using DeadlyJenga.CandyArt.Marina;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
