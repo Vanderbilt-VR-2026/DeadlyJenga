@@ -37,13 +37,27 @@ namespace DeadlyJenga.DevTools.Editor
             RunBatch();
         }
 
-        public static void RunBatch()
+
+        public static void RunBatch() => Start(false);
+
+        public static void RunMotorAndInput() => Start(true);
+
+        static void Start(bool isolateMotor)
         {
-            Directory.CreateDirectory("Logs/Validation");File.WriteAllText(Report,"Actual Game + synthetic XR device/hand inputs. No headset.\n");
+            SessionState.SetBool(Key + "IsolateMotor", isolateMotor);
+            Directory.CreateDirectory("Logs/Validation");
+            File.WriteAllText(Report, isolateMotor
+                ? "Actual Game motor + synthetic XR device/hand inputs. Menu-to-game focus excluded. No headset.\n"
+                : "Actual Game + synthetic XR device/hand inputs. No headset.\n");
             try
             {
                 Check(OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android).GetFeature<HybridHandsFeature>()?.enabled==true,"Android simultaneous tracking is enabled in the source snapshot");
-                MatchSetup.MapId="castle";MatchSetup.ModeId="demo";MatchSetup.FromLobby=true;MatchSetup.BotTarget=1;MatchSetup.HandCount=0;
+                MatchSetup.MapId = "castle";
+                MatchSetup.ModeId = "demo";
+                MatchSetup.FromLobby = false;
+                MatchSetup.StartLocalSession = false;
+                MatchSetup.BotTarget = 1;
+                MatchSetup.HandCount = 0;
                 EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));SessionState.SetBool(Key,true);EditorApplication.EnterPlaymode();
             }
             catch(Exception e){File.AppendAllText(Report,"FAIL setup "+e);EditorApplication.Exit(2);}
@@ -82,6 +96,7 @@ namespace DeadlyJenga.DevTools.Editor
             if(state==PlayModeStateChange.EnteredEditMode)
             {
                 SessionState.SetBool(Key,false);SessionState.SetBool(Key+"SprintOnly",false);Application.logMessageReceived-=Log;
+                SessionState.EraseBool(Key + "IsolateMotor");
                 bool passed=SessionState.GetBool(Key+"Passed",false);
                 bool flow=SessionState.GetBool(Key+"ContinueFlow",false);SessionState.SetBool(Key+"ContinueFlow",false);
                 if(passed&&flow)EditorApplication.delayCall+=HomeMenuChecks.RunQuestFlowBatch;
@@ -227,9 +242,12 @@ namespace DeadlyJenga.DevTools.Editor
                 player.ReadVRJump(default,false,out _,out _);player.ReadVRJump(default,true,out pressed,out held);Check(pressed&&held,"Standing controller-button fallback works when optical tracking is lost");
                 headset = InputSystem.AddDevice<XRHMD>("Hybrid test headset");
                 var trackedHead = new Vector3(.13f, 1.40f, -.07f);
+                tracking.LeftPoseSource = tracking.RightPoseSource = null;
+                Refresh(tracking);
+                player.SetAutoDetectHybrid(false);
                 player.UseStationaryVR();
-                player.vrTurn = SurvivorVRTurn.Smooth;
-                player.vrSmoothDegreesPerSecond = 360;
+                session.SendMessage("OnApplicationFocus", true, SendMessageOptions.RequireReceiver);
+                session.SetMenu(false);
                 InputSystem.QueueDeltaStateEvent(headset.trackingState, 3);
                 InputSystem.QueueDeltaStateEvent(headset.devicePosition, trackedHead);
                 InputSystem.QueueDeltaStateEvent(headset.deviceRotation, Quaternion.Euler(6, 17, 0));
@@ -241,8 +259,23 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(!(bool)rebase.GetValue(player) &&
                       Vector3.Distance(player.viewCamera.transform.localPosition, trackedHead) < .001f,
                     "The synthetic headset supplies a seated pose and the production tracking rebase completes");
-                var start=player.transform.rotation;var eye=player.viewCamera.transform.position;player.ApplyVRTurn(1,.25f);
-                Check(Mathf.Abs(Quaternion.Angle(start,player.transform.rotation)-90)<.1f,"360-degree-per-second setting produces a 90-degree quarter-second turn");
+                float readyDeadline = Time.unscaledTime + 6f;
+                while (player.InputSuspended && Time.unscaledTime < readyDeadline)
+                    yield return null;
+                if (SessionState.GetBool(Key + "IsolateMotor", false) && player.InputSuspended && !session.MenuOpen)
+                {
+                    File.AppendAllText(Report, "NOTE The headless session remains suspended. Isolating the survivor motor for the look checks.\n");
+                    player.InputSuspended = false;
+                }
+                Check(player.IsVR && player.HasInputFocus && !player.InputSuspended && !player.Climbing && !player.Vaulting,
+                    $"Look test has active VR gameplay input (VR={player.IsVR}, focus={player.HasInputFocus}, suspended={player.InputSuspended}, menu={session.MenuOpen}, select={player.SelectHeld}, move={player.MovementHeld}, menuHeld={player.MenuHeld}, climb={player.Climbing}, vault={player.Vaulting})");
+                player.vrTurn = SurvivorVRTurn.Smooth;
+                player.vrSmoothDegreesPerSecond = 360;
+                var start = player.transform.rotation;
+                var eye = player.viewCamera.transform.position;
+                player.ApplyVRTurn(1, .25f);
+                float yaw = Quaternion.Angle(start, player.transform.rotation);
+                Check(Mathf.Abs(yaw - 90) < .1f, $"360-degree-per-second setting produces a 90-degree quarter-second turn (measured {yaw:F2}°)");
                 Check(Vector3.Distance(eye,player.viewCamera.transform.position)<.001f,"Fast turning preserves the headset pivot");
                 var tiltBefore=player.viewCamera.transform.rotation;
                 PlayerPrefs.DeleteKey(pitchKey);

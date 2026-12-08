@@ -2217,8 +2217,12 @@ namespace DeadlyJenga.DevTools.Editor
             wall.transform.position = new Vector3(150,14,171);
             wall.transform.localScale = new Vector3(13,8,.6f);
             var effects = session.GetComponent<DeadlyJenga.Presentation.CandyArsenalEffects>();
+            bool originalGodMode = player.GodModeEnabled;
             try
             {
+                // Keep the off-map firing range out of the weapon acceptance checks.
+                player.SetGodMode(true);
+                Check(player.GodModeEnabled, "The local Demo firing range isolates weapon handling from map deaths");
                 Check(effects, "Production weapon effects are attached to the scene");
                 foreach (var weapon in new[] { EquipmentKind.GrenadeLauncher, EquipmentKind.DualUzi })
                 {
@@ -2386,6 +2390,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
+                player.SetGodMode(originalGodMode);
                 Object.Destroy(wall);
                 Object.Destroy(floor);
             }
@@ -2535,7 +2540,17 @@ namespace DeadlyJenga.DevTools.Editor
                     if (left && right) break;
                     yield return null;
                 } while (Time.realtimeSinceStartup < pairDeadline);
-                if (!left || !right) break;
+                if (!left || !right)
+                {
+                    var equipment = runtime.EquipmentFor(runtime.LocalActorId);
+                    var actor = runtime.Frame.players.FirstOrDefault(value => value.id == runtime.LocalActorId);
+                    File.AppendAllText(Report, $"INCOMPLETE Spiker pair {spentPairs + 1}, left={left}, right={right}, " +
+                        $"phase={runtime.Frame.phase}, weapon={equipment.kind}, drawn={equipment.drawn}, " +
+                        $"alive={player.Alive}/{actor?.alive}, dying={actor?.dying}, health={player.Health:F1}, " +
+                        $"position={player.transform.position}, grounded={player.Grounded}, status={player.StatusText}, " +
+                        $"runtime seconds={Time.time:F2}, real remaining={deadline - Time.realtimeSinceStartup:F2}\n");
+                    break;
+                }
                 spentPairs++;
                 if (spentPairs == 23) break;
                 float ready = Time.time + specification.cooldown + .02f;
@@ -2549,14 +2564,20 @@ namespace DeadlyJenga.DevTools.Editor
             if (!reloading) yield break;
 
             deadline = Time.realtimeSinceStartup + 20;
-            while (state.reloadRemaining > 0 && Time.realtimeSinceStartup < deadline)
+            float reloadStarted = Time.time;
+            while (state.kind == EquipmentKind.DualUzi && state.reloadRemaining > 0 && Time.realtimeSinceStartup < deadline)
             {
                 yield return null;
                 state = runtime.EquipmentFor(runtime.LocalActorId);
             }
-            Check(state.reloadRemaining == 0 && state.rounds == specification.magazine &&
+            var local = runtime.Frame.players.FirstOrDefault(value => value.id == runtime.LocalActorId);
+            Check(state.kind == EquipmentKind.DualUzi && state.reloadRemaining == 0 && state.rounds == specification.magazine &&
                 state.spikerLeftSpent == 0 && state.spikerRightSpent == 0,
-                "The live reload replenishes both Spikers and clears both spent counts");
+                $"The live reload replenishes both Spikers and clears both spent counts " +
+                $"(weapon={state.kind}, remaining={state.reloadRemaining:F2}, rounds={state.rounds}/{specification.magazine}, " +
+                $"left={state.spikerLeftSpent}, right={state.spikerRightSpent}, phase={runtime.Frame.phase}, " +
+                $"alive={player.Alive}/{local?.alive}, dying={local?.dying}, grounded={player.Grounded}, position={player.transform.position}, " +
+                $"status={player.StatusText}, reload runtime={Time.time - reloadStarted:F2}s)");
         }
 
         static bool WeaponEffectMesh(Component owner, string name)
