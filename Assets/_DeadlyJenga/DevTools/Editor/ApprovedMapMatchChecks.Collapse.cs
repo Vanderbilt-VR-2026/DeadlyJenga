@@ -4,7 +4,9 @@ using System.IO;
 using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.World.Hazards;
 using Unity.Profiling;
+using UnityEditor;
 using UnityEngine;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -32,10 +34,56 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunWaterparkCrumbleCheck() => Start("mode-tycoon::collapse-check");
 
-        static IEnumerator CheckBlockCharSurfaces(string mapId, IWorldQuery world)
+        static IEnumerator CheckBlockCharSurfaces(CastlePlaySession session, string mapId, IWorldQuery world)
         {
             var shader = Resources.Load<Shader>("CandyScenery/CandyCharredBlock");
             if (!Check(shader && !ShaderUtil.ShaderHasError(shader), "charred surface shader compiles")) yield break;
+            if (mapId == "castle")
+            {
+                var fire = DemoDisasters.Prefabs.FirstOrDefault(prefab => prefab && prefab.name == "Fire");
+                if (Check(fire, "Cargo offers the production Fire disaster"))
+                {
+                    var parameters = DemoDisasters.Parameters(fire);
+                    var settings = parameters.Select(option => option.id == "warning" ? option.min : option.initial).ToArray();
+                    if (Check(DemoDisasters.ExecuteForMode(session, fire.name, settings), "production Fire starts in the live match"))
+                    {
+                        float deadline = Time.realtimeSinceStartup + 8f;
+                        bool hot = false;
+                        var surface = new MaterialPropertyBlock();
+                        while (!hot && Time.realtimeSinceStartup < deadline)
+                        {
+                            yield return null;
+                            foreach (var source in DisasterStates.Active)
+                            {
+                                var frame = source.Capture();
+                                if (frame?.kind != "Fire" || frame.residualOnly || frame.burns == null) continue;
+                                foreach (var burn in frame.burns)
+                                {
+                                    if (burn.flameRemaining <= 0 || burn.block < 0 || burn.block >= world.Blocks.Count) continue;
+                                    var body = world.Blocks[burn.block];
+                                    if (!body) continue;
+                                    var root = body.GetComponent<IClimbable>()?.Visual;
+                                    if (!root) root = body.transform;
+                                    foreach (var renderer in root.GetComponentsInChildren<Renderer>())
+                                    {
+                                        if (!renderer.enabled || !renderer.sharedMaterial || renderer.sharedMaterial.shader != shader) continue;
+                                        renderer.GetPropertyBlock(surface, 0);
+                                        hot |= surface.GetFloat("_Heat") >= .99f &&
+                                            surface.GetFloat("_BurnAmount") > 0 && surface.GetFloat("_BurnAmount") < .95f;
+                                    }
+                                }
+                            }
+                        }
+                        Check(hot, "actual ignitions put the hot-char surface on live Cargo blocks");
+                        DemoDisasters.StopAll(session);
+                        var hotScars = (world as Component)?.GetComponent<FireScars>();
+                        if (hotScars) Object.Destroy(hotScars);
+                        yield return null;
+                        yield return null;
+                    }
+                }
+            }
+
             var wet = Resources.Load<Shader>("CandyScenery/CandyWetSurface");
             var scars = FireScars.For(world);
             if (!Check(scars, "production fire aftermath attaches to this world")) yield break;
