@@ -68,7 +68,7 @@ namespace DeadlyJenga.CastlePrototype
                     player + Vector3.up * 1.1f, SocialBots.SightMask, QueryTriggerInteraction.Ignore);
                 bool walk = now >= companion.NextWalk;
                 if (walk) companion.Stop = 1 - companion.Stop;
-                var gathering = companion.Stop == 0 ? MarinaRoundReturnPoints : MarinaRecoveryPoints;
+                var gathering = companion.Stop == 0 ? MarinaBandGatheringPoints : MarinaRecoveryPoints;
                 var destination = transform.TransformPoint(gathering[slot]);
                 if (now >= companion.FaceGuestUntil)
                     companion.LookAt = canSeePlayer ? player : transform.TransformPoint(

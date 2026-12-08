@@ -53,6 +53,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunMatchCards() => Begin("match-cards", false);
         public static void RunVipHudAndResults() => Begin("vip-hud-results", false);
         public static void RunMatchReturn() => Begin("match-return", false);
+        public static void RunDrownedResultsAndMarinaArrival() => Begin("drowned-results-and-arrival", false);
         public static void RunMapTravelPreview() => Begin("map-travel-preview", true);
         public static void RunScreens() => Begin("screens", false);
         public static void RunMainEntryReview() => Begin("main-entry-review", false);
@@ -217,6 +218,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "marina-visit-isolation": yield return MarinaVisitIsolation(); break;
                 case "marina-visit-recovery": yield return MarinaVisitRecovery(); break;
                 case "screens": yield return Screens(); break;
+                case "drowned-results-and-arrival": yield return DrownedResultsAndArrival(); break;
                 case "main-entry-review": yield return MainEntryReview(); break;
                 case "pvp-loadout": yield return PvpLoadout(); break;
                 case "pvp-disasters": yield return PvpDisasters(); break;
@@ -413,6 +415,114 @@ namespace DeadlyJenga.DevTools.Editor
                 "Returning restores control and the original lava render");
         }
 
+        static IEnumerator DrownedResultsAndArrival()
+        {
+            var marina = lobby;
+            var mosaic = marina.transform.TransformPoint(MayhemMarina.PlazaCenter + Vector3.back * 3.85f);
+            var podium = marina.transform.TransformPoint(new Vector3(0, .71f, -2.8f));
+            bool AtMosaic() => Vector3.ProjectOnPlane(marina.Player.transform.position - mosaic, Vector3.up).magnitude < 2.05f;
+            bool FacesPodium() => Vector3.Dot(marina.Player.transform.forward,
+                Vector3.ProjectOnPlane(podium - marina.Player.transform.position, Vector3.up).normalized) > .94f;
+            Check(AtMosaic() && FacesPodium(), $"Normal lobby entry stands on the candy mosaic facing the podiums ({marina.transform.InverseTransformPoint(marina.Player.transform.position)})");
+            var validate = typeof(IslandLobby).GetMethod("TryMarinaSpawnPose", Any);
+            var slots = new List<Vector3>();
+            for (int slot = 0; slot < 10; slot++)
+            {
+                object[] arguments = { slot, default(CastleLanProtocol.Pose), "", marina.Player.gameObject, false };
+                object result = validate.Invoke(marina, arguments);
+                var pose = (CastleLanProtocol.Pose)arguments[1];
+                if (result.ToString() == "Accepted") slots.Add(pose.position);
+                else Note($"Slot {slot}: {arguments[2]}");
+            }
+            Check(slots.Count == 10 && slots.All(at => slots.Count(other => Vector3.Distance(at, other) < 1.2f) == 1),
+                "All ten mosaic spawn slots have safe floors, clear fit and minimum separation");
+            Render(marina.ActiveCamera, Path.Combine(Folder, Stage + "-01-mosaic.png"));
+
+            Play.StartPlay("survival", "castle");
+            yield return PlayMatch("play:survival/castle", "Normal Cargo Disaster Survival for late drowning");
+            var game = Object.FindFirstObjectByType<CastlePlaySession>();
+            var motor = game.Survivor();
+            var match = MatchRuntime.Current;
+            var clock = (ModeSimulation)typeof(MatchModeRuntime).GetField("simulation", Any).GetValue(game.Modes);
+            Require(clock != null && motor && game.HasWorldAuthority, "The normal Disaster Survival round and local body are active");
+            PlayerPrefs.SetInt(Mode, XRSimulationManager.VRHeadset);
+            motor.controlMode = FlyingHand.ControlMode.VR;
+            motor.RefreshMode();
+            game.SendMessage("OnApplicationFocus", true);
+            game.SetMenu(false);
+            yield return Wait(.25f);
+            var world = Services.World;
+            var point = world.Center + Vector3.right * (world.Radius + 22);
+            point.y = world.WaterHeight(point) - 8;
+            bool drowned = false;
+            void Observe(MatchSoundCue cue, Vector3 position) => drowned |= cue == MatchSoundCue.DrowningDeath;
+            GameEvents.MatchSound += Observe;
+            try
+            {
+                motor.Teleport(point, Quaternion.identity);
+                float deadline = Time.realtimeSinceStartup + 3;
+                while (!drowned && Time.realtimeSinceStartup < deadline) yield return null;
+                Require(drowned, "Production ocean contact emits the local drowning cue");
+                var water = game.GetComponent<CandyWaterSandEffects>();
+                var immersion = typeof(CandyWaterSandEffects).GetField("underwater", Any);
+                Require(water && immersion != null, "Production immersion component is attached");
+                while ((float)immersion.GetValue(water) < .9f && Time.realtimeSinceStartup < deadline) yield return null;
+                Require((float)immersion.GetValue(water) >= .9f, "Deep water enables the live view filter while the match is playing");
+
+                typeof(ModeSimulation).GetProperty(nameof(ModeSimulation.Elapsed)).SetValue(clock, clock.Rules.roundSeconds - .10f);
+                deadline = Time.realtimeSinceStartup + 16;
+                Canvas board = null;
+                while (Time.realtimeSinceStartup < deadline)
+                {
+                    board = game.GetComponentsInChildren<Canvas>(true)
+                        .FirstOrDefault(item => item.name == "Visual - round results");
+                    if (match.Frame.phase == RoundPhase.Results && board && board.isActiveAndEnabled) break;
+                    yield return null;
+                }
+                Require(match.Frame.phase == RoundPhase.Results && board && board.isActiveAndEnabled &&
+                    !game.VisitingLobby, "The actual timed round opens the scoreboard after the underwater death");
+                var eye = game.ActiveCamera;
+                var original = eye.transform.position;
+                var previousBoard = board.transform.position;
+                var data = eye.GetUniversalAdditionalCameraData();
+                var previousStereo = eye.stereoTargetEye;
+                bool allowXr = data.allowXRRendering;
+                try
+                {
+                    eye.transform.position = point;
+                    board.transform.position += point - original;
+                    eye.stereoTargetEye = StereoTargetEyeMask.None;
+                    data.allowXRRendering = false;
+                    var resultsView = typeof(CandyWaterSandEffects).Assembly
+                        .GetType("DeadlyJenga.CandyArt.CandyWaveImmersionPass").GetMethod("RoundEndOwnsView", Any);
+                    Check((float)immersion.GetValue(water) == 0 &&
+                        resultsView != null && (bool)resultsView.Invoke(null, new object[] { eye }),
+                        "An underwater results camera cannot enqueue the ocean or tsunami wash");
+                    Canvas.ForceUpdateCanvases();
+                    Render(eye, Path.Combine(Folder, Stage + "-02-visible-results.png"));
+                }
+                finally
+                {
+                    if (board) board.transform.position = previousBoard;
+                    if (eye)
+                    {
+                        eye.transform.position = original;
+                        eye.stereoTargetEye = previousStereo;
+                    }
+                    if (data) data.allowXRRendering = allowXr;
+                }
+            }
+            finally { GameEvents.MatchSound -= Observe; }
+
+            PlayerPrefs.SetInt(Mode, XRSimulationManager.Desktop);
+            float until = Time.realtimeSinceStartup + 60;
+            while ((!ReferenceEquals(Services.Session, marina) || !marina.Player.gameObject.activeInHierarchy) &&
+                Time.realtimeSinceStartup < until) yield return null;
+            Require(ReferenceEquals(Services.Session, marina), "Results automatically return to the retained Marina");
+            yield return Wait(.5f);
+            Check(AtMosaic() && FacesPodium(), "Returning player lands on the central mosaic facing the podiums");
+        }
+
         static IEnumerator MainEntryReview()
         {
             Require(Shown("play-auto") && Shown("play-custom"), "The main terminal offers random Play and Custom Play");
@@ -486,7 +596,7 @@ namespace DeadlyJenga.DevTools.Editor
             var provider = RoomGameExperience.Current;
             var flowField = typeof(RoomGameExperience).GetField("flow", Any);
             var snapshot = ((RoomGameFlow)flowField.GetValue(provider)).State;
-            if (Stage is "match-return" or "auto-result-handoff")
+            if (Stage is "match-return" or "auto-result-handoff" or "drowned-results-and-arrival")
                 Require(snapshot.timings.results == 10, "Curated Play retains the production ten-second Results interval");
             else
             {
@@ -498,7 +608,7 @@ namespace DeadlyJenga.DevTools.Editor
 
             lobby.SetMenu(false);
             lobby.SurvivorBots?.Clear();
-            if (!xr) lobby.Player.Place(lobby.transform.TransformPoint(new Vector3(-3.8f, 1.87f, 5.4f)), Quaternion.identity);
+            if (!xr && Stage != "drowned-results-and-arrival") lobby.Player.Place(lobby.transform.TransformPoint(new Vector3(-3.8f, 1.87f, 5.4f)), Quaternion.identity);
             Focus();
             yield return Wait(2);
         }
