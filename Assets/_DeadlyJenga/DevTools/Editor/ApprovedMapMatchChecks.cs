@@ -90,7 +90,13 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunLiveBossPreparationGuard() => Start("mode-sphinx-junction:survival:boss-preparation");
         public static void RunEgyptianCowboyBotRoaming() => RunPublicBotRoaming("mode-sphinx-junction");
         public static void RunIceCastleBotRoaming() => RunPublicBotRoaming("mode-needlefrost-keep");
-        public static void RunWaterparkSurvivalBotRoaming() => Start("mode-tycoon:survival:bot-roaming");
+        public static void RunWaterparkSurvivalBotRoaming()
+        {
+            BotObjectiveContractChecks.Run();
+            if (!BotObjectiveContractChecks.LastPassed)
+                throw new InvalidOperationException("Bot objective contracts failed.");
+            Start("mode-tycoon:survival:bot-roaming");
+        }
         public static void RunWaterparkBotRoaming() => RunPublicBotRoaming("mode-tycoon");
 
         static void RunPublicBotRoaming(string map) =>

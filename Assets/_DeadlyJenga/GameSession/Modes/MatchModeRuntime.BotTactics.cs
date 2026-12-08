@@ -386,12 +386,17 @@ namespace DeadlyJenga.Modes
                 // Broad, connected decks can offer longer walks within the same probe budget.
                 // Keep local steps as fallback candidates behind the existing crossing objectives.
                 float rotation = waterpark ? actor.id[^1] % 8 * 45f : 0f;
+                float routeUtility = waterpark ? -1.5f : 0f;
                 if (owner.botDirector.TryGet(actor.id, out var current, out _) &&
                     current.id.StartsWith("walk-the-platform/", StringComparison.Ordinal) &&
                     Footing(actor, current.position, out var previousFloor, .65f) &&
                     Mathf.Abs(previousFloor.y - current.position.y) < .2f)
                 {
-                    Add(results, PointId(current.position), current.position, null, waterpark ? -1.5f : 0f, current.radius);
+                    results.Add(new BotDirectorTarget
+                    {
+                        id = PointId(current.position), position = current.position,
+                        radius = current.radius, utility = routeUtility
+                    });
                     return;
                 }
 
@@ -413,7 +418,7 @@ namespace DeadlyJenga.Modes
                     var candidate = new BotDirectorTarget
                     {
                         id = PointId(floor), position = floor, radius = .65f,
-                        utility = waterpark ? -1.5f : 0f
+                        utility = routeUtility
                     };
                     if (!TestTactic("visited", actor, candidate)) results.Add(candidate);
                 }
