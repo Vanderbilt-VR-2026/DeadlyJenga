@@ -324,7 +324,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (botRoaming)
             {
-                yield return CheckPublicBotRoaming(session, mode);
+                yield return CheckPublicBotRoaming(session, mode, 72f, Check, Note);
                 yield return ReturnFromMatch(session);
                 yield break;
             }
@@ -636,9 +636,10 @@ namespace DeadlyJenga.DevTools.Editor
             public readonly HashSet<Vector2Int> areas = new();
         }
 
-        static IEnumerator CheckPublicBotRoaming(CastlePlaySession session, string mode)
+        internal static IEnumerator CheckPublicBotRoaming(CastlePlaySession session, string mode, float duration,
+            Func<bool, string, bool> check, Action<string> note)
         {
-            Check(session.Modes.Rules.mode == MatchModeRuntime.ParseMode(mode), "live match uses requested rules");
+            check(session.Modes.Rules.mode == MatchModeRuntime.ParseMode(mode), "live match uses requested rules");
             var bounds = Services.World.PlayableBounds;
             float cellWidth = Mathf.Max(8f, Mathf.Max(bounds.size.x, bounds.size.z) / 6f);
             var samples = new Dictionary<int, BotTravelSample>();
@@ -650,7 +651,7 @@ namespace DeadlyJenga.DevTools.Editor
             int peakAlive = 0;
 
             while (session && session.Modes.Frame.phase == RoundPhase.Playing &&
-                   Time.time - start < 72f && Time.realtimeSinceStartup < untilWall)
+                   Time.time - start < duration && Time.realtimeSinceStartup < untilWall)
             {
                 frameTimes.Add(Time.unscaledDeltaTime * 1000f);
                 if (Time.time >= sampleAfter)
@@ -699,19 +700,19 @@ namespace DeadlyJenga.DevTools.Editor
             int moving = samples.Values.Count(sample => sample.distance >= 8f);
             int crossing = samples.Values.Count(sample => sample.distance >= 8f && sample.areas.Count >= 2);
             int areas = samples.Values.SelectMany(sample => sample.areas).Distinct().Count();
-            Check(peakAlive >= 6 && Time.time - start >= 28f,
+            check(peakAlive >= 6 && Time.time - start >= 28f,
                 $"representative live roster and duration: peak={peakAlive}, game seconds={Time.time - start:F1}");
-            Check(moving >= Mathf.CeilToInt(peakAlive * .75f) && crossing >= Mathf.CeilToInt(peakAlive * .5f) && areas >= 3,
+            check(moving >= Mathf.CeilToInt(peakAlive * .75f) && crossing >= Mathf.CeilToInt(peakAlive * .5f) && areas >= 3,
                 $"bot coverage: moving={moving}, crossing={crossing}, visited grid cells={areas} at {cellWidth:F1} m");
             foreach (var sample in samples.Values.OrderBy(sample => sample.distance))
-                Note($"bot path={sample.distance:F1} m, cells={sample.areas.Count}, longest stationary sample={sample.longestIdle:F1} s");
+                note($"bot path={sample.distance:F1} m, cells={sample.areas.Count}, longest stationary sample={sample.longestIdle:F1} s");
             if (mode == "survival")
-                Check(hazards.Count > 0, $"automatic Disaster Survival hazard starts: {string.Join(", ", hazards)}");
+                check(hazards.Count > 0, $"automatic Disaster Survival hazard starts: {string.Join(", ", hazards)}");
             else
-                Note($"automatic hazards seen during PvP: {string.Join(", ", hazards)}");
+                note($"automatic hazards seen during PvP: {string.Join(", ", hazards)}");
             frameTimes.Sort();
             if (frameTimes.Count > 0)
-                Note($"editor frames={frameTimes.Count}, p95={frameTimes[(int)((frameTimes.Count - 1) * .95f)]:F1} ms, " +
+                note($"editor frames={frameTimes.Count}, p95={frameTimes[(int)((frameTimes.Count - 1) * .95f)]:F1} ms, " +
                     $"p99={frameTimes[(int)((frameTimes.Count - 1) * .99f)]:F1} ms, peak={frameTimes[^1]:F1} ms");
         }
 

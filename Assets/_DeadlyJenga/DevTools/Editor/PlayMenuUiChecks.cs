@@ -69,6 +69,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCoastalGulls() => Begin("coastal-gulls", false);
         public static void RunTerminalAudio() => Begin("terminal-audio", false);
         public static void RunLobbySocial() => Begin("lobby-social", false);
+        public static void RunReturningMapsPublicVip() => Begin("returning-maps-public-vip", false);
         public static void RunPublicBotMotion() => Begin("public-bot-motion", false);
         public static void RunMarinaVisitIsolation() => Begin("marina-visit-isolation", false);
         public static void RunMarinaVisitRecovery() => Begin("marina-visit-recovery", false);
@@ -213,6 +214,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "terminal-audio": yield return TerminalAudio(); break;
                 case "lobby-tablet": yield return LobbyTablet(); break;
                 case "lobby-social": yield return LobbySocial(); break;
+                case "returning-maps-public-vip": yield return ReturningMapsPublicVip(); break;
                 case "public-bot-motion": yield return LobbySocial(); yield return SurvivalBotMotion(); break;
                 case "marina-visit-isolation": yield return MarinaVisitIsolation(); break;
                 case "marina-visit-recovery": yield return MarinaVisitRecovery(); break;
@@ -281,6 +283,31 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(climbed.Count == 0, $"Lobby gatherings use ground movement without climbing terminals ({climbed.Count} climbed or vaulted)");
             }
             finally { GameEvents.Emoted -= OnEmote; }
+        }
+
+        static IEnumerator ReturningMapsPublicVip()
+        {
+            var maps = new[] { "mode-sphinx-junction", "mode-needlefrost-keep", "mode-tycoon" };
+            foreach (var mode in new[] { "teamtickets", "vip", "survival" })
+            {
+                var offered = Play.PlayMaps(mode).Select(option => option.id).ToHashSet();
+                foreach (var map in maps)
+                    Check(offered.Contains(map), $"public terminal offers {map} in {mode}");
+                Check(!offered.Contains("mode-walled-castle"), $"Castle stays paused in public {mode}");
+            }
+
+            foreach (string map in maps)
+            {
+                Play.StartPlay("vip", map);
+                yield return PlayMatch("play:vip/" + map, map + " public VIP");
+                var game = Object.FindFirstObjectByType<CastlePlaySession>();
+                Require(game && game.Modes.Frame.rules.teamCount == 4 && game.Modes.Frame.rules.roundSeconds == 240,
+                    map + " runs public VIP with four teams and four minutes");
+                yield return ApprovedMapMatchChecks.CheckPublicBotRoaming(game, "vip", 30f,
+                    (pass, message) => Check(pass, map + ": " + message),
+                    message => Note(map + ": " + message));
+                yield return EndMatchToLobby(map + " public VIP", false);
+            }
         }
 
         static IEnumerator SurvivalBotMotion()
