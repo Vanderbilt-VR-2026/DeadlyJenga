@@ -2,9 +2,12 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DeadlyJenga.CandyArt;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.World.Hazards;
 using Unity.Profiling;
+using UnityEditor;
 using UnityEngine;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -31,6 +34,221 @@ namespace DeadlyJenga.DevTools.Editor
         static float cargoWorst;
 
         public static void RunWaterparkCrumbleCheck() => Start("mode-tycoon::collapse-check");
+
+        static IEnumerator CheckBlockCharSurfaces(CastlePlaySession session, string mapId, IWorldQuery world)
+        {
+            var shader = Resources.Load<Shader>("CandyScenery/CandyCharredBlock");
+            if (!Check(shader && !ShaderUtil.ShaderHasError(shader), "charred surface shader compiles")) yield break;
+            if (mapId == "castle")
+            {
+                var fire = DemoDisasters.Prefabs.FirstOrDefault(prefab => prefab && prefab.name == "Fire");
+                if (Check(fire, "Cargo offers the production Fire disaster"))
+                {
+                    var parameters = DemoDisasters.Parameters(fire);
+                    var settings = parameters.Select(option => option.id == "warning" ? option.min : option.initial).ToArray();
+                    if (Check(DemoDisasters.ExecuteForMode(session, fire.name, settings), "production Fire starts in the live match"))
+                    {
+                        float deadline = Time.realtimeSinceStartup + 8f;
+                        bool hot = false;
+                        var surface = new MaterialPropertyBlock();
+                        while (!hot && Time.realtimeSinceStartup < deadline)
+                        {
+                            yield return null;
+                            foreach (var source in DisasterStates.Active)
+                            {
+                                var frame = source.Capture();
+                                if (frame?.kind != "Fire" || frame.residualOnly || frame.burns == null) continue;
+                                foreach (var burn in frame.burns)
+                                {
+                                    if (burn.flameRemaining <= 0 || burn.block < 0 || burn.block >= world.Blocks.Count) continue;
+                                    var body = world.Blocks[burn.block];
+                                    if (!body) continue;
+                                    var root = body.GetComponent<IClimbable>()?.Visual;
+                                    if (!root) root = body.transform;
+                                    foreach (var renderer in root.GetComponentsInChildren<Renderer>())
+                                    {
+                                        if (!renderer.enabled || !renderer.sharedMaterial || renderer.sharedMaterial.shader != shader) continue;
+                                        renderer.GetPropertyBlock(surface, 0);
+                                        hot |= surface.GetFloat("_Heat") >= .99f &&
+                                            surface.GetFloat("_BurnAmount") > 0 && surface.GetFloat("_BurnAmount") < .95f;
+                                    }
+                                }
+                            }
+                        }
+                        Check(hot, "actual ignitions put the hot-char surface on live Cargo blocks");
+                        DemoDisasters.StopAll(session);
+                        var hotScars = (world as Component)?.GetComponent<FireScars>();
+                        if (hotScars) Object.Destroy(hotScars);
+                        yield return null;
+                        yield return null;
+                    }
+                }
+            }
+
+            var wet = Resources.Load<Shader>("CandyScenery/CandyWetSurface");
+            var scars = FireScars.For(world);
+            if (!Check(scars, "production fire aftermath attaches to this world")) yield break;
+            var cases = new Dictionary<Renderer, Material[]>();
+            int visibleBlocks = 0;
+            for (int i = 0; i < world.Blocks.Count; i++)
+            {
+                var body = world.Blocks[i];
+                if (!body || !body.gameObject.activeInHierarchy) continue;
+                var root = body.GetComponent<IClimbable>()?.Visual;
+                if (!root) root = body.transform;
+                bool found = false;
+                foreach (var renderer in root.GetComponentsInChildren<Renderer>())
+                {
+                    if (!renderer.enabled || (renderer is not MeshRenderer && renderer is not SkinnedMeshRenderer) ||
+                        renderer.GetComponent<TextMesh>()) continue;
+                    var materials = renderer.sharedMaterials;
+                    if (!materials.Any(material => material && material.shader != wet)) continue;
+                    cases[renderer] = materials;
+                    found = true;
+                }
+                if (!found) continue;
+                visibleBlocks++;
+                scars.Scorch(i, 0);
+            }
+
+            yield return null;
+            yield return null;
+            int eligible = 0, coated = 0, incomplete = 0, wetOverlays = 0, keptWetOverlays = 0;
+            var bad = new HashSet<string>();
+            var properties = new MaterialPropertyBlock();
+            foreach (var pair in cases)
+            {
+                var renderer = pair.Key;
+                if (!renderer || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                var materials = renderer.sharedMaterials;
+                var mesh = renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
+                    renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
+                if (mesh && materials.Length < mesh.subMeshCount)
+                {
+                    incomplete++;
+                    bad.Add(renderer.name + " missing a live submesh material slot");
+                }
+                foreach (var source in pair.Value)
+                    if (source && source.shader == wet)
+                    {
+                        wetOverlays++;
+                        if (materials.Contains(source)) keptWetOverlays++;
+                    }
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    var material = materials[i];
+                    if (!material || material.shader == wet) continue;
+                    eligible++;
+                    if (material.shader == shader)
+                    {
+                        renderer.GetPropertyBlock(properties, i);
+                        if (properties.GetFloat("_BurnAmount") >= .99f && properties.GetFloat("_Heat") == 0f)
+                        {
+                            coated++;
+                            continue;
+                        }
+                    }
+                    bad.Add(material.shader.name + " / " + renderer.name);
+                }
+            }
+            Check(visibleBlocks > 0 && eligible > 0 && coated == eligible && incomplete == 0,
+                $"all {eligible} visible block-material slots on {visibleBlocks} blocks reach cold char ({coated} coated); " +
+                $"uncovered: {string.Join(", ", bad.Take(12))}");
+            Check(wetOverlays == keptWetOverlays, $"all {wetOverlays} wet overlays retain their original material");
+            Note("source shaders: " + string.Join(", ", cases.Values.SelectMany(items => items)
+                .Where(material => material).Select(material => material.shader.name).Distinct().OrderBy(name => name)));
+
+            if (mapId == "block-spires" && Camera.main)
+            {
+                var crate = cases.Keys.Select(renderer => renderer.GetComponent<CandyCrateVisual>())
+                    .FirstOrDefault(visual => visual && visual.GetComponent<MeshFilter>().sharedMesh.subMeshCount == 3);
+                if (Check(crate, "Pileup has a live three-slot detail crate"))
+                {
+                    var eye = Camera.main.transform;
+                    var before = new Pose(eye.position, eye.rotation);
+                    var mesh = crate.GetComponent<MeshFilter>();
+                    var renderer = crate.GetComponent<Renderer>();
+                    try
+                    {
+                        eye.position = crate.transform.position + Vector3.up * 500;
+                        crate.Refresh();
+                        Check(mesh.sharedMesh.subMeshCount == 1 && renderer.sharedMaterials.Length == 1 &&
+                            renderer.sharedMaterial.shader == shader, "near-to-far LOD immediately chars its one live slot");
+                        eye.position = crate.transform.position + Vector3.up * 2;
+                        crate.Refresh();
+                        Check(mesh.sharedMesh.subMeshCount == 3 && renderer.sharedMaterials.Length == 3 &&
+                            renderer.sharedMaterials.All(material => material && material.shader == shader),
+                            "far-to-near LOD immediately chars all three live slots");
+                    }
+                    finally { eye.SetPositionAndRotation(before.position, before.rotation); }
+                    yield return null;
+                    yield return null;
+                    Check(renderer.sharedMaterials.All(material => material && material.shader == shader),
+                        "the ongoing burn reapplies on every slot after the LOD swap");
+                }
+            }
+
+            var sample = cases.Keys.Where(renderer => renderer && renderer.enabled && !renderer.forceRenderingOff &&
+                renderer.gameObject.activeInHierarchy && renderer.sharedMaterials.Any(material => material && material.shader == shader))
+                .OrderBy(renderer => renderer is MeshRenderer mesh && mesh.TryGetComponent<MeshFilter>(out var filter) &&
+                    filter.sharedMesh && filter.sharedMesh.subMeshCount == 1 ? 1 : 0)
+                .ThenByDescending(renderer => renderer.bounds.size.sqrMagnitude).FirstOrDefault();
+            if (Check(sample, "a visible charred renderer is available for a pixel witness")) Check(CaptureColdChar(mapId, sample), "rendered cold char is dark and textured with no pale panels");
+
+            Object.Destroy(scars);
+            yield return null;
+            yield return null;
+            int stillCharred = cases.Keys.Count(renderer => renderer &&
+                renderer.sharedMaterials.Any(material => material && material.shader == shader));
+            Check(stillCharred == 0, $"surface cleanup leaves no charred material slots ({stillCharred} remain)");
+        }
+
+        static bool CaptureColdChar(string mapId, Renderer renderer)
+        {
+            const int Layer = 31;
+            const int Size = 320;
+            var view = new GameObject("Char surface evidence").AddComponent<Camera>();
+            view.enabled = false;
+            view.cullingMask = 1 << Layer;
+            view.clearFlags = CameraClearFlags.SolidColor;
+            view.backgroundColor = Color.green;
+            view.orthographic = true;
+            var bounds = renderer.bounds;
+            float radius = Mathf.Max(.4f, bounds.extents.magnitude);
+            view.orthographicSize = radius * 1.18f;
+            view.transform.position = bounds.center + new Vector3(1, .65f, -1).normalized * (radius * 3 + 1);
+            view.transform.LookAt(bounds.center);
+            view.farClipPlane = radius * 6 + 5;
+            var previous = RenderTexture.active;
+            var target = RenderTexture.GetTemporary(Size, Size, 24);
+            var pixels = new Texture2D(Size, Size, TextureFormat.RGB24, false);
+            int originalLayer = renderer.gameObject.layer;
+            try
+            {
+                renderer.gameObject.layer = Layer;
+                view.targetTexture = target;
+                view.Render();
+                RenderTexture.active = target;
+                pixels.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
+                pixels.Apply();
+                File.WriteAllBytes(ProjectPath.Report("BlockChar-" + mapId + ".png"), pixels.EncodeToPNG());
+                var texels = pixels.GetPixels32().Where(color => color.g < color.r + 60).ToArray();
+                int pale = texels.Count(color => Mathf.Min(color.r, Mathf.Min(color.g, color.b)) >= 181);
+                int darkest = texels.Length == 0 ? 0 : texels.Min(color => color.r);
+                int brightest = texels.Length == 0 ? 0 : texels.Max(color => color.r);
+                Note($"cold char render {renderer.name}: {texels.Length} subject pixels, {pale} pale, red range {darkest}-{brightest}");
+                return texels.Length >= 160 && pale <= texels.Length * .01f && brightest - darkest >= 8;
+            }
+            finally
+            {
+                renderer.gameObject.layer = originalLayer;
+                RenderTexture.active = previous;
+                view.targetTexture = null;
+                RenderTexture.ReleaseTemporary(target);
+                Object.Destroy(view.gameObject);
+                Object.Destroy(pixels);
+            }
+        }
 
         static IEnumerator MeasureCollapse(CastlePlaySession session, string mapId, float[] multipliers, bool assert)
         {

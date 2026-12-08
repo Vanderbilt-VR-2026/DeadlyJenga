@@ -31,16 +31,29 @@ namespace DeadlyJenga.CandyArt
         readonly List<Matrix4x4> smoulders=new List<Matrix4x4>(192),fireSmokePuffs=new List<Matrix4x4>(MaxFireSmokePuffs);
         const int MaxFireSmokePuffs=160;
         Material fireSmoke;
+        sealed class BurnSurface
+        {
+            public Material source;
+            public MaterialPropertyBlock original, coating;
+        }
+
         sealed class CharredLook
         {
-            public Renderer renderer;public Material[] originals,replacements;public MaterialPropertyBlock originalsProps;
-            public Color color;public float burn,heat,appliedBurn=-1,appliedHeat=-1;
+            public Renderer renderer;
+            public CandyCrateVisual crate;
+            public BurnSurface[] surfaces;
+            public float burn, heat, appliedBurn = -1, appliedHeat = -1;
         }
+
         readonly Dictionary<Renderer,CharredLook> charred=new Dictionary<Renderer,CharredLook>();
-        readonly Dictionary<Rigidbody,Renderer[]> burnRenderers=new Dictionary<Rigidbody,Renderer[]>();
+        readonly Dictionary<Rigidbody,Renderer[]> burnRenderers=new();
         readonly HashSet<Renderer> seenCharred=new HashSet<Renderer>();
         readonly List<Renderer> oldCharred=new List<Renderer>();
-        MaterialPropertyBlock burnProps;IWorldQuery fireWorld;Rigidbody fireFirst;
+        readonly List<Material> burnSlots=new();
+        static readonly string[] BurnColorProperties = { "_BaseColor", "_Color", "_TintColor", "_Tint" };
+        static readonly string[] BurnTextureProperties = { "_BaseMap", "_MainTex" };
+        IWorldQuery fireWorld;
+        Rigidbody fireFirst;
         void InitializeFire()
         {
             fireCube=Resources.GetBuiltinResource<Mesh>("Cube.fbx");
@@ -57,7 +70,7 @@ namespace DeadlyJenga.CandyArt
             smoulderMaterial=ObjectMaterial("CandyDisasterSmoke",new Color(.12f,.11f,.10f,.34f));
             // Heavy, dark smoke that rolls off burning blocks. Only fire draws this material.
             fireSmoke=ObjectMaterial("CandyDisasterSmoke",new Color(.055f,.05f,.048f,.62f));
-            burnProps=new MaterialPropertyBlock();
+
         }
         static Mesh CreateBlockFlameMesh(bool flipbook=false)
         {
@@ -128,19 +141,27 @@ namespace DeadlyJenga.CandyArt
                 float remaining=Mathf.Max(0,burn.flameRemaining-lag),smokeRemaining=Mathf.Max(0,burn.smokeRemaining-lag);
                 if(remaining>0&&!frame.residualOnly)Engulf(body,burn.block);
                 float amount=remaining>0?Mathf.Clamp01(.19f+(1-remaining/lifetime)*.93f):1;
-                if(!burnRenderers.TryGetValue(body,out var renderers))
+                if (!burnRenderers.TryGetValue(body, out var renderers))
                 {
-                    var visual=body.GetComponent<IClimbable>()?.Visual;
-                    renderers=visual?visual.GetComponentsInChildren<Renderer>(true):System.Array.Empty<Renderer>();burnRenderers[body]=renderers;
+                    var root = body.GetComponent<IClimbable>()?.Visual;
+                    if (!root) root = body.transform;
+                    renderers = System.Array.FindAll(root.GetComponentsInChildren<Renderer>(true),
+                        renderer => (renderer is MeshRenderer || renderer is SkinnedMeshRenderer) &&
+                            !renderer.GetComponent<TextMesh>());
+                    burnRenderers[body] = renderers;
                 }
-                foreach(var renderer in renderers)
+                foreach (var renderer in renderers)
                 {
-                    if(!renderer||!(renderer is MeshRenderer)&&!(renderer is SkinnedMeshRenderer))continue;
-                    if(IsWetOverlay(renderer))continue;
-                    seenCharred.Add(renderer);
-                    if(!charred.TryGetValue(renderer,out var look))charred[renderer]=look=new CharredLook{renderer=renderer};
-                    look.burn=amount;
-                    look.heat=remaining>0?1:.28f*Mathf.Clamp01(smokeRemaining/10);
+                    if (!renderer || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                    bool first = seenCharred.Add(renderer);
+                    if (!charred.TryGetValue(renderer, out var look))
+                    {
+                        look = new CharredLook { renderer = renderer, crate = renderer.GetComponent<CandyCrateVisual>() };
+                        charred[renderer] = look;
+                    }
+                    float heat = remaining > 0 ? 1 : .28f * Mathf.Clamp01(smokeRemaining / 10);
+                    look.burn = first ? amount : Mathf.Max(look.burn, amount);
+                    look.heat = first ? heat : Mathf.Max(look.heat, heat);
                 }
                 var view=Services.Session?.ActiveCamera;
                 if(smokeRemaining>0&&smoulders.Count<192&&(!view||(view.transform.position-body.position).sqrMagnitude<3025))
@@ -151,14 +172,6 @@ namespace DeadlyJenga.CandyArt
                     Puff(smoulders,bounds.center+Vector3.up*(bounds.extents.y+.2f+phase*2.5f),width*(.6f+phase)*fade,width*(1+phase)*fade,burn.block*31);
                 }
             }
-        }
-        bool IsWetOverlay(Renderer renderer)
-        {
-            if(!wetOverlayShader)return false;
-            var current=renderer.sharedMaterial;
-            if(current&&current.shader==wetOverlayShader)return true;
-            return charred.TryGetValue(renderer,out var look)&&look.originals!=null&&look.originals.Length>0&&
-                look.originals[0]&&look.originals[0].shader==wetOverlayShader;
         }
         void Engulf(Rigidbody body,int id)
         {
@@ -288,25 +301,7 @@ namespace DeadlyJenga.CandyArt
             {
                 var renderer=pair.Key;var look=pair.Value;
                 if(!renderer||!seenCharred.Contains(renderer)){RestoreCharred(look);oldCharred.Add(renderer);continue;}
-                bool replaced=renderer.sharedMaterial!=charredMaterial;
-                if(replaced)
-                {
-                    look.originals=renderer.sharedMaterials;
-                    if(lighting)for(int i=0;i<look.originals.Length;i++)look.originals[i]=lighting.ResolveSourceMaterial(look.originals[i]);
-                    look.originalsProps=new MaterialPropertyBlock();renderer.GetPropertyBlock(look.originalsProps);
-                    var original=look.originals.Length>0?look.originals[0]:null;look.color=original&&original.HasProperty("_BaseColor")?original.GetColor("_BaseColor"):Color.white;
-                    if(look.originalsProps.HasColor("_BaseColor"))look.color=look.originalsProps.GetColor("_BaseColor");
-                    look.replacements=new Material[look.originals.Length];for(int i=0;i<look.replacements.Length;i++)look.replacements[i]=charredMaterial;
-                    renderer.sharedMaterials=look.replacements;
-                }
-                if(replaced||Mathf.Abs(look.appliedBurn-look.burn)>.004f||Mathf.Abs(look.appliedHeat-look.heat)>.004f)
-                {
-                    renderer.GetPropertyBlock(burnProps);burnProps.SetColor("_BaseColor",look.color);burnProps.SetFloat("_BurnAmount",look.burn);burnProps.SetFloat("_Heat",look.heat);
-                    var meshBounds=renderer.localBounds;
-                    burnProps.SetVector("_BurnHeight",new Vector4(meshBounds.min.y,1/Mathf.Max(meshBounds.size.y,.001f),0,0));
-                    renderer.SetPropertyBlock(burnProps);
-                    look.appliedBurn=look.burn;look.appliedHeat=look.heat;
-                }
+                PaintBurn(look, lighting);
             }
             foreach(var renderer in oldCharred)charred.Remove(renderer);
             if((FireLayers&2)!=0)DrawObjects(VisibleFireShells(),fireCube,fireShell);
@@ -341,10 +336,121 @@ namespace DeadlyJenga.CandyArt
             fireGlow.intensity=1.55f+.25f*Mathf.Sin(Time.time*10+closest.id);
             fireGlow.enabled=true;
         }
+        void PaintBurn(CharredLook look, CandyHazardLighting lighting)
+        {
+            var renderer = look.renderer;
+            renderer.GetSharedMaterials(burnSlots);
+            if (look.surfaces == null || look.surfaces.Length != burnSlots.Count)
+            {
+                RestoreCharred(look);
+                renderer.GetSharedMaterials(burnSlots);
+                look.surfaces = new BurnSurface[burnSlots.Count];
+            }
+
+            bool changed = false;
+            bool burnChanged = Mathf.Abs(look.appliedBurn - look.burn) > .004f ||
+                Mathf.Abs(look.appliedHeat - look.heat) > .004f;
+            for (int i = 0; i < burnSlots.Count; i++)
+            {
+                if (burnSlots[i] == charredMaterial && look.surfaces[i] != null) continue;
+                var source = burnSlots[i];
+                if (!source || source.shader == wetOverlayShader)
+                {
+                    if (look.surfaces[i] != null) renderer.SetPropertyBlock(look.surfaces[i].original, i);
+                    look.surfaces[i] = null;
+                    continue;
+                }
+
+                var authored = lighting ? lighting.ResolveSourceMaterial(source) : source;
+                var original = look.surfaces[i]?.original ?? new MaterialPropertyBlock();
+                if (look.surfaces[i] == null) renderer.GetPropertyBlock(original, i);
+                var coating = new MaterialPropertyBlock();
+                if (look.surfaces[i] != null) renderer.SetPropertyBlock(original.isEmpty ? null : original, i);
+                renderer.GetPropertyBlock(coating, i);
+                if (coating.isEmpty) renderer.GetPropertyBlock(coating);
+                PrepareBurnMaterial(coating, authored, renderer.localBounds);
+                look.surfaces[i] = new BurnSurface { source = authored, original = original, coating = coating };
+                burnSlots[i] = charredMaterial;
+                changed = true;
+            }
+            if (changed)
+            {
+                renderer.SetSharedMaterials(burnSlots);
+                if (look.crate && look.crate.ChangeBurnPalette == null)
+                    look.crate.ChangeBurnPalette = apply =>
+                    {
+                        if (apply) PaintBurn(look, GetComponent<CandyHazardLighting>());
+                        else RestoreCharred(look);
+                    };
+                CandyCrateBatchRenderer.Invalidate(look.crate);
+            }
+            if (!changed && !burnChanged) return;
+            for (int i = 0; i < look.surfaces.Length; i++)
+            {
+                var surface = look.surfaces[i];
+                if (surface == null) continue;
+                surface.coating.SetFloat("_BurnAmount", look.burn);
+                surface.coating.SetFloat("_Heat", look.heat);
+                renderer.SetPropertyBlock(surface.coating, i);
+            }
+            look.appliedBurn = look.burn;
+            look.appliedHeat = look.heat;
+        }
+
+        static void PrepareBurnMaterial(MaterialPropertyBlock coating, Material source, Bounds bounds)
+        {
+            Color tint = new Color(.36f, .30f, .25f);
+            bool foundTint = false;
+            foreach (string name in BurnColorProperties)
+            {
+                if (!coating.HasColor(name) && !source.HasProperty(name)) continue;
+                tint = coating.HasColor(name) ? coating.GetColor(name) : source.GetColor(name);
+                foundTint = true;
+                break;
+            }
+
+            Texture texture = null;
+            Vector4 uv = new Vector4(1, 1, 0, 0);
+            foreach (string name in BurnTextureProperties)
+            {
+                if (!source.HasProperty(name)) continue;
+                texture = coating.HasTexture(name) ? coating.GetTexture(name) : source.GetTexture(name);
+                if (!texture) continue;
+                var scale = source.GetTextureScale(name);
+                var offset = source.GetTextureOffset(name);
+                uv = new Vector4(scale.x, scale.y, offset.x, offset.y);
+                break;
+            }
+            coating.SetColor("_BaseColor", !foundTint && texture ? Color.white : tint);
+            if (texture) coating.SetTexture("_BurnSourceMap", texture);
+            coating.SetFloat("_BurnTextured", texture ? 1 : 0);
+            coating.SetVector("_BurnSourceST", uv);
+            coating.SetVector("_BurnHeight", new Vector4(bounds.min.y, 1 / Mathf.Max(bounds.size.y, .001f), 0, 0));
+        }
+
         void RestoreCharred(CharredLook look)
         {
-            if(look.renderer&&look.renderer.sharedMaterial==charredMaterial&&look.originals!=null)
-            {look.renderer.sharedMaterials=look.originals;look.renderer.SetPropertyBlock(look.originalsProps);}
+            if (!look.renderer || look.surfaces == null) return;
+            look.renderer.GetSharedMaterials(burnSlots);
+            bool changed = false;
+            for (int i = 0; i < Mathf.Min(burnSlots.Count, look.surfaces.Length); i++)
+            {
+                var surface = look.surfaces[i];
+                if (surface == null) continue;
+                if (burnSlots[i] == charredMaterial)
+                {
+                    burnSlots[i] = surface.source;
+                    changed = true;
+                }
+                look.renderer.SetPropertyBlock(surface.original.isEmpty ? null : surface.original, i);
+            }
+            if (changed)
+            {
+                look.renderer.SetSharedMaterials(burnSlots);
+                CandyCrateBatchRenderer.Invalidate(look.crate);
+            }
+            if (look.crate) look.crate.ChangeBurnPalette = null;
+            look.surfaces = null;
         }
         void ClearCharred(){if(fireGlow)fireGlow.enabled=false;fireShells.Clear();smoulders.Clear();fireSmokePuffs.Clear();nearFlameSubjects.Clear();nearFireBodies.Clear();detailedFireCounts.Clear();oldNearFireBodies.Clear();flameSubjects.Clear();fireTips.Clear();fireLowTips.Clear();FireTongueTriangleCount=0;foreach(var look in charred.Values)RestoreCharred(look);charred.Clear();burnRenderers.Clear();seenCharred.Clear();}
         public void ReleaseFireSurfaces()=>ClearCharred();
