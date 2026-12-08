@@ -1613,16 +1613,37 @@ namespace DeadlyJenga.DevTools.Editor
                     float spinUp = EquipmentSpecifications.Get(kind).charge;
                     float spinStart = Time.time;
                     int available = cooled.rounds;
-                    while (Time.time - spinStart < spinUp + 1.20f)
+                    int firstSequence = runtime.Frame.equipmentSequence;
+                    int peakPerFrame = 0;
+                    var acceptedShots = new HashSet<int>();
+                    EquipmentState firedState;
+                    try
                     {
-                        held.RequestEquipmentTrigger(true, safeMuzzle);
-                        yield return null;
+                        while (Time.time - spinStart < spinUp + 1.20f)
+                        {
+                            held.RequestEquipmentTrigger(true, safeMuzzle);
+                            yield return null;
+                            int seenThisFrame = 0;
+                            foreach (var action in runtime.Frame.equipmentActions)
+                            {
+                                if (action.id <= firstSequence || action.actor != runtime.LocalActorId ||
+                                    action.kind != EquipmentKind.ChainGun || action.action != EquipmentAction.Shot ||
+                                    !acceptedShots.Add(action.id)) continue;
+                                seenThisFrame++;
+                            }
+                            peakPerFrame = Mathf.Max(peakPerFrame, seenThisFrame);
+                        }
+                        firedState = runtime.EquipmentFor(runtime.LocalActorId);
                     }
-                    int fired = available - runtime.EquipmentFor(runtime.LocalActorId).rounds;
+                    finally { held.RequestEquipmentTrigger(false, safeMuzzle); }
+                    int spent = available - firedState.rounds;
                     float window = Time.time - spinStart - spinUp;
                     float expected = window / (EquipmentSpecifications.Get(kind).cooldown * .5f);
-                    Check(Mathf.Abs(fired - expected) <= 4,
-                        $"Held Chaingun fires at double the original rate ({fired} shots in {window:F2}s, expected {expected:F1})");
+                    Check(Mathf.Abs(acceptedShots.Count - expected) <= 4 && peakPerFrame <= 3,
+                        $"Held Chaingun fires at double the original rate ({acceptedShots.Count} unique local Shot IDs in {window:F2}s, expected {expected:F1}, peak {peakPerFrame}/frame)");
+                    Check(firedState.kind == EquipmentKind.ChainGun && firedState.reloadRemaining <= 0 &&
+                        Mathf.Abs(spent - acceptedShots.Count) <= 2,
+                        $"Scheduled shots consume the same number of heat units ({spent} spent, {acceptedShots.Count} accepted)");
 
                     float heatDeadline = Time.realtimeSinceStartup + 20;
                     EquipmentState overheated;
