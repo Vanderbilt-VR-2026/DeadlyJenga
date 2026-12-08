@@ -88,6 +88,8 @@ namespace DeadlyJenga.CastlePrototype
         {
             Guid generation;int serial,length;bool seen;byte[] anchor,hash,lastPacketHash;
             internal int CachedBytes=>anchor?.Length??0;
+            internal byte[] AppliedToken(int expectedSerial) =>
+                seen && expectedSerial == serial ? Token(generation,serial,length,hash) : null;
             internal bool MatchesApplied(int expectedSerial,byte[] token)=>
                 seen&&expectedSerial==serial&&Match(token,generation,serial,length,hash);
             internal void Reset(){generation=Guid.Empty;serial=length=0;seen=false;anchor=hash=lastPacketHash=null;}
