@@ -113,6 +113,13 @@ namespace DeadlyJenga.DevTools.Editor
             var parts = residents.Select(animal => animal.GetComponentsInChildren<MeshRenderer>()).ToArray();
             Check(parts.All(set => set.Length == 6 && set.All(part => part.sharedMaterial && part.sharedMaterial.shader.name.Contains("Universal"))),
                 "all six authored parts per gumdrop render through URP");
+            foreach (var set in parts)
+            {
+                var bounds = set[0].bounds;
+                foreach (var part in set) bounds.Encapsulate(part.bounds);
+                Check(bounds.size.y >= .68f && bounds.size.y <= 1.2f && bounds.size.x >= .45f,
+                    $"gumdrop imports at readable lobby scale ({bounds.size.x:F2} x {bounds.size.y:F2} m)");
+            }
             var feet = parts.Select(set => set.First(part => part.name == "LegL").transform).ToArray();
             var rotations = feet.Select(foot => foot.localRotation).ToArray();
             var traveled = residents.Select(animal => animal.DistanceTravelled).ToArray();
