@@ -54,12 +54,15 @@ namespace DeadlyJenga.Modes
         {
             automaticCatalog.Clear();
             substitutesByType.Clear();
+            automaticWeights.Clear();
+            var profile = MapDisasterProfile.AutomaticScheduleProfile();
             foreach (var prefab in DemoDisasters.Prefabs)
             {
                 if (!prefab || PausedRotationDisaster(prefab.name) ||
                     prefab.GetComponent<IHazard>() is not IMapHazard hazard || !hazard.TryValidate(world, out _))
                     continue;
                 automaticCatalog.Add(prefab.name, prefab);
+                automaticWeights[prefab.name] = profile ? profile.WeightFor(prefab) : 1;
                 if (IsSubstitute(prefab.name)) substitutesByType.Add(hazard.Type);
             }
         }
@@ -69,9 +72,7 @@ namespace DeadlyJenga.Modes
             scheduledWorld = Services.World;
             ReadAutomaticCatalog(scheduledWorld);
             int seed = BitConverter.ToInt32(Guid.NewGuid().ToByteArray(), 0);
-            var profile = MapDisasterProfile.AutomaticScheduleProfile();
-            foreach (var item in automaticCatalog)
-                automaticWeights[item.Key] = profile ? profile.WeightFor(item.Value) : 1;
+
             var random = new System.Random(seed);
             var queue = new List<AutomaticDisasterSchedule.Entry>();
             var legal = new List<string>();
@@ -221,6 +222,7 @@ namespace DeadlyJenga.Modes
             if (head.parameters == null)
             {
                 head.parameters = BuildModeDisasterValues(prefab);
+                automaticSchedule.PreparedHeadChanged();
                 if (head.finiteWindow)
                 {
                     var parameters = DemoDisasters.Parameters(prefab);
@@ -234,12 +236,17 @@ namespace DeadlyJenga.Modes
             if (head.payload != null && head.payloadRevision == revision || elapsed < nextPreparationAttempt) return;
             nextPreparationAttempt = elapsed + .5f;
             if (checkDebris && (!debrisSweepComplete || elapsed < debrisBusyUntil) || AnyActivePhysicsHazard()) return;
-            head.payload = null;
+            if (head.payload != null)
+            {
+                head.payload = null;
+                automaticSchedule.PreparedHeadChanged();
+            }
             if (plan.TryPrepareLaunch(scheduledWorld, head.seed, head.parameters, out var payload) &&
                 payload != null && payload.Length <= AutomaticDisasterSchedule.MaximumPayloadLength)
             {
                 head.payload = payload;
                 head.payloadRevision = revision;
+                automaticSchedule.PreparedHeadChanged();
             }
         }
 
@@ -250,13 +257,15 @@ namespace DeadlyJenga.Modes
             if (MatchChoices.MapId == "mode-shrine-city") return null;
             var random = new System.Random(seed);
             AutomaticDisasterSchedule.Entry selected = null;
-            int choices = 0;
+            double total = 0;
             foreach (var item in automaticCatalog)
             {
-                if (!IsSubstitute(item.Key)) continue;
+                if (!IsSubstitute(item.Key) || automaticWeights[item.Key] <= 0) continue;
                 var entry = new AutomaticDisasterSchedule.Entry { id = item.Key, seed = seed, earliest = elapsed };
-                if (CanStartAutomatic(entry, false, elapsed, launchAt) && random.Next(++choices) == 0)
-                    selected = entry;
+                if (!CanStartAutomatic(entry, false, elapsed, launchAt)) continue;
+                float weight = automaticWeights[item.Key];
+                total += weight;
+                if (random.NextDouble() * total < weight) selected = entry;
             }
             if (selected != null) selected.parameters = BuildModeDisasterValues(automaticCatalog[selected.id]);
             return selected;
@@ -281,6 +290,11 @@ namespace DeadlyJenga.Modes
         {
             if (scheduleRestoredWithoutPlan || Services.World == null) return;
             if (!automaticSchedule.Started) StartAutomaticSchedule(elapsed);
+            if (scheduledWorld == null)
+            {
+                scheduledWorld = Services.World;
+                ReadAutomaticCatalog(scheduledWorld);
+            }
             if (scheduledWorld != Services.World)
             {
                 ResetAutomaticSchedule();

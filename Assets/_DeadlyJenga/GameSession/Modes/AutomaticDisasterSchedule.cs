@@ -38,6 +38,7 @@ namespace DeadlyJenga.Modes
         }
 
         State state;
+        string snapshot;
         public Entry Head => state != null && state.head < state.entries.Length ? state.entries[state.head] : null;
         public Entry Warning => state?.announcedHeavy == true ? Head : state?.announced;
         public bool Started => state != null;
@@ -46,10 +47,17 @@ namespace DeadlyJenga.Modes
 
         public void Reset(int seed, Entry[] entries, float firstWarning)
         {
+            snapshot = null;
             state = new State { seed = seed, entries = entries ?? Array.Empty<Entry>(), next = firstWarning };
         }
 
-        public void Clear() => state = null;
+        public void Clear()
+        {
+            state = null;
+            snapshot = null;
+        }
+
+        internal void PreparedHeadChanged() => snapshot = null;
 
         public bool Tick(float now, float warningLead, Func<Entry, bool> ready,
             Func<int, Entry> substitute, Func<Entry, bool, bool> launch)
@@ -60,6 +68,7 @@ namespace DeadlyJenga.Modes
                 if (now < state.due) return false;
                 var entry = Warning;
                 bool heavy = state.announcedHeavy;
+                snapshot = null;
                 state.announced = null;
                 state.announcedHeavy = false;
                 if (launch(entry, heavy) && heavy) state.head++;
@@ -68,6 +77,7 @@ namespace DeadlyJenga.Modes
 
             var head = Head;
             if (head == null || now < state.next) return false;
+            snapshot = null;
             int slot = state.slot++;
             state.next = now + SlotSeconds;
             bool canStart = head.earliest <= now + warningLead && ready(head);
@@ -82,9 +92,10 @@ namespace DeadlyJenga.Modes
         public string Capture()
         {
             if (state == null) return "";
+            if (snapshot != null) return snapshot;
             var pending = new Entry[state.entries.Length - state.head];
             Array.Copy(state.entries, state.head, pending, 0, pending.Length);
-            return JsonUtility.ToJson(new State
+            snapshot = JsonUtility.ToJson(new State
             {
                 seed = state.seed,
                 slot = state.slot,
@@ -94,6 +105,7 @@ namespace DeadlyJenga.Modes
                 announced = state.announced,
                 announcedHeavy = state.announcedHeavy
             });
+            return snapshot;
         }
 
         public bool Restore(string json, float elapsed)
