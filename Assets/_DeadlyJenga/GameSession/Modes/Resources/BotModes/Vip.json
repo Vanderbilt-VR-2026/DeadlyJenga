@@ -147,6 +147,7 @@
       "skill": "Travel",
       "interaction": "collect-pickup",
       "completeWhen": "pickup-collected",
+      "tier": 1,
       "maximum": 1,
       "utility": 0.7,
       "radius": 1,

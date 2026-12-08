@@ -333,6 +333,34 @@ namespace DeadlyJenga.DevTools.Editor
             Check(moved >= (bots.Length + 1) / 2, $"Most public VIP bots moved beyond their spawn ({moved}/{bots.Length})");
             Check(blasterUsers > 0, $"Authoritative PvP blaster firing from {blasterUsers} separate bots");
             Note($"Observed {pickups} bot acquisitions/swaps of non-starter equipment");
+            if (pickups == 0)
+            {
+                // Stage visible upgrades after the unmodified match observation. The real director,
+                // traversal, reach checks and inventory receipt still handle the pickup.
+                var registered = new HashSet<int>();
+                foreach (var bot in bots)
+                {
+                    if (!bot || !bot.Motor.Alive || bot.Respawning || !bot.Motor.Grounded ||
+                        !match.Frame.players.Any(row => row.id == bot.Motor.ActorId && row.alive && !row.isVip))
+                        continue;
+                    var forward = Vector3.ProjectOnPlane(bot.transform.forward, Vector3.up).normalized;
+                    var point = bot.transform.position + forward * .8f + Vector3.up * .35f;
+                    int id = game.Modes.RegisterPickup(new PvpCheckPickup(EquipmentKind.DualRifle, point));
+                    if (id > 0) registered.Add(id);
+                }
+                Require(registered.Count > 0, "Placed reachable ranged upgrades next to eligible non-VIP bots");
+                until = Time.realtimeSinceStartup + 13;
+                while (Time.realtimeSinceStartup < until && !game.Modes.ObjectiveDirector.History.Any(item =>
+                    item.outcome == BotAssignmentOutcome.Succeeded && ids.Contains(item.actor) &&
+                    item.objective.StartsWith("collect-equipment/", StringComparison.Ordinal) &&
+                    int.TryParse(item.objective.Substring("collect-equipment/".Length), out int id) && registered.Contains(id)))
+                    yield return null;
+                Check(game.Modes.ObjectiveDirector.History.Any(item =>
+                    item.outcome == BotAssignmentOutcome.Succeeded && ids.Contains(item.actor) &&
+                    item.objective.StartsWith("collect-equipment/", StringComparison.Ordinal) &&
+                    int.TryParse(item.objective.Substring("collect-equipment/".Length), out int id) && registered.Contains(id)),
+                    "A real non-VIP bot collected a staged ranged upgrade through its normal objective");
+            }
         }
 
         static IEnumerator SurvivalBotMotion()

@@ -19,7 +19,7 @@ namespace DeadlyJenga.Modes
         public static float ContextualDesire(EquipmentState current,EquipmentKind next,float route,
             float height,float engagementRange,bool tightLane)
         {
-            var inventory=current.builtIn?current.activePower:current.kind;
+            var inventory = current.builtIn && current.kind != EquipmentKind.BarbedBat ? current.activePower : current.kind;
             float desire=Desire(inventory,next,route,height)+
                 FightFit(next,engagementRange,tightLane)-FightFit(inventory,engagementRange,tightLane);
             int capacity=EquipmentSpecifications.Get(inventory).magazine;
