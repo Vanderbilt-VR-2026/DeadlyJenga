@@ -6,7 +6,7 @@ namespace DeadlyJenga.CandyArt
 {
     // Distant #3DBenchy toy boats (3DBenchy.com, CC0 public domain) sailing around the Castle/Tycoon coast.
     // Glossy candy white body with red trim. Visual only: no colliders.
-    // The moored Marina boat uses the Blender pass in DeadlyJenga-Creator-Toolkit/Models/benchy (weighted normals, baked AO).
+    // The moored Marina boat uses its own Blender-authored finish and hardware on the shared hull.
     // Meshes come from the official two-colour Dualprint STLs, simplified in Blender and stored as
     // Resources/CandyScenery/BenchyWhite.bytes and BenchyRed.bytes (vertex count, triangle count, positions, indices).
     internal sealed class CandyBenchyFleet
@@ -21,7 +21,8 @@ namespace DeadlyJenga.CandyArt
         readonly GameObject root;
         readonly List<Boat> boats = new();
         readonly Material white, red, dark, mooredWhite, mooredRed;
-        readonly Mesh whiteMesh, redMesh;
+        readonly Mesh whiteMesh, redMesh, mooredTrimMesh;
+        readonly List<(Mesh mesh, Material finish)> marinaFittings = new();
         readonly ParticleSystem wake;
         readonly Material wakePaint;
         const float WakeSpacing = .76f;
@@ -39,10 +40,14 @@ namespace DeadlyJenga.CandyArt
             redMesh = LoadMesh("BenchyRed");
             if (moored)
             {
-                // The moored boat is seen up close: clear-coat candy plastic with baked ambient occlusion and shadows.
-                mooredWhite = Glossy("BenchyWhiteAO", white); mooredRed = Glossy("BenchyRedAO", red);
-                var display = whiteMesh && redMesh ? BuildBenchy("Harbor launch",4.8f,true) : Build("Harbor launch",1.65f);
-                display.SetParent(root.transform,false);
+                mooredWhite = MarinaFinish("MarinaBenchyHullFinish", "BenchyWhiteAO", white);
+                mooredTrimMesh = LoadMesh("MarinaBenchyTrimBody");
+                mooredRed = MarinaFinish("MarinaBenchyTrimFinish", "BenchyRedAO", red);
+                const float length = 4.8f;
+                bool fittedHull = whiteMesh && redMesh;
+                var display = fittedHull ? BuildBenchy("Harbor launch", length, true) : Build("Harbor launch", 1.65f);
+                display.SetParent(root.transform, false);
+                if (fittedHull) AddMarinaFittings(display, length);
                 CandyAudio.CandyBoatAudio.Attach(display, CandyAudio.CandyBoatAudio.Kind.Moored);
                 return;
             }
@@ -120,18 +125,19 @@ namespace DeadlyJenga.CandyArt
         }
 
         // The Marina studio clear-coat template keeps its shader variant in player builds.
-        static Material Glossy(string occlusion, Material plain)
+        static Material MarinaFinish(string finish, string fallbackOcclusion, Material plain)
         {
             var template = Resources.Load<Material>("MayhemMarina/Studio/Studio clear coat");
             if (!template) return plain;
-            var m = new Material(template) { name = "Candy toy boat clear coat" };
-            m.SetColor("_BaseColor", plain.GetColor("_BaseColor"));
-            var ao = Resources.Load<Texture2D>("CandyScenery/" + occlusion);
-            if (ao) m.SetTexture("_BaseMap", ao);
-            m.SetFloat("_Smoothness", .8f);
+            var m = new Material(template) { name = finish };
+            var atlas = Resources.Load<Texture2D>("CandyScenery/" + finish);
+            m.SetColor("_BaseColor", atlas ? Color.white : plain.GetColor("_BaseColor"));
+            var texture = atlas ? atlas : Resources.Load<Texture2D>("CandyScenery/" + fallbackOcclusion);
+            if (texture) m.SetTexture("_BaseMap", texture);
+            m.SetFloat("_Smoothness", atlas ? .65f : .8f);
             m.SetFloat("_Metallic", 0);
-            m.SetFloat("_ClearCoatMask", 1);
-            m.SetFloat("_ClearCoatSmoothness", .95f);
+            m.SetFloat("_ClearCoatMask", atlas ? .45f : 1f);
+            m.SetFloat("_ClearCoatSmoothness", atlas ? .75f : .95f);
             return m;
         }
 
@@ -168,19 +174,42 @@ namespace DeadlyJenga.CandyArt
         Transform BuildBenchy(string name, float length, bool closeUp = false)
         {
             var boat = new GameObject(name).transform;
-            foreach (var (mesh, material) in new[] { (whiteMesh, closeUp ? mooredWhite : white), (redMesh, closeUp ? mooredRed : red) })
-            {
-                var part = new GameObject(name + " " + mesh.name);
-                part.transform.SetParent(boat, false);
-                part.transform.localPosition = Vector3.down * length * .12f; // sit the hull a little into the water
-                part.transform.localScale = Vector3.one * length;
-                part.AddComponent<MeshFilter>().sharedMesh = mesh;
-                var r = part.AddComponent<MeshRenderer>();
-                r.sharedMaterial = material;
-                r.shadowCastingMode = closeUp ? ShadowCastingMode.On : ShadowCastingMode.Off;
-                r.receiveShadows = closeUp;
-            }
+            AddMeshPart(boat, whiteMesh, closeUp ? mooredWhite : white, length, closeUp);
+            var trim = closeUp && mooredTrimMesh ? mooredTrimMesh : redMesh;
+            AddMeshPart(boat, trim, closeUp ? mooredRed : red, length, closeUp);
             return boat;
+        }
+
+        void AddMarinaFittings(Transform display, float length)
+        {
+            Add("MarinaBenchyBronze", new Color(.63f, .38f, .13f), .7f, .62f);
+            Add("MarinaBenchyRubber", new Color(.035f, .055f, .069f), 0, .35f);
+            Add("MarinaBenchyLettering", new Color(.87f, .75f, .50f), .18f, .58f);
+
+            void Add(string resource, Color color, float metallic, float smoothness)
+            {
+                var mesh = LoadMesh(resource);
+                if (!mesh) return;
+                var finish = new Material(white) { name = resource };
+                finish.SetColor("_BaseColor", color);
+                finish.SetFloat("_Metallic", metallic);
+                finish.SetFloat("_Smoothness", smoothness);
+                marinaFittings.Add((mesh, finish));
+                AddMeshPart(display, mesh, finish, length, true);
+            }
+        }
+
+        static void AddMeshPart(Transform boat, Mesh mesh, Material material, float length, bool closeUp)
+        {
+            var part = new GameObject(boat.name + " " + mesh.name);
+            part.transform.SetParent(boat, false);
+            part.transform.localPosition = Vector3.down * length * .12f; // sit the hull a little into the water
+            part.transform.localScale = Vector3.one * length;
+            part.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = part.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = closeUp ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            renderer.receiveShadows = closeUp;
         }
 
         Transform Build(string name, float s)
@@ -284,7 +313,14 @@ namespace DeadlyJenga.CandyArt
             if (mooredRed && mooredRed != red) Object.Destroy(mooredRed);
             if (whiteMesh) Object.Destroy(whiteMesh);
             if (redMesh) Object.Destroy(redMesh);
+            if (mooredTrimMesh) Object.Destroy(mooredTrimMesh);
             if (wakePaint) Object.Destroy(wakePaint);
+            foreach (var (mesh, finish) in marinaFittings)
+            {
+                if (mesh) Object.Destroy(mesh);
+                if (finish) Object.Destroy(finish);
+            }
+            marinaFittings.Clear();
         }
     }
 }
