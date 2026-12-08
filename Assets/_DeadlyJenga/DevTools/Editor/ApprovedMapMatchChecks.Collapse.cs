@@ -113,41 +113,48 @@ namespace DeadlyJenga.DevTools.Editor
 
             yield return null;
             yield return null;
-            int eligible = 0, coated = 0, overlays = 0, preservedOverlays = 0;
+            int eligible = 0, coated = 0, incomplete = 0, wetOverlays = 0, keptWetOverlays = 0;
             var bad = new HashSet<string>();
             var properties = new MaterialPropertyBlock();
             foreach (var pair in cases)
             {
-                if (!pair.Key || !pair.Key.gameObject.activeInHierarchy) continue;
-                var materials = pair.Key.sharedMaterials;
-                for (int i = 0; i < pair.Value.Length; i++)
+                var renderer = pair.Key;
+                if (!renderer || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                var materials = renderer.sharedMaterials;
+                var mesh = renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
+                    renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
+                if (mesh && materials.Length < mesh.subMeshCount)
                 {
-                    var original = pair.Value[i];
-                    if (!original) continue;
-                    if (original.shader == wet)
+                    incomplete++;
+                    bad.Add(renderer.name + " missing a live submesh material slot");
+                }
+                foreach (var source in pair.Value)
+                    if (source && source.shader == wet)
                     {
-                        overlays++;
-                        if (i < materials.Length && materials[i] == original) preservedOverlays++;
-                        continue;
+                        wetOverlays++;
+                        if (materials.Contains(source)) keptWetOverlays++;
                     }
-
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    var material = materials[i];
+                    if (!material || material.shader == wet) continue;
                     eligible++;
-                    if (i < materials.Length && materials[i] && materials[i].shader == shader)
+                    if (material.shader == shader)
                     {
-                        pair.Key.GetPropertyBlock(properties, i);
+                        renderer.GetPropertyBlock(properties, i);
                         if (properties.GetFloat("_BurnAmount") >= .99f && properties.GetFloat("_Heat") == 0f)
                         {
                             coated++;
                             continue;
                         }
                     }
-                    bad.Add(original.shader.name + " / " + pair.Key.name);
+                    bad.Add(material.shader.name + " / " + renderer.name);
                 }
             }
-            Check(visibleBlocks > 0 && eligible > 0 && coated == eligible,
+            Check(visibleBlocks > 0 && eligible > 0 && coated == eligible && incomplete == 0,
                 $"all {eligible} visible block-material slots on {visibleBlocks} blocks reach cold char ({coated} coated); " +
                 $"uncovered: {string.Join(", ", bad.Take(12))}");
-            Check(overlays == preservedOverlays, $"all {overlays} wet overlays retain their original material");
+            Check(wetOverlays == keptWetOverlays, $"all {wetOverlays} wet overlays retain their original material");
             Note("source shaders: " + string.Join(", ", cases.Values.SelectMany(items => items)
                 .Where(material => material).Select(material => material.shader.name).Distinct().OrderBy(name => name)));
 
