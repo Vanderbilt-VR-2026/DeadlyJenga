@@ -1490,11 +1490,14 @@ namespace DeadlyJenga.DevTools.Editor
                 block.name = "Late-swing XR block contact";
                 block.layer = Layers.Block;
                 block.transform.localScale = new Vector3(.35f, .65f, .35f);
-                block.transform.position = player.ViewPose.position + Vector3.forward * 1.45f - Vector3.up * .32f;
+                var airMuzzle = equipment.MuzzlePose;
+                var lateDirection = Quaternion.AngleAxis(50, Vector3.up) * (airMuzzle.rotation * Vector3.forward);
+                block.transform.position = airMuzzle.position + lateDirection * .95f + Vector3.right * .10f;
                 Physics.SyncTransforms();
                 try
                 {
                     int stroke = runtime.Frame.equipmentSequence;
+                    SimRig.right.position += Vector3.right * .085f;
                     SimRig.right.rotation = Quaternion.Euler(-42, -33, 0);
                     yield return null;
                     SimRig.right.rotation = Quaternion.Euler(-42, -23, 0);
@@ -1504,6 +1507,7 @@ namespace DeadlyJenga.DevTools.Editor
                         "The beginning of the tracked swing passes clear of the block");
                     for (int sample = 0; sample < 6; sample++)
                     {
+                        SimRig.right.position += Vector3.right * .014f;
                         SimRig.right.rotation = Quaternion.Euler(-42, -17 + sample * 4, 0);
                         yield return null;
                     }
@@ -1513,6 +1517,7 @@ namespace DeadlyJenga.DevTools.Editor
                         yield return null;
                     var strokeActions = runtime.Frame.equipmentActions.Where(entry => entry.id > stroke &&
                         entry.kind == EquipmentKind.BarbedBat).ToArray();
+                    File.AppendAllText(Report, $"Late contact fixture block {block.transform.position:F3}, muzzle {equipment.MuzzlePose.position:F3}, {equipment.MuzzlePose.rotation * Vector3.forward:F3}; actions {string.Join(", ", strokeActions.Select(action => action.action + "@" + action.position.ToString("F3")))}" + Environment.NewLine);
                     Check(strokeActions.Count(entry => entry.action == EquipmentAction.Shot) == 1 &&
                         strokeActions.Count(entry => entry.action == EquipmentAction.Impact) == 1,
                         "The late contact counts once in XR without waiting for the desktop bat cooldown");
