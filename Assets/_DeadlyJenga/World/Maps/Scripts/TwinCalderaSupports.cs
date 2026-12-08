@@ -40,6 +40,8 @@ namespace DeadlyJenga.CastlePrototype
                 // Dense imported outcrops need to shed their individual stones under normal disaster tuning.
                 if (IsClusterDistrict(body.name))
                     block.breakawayResistance *= .42f;
+                if (body.name.StartsWith("Organ pipe ", System.StringComparison.Ordinal))
+                    block.breakawayLift = 8f;
                 blocks[i] = block;
                 structure.Add(block);
             }

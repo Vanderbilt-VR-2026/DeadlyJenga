@@ -53,7 +53,7 @@ namespace DeadlyJenga.CastlePrototype
                 SetBody(block);
                 var impulse = releaseVelocity[block.Index];
                 releaseVelocity[block.Index] = Vector3.zero;
-                if (shaking) impulse += LooseKick(block);
+                if (shaking) impulse += LooseKick(block) + Vector3.up * block.breakawayLift;
                 if (impulse.sqrMagnitude > 0) block.Body.AddForce(impulse, ForceMode.VelocityChange);
                 moving.Add(block);
             }
