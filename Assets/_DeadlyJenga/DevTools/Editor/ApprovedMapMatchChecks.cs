@@ -89,6 +89,7 @@ namespace DeadlyJenga.DevTools.Editor
             "mode-needlefrost-keep", "mode-needlefrost-keep:survival");
         public static void RunLiveBossPreparationGuard() => Start("mode-sphinx-junction:survival:boss-preparation");
         public static void RunEgyptianCowboyBotRoaming() => RunPublicBotRoaming("mode-sphinx-junction");
+        public static void RunIceCastleSurvivalBotRoaming() => Start("mode-needlefrost-keep:survival:bot-roaming");
         public static void RunIceCastleBotRoaming() => RunPublicBotRoaming("mode-needlefrost-keep");
         public static void RunWaterparkSurvivalBotRoaming()
         {
