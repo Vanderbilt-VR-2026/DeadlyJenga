@@ -142,7 +142,8 @@ namespace DeadlyJenga.CandyPlayers
             EquipmentKind.Blaster => new(-.067f, .030f, .054f, .045f, .25f, -.021f, .128f),
             EquipmentKind.SheriffHammer => new(-.104f, -.045f, .055f, .047f, .34f, -.044f, .111f),
             EquipmentKind.DualRifle => new(-.074f, -.032f, .061f, .046f, .33f, -.023f, .103f),
-            EquipmentKind.RocketLauncher or EquipmentKind.GrenadeLauncher =>
+            EquipmentKind.GrenadeLauncher => new(-.052f, 0, .037f, .052f, 0, -.029f, .076f),
+            EquipmentKind.RocketLauncher =>
                 new(-.082f, 0, .037f, .052f, 0, -.029f, .089f),
             EquipmentKind.DualUzi => new(-.082f, -.006f, .050f, .055f, 0, -.022f, .120f),
             EquipmentKind.NeedleDrill => new(-.087f, -.052f, .058f, .049f, .37f, .003f, .083f),
@@ -319,7 +320,7 @@ namespace DeadlyJenga.CandyPlayers
             var grip = kind switch
             {
                 EquipmentKind.RocketLauncher => new PistolContact(-.060f, RocketSupportDepth, .037f, .052f, 0),
-                EquipmentKind.GrenadeLauncher => new PistolContact(-.060f, GrenadeSupportDepth, .037f, .052f, 0),
+                EquipmentKind.GrenadeLauncher => new PistolContact(-.039f, GrenadeSupportDepth, .037f, .052f, 0),
                 EquipmentKind.DualRifle => new PistolContact(-.094f, RifleSupportDepth, .031f, .033f, 0),
                 _ => default
             };

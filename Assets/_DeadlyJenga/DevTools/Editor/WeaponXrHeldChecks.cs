@@ -226,7 +226,15 @@ namespace DeadlyJenga.DevTools.Editor
             Require(tracked.tracked && wristDrift < .085f,
                 label + " rendered wrist remains anchored to the dominant controller");
             var sight = CandyGunSights.OpenSightAligned(eye, view.transform.forward, muzzle, equipment.Equipment, avatar.LastFrame.scale);
-            string Local(Transform t) => model.InverseTransformPoint(t.position).ToString("F4");
+            var rearGrip = model.InverseTransformPoint(palm.position);
+            Require(Mathf.Abs(rearGrip.y + .064f) <= .016f && Mathf.Abs(rearGrip.z) <= .045f,
+                label + " dominant wrist sits alongside the middle of the actual rear grip");
+            if (label.EndsWith("-raised", StringComparison.Ordinal))
+            {
+                var frontGrip = model.InverseTransformPoint(supportPalm.position);
+                Require(Mathf.Abs(frontGrip.y + .064f) <= .026f && Mathf.Abs(frontGrip.z - .515f) <= .050f,
+                    label + " support hand sits alongside the actual foregrip");
+            }            string Local(Transform t) => model.InverseTransformPoint(t.position).ToString("F4");
             Append($"OBSERVE {label} frame {Time.frameCount} inputFrames {SimRig.seenUpdates} sight {sight} modelPalm {Local(palm)} modelSupport {Local(supportPalm)} modelIndexDistal {Local(finger)} " +
                 $"worldWrist {palm.position:F4} elbow {elbow.position:F4} shoulder {shoulder.position:F4} wristTwist {palm.rotation.eulerAngles:F1} " +
                 $"eyeMuzzle {Vector3.Distance(eye, muzzle.position):F3} axisAngle {Vector3.Angle(view.transform.forward, forward):F2}");
