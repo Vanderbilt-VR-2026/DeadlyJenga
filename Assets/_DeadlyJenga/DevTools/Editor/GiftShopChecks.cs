@@ -10,6 +10,7 @@ using UnityEngine.InputSystem.LowLevel;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 
@@ -37,11 +38,14 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunMarkedDisplays() => Start(false, markedDisplays: true);
 
-        static void Start(bool repairsOnly, bool edible = false, bool markedDisplays = false)
+        public static void RunMarinaAtmosphere() => Start(false, atmosphere: true);
+
+        static void Start(bool repairsOnly, bool edible = false, bool markedDisplays = false, bool atmosphere = false)
         {
             SessionState.SetBool(Key + "RepairsOnly", repairsOnly);
             SessionState.SetBool(Key + "Edible", edible);
             SessionState.SetBool(Key + "MarkedDisplays", markedDisplays);
+            SessionState.SetBool(Key + "Atmosphere", atmosphere);
             Directory.CreateDirectory(Shots);
             File.WriteAllText(Report, "Gift shop dressing, real Lobby.unity Play Mode, desktop only. No headset or network claim.\n");
             SessionState.SetBool(Key + "Legacy", SessionState.GetBool(IslandLobby.LegacyLobbyPreference, false));
@@ -122,6 +126,11 @@ namespace DeadlyJenga.DevTools.Editor
             if (SessionState.GetBool(Key + "Edible", false))
             {
                 yield return CheckEdibleCandy(lobby, marina);
+                yield break;
+            }
+            if (SessionState.GetBool(Key + "Atmosphere", false))
+            {
+                CheckAtmosphere(lobby, visual);
                 yield break;
             }
             if (SessionState.GetBool(Key + "MarkedDisplays", false))
@@ -441,6 +450,43 @@ namespace DeadlyJenga.DevTools.Editor
             float deadline = Time.realtimeSinceStartup + 10;
             while (HasVisibleCandyArrival(survivor) && Time.realtimeSinceStartup < deadline)
                 yield return null;
+        }
+
+        static void CheckAtmosphere(IslandLobby lobby, Transform visual)
+        {
+            var bots = Services.Session?.SurvivorBots;
+            if (bots != null)
+            {
+                bots.AutoFill = false;
+                bots.Running = false;
+                bots.Clear();
+            }
+
+            Vector3 World(float x, float y, float z) => visual.TransformPoint(new Vector3(x, y, z));
+            var figures = new[] { (x: -1.3f, color: 0), (x: 0f, color: 2), (x: 1.3f, color: 5) };
+            int staged = 0;
+            foreach (var figure in figures)
+            {
+                var position = World(figure.x, .73f, -5f);
+                var actor = Mannequins.Create(visual, position, visual.rotation * Quaternion.Euler(0, 180, 0),
+                    default, figure.color, MannequinPose.Display);
+                if (actor && actor.GetComponentsInChildren<Renderer>().Any(renderer => renderer.enabled)) staged++;
+            }
+            Check(staged == figures.Length, $"Staged three actual Candy player mannequins ({staged})");
+            Check(lobby.ActiveCamera && RenderSettings.sun && RenderSettings.fog &&
+                RenderSettings.skybox && RenderSettings.skybox.GetFloat("_CoastDay") > .5f,
+                "Real Marina view has its authored sun and coastal horizon");
+
+            foreach (var probe in visual.GetComponentsInChildren<ReflectionProbe>())
+                Log($"PROBE {probe.name} mode={probe.mode} size={probe.resolution} texture={probe.texture?.name}");
+            foreach (var light in visual.GetComponentsInChildren<Light>())
+                Log($"LIGHT {light.name} kind={light.type} range={light.range:F2} intensity={light.intensity:F2} shadows={light.shadows}");
+            foreach (var volume in visual.GetComponentsInChildren<Volume>())
+                Log($"VOLUME {volume.name} enabled={volume.enabled} effects={volume.profile.components.Count}");
+
+            Capture(World(0, 1.71f, -8.9f), World(0, 1.17f, -5f), 46, "atmosphere-candy-plaza.png");
+            Capture(World(-10.4f, 3.25f, -12f), World(-1.5f, 3.4f, 9.8f), 62, "atmosphere-coastal-arrival.png");
+            Capture(World(8.82f, 3.40f, 4.1f), World(15.7f, 3.40f, 4.1f), 63, "atmosphere-gift-shop.png");
         }
 
         static void CheckMarkedDisplays(IslandLobby lobby, Transform visual, Transform dressing)
