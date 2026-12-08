@@ -13,6 +13,7 @@ namespace DeadlyJenga.Wildlife
         readonly List<Vector3> limbPivots = new List<Vector3>();
         Transform tail, leftWing, rightWing;
         Transform jelly, gumdropFace;
+        static Material gumdropSugar;
         Vector3 jellyRest, jellyScale, faceRest;
         Quaternion faceRotation;
         readonly List<Quaternion> limbRotations = new();
@@ -122,12 +123,26 @@ namespace DeadlyJenga.Wildlife
                     var source = slots[i];
                     string label = source ? source.name.ToLowerInvariant() : "";
                     Color color = Dark;
-                    if (label.Contains("gumdrop") || label.Contains("gummy")) color = flavorColor;
-                    else if (label.Contains("sugar") || label.Contains("icing") || label.Contains("white")) color = Cream;
-                    else if (label.Contains("iris") || label.Contains("molten")) color = Gold;
-                    else if (label.Contains("orange") || label.Contains("fang")) color = Orange;
-                    else if (renderer.transform == jelly && i == 0) color = flavorColor;
-                    else if (source && source.HasProperty("_Color")) color = source.color;
+                    if (renderer.transform == jelly)
+                    {
+                        if (label.Contains("sugar") || i > 0)
+                        {
+                            if (!gumdropSugar)
+                            {
+                                gumdropSugar = new Material(Material(Cream)) { name = "Gumdrop crystal sugar" };
+                                gumdropSugar.SetFloat("_Smoothness", .29f);
+                            }
+                            slots[i] = gumdropSugar;
+                            continue;
+                        }
+                        color = flavorColor;
+                    }
+                    else if (renderer.transform == gumdropFace)
+                    {
+                        if (label.Contains("iris") || label.Contains("molten") || i == 1) color = Gold;
+                        else if (label.Contains("orange") || label.Contains("fang")) color = Orange;
+                        else if (label.Contains("icing") || label.Contains("white") || i == 0) color = Cream;
+                    }
                     slots[i] = Material(color);
                 }
                 renderer.sharedMaterials = slots;
@@ -288,8 +303,8 @@ namespace DeadlyJenga.Wildlife
                     gumdropFace.localPosition = new Vector3(faceRest.x, faceRest.y * squash, faceRest.z);
                     gumdropFace.localRotation = faceRotation * Quaternion.Euler(5 * step * motion, 11 * look, -5 * breath);
                 }
-                Foot(0, stride, motion, .085f, .105f, 26);
-                Foot(1, stride + Mathf.PI, motion, .085f, .105f, 26);
+                Foot(0, stride, motion, .020f, .028f, 34);
+                Foot(1, stride + Mathf.PI, motion, .020f, .028f, 34);
                 Pose(2, -18 + step * 29 * motion + look * 14, -9, -15);
                 Pose(3, -18 - step * 29 * motion - look * 14, 9, 15);
                 bob += stomp * .021f * motion;

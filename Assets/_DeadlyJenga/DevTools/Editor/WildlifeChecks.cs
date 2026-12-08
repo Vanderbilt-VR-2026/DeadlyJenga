@@ -328,7 +328,10 @@ namespace DeadlyJenga.DevTools.Editor
             camera.GetUniversalAdditionalCameraData().allowXRRendering=false;
             camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.72f,.82f,.88f);
             camera.orthographic=true;camera.orthographicSize=.80f;
-            camera.transform.position=model.position+new Vector3(1.65f,1.16f,2.2f);camera.transform.LookAt(model.position+Vector3.up*.40f);
+            camera.transform.position = id == "Marina-Gumdrop"
+                ? model.TransformPoint(new Vector3(.53f, 1.01f, 2.15f))
+                : model.position + new Vector3(1.65f, 1.16f, 2.2f);
+            camera.transform.LookAt(model.position + Vector3.up * .40f);
             camera.nearClipPlane=.05f;camera.farClipPlane=8;camera.cullingMask=1<<31;
             var parts=model.GetComponentsInChildren<Transform>();var layers=parts.Select(p=>p.gameObject.layer).ToArray();foreach(var part in parts)part.gameObject.layer=31;
             var all=Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None);var hidden=all.Select(r=>r.forceRenderingOff).ToArray();
