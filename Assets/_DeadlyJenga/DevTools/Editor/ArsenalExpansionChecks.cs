@@ -1622,6 +1622,23 @@ namespace DeadlyJenga.DevTools.Editor
                 if (kind == EquipmentKind.ChainGun)
                 {
                     var released = runtime.EquipmentFor(runtime.LocalActorId);
+                    // The off-arena collision court is only for the target contact check.
+                    // Measure sustained fire from the same safe support Cargo normally uses.
+                    var world = Services.World;
+                    Vector3 safeStand = world.SafeSpawnPoint();
+                    player.Teleport(safeStand, Quaternion.identity);
+                    Physics.SyncTransforms();
+                    string OperatorState()
+                    {
+                        var actor = runtime.Frame.players.FirstOrDefault(row => row.id == runtime.LocalActorId);
+                        return $"local={runtime.LocalActorId}, alive={player.Alive}, frameAlive={actor?.alive}, " +
+                            $"dying={actor?.dying}, grounded={player.Grounded}, feet={player.transform.position:F2}, " +
+                            $"eye={player.ViewPose.position:F2}, water={world.WaterHeight(player.ViewPose.position):F2}";
+                    }
+                    float groundDeadline = Time.realtimeSinceStartup + 3f;
+                    while (player.Alive && !player.Grounded && Time.realtimeSinceStartup < groundDeadline) yield return null;
+                    Check(player.Alive && player.Grounded && player.ViewPose.position.y > world.WaterHeight(player.ViewPose.position) + .25f,
+                        $"Chaingun operator is live and supported at Cargo's normal safe spawn ({OperatorState()})");
                     yield return new WaitForSeconds(.35f);
                     var cooled = runtime.EquipmentFor(runtime.LocalActorId);
                     Check(!cooled.triggerHeld && cooled.reloadRemaining <= 0 && cooled.rounds > released.rounds,
@@ -1677,7 +1694,8 @@ namespace DeadlyJenga.DevTools.Editor
                         $"Cadence diagnostic: {acceptedShots.Count} accepted local shots, rounds {available}->{firedState.rounds} (spent={spent}), " +
                         $"live={firedState.kind}/{firedState.drawn}, cooling={firedState.reloadRemaining:F3}, " +
                         $"shot span={window:F3}s, max game frame={maxFrame:F3}s, peak={peakPerFrame}/frame, " +
-                        $"trigger input accepted={acceptedInputs} denied={deniedInputs}, preflight upward cast={overhead}/{hits.Length}.\n");
+                        $"trigger input accepted={acceptedInputs} denied={deniedInputs}, preflight upward cast={overhead}/{hits.Length}; " +
+                        $"{OperatorState()}.\n");
                     Check(firstShot >= 0 && window >= 1.1 && Math.Abs(acceptedShots.Count - expected) <= 4 && peakPerFrame <= 3,
                         $"Held Chaingun fires at double the original rate ({acceptedShots.Count} unique local Shot IDs in {window:F2}s, expected {expected:F1}, peak {peakPerFrame}/frame)");
                     Check(firedState.kind == EquipmentKind.ChainGun && firedState.drawn && firedState.reloadRemaining <= 0 &&
@@ -1695,7 +1713,9 @@ namespace DeadlyJenga.DevTools.Editor
                     while (overheated.reloadRemaining <= 0 && Time.realtimeSinceStartup < heatDeadline);
                     held.RequestEquipmentTrigger(false,safeMuzzle);
                     Check(overheated.rounds == 0 && overheated.reloadRemaining > 0 && !overheated.triggerHeld &&
-                        !runtime.RequestEquipmentAttack(safeMuzzle),"An exhausted Chaingun stops spinning and cannot fire");
+                        !runtime.RequestEquipmentAttack(SafeMuzzle()),
+                        $"An exhausted Chaingun stops spinning and cannot fire ({OperatorState()}, gear={overheated.kind}, " +
+                        $"heat rounds={overheated.rounds}, cooling={overheated.reloadRemaining:F2})");
                     yield return new WaitForSeconds(EquipmentSpecifications.Get(kind).reloadSeconds+.1f);
                     var recovered = runtime.EquipmentFor(runtime.LocalActorId);
                     Check(recovered.reloadRemaining <= 0 && recovered.rounds == EquipmentSpecifications.Get(kind).magazine,
