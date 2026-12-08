@@ -173,12 +173,12 @@ namespace DeadlyJenga.DevTools.Editor
                         eye.position = crate.transform.position + Vector3.up * 500;
                         crate.Refresh();
                         Check(mesh.sharedMesh.subMeshCount == 1 && renderer.sharedMaterials.Length == 1 &&
-                            renderer.sharedMaterial.shader != shader, "near-to-far LOD recovers the real one-slot base palette");
+                            renderer.sharedMaterial.shader == shader, "near-to-far LOD immediately chars its one live slot");
                         eye.position = crate.transform.position + Vector3.up * 2;
                         crate.Refresh();
                         Check(mesh.sharedMesh.subMeshCount == 3 && renderer.sharedMaterials.Length == 3 &&
-                            renderer.sharedMaterials.All(material => material && material.shader != shader),
-                            "far-to-near LOD recovers all three source surfaces");
+                            renderer.sharedMaterials.All(material => material && material.shader == shader),
+                            "far-to-near LOD immediately chars all three live slots");
                     }
                     finally { eye.SetPositionAndRotation(before.position, before.rotation); }
                     yield return null;

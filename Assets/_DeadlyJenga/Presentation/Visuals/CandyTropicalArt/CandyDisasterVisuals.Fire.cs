@@ -376,8 +376,12 @@ namespace DeadlyJenga.CandyArt
             if (changed)
             {
                 renderer.SetSharedMaterials(burnSlots);
-                if (look.crate && look.crate.RestoreBurnPalette == null)
-                    look.crate.RestoreBurnPalette = () => RestoreCharred(look);
+                if (look.crate && look.crate.ChangeBurnPalette == null)
+                    look.crate.ChangeBurnPalette = apply =>
+                    {
+                        if (apply) PaintBurn(look, GetComponent<CandyHazardLighting>());
+                        else RestoreCharred(look);
+                    };
                 CandyCrateBatchRenderer.Invalidate(look.crate);
             }
             if (!changed && !burnChanged) return;
@@ -445,7 +449,7 @@ namespace DeadlyJenga.CandyArt
                 look.renderer.SetSharedMaterials(burnSlots);
                 CandyCrateBatchRenderer.Invalidate(look.crate);
             }
-            if (look.crate) look.crate.RestoreBurnPalette = null;
+            if (look.crate) look.crate.ChangeBurnPalette = null;
             look.surfaces = null;
         }
         void ClearCharred(){if(fireGlow)fireGlow.enabled=false;fireShells.Clear();smoulders.Clear();fireSmokePuffs.Clear();nearFlameSubjects.Clear();nearFireBodies.Clear();detailedFireCounts.Clear();oldNearFireBodies.Clear();flameSubjects.Clear();fireTips.Clear();fireLowTips.Clear();FireTongueTriangleCount=0;foreach(var look in charred.Values)RestoreCharred(look);charred.Clear();burnRenderers.Clear();seenCharred.Clear();}
