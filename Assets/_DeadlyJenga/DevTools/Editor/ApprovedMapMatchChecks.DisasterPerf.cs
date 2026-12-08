@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.World.Hazards;
 using Unity.Profiling;
 using Unity.Profiling.LowLevel;
 using Unity.Profiling.LowLevel.Unsafe;
@@ -27,11 +28,15 @@ namespace DeadlyJenga.DevTools.Editor
             "mode-sphinx-junction", "mode-sphinx-junction:survival");
 
         const string SingleHazardPerf = "quake-only-perf";
+        const string PacedQuakePerf = "quake-paced-perf";
 
         public static void RunCastleSingleEarthquakePerformance() =>
             Start("mode-walled-castle:demo:" + SingleHazardPerf);
 
-        static IEnumerator CheckSingleHazardPerf(CastlePlaySession session, string mapId)
+        public static void RunCastlePacedEarthquakePerformance() =>
+            Start("mode-walled-castle:demo:" + PacedQuakePerf);
+
+        static IEnumerator CheckSingleHazardPerf(CastlePlaySession session, string mapId, bool paced)
         {
             var world = Services.World;
             if (!Check(session.HasWorldAuthority && session.Multiplayer == null && world?.Blocks?.Count == 4183,
@@ -63,14 +68,18 @@ namespace DeadlyJenga.DevTools.Editor
             void Started(HazardType type, Vector3 position) => observed.Add(type);
             GameEvents.HazardStarted += Started;
             var quake = new MixedPhase();
+            int oldLimit = BasicDisaster.EarthquakeWakeLimitForTrial;
             try
             {
+                BasicDisaster.EarthquakeWakeLimitForTrial = paced ? 4 : oldLimit;
+                Note($"quake direct wakes per rendered frame: {(paced ? 4 : 18)}");
                 if (!Check(DemoDisasters.ExecuteForMode(session, quakePrefab.name, values),
                     "Normal session route starts the authored Low Earthquake")) yield break;
                 yield return SampleMixedPhase(mapId, "single-quake-impact", world, 8, 130, quake, profile);
             }
             finally
             {
+                BasicDisaster.EarthquakeWakeLimitForTrial = oldLimit;
                 GameEvents.HazardStarted -= Started;
                 DemoDisasters.StopAll(session);
             }

@@ -342,9 +342,9 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return ReturnFromMatch(session);
                 yield break;
             }
-            if (scope == SingleHazardPerf)
+            if (scope is SingleHazardPerf or PacedQuakePerf)
             {
-                yield return CheckSingleHazardPerf(session, mapId);
+                yield return CheckSingleHazardPerf(session, mapId, scope == PacedQuakePerf);
                 yield return ReturnFromMatch(session);
                 yield break;
             }

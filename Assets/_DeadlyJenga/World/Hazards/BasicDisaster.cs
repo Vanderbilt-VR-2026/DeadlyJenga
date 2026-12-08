@@ -364,6 +364,9 @@ namespace DeadlyJenga.World.Hazards
             tornadoPower = Mathf.SmoothStep(0f, 1f, progress / .12f) * (1f - departure);
         }
         int earthquakeCursor,earthquakeWakeCount,earthquakeFrame=-1,earthquakeHeld,earthquakeHeldLast,earthquakeTick;
+#if UNITY_EDITOR
+        public static int EarthquakeWakeLimitForTrial { get; set; }
+#endif
         // Blocks a structure holds pinned (kinematic, shaken through IPushable) wake no physics, so they skip the
         // wake budget. About HeldBudget of them are shaken per step, each with its push scaled up by how rarely it
         // is reached, so a big pinned map wears down at a steady rate instead of almost never (Quest playtest Q04).
@@ -393,6 +396,9 @@ namespace DeadlyJenga.World.Hazards
             int start=earthquakeCursor%count;
             int nextWake=start;
             int wakeLimit=Application.isMobilePlatform||count>=700?18:int.MaxValue;
+#if UNITY_EDITOR
+            if (EarthquakeWakeLimitForTrial > 0) wakeLimit = EarthquakeWakeLimitForTrial;
+#endif
             var velocity=impulse*strength;
             var torque=new Vector3(impulse.z,0,-impulse.x)*.08f;
             earthquakeTick++;
