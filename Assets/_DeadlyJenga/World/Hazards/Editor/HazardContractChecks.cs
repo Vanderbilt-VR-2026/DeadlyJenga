@@ -102,6 +102,7 @@ namespace DeadlyJenga.World.Hazards.Editor
         {
             var previous = Services.World;
             var random = UnityEngine.Random.state;
+            string previousMap = MatchChoices.MapId;
             var mapObject = new GameObject("Temporary prepared meteor map");
             try
             {
@@ -109,6 +110,7 @@ namespace DeadlyJenga.World.Hazards.Editor
                 map.playableBounds = new Bounds(new Vector3(9200, 155, 3840), new Vector3(150, 50, 175));
                 Services.World = map;
                 const int seed = 214553;
+                MatchChoices.MapId = "castle";
                 foreach (string id in new[] { "MeteorShower", "PlanetKillerMeteor" })
                 {
                     var prefab = Resources.Load<GameObject>("DemoDisasters/" + id);
@@ -116,11 +118,6 @@ namespace DeadlyJenga.World.Hazards.Editor
                     var tuning = prefab.GetComponent<IDemoHazard>();
                     var settings = tuning.Parameters.Select(parameter => parameter.initial).ToArray();
                     var preparation = prefab.GetComponent<IScheduledHazardPreparation>();
-                    if (id == "MeteorShower" && MatchChoices.MapId == "fossil-basin")
-                    {
-                        Require(!preparation.TryPrepareLaunch(map, seed, settings, out _), "Targeted rain should stay live");
-                        continue;
-                    }
                     Require(preparation.TryPrepareLaunch(map, seed, settings, out string payload), $"Could not prepare {id}");
                     Require(preparation.TryPrepareLaunch(map, seed + 1, settings, out string other), $"Could not prepare second {id}");
                     Require(!preparation.TryPrepareLaunch(map, seed, new[] { float.NaN }, out _), "Invalid settings accepted");
@@ -132,6 +129,7 @@ namespace DeadlyJenga.World.Hazards.Editor
                         first.size == repeated.size && first.life == repeated.life, $"{id} changed after delay/recreation");
                     Require(!first.velocity.Equals(different.velocity), $"{id} did not vary with seed");
                 }
+                CheckPreparedExtinction(map, seed);
                 Debug.Log("Prepared meteor checks passed: payload bounds, seed identity, independent RNG and exact repeated paths.");
                 if (Application.isBatchMode) EditorApplication.delayCall += () => EditorApplication.Exit(0);
             }
@@ -139,8 +137,37 @@ namespace DeadlyJenga.World.Hazards.Editor
             {
                 Services.World = previous;
                 UnityEngine.Random.state = random;
+                MatchChoices.MapId = previousMap;
                 UnityEngine.Object.DestroyImmediate(mapObject);
             }
+        }
+
+        static void CheckPreparedExtinction(FakeWorldQuery map, int seed)
+        {
+            MatchChoices.MapId = "fossil-basin";
+            var prefab = Resources.Load<GameObject>("DemoDisasters/MeteorShower");
+            var preparation = prefab.GetComponent<IScheduledHazardPreparation>();
+            var settings = prefab.GetComponent<IDemoHazard>().Parameters.Select(parameter => parameter.initial).ToArray();
+            var center = map.PlayableBounds.center;
+            var targetObject = new GameObject("Prepared meteor aim");
+            targetObject.transform.SetParent(map.transform, false);
+            targetObject.transform.position = center - Vector3.right * 60;
+            var target = targetObject.AddComponent<Rigidbody>();
+            target.isKinematic = true;
+            var original = target.worldCenterOfMass;
+            map.blocks.Add(target);
+            Require(preparation.TryPrepareLaunch(map, seed, settings, out string payload), "Finite Extinction aim did not prepare");
+            var before = SamplePreparedMeteor(prefab, seed, settings, payload, map);
+            float heightTime = (original.y - before.position.y) / before.velocity.y;
+            Require(Vector3.Distance(before.position + before.velocity * heightTime, original) < .02f,
+                "First Extinction projectile did not aim at the original west-sector site");
+            target.position += Vector3.right * 25;
+            var delayed = SamplePreparedMeteor(prefab, seed, settings, payload, map);
+            Require(before.position.Equals(delayed.position) && before.velocity.Equals(delayed.velocity),
+                "Delayed Extinction launch changed its prepared aim");
+            map.blocks.AddRange(Enumerable.Repeat(target, 1536));
+            Require(!preparation.TryPrepareLaunch(map, seed, settings, out _), "Oversize Extinction site inventory accepted");
+            map.blocks.Clear();
         }
 
         static DisasterPoint SamplePreparedMeteor(GameObject prefab, int seed, float[] settings, string payload, FakeWorldQuery map)
