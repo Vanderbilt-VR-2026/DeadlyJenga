@@ -154,7 +154,7 @@ namespace DeadlyJenga.CastlePrototype
             catch (Exception error) { DiscoveryStatus = "Wi-Fi receive permission: " + error.Message + ". Room codes still work."; }
         }
         string RoomProtocol(string appVersion)=>(appVersion??"")+"/"+Catalog.NetworkVersion+
-            "/pose-reliable-recovery-1/server-data-c2s-1"+CastleFusionSession.LatestPoseProtocol;
+            "/pose-reliable-recovery-1/server-data-c2s-1/world-chunks-1"+CastleFusionSession.LatestPoseProtocol;
         public void StartDiscovery()
         {
             if(Discovery!=null||!Catalog)return;

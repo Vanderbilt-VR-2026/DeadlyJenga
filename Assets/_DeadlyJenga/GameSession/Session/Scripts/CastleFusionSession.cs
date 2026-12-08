@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Buffers.Binary;
 using System.Linq;
 using System.IO;
 using Fusion;
@@ -18,6 +19,12 @@ namespace DeadlyJenga.CastlePrototype
         readonly CastleSocialChannel socialServer=new CastleSocialChannel();
         const int Ready = 1, Welcome = 2, World = 3, Ack = 5, WelcomeAck = 6, Rules=7, Command=8, Admin=9;
         const int LivePose = 20, LivePoses = 21, PoseReceiptGroup = 23, WorldResync=24, HotpathBundle=25, WorldReceiptProbe=26, WorldReceiptReplay=27, WorldRecoveryProbe=28, WorldRecoveryReplay=29;
+        const int WorldChunkBase = 128, WorldChunkPayload = 960, WorldChunkHeader = 4, WorldChunksPerFrame = 8;
+        const int WorldChunkCount = (WorldDeltaCodec.MaxBytes + WorldChunkPayload - 1) / WorldChunkPayload;
+        byte[] receivingWorld;
+        bool[] receivedWorldChunks;
+        int receivingWorldSerial, missingWorldChunks;
+        bool hasWorldChunks;
         const int PoseWindow = 6, MaxPoseSize = 4096, MaxLiveBatchSize=64*1024;
         const float WelcomeRetryInterval = 8;
         const float InitialWorldTimeout = 60, PeerIdleTimeout = 20, WorldReceiptProbeAfter = 8, WorldRecoveryProbeAfter = 16, LivePoseGrace = 5, ActiveGuestWorldTimeout = 40;
@@ -189,7 +196,7 @@ namespace DeadlyJenga.CastlePrototype
             internal static int NextSequence(ref int sequence){sequence=unchecked(sequence+1);if(sequence==0)sequence=1;return sequence;}
         }
 
-        sealed class Peer { public readonly WorldDeltaCodec.Sender world=new WorldDeltaCodec.Sender();public int worldResyncs;public float nextWorldResync;public byte[] pendingWorldResync;public bool probedWorldReceipt,probedWorldRecovery,replacedWorld,replacedArrivalWorld,worldAcknowledged;public int pendingWorldBytes; public readonly LivePoseWindow posesInFlight = new LivePoseWindow(PoseWindow,384*1024,MaxLiveBatchSize+LivePoseCodec.HeaderBytes);public readonly LivePoseReceipts receipts=new LivePoseReceipts(); public int lastPoseSequence,lastNativePoseSequence;public float lastNativePoseAt;public bool hasPoseSequence; public bool ready; public string rules; public byte[] welcome; public float nextWelcomeAt; public int waiting; public float lastPose, sentAt, lastCommand; public string admin; public byte[] disasters; public byte[] match; public float lastModeCommand; public int mysteryRound=-1,trailCount; }
+        sealed class Peer { public readonly WorldDeltaCodec.Sender world=new WorldDeltaCodec.Sender();public int worldResyncs;public float nextWorldResync;public byte[] pendingWorldResync;public bool probedWorldReceipt,probedWorldRecovery,replacedWorld,replacedArrivalWorld,worldAcknowledged;public int pendingWorldBytes, chunkOffset;public byte[] initialChunkPacket;public Action chunksSubmitted; public readonly LivePoseWindow posesInFlight = new LivePoseWindow(PoseWindow,384*1024,MaxLiveBatchSize+LivePoseCodec.HeaderBytes);public readonly LivePoseReceipts receipts=new LivePoseReceipts(); public int lastPoseSequence,lastNativePoseSequence;public float lastNativePoseAt;public bool hasPoseSequence; public bool ready; public string rules; public byte[] welcome; public float nextWelcomeAt; public int waiting; public float lastPose, sentAt, lastCommand; public string admin; public byte[] disasters; public byte[] match; public float lastModeCommand; public int mysteryRound=-1,trailCount; }
         readonly Dictionary<PlayerRef, Peer> peers = new Dictionary<PlayerRef, Peer>();
         NetworkRunner runner;
         NetworkDelegates callbacks;
@@ -230,7 +237,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void ProbeStalledWorld(PlayerRef player, Peer peer, float now)
         {
-            if (!peer.ready || peer.waiting == 0 || now - peer.lastPose > LivePoseGrace ||
+            if (!peer.ready || peer.waiting == 0 || peer.initialChunkPacket != null || now - peer.lastPose > LivePoseGrace ||
                 !runner.ActivePlayers.Contains(player)) return;
             float age = now - peer.sentAt;
             bool recover = peer.worldAcknowledged && peer.probedWorldReceipt && !peer.probedWorldRecovery &&
@@ -256,7 +263,7 @@ namespace DeadlyJenga.CastlePrototype
             worldRoom&&ReferenceEquals(worldRoom,IslandRoomConnection.Instance)&&worldRoom.Owns(runner)&&worldRoom.ConnectionGeneration==worldConnection:
             !IslandRoomConnection.Instance||!IslandRoomConnection.Instance.Owns(runner);
         void ResetWorldTransfers()
-        {worldReceiver.Reset();worldScope=null;nextWorldResync=0;pendingWorldResync=null;pendingWorldResyncSerial=0;sendWorldResync=false;foreach(var peer in peers.Values){peer.world.Reset();peer.waiting=0;peer.worldAcknowledged=false;peer.probedWorldReceipt=false;peer.probedWorldRecovery=false;peer.replacedWorld=false;peer.replacedArrivalWorld=false;peer.pendingWorldBytes=0;peer.worldResyncs=0;peer.nextWorldResync=0;peer.pendingWorldResync=null;}}
+        {worldReceiver.Reset();ClearWorldChunks();worldScope=null;nextWorldResync=0;pendingWorldResync=null;pendingWorldResyncSerial=0;sendWorldResync=false;foreach(var peer in peers.Values){peer.world.Reset();peer.waiting=0;peer.initialChunkPacket=null;peer.chunksSubmitted=null;peer.chunkOffset=0;peer.worldAcknowledged=false;peer.probedWorldReceipt=false;peer.probedWorldRecovery=false;peer.replacedWorld=false;peer.replacedArrivalWorld=false;peer.pendingWorldBytes=0;peer.worldResyncs=0;peer.nextWorldResync=0;peer.pendingWorldResync=null;}}
         void PumpWorldResync(float now)
         {
             if(runner.IsServer)
@@ -309,6 +316,73 @@ namespace DeadlyJenga.CastlePrototype
                 Debug.Log($"[CastleAdmission] utc={DateTime.UtcNow:O} scene={sceneTag} local={(runner ? runner.LocalPlayer.ToString() : "none")} {detail}", this);
         }
 
+        static bool IsWorldChunk(int kind) => kind >= WorldChunkBase && kind < WorldChunkBase + WorldChunkCount;
+
+        void ClearWorldChunks()
+        {
+            receivingWorld = null;
+            receivedWorldChunks = null;
+            receivingWorldSerial = missingWorldChunks = 0;
+            hasWorldChunks = false;
+        }
+
+        void PumpInitialWorldChunks()
+        {
+            foreach (var pair in peers)
+            {
+                var peer = pair.Value;
+                var packet = peer.initialChunkPacket;
+                if (packet == null) continue;
+                for (int sent = 0; sent < WorldChunksPerFrame && peer.chunkOffset < packet.Length; sent++)
+                {
+                    int offset = peer.chunkOffset;
+                    int count = Math.Min(WorldChunkPayload, packet.Length - offset);
+                    var chunk = new byte[WorldChunkHeader + count];
+                    BinaryPrimitives.WriteInt32LittleEndian(chunk, packet.Length);
+                    packet.AsSpan(offset, count).CopyTo(chunk.AsSpan(WorldChunkHeader));
+                    var key = ReliableKey.FromInts(Channel, WorldChunkBase + offset / WorldChunkPayload, peer.waiting, sceneTag);
+                    runner.SendReliableDataToPlayer(pair.Key, key, chunk);
+                    peer.chunkOffset += count;
+                }
+                if (peer.chunkOffset < packet.Length) continue;
+                WorldTransfersSubmitted++;
+                WorldPayloadBytesSubmitted += packet.Length;
+                peer.initialChunkPacket = null;
+                peer.chunkOffset = 0;
+                peer.chunksSubmitted?.Invoke();
+                peer.chunksSubmitted = null;
+            }
+        }
+        void ReceiveWorldChunk(int serial, int index, ReadOnlySpan<byte> chunk)
+        {
+            if (serial == 0 || chunk.Length < WorldChunkHeader || chunk.Length > WorldChunkHeader + WorldChunkPayload)
+                throw new InvalidDataException("Invalid world chunk length or serial.");
+            int total = BinaryPrimitives.ReadInt32LittleEndian(chunk);
+            if (total <= WorldChunkPayload || total > WorldDeltaCodec.MaxBytes)
+                throw new InvalidDataException("Invalid chunked world size.");
+            int count = (total + WorldChunkPayload - 1) / WorldChunkPayload;
+            int offset = index * WorldChunkPayload;
+            if (index >= count || chunk.Length - WorldChunkHeader != Math.Min(WorldChunkPayload, total - offset))
+                throw new InvalidDataException("Invalid world chunk index or size.");
+            if (!hasWorldChunks || LivePoseWindow.Newer(serial, receivingWorldSerial, true))
+            {
+                hasWorldChunks = true;
+                receivingWorldSerial = serial;
+                receivingWorld = new byte[total];
+                receivedWorldChunks = new bool[count];
+                missingWorldChunks = count;
+            }
+            if (serial != receivingWorldSerial || receivingWorld == null) return;
+            if (receivingWorld.Length != total) throw new InvalidDataException("Inconsistent chunked world size.");
+            if (receivedWorldChunks[index]) return;
+            chunk.Slice(WorldChunkHeader).CopyTo(receivingWorld.AsSpan(offset));
+            receivedWorldChunks[index] = true;
+            if (--missingWorldChunks != 0) return;
+            var complete = receivingWorld;
+            receivingWorld = null;
+            receivedWorldChunks = null;
+            ReceiveWorld(complete, serial);
+        }
         void SendWorld(PlayerRef player,Peer peer,byte[] raw,string context,float now)
         {
             int serial=LivePoseWindow.NextSequence(ref sequence);var packet=peer.world.Prepare(raw,context,serial);
@@ -318,12 +392,20 @@ namespace DeadlyJenga.CastlePrototype
             if (!peer.worldAcknowledged) TraceAdmission($"initial World queued peer={player} serial={serial} bytes={packet.Length}");
             try
             {
-                Send(player,World,packet,serial,()=>
+                void Submitted()
                 {
                     peer.sentAt=Time.unscaledTime;WorldRawBytesSubmitted+=raw.Length;WorldFullAlternativeBytesSubmitted+=fullAlternativeBytes;
                     if (!peer.worldAcknowledged) TraceAdmission($"initial World submitted to Fusion peer={player} serial={serial} bytes={packet.Length}");
                     if(packet[5]==1)WorldDeltaTransfersSubmitted++;else WorldFullTransfersSubmitted++;
-                },()=>
+                }
+                if (!peer.worldAcknowledged && packet.Length > WorldChunkPayload)
+                {
+                    peer.initialChunkPacket = packet;
+                    peer.chunkOffset = 0;
+                    peer.chunksSubmitted = Submitted;
+                    return;
+                }
+                Send(player,World,packet,serial,Submitted,()=>
                 {
                     if (!peer.worldAcknowledged) TraceAdmission($"initial World cancelled peer={player} serial={serial}");
                     peer.world.Cancel();
@@ -642,6 +724,12 @@ namespace DeadlyJenga.CastlePrototype
             if (payload.Length > (kind==HotpathBundle?HotpathBundleCodec.MaxBytes:2*1024*1024)) return;
             try
             {
+                if (IsWorldChunk(kind))
+                {
+                    if (!runner.IsServer && welcomed && receivedTag == sceneTag)
+                        ReceiveWorldChunk(serial, kind - WorldChunkBase, payload);
+                    return;
+                }
                 if(kind==HotpathBundle){ReceiveHotpath(source,player,payload,receivedTag);return;}
                 if (runner.IsServer)
                 {
@@ -792,13 +880,14 @@ namespace DeadlyJenga.CastlePrototype
             }
             if (runner.IsServer)
             {
+                PumpInitialWorldChunks();
                 foreach (var pair in peers)
                     if (now - pair.Value.lastPose > 1) castle.FusionSuspendPlayer(pair.Key.ToString());
                 foreach (var pair in peers.ToArray())
                 {
                     ProbeStalledWorld(pair.Key, pair.Value, now);
                     if (HostPeerExpired(pair.Value.worldAcknowledged, now - pair.Value.lastPose,
-                        pair.Value.waiting != 0 ? now - pair.Value.sentAt : 0,
+                        pair.Value.waiting != 0 && pair.Value.initialChunkPacket == null ? now - pair.Value.sentAt : 0,
                         pair.Value.posesInFlight.Expired(now)))
                     {
                         var peer=pair.Value;
