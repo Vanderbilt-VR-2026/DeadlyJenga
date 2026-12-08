@@ -12,7 +12,7 @@ namespace DeadlyJenga.CandyPlayers
         InputAction trigger,offTrigger,grip;
         bool left,armed,sheriffShotgun,primaryJumpReserved;float nextHandSync;float nextFire,lastAttackTime=float.NegativeInfinity;EquipmentKind lastPower;
         EquipmentKind lastAttackKind;
-        Vector3 lastHand, lastHandDirection;bool handReady;float nextSwing;
+        bool handReady;
         Vector3 desktopAimTarget;
         readonly RaycastHit[] aimHits=new RaycastHit[32];
         EffectType speedEffect,jumpEffect;
@@ -409,20 +409,24 @@ namespace DeadlyJenga.CandyPlayers
             FireAt(muzzle, handLeft != left, handSpecific: true);
         }
 
-        bool FireAt(Pose muzzle, bool offhand = false, bool handSpecific = false)
+        bool FireAt(Pose muzzle, bool offhand = false, bool handSpecific = false, bool xrMelee = false)
         {
             var state=Equipment;
-            if(!Local||!state.drawn||SlingForEmote(state)||(!handSpecific && Time.time<nextFire)||!motor.Alive||!motor.HasInputFocus||motor.InputSuspended||!motor.WeaponAvailableDuringTraversal(state,offhand ? !left : left)||Services.Session?.MenuOpen==true)return false;
+            if(!Local||!state.drawn||SlingForEmote(state)||(!handSpecific && !xrMelee && Time.time<nextFire)||!motor.Alive||!motor.HasInputFocus||motor.InputSuspended||!motor.WeaponAvailableDuringTraversal(state,offhand ? !left : left)||Services.Session?.MenuOpen==true)return false;
             if(motor.IsVR&&(!avatar.tracking||!avatar.tracking.WorldHand(offhand ? !left : left).tracked))return false;
-            if (practice == null) muzzle=AssistAim(muzzle);
+            if (practice == null && !xrMelee) muzzle=AssistAim(muzzle);
             if (handSpecific)
             {
                 if ((Runtime as IPairedEquipmentRuntime)?.RequestHandAttack(muzzle, offhand ? !left : left) != true) return false;
             }
+            else if (xrMelee && practice == null)
+            {
+                if ((Runtime as IXrMeleeRuntime)?.RequestXrMeleeStrike(muzzle, offhand ? !left : left) != true) return false;
+            }
             else if (Runtime?.RequestEquipmentAttack(muzzle) != true) return false;
             if(!EquipmentSpecifications.Get(state.kind).twoHanded)
                 GetComponent<SurvivorMoments>()?.Cancel();
-            lastAttackKind=state.kind;lastAttackTime=Time.time;if(!handSpecific)nextFire=Time.time+(state.kind>EquipmentKind.PoweredArmor?EquipmentSpecifications.Get(state.kind).cooldown:((state.kind==EquipmentKind.Blaster||state.kind==EquipmentKind.PoweredArmor)?EquipmentSpecifications.Get(state.kind).cooldown:state.kind==EquipmentKind.DualRifle?(state.shotgun?.20f:EquipmentSpecifications.Get(state.kind).cooldown):state.kind==EquipmentKind.SheriffHammer?(state.shotgun?.28f:.75f):.9f));return true;
+            lastAttackKind=state.kind;lastAttackTime=Time.time;if(!handSpecific&&!xrMelee)nextFire=Time.time+(state.kind>EquipmentKind.PoweredArmor?EquipmentSpecifications.Get(state.kind).cooldown:((state.kind==EquipmentKind.Blaster||state.kind==EquipmentKind.PoweredArmor)?EquipmentSpecifications.Get(state.kind).cooldown:state.kind==EquipmentKind.DualRifle?(state.shotgun?.20f:EquipmentSpecifications.Get(state.kind).cooldown):state.kind==EquipmentKind.SheriffHammer?(state.shotgun?.28f:.75f):.9f));return true;
         }
         Pose AxeCarry(Pose gripPose, EquipmentState state, Quaternion aimRotation, out bool holdingSupport)
         {
@@ -776,34 +780,18 @@ namespace DeadlyJenga.CandyPlayers
                 UpdateHandFire(state, false);
                 return;
             }
-            if(state.kind>EquipmentKind.PoweredArmor&&(!EquipmentSpecifications.Get(state.kind).melee||state.kind==EquipmentKind.Chainsaw||state.kind==EquipmentKind.LaserAxe&&state.shotgun))
+            if(state.kind>EquipmentKind.PoweredArmor&&(!EquipmentSpecifications.Get(state.kind).melee||state.kind==EquipmentKind.Chainsaw&&(!vr||state.shotgun)||state.kind==EquipmentKind.LaserAxe&&state.shotgun))
             {UpdateHeldArsenal(held&&armed&&state.drawn,state);return;}
             bool melee=EquipmentSpecifications.Get(state.kind).melee&&!(state.kind==EquipmentKind.Chainsaw&&state.shotgun)&&!(state.kind==EquipmentKind.LaserAxe&&state.shotgun);
             if(melee&&vr&&state.drawn&&avatar.tracking)
             {
-                if(state.kind==EquipmentKind.LaserClaws)CheckOffhandClaws();
-                var hand = avatar.tracking.WorldHand(left);
-                var relative = hand.position - avatar.viewCamera.transform.position;
-                var origin = avatar.tracking.trackingOrigin;
-                var localDirection = (origin ? Quaternion.Inverse(origin.rotation) : Quaternion.identity) *
-                    (hand.rotation * Vector3.forward);
-                if (hand.tracked && handReady && Time.time >= nextSwing)
+                TrackMeleeSwing(state, false, primarySwing, handReady);
+                handReady = true;
+                if (state.kind == EquipmentKind.LaserClaws)
                 {
-                    float elapsed = Mathf.Max(.001f, Time.deltaTime);
-                    float swingSpeed = (relative - lastHand).magnitude / (elapsed * Scale);
-                    if (state.kind is not (EquipmentKind.BoxingGlove or EquipmentKind.LaserClaws) && elapsed < .12f)
-                    {
-                        // A deliberate wrist arc moves the striking end even if the palm barely translates.
-                        float angle = Vector3.Angle(lastHandDirection, localDirection);
-                        if (angle > 1.25f)
-                            swingSpeed += Mathf.Min(1.65f, angle * Mathf.Deg2Rad * .28f / elapsed);
-                    }
-                    if (swingSpeed > 1.4f && FireOnce())
-                        nextSwing = Time.time + EquipmentSpecifications.Get(state.kind).cooldown;
+                    TrackMeleeSwing(state, true, offhandSwing, offhandReady);
+                    offhandReady = true;
                 }
-                lastHand = relative;
-                lastHandDirection = localDirection;
-                handReady = hand.tracked;
             }
             else if(held&&armed&&state.drawn&&(!melee||pressed))FireOnce();
         }

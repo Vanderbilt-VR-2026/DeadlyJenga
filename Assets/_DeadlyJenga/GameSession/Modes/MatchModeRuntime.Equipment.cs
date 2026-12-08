@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace DeadlyJenga.Modes
 {
-    public sealed partial class MatchModeRuntime : IEquipmentRuntime, IEquipmentStateReader, IPairedEquipmentRuntime, IPoweredEquipmentRuntime, IDemoEquipmentControls
+    public sealed partial class MatchModeRuntime : IEquipmentRuntime, IEquipmentStateReader, IPairedEquipmentRuntime, IXrMeleeRuntime, IPoweredEquipmentRuntime, IDemoEquipmentControls
     {
         readonly HashSet<string> holsteredDaggers = new HashSet<string>();
         readonly Dictionary<string,bool> equipmentHands=new Dictionary<string,bool>();
@@ -24,7 +24,7 @@ namespace DeadlyJenga.Modes
         readonly EquipmentState equipmentToPublish = new();
         int nextPickup;bool stationsSeeded;
         [Serializable] public sealed class EquipmentCommand
-        {public string action;public int pickup;public bool swap,drawn,left,shotgun,thrust,held,handSpecific,secondary;public Vector3 position,forward;public int dropRequest;}
+        {public string action;public int pickup;public bool swap,drawn,left,shotgun,thrust,held,handSpecific,secondary,trackedMelee;public Vector3 position,forward;public int dropRequest;}
 
         bool AllowsSurvivalPickup(EquipmentKind kind)=>Rules.mode!=GameModeKind.Survival||
             kind is EquipmentKind.Speed or EquipmentKind.Jump or EquipmentKind.FlyingHand;
@@ -96,6 +96,27 @@ namespace DeadlyJenga.Modes
             left = left, handSpecific = true
         });
 
+        public bool RequestXrMeleeStrike(Pose pose, bool left) => SendEquipment(new EquipmentCommand
+        {
+            action = "attack", trackedMelee = true, position = pose.position, forward = pose.rotation * Vector3.forward, left = left
+        });
+
+        readonly Dictionary<(string actor, bool left), float> xrMeleeSamples = new();
+
+        bool AcceptXrMeleeSample(string id, IModeActor actor, EquipmentState state, EquipmentCommand command)
+        {
+            if (actor.IsBot || !EquipmentSpecifications.Get(state.kind).melee ||
+                (state.shotgun && state.kind is (EquipmentKind.LaserAxe or EquipmentKind.Chainsaw)) ||
+                (command.left != state.leftHanded && state.kind != EquipmentKind.LaserClaws)) return false;
+            if (actor.IsLocal && actor.gameObject.GetComponent<IPlayableCharacter>()?.IsVR != true) return false;
+            var hand = actor.HandPose(command.left);
+            if (!Finite(hand.position) || (hand.position - command.position).sqrMagnitude > 1.21f) return false;
+            var key = (id, command.left);
+            // Bound duplicate network samples without applying the weapon's desktop cooldown.
+            if (xrMeleeSamples.TryGetValue(key, out var last) && Time.time - last < .065f) return false;
+            xrMeleeSamples[key] = Time.time;
+            return true;
+        }
         readonly Dictionary<(string actor, EquipmentKind kind, bool left), float> handCooldowns = new();
         bool HandShotCoolingDown(string id, EquipmentState state, EquipmentCommand command) =>
             command.handSpecific && handCooldowns.TryGetValue((id, state.kind, command.left), out float ready) && Time.time < ready;
@@ -450,7 +471,7 @@ namespace DeadlyJenga.Modes
             foreach (var item in publishedEquipment) if (item.actor == actor) return true;
             return false;
         }
-        void ResetEquipment(){activePowers.Clear();holsteredDaggers.Clear();pvpOtherSlot.Clear();pvpIssuedLife.Clear();ResetArsenal();loadoutAlive.Clear();ResetRandomPickups();ResetEquipmentAnnouncements();equipment.Clear();pickups.Clear();authoredPickups.Clear();weaponCooldown.Clear();handCooldowns.Clear();thrustSeen.Clear();sheriffDrops.Clear();stationsSeeded=false;PublishEquipment();}
+        void ResetEquipment(){activePowers.Clear();holsteredDaggers.Clear();pvpOtherSlot.Clear();pvpIssuedLife.Clear();ResetArsenal();xrMeleeSamples.Clear();loadoutAlive.Clear();ResetRandomPickups();ResetEquipmentAnnouncements();equipment.Clear();pickups.Clear();authoredPickups.Clear();weaponCooldown.Clear();handCooldowns.Clear();thrustSeen.Clear();sheriffDrops.Clear();stationsSeeded=false;PublishEquipment();}
         void RestoreEquipment(MatchFrame saved)
         {
             holsteredDaggers.Clear();
@@ -510,12 +531,14 @@ namespace DeadlyJenga.Modes
             if(source==null||!state.drawn||state.kind<EquipmentKind.Blaster||simulation.CarriesFlag(id)||!Finite(command.position)||!Finite(command.forward)||command.forward.sqrMagnitude<.5f||command.forward.sqrMagnitude>2||Vector3.Distance(command.position,source.ViewPose.position)>2)return false;
             if (command.handSpecific && (state.kind is not (EquipmentKind.DualUzi or EquipmentKind.PoweredArmor) ||
                 HandShotCoolingDown(id, state, command))) return false;
-            if (!CanUseEquipmentDuringTraversal(source, state.kind, command.handSpecific ? command.left : state.leftHanded)) return false;
+            bool xrMelee = command.trackedMelee;
+            if (!CanUseEquipmentDuringTraversal(source, state.kind, command.handSpecific || xrMelee ? command.left : state.leftHanded)) return false;
             if(Physics.Linecast(source.ViewPose.position,command.position,(1<<Layers.Surface)|(1<<Layers.Block)|1,QueryTriggerInteraction.Ignore))return false;
+            if(xrMelee && !AcceptXrMeleeSample(id,source,state,command))return false;
             if(state.kind>EquipmentKind.PoweredArmor)return AttackArsenal(id,source,participant.frame,state,command);
             var specification=EquipmentSpecifications.Get(state.kind);
             if(specification.magazine>0){if(!state.magazineInitialized){state.magazineInitialized=true;state.rounds=specification.magazine;}if(state.reloadRemaining>0)return false;if(state.rounds==0){BeginMagazineReload(id,state);return false;}}
-            if(weaponCooldown.TryGetValue(id,out float ready)&&Time.time<ready)return false;
+            if(!xrMelee && weaponCooldown.TryGetValue(id,out float ready)&&Time.time<ready)return false;
             if(state.roleIssued&&state.kind!=EquipmentKind.SheriffHammer)return Punch(id,command.position,command.forward,4);
             if(MysteryActive&&mystery.Personal(id).attackReadyIn>0)return false;
             float cooldown=state.kind==EquipmentKind.DualRifle?(state.shotgun?.20f:specification.cooldown):state.kind==EquipmentKind.SheriffHammer?(state.shotgun?.28f:.75f):(state.kind==EquipmentKind.Blaster||state.kind==EquipmentKind.PoweredArmor)?specification.cooldown:.9f;
@@ -596,7 +619,7 @@ namespace DeadlyJenga.Modes
 
         void CommitEquipmentShot(string id, EquipmentState state, EquipmentCommand command, float cooldown, bool magazine)
         {
-            SetShotCooldown(id,state,command,cooldown);
+            if(!command.trackedMelee) SetShotCooldown(id,state,command,cooldown);
             if (!magazine) return;
             state.rounds--;
             equipment[id] = state;

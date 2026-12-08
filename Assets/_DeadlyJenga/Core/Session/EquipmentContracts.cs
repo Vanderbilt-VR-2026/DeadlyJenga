@@ -103,6 +103,14 @@ namespace DeadlyJenga.Core
     {
         bool RequestHandAttack(Pose muzzle, bool left);
     }
+    public interface IXrMeleeRuntime
+    {
+        bool RequestXrMeleeStrike(Pose pose, bool left);
+    }
+    public interface IBotPvpEquipmentRuntime
+    {
+        bool SelectBotPvpWeapon(GameObject bot, bool secondary);
+    }
     public interface IPvpLoadoutRuntime
     {
         bool RequestPvpWeapon(bool secondary);

@@ -1342,6 +1342,19 @@ namespace DeadlyJenga.DevTools.Editor
                     .All(p => runtime.EquipmentFor(p.id).kind == EquipmentKind.Blaster),
                     mode + " starts all living survivors with the Alien Blaster");
 
+                var armedBots = runtime.Frame.players.Where(p => p.bot && p.alive && !p.dying && p.role == "survivor").ToArray();
+                Check(armedBots.Length > 0 && armedBots.All(p => runtime.Frame.pvpStoredPrimaries.Any(item =>
+                    item.actor == p.id && item.kind == EquipmentKind.BarbedBat && item.builtIn && !item.drawn)),
+                    mode + " issues each live PvP bot the actual bat as its stored secondary");
+                var bot = runtime.FindActor(armedBots[0].id);
+                var botSlots = (IBotPvpEquipmentRuntime)runtime;
+                Check(botSlots.SelectBotPvpWeapon(bot.gameObject, true) &&
+                    runtime.EquipmentFor(bot.ActorId) is { kind: EquipmentKind.BarbedBat, builtIn: true, drawn: true },
+                    mode + " a live grounded bot can select its issued melee");
+                Check(botSlots.SelectBotPvpWeapon(bot.gameObject, false) &&
+                    runtime.EquipmentFor(bot.ActorId).kind == EquipmentKind.Blaster,
+                    mode + " the bot can return to its retained primary");
+
                 const EquipmentKind pistol = EquipmentKind.Blaster;
                 var reserved = new[] { pistol, EquipmentKind.BarbedBat, EquipmentKind.CompactSidearm, EquipmentKind.Dagger };
                 float rifleDeadline = Time.realtimeSinceStartup + 5;

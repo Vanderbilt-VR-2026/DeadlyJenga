@@ -290,6 +290,22 @@ namespace DeadlyJenga.CastleBots
             {WeaponReason="Lost sight; seek a route";ReleaseBotTrigger(state);return true;}
 
             float distance=Vector3.Distance(eye.position,gunSeen);
+            float batReach = EquipmentSpecifications.Get(EquipmentKind.BarbedBat).range;
+            bool wantsSecondary = !EquipmentSpecifications.Get(state.kind).melee && distance <= batReach;
+            bool wantsPrimary = EquipmentSpecifications.Get(state.kind).melee &&
+                distance > EquipmentSpecifications.Get(state.kind).range + .45f;
+            if (now >= nextGunRequest && (wantsSecondary || wantsPrimary) && !command.suitFlight &&
+                MatchRuntime.Current is IBotPvpEquipmentRuntime pvp)
+            {
+                nextGunRequest = now + .35f;
+                if (pvp.SelectBotPvpWeapon(gameObject, wantsSecondary))
+                {
+                    ReleaseBotTrigger(state);
+                    gunReady = Mathf.Max(gunReady, now + .20f);
+                    WeaponReason = wantsSecondary ? "Switch to melee in reach" : "Switch to ranged beyond melee reach";
+                    return true;
+                }
+            }
             bool alternate=BotGunPolicy.Shotgun(state.kind,state.shotgun,distance);
             if(!BotGunPolicy.CanUseAt(state.kind,alternate,distance))
             {

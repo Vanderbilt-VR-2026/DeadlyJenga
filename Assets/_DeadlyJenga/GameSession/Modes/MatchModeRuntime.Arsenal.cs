@@ -59,7 +59,7 @@ namespace DeadlyJenga.Modes
             PrepareRocketCandy(state);
             if(state.reloadRemaining>0||state.embedRemaining>0)return false;
             if(spec.magazine>0&&(!spec.melee||state.shotgun)){if(!state.magazineInitialized){state.rounds=spec.magazine;state.magazineInitialized=true;}if(state.rounds<=0){BeginMagazineReload(id,state);return false;}}
-            if(weaponCooldown.TryGetValue(id,out float ready)&&Time.time<ready)return false;
+            if(!command.trackedMelee && weaponCooldown.TryGetValue(id,out float ready)&&Time.time<ready)return false;
             float cooldown=state.kind==EquipmentKind.StockPistol&&state.shotgun?.095f:state.kind==EquipmentKind.LaserAxe&&state.shotgun?1.2f:state.kind==EquipmentKind.Chainsaw&&state.shotgun?WheelLaunchInterval:spec.cooldown;
             bool projectile=spec.projectileSpeed>0||state.kind==EquipmentKind.Chainsaw&&state.shotgun;
             if(projectile&&arsenalProjectiles.Count>=64)return false;
@@ -322,15 +322,16 @@ namespace DeadlyJenga.Modes
                     ApplyContactSplash(source, damage, contact - direction * .05f, true, direct);
                 return;
             }
-            int count=Physics.OverlapSphereNonAlloc(shot.position,spec.blastRadius,plasmaOverlaps,(1<<Layers.Survivor)|(1<<Layers.Block),QueryTriggerInteraction.Collide);
-            arsenalVictims.Clear();plasmaBlocks.Clear();
+            int count=Physics.OverlapSphereNonAlloc(shot.position,spec.blastRadius,plasmaOverlaps,1<<Layers.Survivor,QueryTriggerInteraction.Collide);
+            arsenalVictims.Clear();
             for(int i=0;i<count;i++)
             {
-                var shape=plasmaOverlaps[i];var target=shape.GetComponentInParent<IModeActor>();var point=shape.ClosestPoint(shot.position);float distance=Vector3.Distance(point,shot.position);
+                var shape=plasmaOverlaps[i];var target=shape.GetComponentInParent<IModeActor>();
+                if(target==null)continue;
+                var point=shape.ClosestPoint(shot.position);float distance=Vector3.Distance(point,shot.position);
                 if(distance>.05f&&Physics.Raycast(shot.position,(point-shot.position).normalized,distance-.03f,(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore))continue;
                 float falloff=Mathf.Lerp(1,.2f,Mathf.Clamp01(distance/spec.blastRadius));var push=((point-shot.position).normalized+Vector3.up*.35f)*spec.push*falloff;
-                if(target!=null){if(arsenalVictims.Add(target))ArsenalDamage(source,target,spec.damage*falloff,push,point);}
-                else{var body=HitAbilities.Get<Rigidbody>(shape);if(body&&plasmaBlocks.Add(body))HitAbilities.Get<IPushable>(shape)?.Push(push,source.gameObject);}
+                if(arsenalVictims.Add(target))ArsenalDamage(source,target,spec.damage*falloff,push,point);
             }
         }
     }

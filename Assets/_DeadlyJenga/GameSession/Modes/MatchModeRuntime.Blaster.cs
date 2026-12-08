@@ -13,7 +13,6 @@ namespace DeadlyJenga.Modes
         readonly Dictionary<string,float> shotCooldowns=new Dictionary<string,float>();
         readonly RaycastHit[] plasmaHits=new RaycastHit[64];
         readonly Collider[] plasmaOverlaps=new Collider[64];
-        readonly HashSet<Rigidbody> plasmaBlocks=new HashSet<Rigidbody>();
         bool blasterTesting;int nextPlasmaId;
         const float PlasmaRadius = .12f, PlasmaRange = 70f;
         static float PlasmaSpeed(EquipmentKind kind) => kind == EquipmentKind.Blaster ? 24f : 14f;
@@ -139,9 +138,6 @@ namespace DeadlyJenga.Modes
                 var push=(Vector3.ProjectOnPlane(delta,Vector3.up).normalized*4+Vector3.up)*falloff;
                 ApplyCombatImpact(source,target,damage,push,target==direct?impact:contact,true);
             }
-            plasmaBlocks.Clear();var blocks=Services.World?.Blocks;if(blocks==null)return;
-            foreach(var body in blocks)if(body&&(body.worldCenterOfMass-point).sqrMagnitude<blastRadius*blastRadius&&plasmaBlocks.Add(body))
-            {var delta=body.worldCenterOfMass-point;float distance=delta.magnitude;if(!Physics.Raycast(point,delta.normalized,out var hit,distance,(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore)||HitAbilities.Get<Rigidbody>(hit.collider)==body)body.GetComponent<IPushable>()?.Push((delta.normalized+Vector3.up*.2f)*Mathf.Lerp(4,1,distance/blastRadius),source.gameObject);}
         }
         BlasterFrame CaptureBlaster()
         {

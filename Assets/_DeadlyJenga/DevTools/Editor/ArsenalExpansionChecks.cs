@@ -30,7 +30,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool StockPistolOnly=>SessionState.GetBool(Key+"StockPistolOnly",false);
         static bool PistolMotionOnly=>SessionState.GetBool(Key+"PistolMotionOnly",false);
         static bool ChaingunHeatOnly=>SessionState.GetBool(Key+"ChaingunHeatOnly",false);
-        static string Report=>ProjectPath.Report(SessionState.GetBool(Key+"TrackedMeleeOnly",false)?"TrackedMeleeSwing.txt":ChaingunHeatOnly?"ChaingunHeat.txt":SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
+        static string Report=>ProjectPath.Report(SessionState.GetBool(Key+"StaticBlocksOnly",false)?"WeaponStaticBlocks.txt":SessionState.GetBool(Key+"TrackedMeleeOnly",false)?"TrackedMeleeSwing.txt":ChaingunHeatOnly?"ChaingunHeat.txt":SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
             StockPistolOnly?"StockPistolArt.txt":SawStaffOnly?"SawWheelStaffContacts.txt":"ArsenalExpansion.txt");
         sealed class PickupSource:IEquipmentPickupSource {public EquipmentKind Kind{get;set;}public Vector3 Position{get;set;}public float Duration{get;set;}=1;}
         [Serializable] sealed class SavedScene { public string path; public bool loaded, active; }
@@ -98,6 +98,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWeaponRefinement() => Start(false, weaponRefinementOnly:true);
 
         public static void RunBarbedBat()=>Start(true);
+        public static void RunWeaponStaticBlocks() => Start(false, staticBlocksOnly:true);
+
         public static void RunTrackedMeleeSwing() => Start(false, trackedMeleeOnly:true);
 
         public static void RunCosmeticWeapons()=>Start(false, true);
@@ -122,7 +124,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWeaponAudioRouting() => Start(false, audioRoutingOnly:true);
         public static void RunWaterPistolImpactAudio() => Start(false, audioRoutingOnly:true, waterImpactOnly:true);
 
-        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false, bool waterImpactOnly=false)
+        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false, bool waterImpactOnly=false, bool staticBlocksOnly=false)
         {
             SessionState.SetBool(Key+"FallbackDaggerOnly", fallbackDaggerOnly);
             SessionState.SetBool(Key+"WeaponRefinementOnly", weaponRefinementOnly);
@@ -131,6 +133,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"AudioRoutingOnly",audioRoutingOnly);
             SessionState.SetBool(Key+"WaterImpactOnly",waterImpactOnly);
             SessionState.SetBool(Key+"TrackedMeleeOnly",trackedMeleeOnly);
+            SessionState.SetBool(Key+"StaticBlocksOnly",staticBlocksOnly);
             SessionState.SetBool(Key+"MotionOnly",motionOnly);
             SessionState.SetBool(Key+"OrdnanceOnly",ordnanceOnly);
             SessionState.SetBool(Key+"ArsenalGameOnly",arsenalGameOnly);
@@ -1481,6 +1484,39 @@ namespace DeadlyJenga.DevTools.Editor
                     actions.All(a => a.action != EquipmentAction.Impact) &&
                     clips.Count(c => c.StartsWith("barbed-bat_swing_")) == 1,
                     "Wrist-led swing accepts once in air with the approved sound and no impact");
+                yield return new WaitForSecondsRealtime(.12f);
+                var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                block.name = "Late-swing XR block contact";
+                block.layer = Layers.Block;
+                block.transform.localScale = new Vector3(.35f, .65f, .35f);
+                block.transform.position = player.ViewPose.position + Vector3.forward * 1.45f - Vector3.up * .32f;
+                Physics.SyncTransforms();
+                try
+                {
+                    int stroke = runtime.Frame.equipmentSequence;
+                    SimRig.right.rotation = Quaternion.Euler(-5, -33, 0);
+                    yield return null;
+                    SimRig.right.rotation = Quaternion.Euler(-3, -23, 0);
+                    yield return null;
+                    Check(!runtime.Frame.equipmentActions.Any(entry => entry.id > stroke &&
+                        entry.kind == EquipmentKind.BarbedBat && entry.action == EquipmentAction.Impact),
+                        "The beginning of the tracked swing passes clear of the block");
+                    for (int sample = 0; sample < 6; sample++)
+                    {
+                        SimRig.right.rotation = Quaternion.Euler(0, -17 + sample * 4, 0);
+                        yield return null;
+                    }
+                    deadline = Time.realtimeSinceStartup + .35f;
+                    while (Time.realtimeSinceStartup < deadline && !runtime.Frame.equipmentActions.Any(entry =>
+                        entry.id > stroke && entry.kind == EquipmentKind.BarbedBat && entry.action == EquipmentAction.Impact))
+                        yield return null;
+                    var strokeActions = runtime.Frame.equipmentActions.Where(entry => entry.id > stroke &&
+                        entry.kind == EquipmentKind.BarbedBat).ToArray();
+                    Check(strokeActions.Count(entry => entry.action == EquipmentAction.Shot) == 1 &&
+                        strokeActions.Count(entry => entry.action == EquipmentAction.Impact) == 1,
+                        "The late contact counts once in XR without waiting for the desktop bat cooldown");
+                }
+                finally { Object.Destroy(block); }
             }
             finally
             {
@@ -1489,6 +1525,63 @@ namespace DeadlyJenga.DevTools.Editor
                 if (priorMode < 0) PlayerPrefs.DeleteKey(mode); else PlayerPrefs.SetInt(mode, priorMode);
                 if (priorHand < 0) PlayerPrefs.DeleteKey(handed); else PlayerPrefs.SetInt(handed, priorHand);
                 PlayerPrefs.Save();
+            }
+        }
+
+        static IEnumerator CheckWeaponStaticBlocks(MatchModeRuntime runtime, CastleSurvivor player, CastleSurvivor target)
+        {
+            var block = Services.World.Blocks.FirstOrDefault(body => body && body.TryGetComponent<CastleBlock>(out _));
+            Check(block, "An original authored block participates in the production world");
+            var originalPosition = block.position;
+            var originalRotation = block.rotation;
+            bool gravity = block.useGravity, kinematic = block.isKinematic;
+            var velocity = block.linearVelocity;
+            var spin = block.angularVelocity;
+            try
+            {
+                target.Place(new Vector3(160,10.02f,155), Quaternion.identity);
+                block.isKinematic = false;
+                block.useGravity = false;
+                foreach (var kind in new[] { EquipmentKind.RocketLauncher, EquipmentKind.GrenadeLauncher,
+                    EquipmentKind.Blaster, EquipmentKind.PoweredArmor })
+                {
+                    var muzzle = player.ViewPose.position + Vector3.forward * .5f;
+                    block.position = muzzle + Vector3.forward * 3;
+                    block.rotation = Quaternion.identity;
+                    block.linearVelocity = block.angularVelocity = Vector3.zero;
+                    Physics.SyncTransforms();
+                    block.Sleep();
+                    var start = block.position;
+                    Check(runtime.GiveEquipment(kind), "Equipped " + kind);
+                    yield return new WaitForSeconds(.4f);
+                    int sequence = runtime.Frame.equipmentSequence;
+                    Check(runtime.RequestEquipmentAttack(new Pose(muzzle, Quaternion.identity)), "Authority accepted " + kind);
+                    EquipmentActionFrame impact = null;
+                    float deadline = Time.realtimeSinceStartup + 7;
+                    while (Time.realtimeSinceStartup < deadline)
+                    {
+                        impact = runtime.Frame.equipmentActions.FirstOrDefault(action => action.id > sequence &&
+                            action.kind == kind && action.action == EquipmentAction.Impact);
+                        if (impact != null) break;
+                        yield return null;
+                    }
+                    Check(impact != null && Vector3.Distance(impact.position, start) < 2f,
+                        kind + " reports a real impact at the block");
+                    yield return new WaitForFixedUpdate();
+                    yield return new WaitForFixedUpdate();
+                    Check((block.position - start).sqrMagnitude < .0001f && block.linearVelocity.sqrMagnitude < .0001f &&
+                        block.angularVelocity.sqrMagnitude < .0001f, kind + " leaves the native block stationary");
+                }
+            }
+            finally
+            {
+                block.position = originalPosition;
+                block.rotation = originalRotation;
+                block.useGravity = gravity;
+                block.linearVelocity = velocity;
+                block.angularVelocity = spin;
+                block.isKinematic = kinematic;
+                Physics.SyncTransforms();
             }
         }
 
@@ -1502,6 +1595,11 @@ namespace DeadlyJenga.DevTools.Editor
             player.Place(new Vector3(150,10.02f,150),Quaternion.identity);player.InputSuspended=true;
             var created=session.SurvivorBots.SpawnOne();Check(created,"Target bot spawns");var target=created.GetComponent<CastleSurvivor>();target.GetComponent<CastleBotBrain>().enabled=false;target.InputSuspended=true;
             yield return new WaitForSeconds(.4f);
+            if (SessionState.GetBool(Key+"StaticBlocksOnly", false))
+            {
+                yield return CheckWeaponStaticBlocks(runtime, player, target);
+                yield break;
+            }
             if (SessionState.GetBool(Key+"TrackedMeleeOnly", false))
             {
                 yield return CheckTrackedMeleeSwing(session, runtime, player, target);

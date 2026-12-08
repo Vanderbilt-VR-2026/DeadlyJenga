@@ -105,6 +105,16 @@ namespace DeadlyJenga.CandyPlayers
                     EquipmentAction.Holster, owner.GripPose.position);
                 return true;
             }
+            internal bool TryContact(Pose muzzle, out RaycastHit contact)
+            {
+                contact = default;
+                if (!target || !state.drawn) return false;
+                float range = state.kind == EquipmentKind.BarbedBat ? 2f * owner.Scale : 24f;
+                var ray = new Ray(muzzle.position, muzzle.rotation * Vector3.forward);
+                return target.Raycast(ray, out contact, range) &&
+                    (!Physics.Linecast(ray.origin, contact.point - ray.direction * .015f, out var blocker,
+                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || blocker.collider == target);
+            }
             public bool RequestEquipmentAttack(Pose muzzle)
             {
                 if (!target || !state.drawn) return false;
@@ -112,9 +122,7 @@ namespace DeadlyJenga.CandyPlayers
                 float range = bat ? 2f * owner.Scale : 24f;
                 if (!bat && state.rounds <= 0) return false;
                 var ray = new Ray(muzzle.position, muzzle.rotation * Vector3.forward);
-                bool contactFound = target.Raycast(ray, out var contact, range) &&
-                    (!Physics.Linecast(ray.origin, contact.point - ray.direction * .015f, out var blocker,
-                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || blocker.collider == target);
+                bool contactFound = TryContact(muzzle, out var contact);
                 float missRange = Mathf.Max(range, EquipmentSpecifications.Get(state.kind).range) + .1f;
                 owner.AnnouncePractice(EquipmentAction.Shot, muzzle.position,
                     new[] { contactFound ? contact.point : ray.GetPoint(missRange) });

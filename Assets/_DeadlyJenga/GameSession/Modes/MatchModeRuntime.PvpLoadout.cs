@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace DeadlyJenga.Modes
 {
-    public sealed partial class MatchModeRuntime : IPvpLoadoutRuntime
+    public sealed partial class MatchModeRuntime : IPvpLoadoutRuntime, IBotPvpEquipmentRuntime
     {
         readonly Dictionary<string, int> pvpIssuedLife = new();
         readonly Dictionary<string, EquipmentState> pvpOtherSlot = new();
@@ -40,6 +40,9 @@ namespace DeadlyJenga.Modes
 
         public bool RequestPvpWeapon(bool secondary) => PublicPvpLoadout &&
             SendEquipment(new EquipmentCommand { action = "pvp-slot", secondary = secondary });
+
+        public bool SelectBotPvpWeapon(GameObject bot, bool secondary) =>
+            ValidEquipmentBot(bot, out string id) && SelectPvpWeapon(id, FindActor(id), secondary);
 
         void TickPvpLoadout()
         {
