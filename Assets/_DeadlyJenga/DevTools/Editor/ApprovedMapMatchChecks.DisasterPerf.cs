@@ -8,6 +8,7 @@ using DeadlyJenga.Core;
 using Unity.Profiling;
 using Unity.Profiling.LowLevel;
 using Unity.Profiling.LowLevel.Unsafe;
+using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -132,7 +133,80 @@ namespace DeadlyJenga.DevTools.Editor
             Start(maps.Select(id => id + (tier == MapDisasterTier.High ? "::mixed-high" : "::mixed-low")).ToArray());
         }
 
-        static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier)
+        const string MixedPhaseLocked = "mixed-phase-locked";
+        const string MixedPhaseClock = Key + ".MixedPhaseClock";
+
+        public static void RunMixedDisastersEgyptianPhaseLocked() => Start("mode-sphinx-junction::" + MixedPhaseLocked);
+
+        static IEnumerator MeasurePhaseLockedMixedDisasters(CastlePlaySession session, string mapId)
+        {
+            float step = Time.fixedDeltaTime;
+            if (!Check(step > 0 && !float.IsInfinity(step) && Time.timeScale == 1,
+                "phase-locked diagnostic starts with a positive fixed step and normal time scale"))
+                yield break;
+
+            SessionState.SetFloat(MixedPhaseClock + ".PreviousDelta", Time.captureDeltaTime);
+            SessionState.SetBool(MixedPhaseClock, true);
+            try
+            {
+                Time.captureDeltaTime = step;
+                Note($"NON_REALTIME mixed-hazard workload diagnostic captureDeltaTime={step:R}s. " +
+                     "Use for fixed-step workload comparisons only. Frame timing is not a gameplay benchmark.");
+                for (int frame = 0; frame < 3; frame++)
+                    yield return null;
+                yield return MeasureMixedDisasterPerf(session, mapId, MapDisasterTier.Low, step);
+            }
+            finally
+            {
+                RestoreMixedPhaseClock();
+            }
+        }
+
+        static void RestoreMixedPhaseClock()
+        {
+            if (!SessionState.GetBool(MixedPhaseClock, false)) return;
+            Time.captureDeltaTime = SessionState.GetFloat(MixedPhaseClock + ".PreviousDelta", 0);
+            SessionState.EraseBool(MixedPhaseClock);
+            SessionState.EraseFloat(MixedPhaseClock + ".PreviousDelta");
+        }
+
+        sealed class MixedPhaseCadence
+        {
+            readonly float step;
+            int previousFrame = Time.frameCount;
+            double previousFixedTime = Time.fixedTimeAsDouble;
+            int frames, offCadence, skippedFrames, clockChanges;
+            int zeroStep, multiStep;
+
+            internal MixedPhaseCadence(float step) => this.step = step;
+
+            internal void Observe()
+            {
+                int frame = Time.frameCount;
+                double fixedTime = Time.fixedTimeAsDouble;
+                double elapsedSteps = (fixedTime - previousFixedTime) / step;
+                frames++;
+                if (frame != previousFrame + 1) skippedFrames++;
+                if (elapsedSteps < .5) zeroStep++;
+                if (elapsedSteps > 1.5) multiStep++;
+                if (Math.Abs(elapsedSteps - 1) > .0001) offCadence++;
+                if (Time.captureDeltaTime != step || Time.fixedDeltaTime != step || Time.timeScale != 1)
+                    clockChanges++;
+                previousFrame = frame;
+                previousFixedTime = fixedTime;
+            }
+
+            internal void Verify(string phase, int profiledSteps)
+            {
+                Check(frames > 0 && frames == profiledSteps && offCadence == 0 && skippedFrames == 0 && clockChanges == 0,
+                    $"NON_REALTIME phase={phase} one fixed tick per frame frames={frames} profiledSteps={profiledSteps} " +
+                    $"zeroStep={zeroStep} multiStep={multiStep} offCadence={offCadence} " +
+                    $"skippedFrames={skippedFrames} clockChanges={clockChanges}");
+            }
+        }
+
+        static IEnumerator MeasureMixedDisasterPerf(CastlePlaySession session, string mapId, MapDisasterTier tier,
+            float phaseLockedStep = 0)
         {
             var world = Services.World;
             var bounds = world.PlayableBounds;
@@ -164,7 +238,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             int jointsAtRest = CountJoints(world);
             var idle = new MixedPhase();
-            yield return SampleMixedPhase(mapId, "untouched", world, 3, 35, idle, bodyProfile);
+            yield return SampleMixedPhase(mapId, "untouched", world, 3, 35, idle, bodyProfile, phaseLockedStep: phaseLockedStep);
             Check(idle.Completed && untouched.Count > 0 && MovedShare(untouched, .25f) < .03f,
                 $"untouched structures stand ({MovedShare(untouched, .25f):P1} displaced >25 cm, joints {jointsAtRest}->{CountJoints(world)})");
 
@@ -178,7 +252,8 @@ namespace DeadlyJenga.DevTools.Editor
                     if (!Check(hazards.Start(session, 0, tier), "launch authored tsunami through the live hazard runtime")) yield break;
                     // Give the tornado nearshore time to spiral into the map before the crest arrives.
                     var approach = new MixedPhase();
-                    yield return SampleMixedPhase(mapId, "wave-approach", world, 70, 135, approach, bodyProfile, hazards.WaveNearMap);
+                    yield return SampleMixedPhase(mapId, "wave-approach", world, 70, 135, approach, bodyProfile,
+                        hazards.WaveNearMap, phaseLockedStep: phaseLockedStep);
                     circuitLoads?.End();
                     if (!Check(hazards.WaveNearMap(), "wave approaches the playable footprint before the wall-clock cap")) yield break;
                 }
@@ -189,7 +264,8 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(hazards.Start(session, i, tier), $"launch authored {MixedHazardIds[i]} through the live hazard runtime");
 
                 var overlap = new MixedPhase();
-                yield return SampleMixedPhase(mapId, "overlap", world, 12, 135, overlap, bodyProfile, hazards: hazards);
+                yield return SampleMixedPhase(mapId, "overlap", world, 12, 135, overlap, bodyProfile,
+                    hazards: hazards, phaseLockedStep: phaseLockedStep);
                 circuitLoads?.End();
                 Check(overlap.Completed, "completed the mixed-hazard timing window");
                 Check(hazards.EffectiveSamples >= 2,
@@ -212,7 +288,7 @@ namespace DeadlyJenga.DevTools.Editor
             var aftermath = Snapshot(world);
             NoteRecoveryMotion(mapId, "stop", world, untouched, aftermath);
             var settle = new MixedPhase();
-            yield return SampleMixedPhase(mapId, "after-stop", world, 6, 55, settle, bodyProfile);
+            yield return SampleMixedPhase(mapId, "after-stop", world, 6, 55, settle, bodyProfile, phaseLockedStep: phaseLockedStep);
             Check(settle.Completed && hazards.AllEnded, "post-hazard measurement completes and the hazard instances stop");
             Note($"MIXED {mapId} recovery awake={settle.EndAwake} of {world.Blocks.Count} " +
                  $"movedOver1m={MovedShare(untouched, 1):P1}{SandNote(world)}{RelaxNote(world)}");
@@ -443,7 +519,8 @@ namespace DeadlyJenga.DevTools.Editor
         }
 
         static IEnumerator SampleMixedPhase(string mapId, string phase, IWorldQuery world, float simulationLimit,
-            float wallLimit, MixedPhase result, MixedBodyProfile bodyProfile, Func<bool> stop = null, MixedHazards hazards = null)
+            float wallLimit, MixedPhase result, MixedBodyProfile bodyProfile, Func<bool> stop = null, MixedHazards hazards = null,
+            float phaseLockedStep = 0)
         {
             var frames = new List<double>(8192);
             var probe = new GameObject("Mixed disaster perf probe");
@@ -451,6 +528,7 @@ namespace DeadlyJenga.DevTools.Editor
             var late = probe.AddComponent<DisasterPerfStepEnd>();
             late.start = early;
             var bodyExposure = bodyProfile.NewPhase();
+            var cadence = phaseLockedStep > 0 ? new MixedPhaseCadence(phaseLockedStep) : null;
             var recorders = StartPerfRecorders(includeFrameDetails: true);
             double start = Time.fixedTimeAsDouble, wall = Time.realtimeSinceStartupAsDouble, previous = wall, nextBodySample = start;
             int peakAwake = 0;
@@ -463,6 +541,7 @@ namespace DeadlyJenga.DevTools.Editor
                     double now = Time.realtimeSinceStartupAsDouble;
                     if (frames.Count < frames.Capacity) frames.Add((now - previous) * 1000);
                     previous = now;
+                    cadence?.Observe();
                     if (Time.fixedTimeAsDouble < nextBodySample) continue;
                     nextBodySample = Time.fixedTimeAsDouble + .15;
                     peakAwake = Mathf.Max(peakAwake, CountAwakeBodies(world));
@@ -478,6 +557,7 @@ namespace DeadlyJenga.DevTools.Editor
                 bodyExposure.Report(mapId, phase);
             }
 
+            cadence?.Verify(phase, late.steps.Count);
             double elapsed = Time.fixedTimeAsDouble - start;
             result.Completed = elapsed >= simulationLimit || (stop?.Invoke() ?? false);
             result.EndAwake = CountAwakeBodies(world);
