@@ -12,7 +12,7 @@ namespace DeadlyJenga.CandyPlayers
         InputAction trigger,offTrigger,grip;
         bool left,armed,sheriffShotgun,primaryJumpReserved;float nextHandSync;float nextFire,lastAttackTime=float.NegativeInfinity;EquipmentKind lastPower;
         EquipmentKind lastAttackKind;
-        bool handReady;
+        bool handReady, offhandReady;
         Vector3 desktopAimTarget;
         readonly RaycastHit[] aimHits=new RaycastHit[32];
         EffectType speedEffect,jumpEffect;
