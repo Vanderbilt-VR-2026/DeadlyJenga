@@ -469,6 +469,7 @@ namespace DeadlyJenga.World.Hazards
             if(Kind=="Fire")foreach(int id in burning)Scorch(id);
             GameEvents.Eliminated-=ResetSunlight;
             earthquakeHeldAbilities.Clear();
+            preparedMeteors = null; preparedAttempt = 0;
             DisasterStates.Active.Remove(this);sunlight.Clear();expiredSunlight.Clear();if(Kind=="Tornado")ClearTornadoTargets();
             foreach(var pair in originals)if(pair.Key&&pair.Key.sharedMaterial==ice)pair.Key.sharedMaterial=pair.Value;
             originals.Clear();if(ice)Destroy(ice);ice=null;meteors.Clear();burning.Clear();heat.Clear();lastContact.Clear();lastFireDamage.Clear();blockIds.Clear();ignited.Clear();fireStarted.Clear();fireScars=null;meteorClock=0;launched=false;basinMeteorSites=null;
