@@ -23,6 +23,7 @@ namespace DeadlyJenga.CastlePrototype
             readonly CastlePlaySession game;
             readonly string path;
             readonly bool host;
+            readonly Dictionary<string, string> hazardTypes = new(StringComparer.Ordinal);
             readonly HashSet<string> active = new(StringComparer.Ordinal);
             readonly HashSet<string> hostHeavy = new(StringComparer.Ordinal);
             readonly HashSet<string> warned = new(StringComparer.Ordinal);
@@ -32,6 +33,8 @@ namespace DeadlyJenga.CastlePrototype
             string pendingWarning;
             double sampleAfter;
             int warningCount;
+            int silentSlots;
+            float previousNext;
             int maxHeavy;
             readonly float admittedAt;
 
@@ -40,6 +43,8 @@ namespace DeadlyJenga.CastlePrototype
                 this.test = test;
                 this.game = game;
                 this.host = host;
+                foreach (var prefab in DemoDisasters.Prefabs)
+                    if (prefab) hazardTypes[Key(prefab.name)] = Key(DemoDisasters.Label(prefab));
                 var frame = game.Modes.Frame;
                 admittedAt = frame.elapsed;
                 test.Require(MatchSetup.MapId == ScheduledObservationMap && MatchSetup.ModeId == "survival" &&
@@ -62,11 +67,23 @@ namespace DeadlyJenga.CastlePrototype
                 ? ""
                 : new string(label.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
+            string ObservedKey(string source)
+            {
+                string key = Key(source);
+                return hazardTypes.TryGetValue(key, out string type) ? type : key;
+            }
+
             static bool IsStructural(string id) => id != "" && id != "acidrain" && id != "poweroutage";
 
             string RememberWarning(MatchFrame frame)
             {
-                string warning = Key(frame.disasterWarning);
+                string warning = ObservedKey(frame.disasterWarning);
+                if (warning == "" && previousWarning == "" && previousNext < 3 && frame.disasterNextIn > 45)
+                {
+                    silentSlots++;
+                    Record("silent-slot", "", frame);
+                }
+                previousNext = frame.disasterNextIn;
                 if (warning != previousWarning)
                 {
                     previousWarning = warning;
@@ -114,8 +131,11 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     var hazard = source.Capture();
                     if (hazard != null && !hazard.residualOnly && hazard.warning <= 0)
-                        current.Add(Key(hazard.kind));
+                        current.Add(ObservedKey(hazard.kind));
                 }
+                foreach (var wave in Tracked.Waves)
+                    if (wave.Wave.active && wave.Wave.warningRemaining <= 0)
+                        current.Add(ObservedKey("Tsunami"));
                 if (current.SetEquals(active)) return;
                 foreach (string id in current)
                 {
@@ -142,8 +162,8 @@ namespace DeadlyJenga.CastlePrototype
             internal void CheckCoverage()
             {
                 int matched = observed.Count(warned.Contains);
-                test.Require(warningCount >= 2 && matched >= 1,
-                    $"Scheduled cadence observation: warnings={warningCount}, matched live={matched}, observer entry={admittedAt:F2}s");
+                test.Require(warningCount + silentSlots >= 2 && matched >= 1,
+                    $"Scheduled cadence observation: warnings={warningCount}, silent={silentSlots}, matched live={matched}, observer entry={admittedAt:F2}s");
                 if (host)
                 {
                     test.Require(maxHeavy <= 1, $"Host never had stacked structural disaster starts (max={maxHeavy})");

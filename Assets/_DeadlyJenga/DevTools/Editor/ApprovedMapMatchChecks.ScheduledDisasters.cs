@@ -33,6 +33,9 @@ namespace DeadlyJenga.DevTools.Editor
                 "Real local Development lobby to Game Survival with automatic Low disasters and live map authority"))
                 yield break;
 
+            var warningTypes = DemoDisasters.Prefabs.Where(prefab => prefab)
+                .ToDictionary(prefab => prefab.name, prefab => ScheduledHazardKey(DemoDisasters.Label(prefab)),
+                    StringComparer.Ordinal);
             var activeHeavy = new HashSet<string>(StringComparer.Ordinal);
             var running = new HashSet<string>(StringComparer.Ordinal);
             int warnings = 0, silences = 0, started = 0, ended = 0, maxHeavy = 0;
@@ -43,7 +46,8 @@ namespace DeadlyJenga.DevTools.Editor
             void ObserveWarning()
             {
                 var current = runtime.Frame;
-                string warning = ScheduledHazardKey(current.disasterWarning);
+                string warning = warningTypes.TryGetValue(current.disasterWarning ?? "", out string type)
+                    ? type : ScheduledHazardKey(current.disasterWarning);
                 if (warning != "" && warning != previousWarning)
                 {
                     pendingWarning = warning;
