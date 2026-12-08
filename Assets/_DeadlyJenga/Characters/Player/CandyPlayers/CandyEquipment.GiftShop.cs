@@ -13,8 +13,11 @@ namespace DeadlyJenga.CandyPlayers
         bool UpdateCandyFocus(EquipmentState equipment)
         {
             candyFocus = -1;
+            bool occupiedHand = equipment.drawn && equipment.kind != EquipmentKind.None;
+            bool bothHandsOccupied = occupiedHand && (EquipmentSpecifications.Get(equipment.kind).twoHanded ||
+                equipment.kind is EquipmentKind.DualUzi or EquipmentKind.LaserClaws);
             if (Services.Session is not ILobbyCandyRuntime { CanTakeCandy: true } shelf ||
-                !avatar.viewCamera || motor.Climbing || motor.Vaulting || equipment.drawn || PickupFireHeld())
+                !avatar.viewCamera || motor.Climbing || motor.Vaulting || bothHandsOccupied || PickupFireHeld())
             {
                 candyLeftGrab = candyRightGrab = 0;
                 return false;
@@ -22,8 +25,8 @@ namespace DeadlyJenga.CandyPlayers
 
             var eye = avatar.viewCamera.transform;
             bool vr = motor.IsVR;
-            var left = PickupHand(true, vr, true, ref candyLeftGrab, out _);
-            var right = PickupHand(false, vr, true, ref candyRightGrab, out _);
+            var left = PickupHand(true, vr, !occupiedHand || !this.left, ref candyLeftGrab, out _);
+            var right = PickupHand(false, vr, !occupiedHand || this.left, ref candyRightGrab, out _);
             float now = Time.unscaledTime;
             float best = float.NegativeInfinity;
             bool usingLeft = false, grabbing = false;
@@ -44,7 +47,7 @@ namespace DeadlyJenga.CandyPlayers
                 bool rightGrab = candyRightGrab > now && rightDistance <= .43f * .43f;
                 if (!leftGrab && !rightGrab && align < (vr ? .86f : .94f)) continue;
                 float score = leftGrab || rightGrab ? 2 - Mathf.Min(leftGrab ? leftDistance : 1, rightGrab ? rightDistance : 1) :
-                    align - depthSquared * .065f;
+                    align - Mathf.Sqrt(depthSquared) * .025f;
                 if (score <= best) continue;
                 best = score;
                 candyFocus = slot.Id;
@@ -54,7 +57,7 @@ namespace DeadlyJenga.CandyPlayers
             if (candyFocus < 0) return false;
             int id = candyFocus;
             bool pressed = vr ? grabbing : Keyboard.current?.eKey.wasPressedThisFrame == true || DesktopGamepad.InteractPressed;
-            if (!pressed || !shelf.RequestTakeCandy(id, vr ? usingLeft : this.left)) return false;
+            if (!pressed || !shelf.RequestTakeCandy(id, vr ? usingLeft : occupiedHand ? !this.left : this.left)) return false;
             candyLeftGrab = candyRightGrab = 0;
             candyFocus = -1;
             ClearPickupFocus();

@@ -209,7 +209,9 @@ namespace DeadlyJenga.DevTools.Editor
         {
             ILobbyCandyRuntime shelf = lobby;
             var actor = lobby.Player.gameObject.GetComponent<IModeActor>();
+            var motor = lobby.Player.gameObject.GetComponent<CastleSurvivor>();
             var focus = lobby.Player.gameObject.GetComponent<ILobbyCandyFocus>();
+            var equipment = lobby.Player.gameObject.GetComponent<IEquipmentControls>();
             var roots = marina.GetComponentsInChildren<Transform>(true)
                 .Where(t => t.name.StartsWith("Shop candy · ", StringComparison.Ordinal)).ToArray();
             Check(shelf.CandySlots.Count == 12 && roots.Length == 12, "four real approved displays hold 12 independent candy pieces");
@@ -219,56 +221,117 @@ namespace DeadlyJenga.DevTools.Editor
                 DeadlyJenga.CandyAudio.CandyAudioDefaults.Find(DeadlyJenga.CandyAudio.CandySound.MarinaCandySnap)?.variants.Length == 2 &&
                 DeadlyJenga.CandyAudio.CandyAudioDefaults.Find(DeadlyJenga.CandyAudio.CandySound.MarinaCandyChew)?.variants.Length == 2,
                 "lift, hard bite and soft chew have authored two-variant runtime cues");
-            if (roots.Length != 12 || focus == null || actor == null) yield break;
+            if (roots.Length != 12 || focus == null || actor == null || !motor) yield break;
 
             var slot = shelf.CandySlots[6];
-            var food = roots.OrderBy(r => (r.position - slot.WorldPosition).sqrMagnitude).First();
+            var food = roots.SingleOrDefault(r => r.name == $"Shop candy · {slot.Id} · {slot.Kind}");
+            Check(food && Vector3.Distance(food.position, slot.WorldPosition) < .012f,
+                $"slot {slot.Id} identifies the exact display item (slot={slot.WorldPosition:F3}, item={(food ? food.position : Vector3.zero):F3})");
+            if (!food) yield break;
+
             var feet = slot.WorldPosition + Vector3.left * .82f;
             feet.y = marina.transform.position.y + MayhemMarina.CinemaFloor + .025f;
-            float reach = Mathf.Clamp(actor.ViewPose.position.y - lobby.Player.transform.position.y, .9f, 1.8f);
-            var aim = Quaternion.LookRotation(slot.WorldPosition - (feet + Vector3.up * reach));
-            lobby.Player.Place(feet, aim);
-            lobby.SetMenu(false);
+            var aim = Quaternion.LookRotation(Vector3.ProjectOnPlane(slot.WorldPosition - feet, Vector3.up));
+            motor.Teleport(feet, aim);
             var keyboard = InputSystem.AddDevice<Keyboard>();
-            var activeCamera = lobby.ActiveCamera;
+            var mouse = InputSystem.AddDevice<Mouse>();
+            var oldBackground = InputSystem.settings.backgroundBehavior;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            var camera = lobby.ActiveCamera;
+            int claims = 0;
+            int lastClaim = -1;
+            float claimAt = float.NegativeInfinity;
+            void Taken(LobbyCandyTake take)
+            {
+                lastClaim = take.Slot.Id;
+                claimAt = Time.unscaledTime;
+                if (take.Actor == lobby.Player.gameObject && take.Slot.Id == slot.Id) claims++;
+            }
+            shelf.CandyTaken += Taken;
             try
             {
-                for (int i = 0; i < 12 && focus.FocusedCandy != slot.Id; i++)
+                lobby.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
+                motor.SendMessage("OnApplicationFocus", true, SendMessageOptions.DontRequireReceiver);
+                lobby.SetMenu(false);
+                yield return new WaitForSecondsRealtime(.65f);
+                Check(!lobby.MenuOpen && !motor.InputSuspended && motor.HasInputFocus && shelf.CanTakeCandy && !motor.IsVR,
+                    $"desktop input ready (menu={lobby.MenuOpen}, suspended={motor.InputSuspended}, focused={motor.HasInputFocus}, eligible={shelf.CanTakeCandy}, vr={motor.IsVR}, lock={Cursor.lockState})");
+
+                for (int i = 0; i < 16 && focus.FocusedCandy != slot.Id; i++)
                 {
-                    activeCamera.transform.rotation = Quaternion.LookRotation(slot.WorldPosition - activeCamera.transform.position);
+                    var look = Quaternion.LookRotation(slot.WorldPosition - camera.transform.position);
+                    var current = camera.transform.eulerAngles;
+                    float y = Mathf.DeltaAngle(current.x, look.eulerAngles.x);
+                    float x = Mathf.DeltaAngle(current.y, look.eulerAngles.y);
+                    float invert = PlayerPrefs.GetInt("SurvivorVR.InvertLookY", 0) == 0 ? 1 : -1;
+                    InputSystem.QueueStateEvent(mouse, new MouseState
+                    {
+                        delta = new Vector2(x, -y / invert) / Mathf.Max(.01f, motor.mouseSensitivity)
+                    });
                     yield return null;
                 }
-                Check(focus.FocusedCandy == slot.Id, "actual desktop input selects the same physical candy exposed to the pink Eat tag");
+                InputSystem.QueueStateEvent(mouse, new MouseState());
+                yield return null;
+                var sight = slot.WorldPosition - camera.transform.position;
+                int occluders = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
+                string Blocker(float factor) => Physics.Raycast(camera.transform.position, sight.normalized, out var hit,
+                    sight.magnitude * factor, occluders, QueryTriggerInteraction.Ignore)
+                    ? $"{hit.collider.name}/L{hit.collider.gameObject.layer}@{hit.distance:F3}" : "none";
+                Log($"CANDY FOCUS slot={slot.Id} selected={focus.FocusedCandy} item={slot.WorldPosition:F3} feet={motor.transform.position:F3} " +
+                    $"eye={camera.transform.position:F3} forward={camera.transform.forward:F3} dot={Vector3.Dot(sight.normalized, camera.transform.forward):F4} " +
+                    $"kind={equipment?.Equipment?.kind} drawn={equipment?.Equipment?.drawn} sight={sight.magnitude:F3} focusBlocker={Blocker(.92f)} " +
+                    $"authorityBlocker={Blocker(.95f)} eligible={shelf.CanTakeCandy} stock={shelf.CandyAvailable(slot.Id)} visible={food.gameObject.activeInHierarchy}");
+                Check(focus.FocusedCandy == slot.Id, "actual desktop mouse path selects the same physical candy exposed to the Eat tag");
                 var tag = marina.GetComponentsInChildren<Canvas>(true).FirstOrDefault(c => c.name == "Focused pickup tag" && c.enabled);
-                Check(tag && tag.GetComponentsInChildren<UnityEngine.UI.Text>().Any(t => t.text.Contains("EAT")),
-                    "shared green pickup prefab renders a pink Eat tag for the selected candy");
-                Capture(activeCamera.transform.position, slot.WorldPosition + Vector3.up * .13f, 52, "candy-01-eat-prompt.png");
+                var glass = tag ? tag.GetComponentsInChildren<UnityEngine.UI.RawImage>().FirstOrDefault(t => t.name == "Glass panel") : null;
+                var mint = glass ? glass.material.GetColor("_Mint") : Color.clear;
+                bool expectedTag = tag && tag.GetComponentsInChildren<UnityEngine.UI.Text>().Any(t => t.text.Contains("EAT")) &&
+                    mint.r > mint.g && mint.b > mint.g;
+                Check(expectedTag, $"shared pickup glass shows a pink Eat tag for the selected candy (mint={mint})");
+                Vector3 framedEye = camera.transform.position;
+                Vector3 framedTarget = framedEye + camera.transform.forward * 2.0f;
+                if (expectedTag) Capture(framedEye, framedTarget, camera.fieldOfView, "candy-01-eat-prompt.png", source: camera);
+                else Capture(framedEye, framedTarget, camera.fieldOfView, "candy-diagnostic-no-prompt.png", source: camera);
 
-                int claims = 0;
-                void Taken(LobbyCandyTake take) { if (take.Actor == lobby.Player.gameObject && take.Slot.Id == slot.Id) claims++; }
-                shelf.CandyTaken += Taken;
-                try
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(UnityEngine.InputSystem.Key.E));
+                for (int i = 0; i < 8 && lastClaim < 0; i++) yield return null;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                Log($"CANDY CLAIM requested={slot.Id} last={lastClaim} claims={claims} stock={shelf.CandyAvailable(slot.Id)} " +
+                    $"localVisible={food.gameObject.activeSelf} rendered={food.gameObject.activeInHierarchy}");
+                bool consumed = claims == 1 && !shelf.CandyAvailable(slot.Id);
+                Check(consumed, "desktop E activates one accepted authoritative claim for the aimed candy");
+                if (consumed)
                 {
-                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(UnityEngine.InputSystem.Key.E));
-                    for (int i = 0; i < 4 && claims == 0; i++) yield return null;
-                    InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-                    Check(claims == 1 && !shelf.CandyAvailable(slot.Id), "desktop E activates one accepted authoritative claim");
                     Check(!food.gameObject.activeSelf, "taken candy disappears from its physical holder immediately");
                     Check(!shelf.RequestTakeCandy(slot.Id, false), "a duplicate pickup cannot take the depleted item again");
-                    float bite = Time.realtimeSinceStartup + .56f;
-                    while (Time.realtimeSinceStartup < bite) yield return null;
-                    Check(marina.GetComponentsInChildren<Transform>(true).Any(t => t.name.StartsWith("Carried ", StringComparison.Ordinal)),
-                        "confection is visible through the actual reach, lift and bite animation");
-                    Capture(activeCamera.transform.position, slot.WorldPosition, 52, "candy-02-empty-holder.png");
-                    float cleanup = Time.realtimeSinceStartup + .72f;
-                    while (Time.realtimeSinceStartup < cleanup) yield return null;
+                    while (Time.unscaledTime < claimAt + .49f) yield return null;
+                    var carry = marina.GetComponentsInChildren<Transform>(true)
+                        .FirstOrDefault(t => t.name == "Carried " + slot.Kind);
+                    Vector3 hand = actor.HandPose(false).position;
+                    Log($"CANDY LIFT carried={(carry ? carry.position : Vector3.zero):F3} rightHand={hand:F3} " +
+                        $"camera={camera.transform.position:F3} scale={(carry ? carry.lossyScale : Vector3.zero):F3}");
+                    Check(carry && Vector3.Distance(carry.position, slot.WorldPosition) > .12f &&
+                        Vector3.Distance(carry.position, camera.transform.position) >= .12f,
+                        "carried confection leaves the pedestal and stays off the eye during the real lift");
+                    if (carry)
+                        Capture(framedEye + Vector3.forward * .58f, carry.position, 56, "candy-02-hand-to-mouth.png");
+                    while (Time.unscaledTime < claimAt + 1.22f) yield return null;
                     Check(!marina.GetComponentsInChildren<Transform>(true).Any(t => t.name.StartsWith("Carried ", StringComparison.Ordinal)),
                         "transient hand-held confection is gone after consumption");
+                    Capture(framedEye, framedTarget, camera.fieldOfView, "candy-03-empty-holder.png", source: camera);
                 }
-                finally { shelf.CandyTaken -= Taken; }
+                else
+                    Check(false, "refill proof requires an actual keyboard claim and an empty independent item first");
             }
-            finally { InputSystem.RemoveDevice(keyboard); }
+            finally
+            {
+                shelf.CandyTaken -= Taken;
+                InputSystem.RemoveDevice(keyboard);
+                InputSystem.RemoveDevice(mouse);
+                InputSystem.settings.backgroundBehavior = oldBackground;
+            }
 
+            bool emptyBeforeDeparture = !shelf.CandyAvailable(slot.Id) && !food.gameObject.activeSelf;
             Check(lobby.SelectMode("demo") && lobby.SelectMap("castle"), "real selected Demo and Cargo through the lobby");
             lobby.StartOrCancel();
             float deadline = Time.realtimeSinceStartup + 120;
@@ -279,10 +342,28 @@ namespace DeadlyJenga.DevTools.Editor
                 if (match && match.Modes?.Frame?.phase == RoundPhase.Playing) break;
                 yield return null;
             }
-            Check(match && match.Modes?.Frame?.phase == RoundPhase.Playing && IslandLobby.Persistent == lobby,
-                "round starts through the real lobby while the same gift shop remains resident");
-            Check(shelf.CandySlots.All(s => shelf.CandyAvailable(s.Id)) && food.gameObject.activeSelf,
-                "new actual round restores original stock and the item above its holder");
+            bool playing = match && match.Modes?.Frame?.phase == RoundPhase.Playing && IslandLobby.Persistent == lobby;
+            Check(playing, "round starts through the real lobby while the same gift shop remains resident");
+            if (!playing) yield break;
+            for (int i = 0; i < 4; i++) yield return null;
+            int replenished = shelf.CandySlots.Count(candidate => shelf.CandyAvailable(candidate.Id));
+            Log($"CANDY ROUND phase={match.Modes.Frame.phase} resident={lobby.MatchResident} emptyBefore={emptyBeforeDeparture} " +
+                $"stock={replenished}/12 itemActive={food.gameObject.activeSelf} itemRendered={food.gameObject.activeInHierarchy}");
+            Check(emptyBeforeDeparture && replenished == 12, "real resident Cargo start restores authoritative inventory after proven depletion");
+            match.VisitLobby();
+            float visitDeadline = Time.realtimeSinceStartup + 15;
+            while (!match.VisitingLobby && Time.realtimeSinceStartup < visitDeadline) yield return null;
+            yield return null;
+            yield return null;
+            Check(match.VisitingLobby && emptyBeforeDeparture && food.gameObject.activeInHierarchy &&
+                Vector3.Distance(food.position, shelf.CandySlots[slot.Id].WorldPosition) < .012f,
+                "returning to the real retained lobby reveals the replenished item at its original mount");
+            if (match.VisitingLobby)
+            {
+                Transform art = marina.transform;
+                Capture(art.TransformPoint(new Vector3(8.80f, 3.58f, 4.04f)), art.TransformPoint(new Vector3(14.15f, 2.87f, 4.08f)),
+                    70, "candy-04-replenished-gift-shop.png");
+            }
         }
 
         static void CheckRepairs(IslandLobby lobby, MayhemMarina marina, Transform visual, Transform dressing)
@@ -351,14 +432,23 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static void Capture(Vector3 eye, Vector3 target, float fov, string file, int w = 1440, int h = 900)
+        static void Capture(Vector3 eye, Vector3 target, float fov, string file, int w = 1440, int h = 900, Camera source = null)
         {
-            var go = new GameObject("Gift shop review camera"); var camera = go.AddComponent<Camera>();
-            camera.enabled = false; camera.clearFlags = CameraClearFlags.Skybox; camera.fieldOfView = fov;
-            camera.nearClipPlane = .05f; camera.farClipPlane = 900; camera.allowHDR = true;
-            camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(target - eye));
-            var urp = camera.GetUniversalAdditionalCameraData(); urp.renderPostProcessing = true; urp.allowXRRendering = false;
-            var rt = new RenderTexture(w, h, 24); camera.targetTexture = rt; var old = RenderTexture.active;
+            GameObject go = null;
+            var camera = source;
+            if (!camera)
+            {
+                go = new GameObject("Gift shop review camera");
+                camera = go.AddComponent<Camera>();
+                camera.enabled = false; camera.clearFlags = CameraClearFlags.Skybox; camera.fieldOfView = fov;
+                camera.nearClipPlane = .05f; camera.farClipPlane = 900; camera.allowHDR = true;
+                camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(target - eye));
+                var urp = camera.GetUniversalAdditionalCameraData(); urp.renderPostProcessing = true; urp.allowXRRendering = false;
+            }
+            var rt = new RenderTexture(w, h, 24);
+            var savedTarget = camera.targetTexture;
+            camera.targetTexture = rt;
+            var old = RenderTexture.active;
             try
             {
                 camera.Render(); RenderTexture.active = rt;
@@ -367,7 +457,7 @@ namespace DeadlyJenga.DevTools.Editor
                 File.WriteAllBytes(path, image.EncodeToPNG()); Object.Destroy(image);
                 Log("CAPTURE FILE " + path);
             }
-            finally { RenderTexture.active = old; rt.Release(); Object.Destroy(rt); Object.Destroy(go); }
+            finally { camera.targetTexture = savedTarget; RenderTexture.active = old; rt.Release(); Object.Destroy(rt); if (go) Object.Destroy(go); }
         }
     }
 }

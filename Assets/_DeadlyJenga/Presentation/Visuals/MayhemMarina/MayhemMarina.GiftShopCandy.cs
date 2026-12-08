@@ -69,6 +69,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 !shopCandy.TryGetValue(take.Slot.Id, out var source)) return;
             var carried = Instantiate(source, visual);
             carried.name = "Carried " + take.Slot.Kind;
+            carried.localScale = source.localScale;
             carried.gameObject.SetActive(true);
             source.gameObject.SetActive(false);
             eatingCandy.Add(new CandyInHand { actor = actor, visual = carried, take = take, started = Time.unscaledTime });
@@ -98,14 +99,19 @@ namespace DeadlyJenga.CandyArt.Marina
                 float grab = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.06f, .23f, age));
                 var hold = hand.position + hand.rotation * new Vector3(0, .032f, .026f);
                 piece.visual.SetPositionAndRotation(Vector3.Lerp(piece.take.Slot.WorldPosition, hold, grab), hand.rotation);
-                if (age < .56f) continue;
+                float gripScale = Mathf.Lerp(1, .78f, grab);
+                if (age < .56f)
+                {
+                    piece.visual.localScale = Vector3.one * gripScale;
+                    continue;
+                }
                 if (!piece.bitten)
                 {
                     piece.bitten = true;
                     CandyGiftShopSound.Bite(piece.take, piece.actor.ViewPose.position);
                 }
                 float size = age < .69f ? .76f : Mathf.Lerp(.62f, 0, Mathf.InverseLerp(.80f, .97f, age));
-                piece.visual.localScale = Vector3.one * size;
+                piece.visual.localScale = Vector3.one * (size * gripScale);
             }
         }
 
@@ -247,7 +253,7 @@ namespace DeadlyJenga.CandyArt.Marina
                     break;
             }
 
-            var root = new GameObject("Shop candy · " + kind);
+            var root = new GameObject($"Shop candy · {id} · {kind}");
             foreach (var pair in parts)
             {
                 var mesh = new Mesh { name = kind + " candy geometry" };

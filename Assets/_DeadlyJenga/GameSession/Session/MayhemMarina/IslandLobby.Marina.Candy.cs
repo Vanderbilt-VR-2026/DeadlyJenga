@@ -145,13 +145,12 @@ namespace DeadlyJenga.CastlePrototype
         void ReadResidentCandyPhase(CastlePlaySession owner)
         {
             bool playing = owner.Modes.Frame.phase == RoundPhase.Playing;
-            if (playing && (!candyMatchPlaying || candyMatch != owner) && Room && Room.Connected && !Room.IsHost)
+            if (playing && (!candyMatchPlaying || candyMatch != owner))
             {
-                // Match visitors have a private lobby avatar and cannot submit shared takes.
-                // Match phase still lets their resident display reflect the authoritative refill.
-                candyMask = FullCandyStock;
-                candyHistory.Clear();
-                observedCandy = false;
+                // Demo starts in Playing before the simulation subscribes its PhaseChanged callback.
+                // Use the accepted resident match phase as the same one-shot refill witness.
+                RefillCandyStock();
+                if (Room && Room.Connected && !Room.IsHost) observedCandy = false;
             }
             candyMatch = owner;
             candyMatchPlaying = playing;
@@ -161,6 +160,11 @@ namespace DeadlyJenga.CastlePrototype
         {
             // Connected guests take the authoritative refill as soon as the lobby room resumes.
             if (Room && Room.Connected && !Room.IsHost) return;
+            RefillCandyStock();
+        }
+
+        void RefillCandyStock()
+        {
             candyMask = FullCandyStock;
             candyHistory.Clear();
         }
