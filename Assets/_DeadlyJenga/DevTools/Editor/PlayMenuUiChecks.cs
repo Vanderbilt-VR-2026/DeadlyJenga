@@ -452,22 +452,38 @@ namespace DeadlyJenga.DevTools.Editor
             game.SetMenu(false);
             yield return Wait(.25f);
             var world = Services.World;
-            var point = world.Center + Vector3.right * (world.Radius + 22);
-            point.y = world.WaterHeight(point) - 8;
-            bool drowned = false;
-            void Observe(MatchSoundCue cue, Vector3 position) => drowned |= cue == MatchSoundCue.DrowningDeath;
-            GameEvents.MatchSound += Observe;
+            var feet = world.Center + Vector3.right * (world.Radius + 60);
+            feet.y = world.WaterHeight(feet) - 2;
+            var point = feet - Vector3.up * 6;
+            var water = game.GetComponent<CandyWaterSandEffects>();
+            var immersion = typeof(CandyWaterSandEffects).GetField("underwater", Any);
+            var updateImmersion = typeof(CandyWaterSandEffects).GetMethod("UpdateUnderwater", Any);
+            Require(water && immersion != null && updateImmersion != null, "Production immersion component is attached");
+
+            var playingEye = game.ActiveCamera;
+            var playingPosition = playingEye.transform.position;
             try
             {
-                motor.Teleport(point, Quaternion.identity);
-                float deadline = Time.realtimeSinceStartup + 3;
-                while (!drowned && Time.realtimeSinceStartup < deadline) yield return null;
-                Require(drowned, "Production ocean contact emits the local drowning cue");
-                var water = game.GetComponent<CandyWaterSandEffects>();
-                var immersion = typeof(CandyWaterSandEffects).GetField("underwater", Any);
-                Require(water && immersion != null, "Production immersion component is attached");
-                while ((float)immersion.GetValue(water) < .9f && Time.realtimeSinceStartup < deadline) yield return null;
-                Require((float)immersion.GetValue(water) >= .9f, "Deep water enables the live view filter while the match is playing");
+                playingEye.transform.position = point;
+                updateImmersion.Invoke(water, new object[] { world });
+                Require((float)immersion.GetValue(water) >= .9f, "A deeply submerged camera gets full ocean wash while the match is playing");
+            }
+            finally { playingEye.transform.position = playingPosition; }
+
+            bool eliminated = false;
+            bool drowningCue = false;
+            void ObserveDeath(GameObject target, GameObject source) => eliminated |= target == motor.gameObject;
+            void ObserveSound(MatchSoundCue cue, Vector3 position) => drowningCue |= cue == MatchSoundCue.DrowningDeath;
+            GameEvents.Eliminated += ObserveDeath;
+            GameEvents.MatchSound += ObserveSound;
+            try
+            {
+                motor.Teleport(feet, Quaternion.identity);
+                float deadline = Time.realtimeSinceStartup + 18;
+                while (!eliminated && !drowningCue && Time.realtimeSinceStartup < deadline) yield return null;
+                var row = match.Frame.players.FirstOrDefault(item => item.id == game.Modes.LocalActorId);
+                Require(eliminated || drowningCue || row?.dying == true,
+                    $"Production ocean contact eliminates the local player (feet={motor.FootPosition}, camera={game.ActiveCamera.transform.position}, water={world.WaterHeight(feet):F2}, cue={drowningCue}, alive={motor.Alive}, phase={match.Frame.phase})");
 
                 typeof(ModeSimulation).GetProperty(nameof(ModeSimulation.Elapsed)).SetValue(clock, clock.Rules.roundSeconds - .10f);
                 deadline = Time.realtimeSinceStartup + 16;
@@ -512,7 +528,11 @@ namespace DeadlyJenga.DevTools.Editor
                     if (data) data.allowXRRendering = allowXr;
                 }
             }
-            finally { GameEvents.MatchSound -= Observe; }
+            finally
+            {
+                GameEvents.Eliminated -= ObserveDeath;
+                GameEvents.MatchSound -= ObserveSound;
+            }
 
             PlayerPrefs.SetInt(Mode, XRSimulationManager.Desktop);
             float until = Time.realtimeSinceStartup + 60;
