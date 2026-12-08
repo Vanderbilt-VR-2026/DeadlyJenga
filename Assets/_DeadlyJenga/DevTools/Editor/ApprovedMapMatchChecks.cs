@@ -243,7 +243,8 @@ namespace DeadlyJenga.DevTools.Editor
 
             bool extinctionSchedule = scope == "extinction-schedule" || scope == "extinction-restart";
             var setup = room.Setup;
-            setup.population = selected.id == "demo" || scope == "lantern-score" || scope == "perf" || extinctionSchedule ? 1 : 3;
+            setup.population = selected.id == "demo" || scope == "lantern-score" || scope == "perf" ||
+                scope == ScheduledSurvival || extinctionSchedule ? 1 : 3;
             setup.hands = 0;
             setup.rules.healthEnabled = true;
             setup.rules.countdownSeconds = 0;

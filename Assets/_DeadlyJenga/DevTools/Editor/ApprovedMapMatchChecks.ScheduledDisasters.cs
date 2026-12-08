@@ -36,7 +36,7 @@ namespace DeadlyJenga.DevTools.Editor
             if (!Check(session.HasWorldAuthority && frame.rules.mode == GameModeKind.Survival &&
                 frame.rules.automaticDisasters && !frame.rules.deathEnabled && frame.rules.roundSeconds >= ScheduledRoundSeconds &&
                 MapDisasterProfile.AutomaticTier == MapDisasterTier.Low && frame.elapsed < 5 &&
-                MatchSetup.MapId == map && Services.World != null,
+                MatchSetup.MapId == map && Services.World != null && frame.players.Length == 1,
                 "Real local Development lobby to Game Survival with automatic Low disasters, observation-only no death, and live map authority"))
                 yield break;
 
@@ -103,7 +103,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
 
             Note($"SCHEDULE map={map} world={Services.World.GetType().FullName} scene={session.gameObject.scene.path}" +
-                $" tier={MapDisasterProfile.AutomaticTier} initialElapsed={frame.elapsed:F3}s");
+                $" tier={MapDisasterProfile.AutomaticTier} initialElapsed={frame.elapsed:F3}s participants={frame.players.Length}");
             GameEvents.HazardStarted += Started;
             GameEvents.HazardEnded += Ended;
             try
@@ -124,7 +124,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 frame = runtime.Frame;
                 Check(warnings + silences >= 2 && frame.elapsed >= 80,
-                    $"Two natural slot attempts observed | warnings={warnings}, silence={silences}, elapsed={frame.elapsed:F3}s");
+                    $"Two natural slot attempts observed | warnings={warnings}, silence={silences}, elapsed={frame.elapsed:F3}s, phase={frame.phase}, survivors={frame.survivorsLeft}");
                 Check(started > 0 && ended > 0, $"Observed actual disaster start and end | started={started}, ended={ended}");
                 Check(maxHeavy <= 1, $"Automatic Survival never stacked heavy disasters (max={maxHeavy})");
                 ReportScheduledFrames("before-heavy", idleFrames);
