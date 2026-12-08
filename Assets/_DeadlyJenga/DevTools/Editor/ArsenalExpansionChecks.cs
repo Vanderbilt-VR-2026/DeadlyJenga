@@ -1437,7 +1437,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             SimRig.head = new Pose(Vector3.up * 1.45f, Quaternion.identity);
             SimRig.left = new Pose(new Vector3(-.24f, 1.08f, .35f), Quaternion.identity);
-            SimRig.right = new Pose(new Vector3(.24f, 1.08f, .35f), Quaternion.identity);
+            SimRig.right = new Pose(new Vector3(.24f, 1.43f, .35f), Quaternion.Euler(-42,0,0));
             SimRig.Start();
             var clips = new List<string>();
             void Record(CandySound sound, AudioClip clip) => clips.Add(clip.name);
@@ -1463,14 +1463,14 @@ namespace DeadlyJenga.DevTools.Editor
                 int before = runtime.Frame.equipmentSequence;
                 for (int n = 0; n < 10; n++)
                 {
-                    SimRig.right.rotation = Quaternion.Euler(0, .35f * (n % 2), 0);
+                    SimRig.right.rotation = Quaternion.Euler(-42, .35f * (n % 2), 0);
                     yield return null;
                 }
                 Check(!runtime.Frame.equipmentActions.Any(a => a.id > before && a.kind == EquipmentKind.BarbedBat &&
                     a.action == EquipmentAction.Shot), "Small wrist jitter does not launch an attack");
                 var previousPalm = tracking.WorldHand(false);
                 before = runtime.Frame.equipmentSequence;
-                SimRig.right.rotation = Quaternion.Euler(-20, -50, 0);
+                SimRig.right.rotation = Quaternion.Euler(-42, -50, 0);
                 deadline = Time.realtimeSinceStartup + .38f;
                 do { yield return null; }
                 while (Time.realtimeSinceStartup < deadline &&
@@ -1478,6 +1478,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var currentPalm = tracking.WorldHand(false);
                 var actions = runtime.Frame.equipmentActions.Where(a => a.id > before && a.kind == EquipmentKind.BarbedBat).ToArray();
                 var shift = Vector3.Distance(previousPalm.position, currentPalm.position);
+                File.AppendAllText(Report, $"XR actual muzzle {equipment.MuzzlePose.position:F3}, {equipment.MuzzlePose.rotation * Vector3.forward:F3}; actions {string.Join(", ", actions.Select(action => action.action + "@" + action.position.ToString("F3")))}" + Environment.NewLine);
                 File.AppendAllText(Report, $"Wrist-only sweep moved {shift:F3}m and rotated {Quaternion.Angle(previousPalm.rotation,currentPalm.rotation):F1}° (actions={actions.Length}).\n");
                 Check(equipment && equipment.Equipment.drawn && shift < .11f &&
                     actions.Count(a => a.action == EquipmentAction.Shot) == 1 &&
@@ -1494,16 +1495,16 @@ namespace DeadlyJenga.DevTools.Editor
                 try
                 {
                     int stroke = runtime.Frame.equipmentSequence;
-                    SimRig.right.rotation = Quaternion.Euler(-5, -33, 0);
+                    SimRig.right.rotation = Quaternion.Euler(-42, -33, 0);
                     yield return null;
-                    SimRig.right.rotation = Quaternion.Euler(-3, -23, 0);
+                    SimRig.right.rotation = Quaternion.Euler(-42, -23, 0);
                     yield return null;
                     Check(!runtime.Frame.equipmentActions.Any(entry => entry.id > stroke &&
                         entry.kind == EquipmentKind.BarbedBat && entry.action == EquipmentAction.Impact),
                         "The beginning of the tracked swing passes clear of the block");
                     for (int sample = 0; sample < 6; sample++)
                     {
-                        SimRig.right.rotation = Quaternion.Euler(0, -17 + sample * 4, 0);
+                        SimRig.right.rotation = Quaternion.Euler(-42, -17 + sample * 4, 0);
                         yield return null;
                     }
                     deadline = Time.realtimeSinceStartup + .35f;
