@@ -156,13 +156,23 @@ namespace DeadlyJenga.DevTools.Editor
                 RotateWeapon(target.bounds.center - equipment.MuzzlePose.position);
                 Vector3 toward = (target.bounds.center - equipment.MuzzlePose.position).normalized;
                 SimRig.right.position += space.InverseTransformVector(toward * .16f);
-                yield return new WaitForSecondsRealtime(.12f);
+                bool contactSparks = false;
+                float contactDeadline = Time.realtimeSinceStartup + .12f;
+                do
+                {
+                    yield return null;
+                    var emitter = lobby.transform.Find("Barbed Bat contact sparks")?.GetComponent<ParticleSystem>();
+                    var renderer = emitter ? emitter.GetComponent<ParticleSystemRenderer>() : null;
+                    contactSparks |= renderer && renderer.enabled && renderer.gameObject.activeInHierarchy &&
+                        renderer.sharedMaterial && emitter.particleCount > 0;
+                } while (Time.realtimeSinceStartup < contactDeadline);
                 var contactActions = actions.Skip(start).Select(a => a.action).ToArray();
                 var contactSounds = sounds.Skip(soundStart).ToArray();
                 Check(practice.BatHit && contactActions.Count(a => a == EquipmentAction.Shot) == 1 &&
                     contactActions.Count(a => a == EquipmentAction.Impact) == 1 &&
                     contactSounds.Any(name => name.StartsWith("barbed-bat_hit-block_")),
                     $"Late contact in one tracked swing reaches the purple face (actions={string.Join(",", contactActions)}, sounds={string.Join(",", contactSounds)})");
+                Check(contactSparks, "Purple-crate contact emits particles through the live bat impact renderer");
                 if (!practice.BatHit) yield break;
 
                 var pickup = (IEquipmentPickupSource)practice;
@@ -194,20 +204,25 @@ namespace DeadlyJenga.DevTools.Editor
                     "The Alien Blaster optic recognizes physical alignment in the active VR camera");
                 start = actions.Count;
                 SimRig.rightTrigger = true;
-                bool tracer = false;
+                bool tracer = false, muzzleRendered = false;
                 var trails = lobby.GetComponent<CandyBulletTrails>();
-                var flash = lobby.GetComponent<CandyPlasmaView>();
-                bool sparks = false;
+                CandyPlasmaView flash = null;
                 float shotDeadline = Time.realtimeSinceStartup + .30f;
                 do
                 {
                     yield return null;
                     tracer |= trails && trails.ActiveCount > 0;
-                    sparks |= flash && flash.transform.Find("Visual - plasma emitter flash") is Transform muzzle &&
-                        muzzle.gameObject.activeInHierarchy;
+                    // The feedback listener first attaches the plasma component when a shot arrives.
+                    if (!flash) flash = lobby.GetComponent<CandyPlasmaView>();
+                    var muzzle = flash ? flash.transform.Find("Visual - plasma emitter flash") : null;
+                    var renderer = muzzle ? muzzle.GetComponent<MeshRenderer>() : null;
+                    var mesh = muzzle ? muzzle.GetComponent<MeshFilter>()?.sharedMesh : null;
+                    muzzleRendered |= renderer && renderer.enabled && renderer.gameObject.activeInHierarchy &&
+                        renderer.sharedMaterial && mesh && mesh.vertexCount > 0;
                 } while (Time.realtimeSinceStartup < shotDeadline);
                 SimRig.rightTrigger = false;
-                Check(tracer && sparks, $"The live shot presents a visual trail and particles ({tracer}, {sparks})");
+                Check(tracer && muzzleRendered,
+                    $"The live shot presents a tracer and populated plasma muzzle mesh (tracer={tracer}, muzzle={muzzleRendered})");
                 Check(actions.Skip(start).Count(a => a.action == EquipmentAction.Shot) == 1 &&
                     sounds.Any(name => name.StartsWith("alien-blaster_fire_")),
                     "Real tracked trigger yields one shot and the approved Alien Blaster cue");
