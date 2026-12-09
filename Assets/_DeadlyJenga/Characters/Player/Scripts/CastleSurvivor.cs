@@ -288,8 +288,11 @@ namespace DeadlyJenga.CastlePrototype
             Simulate(walking, pressed, Time.deltaTime,held);
         }
 
+        internal ushort NetworkTeleportSerial { get; private set; }
+
         public void Teleport(Vector3 feet, Quaternion rotation)
         {
+            NetworkTeleportSerial = unchecked((ushort)(NetworkTeleportSerial + 1));
             UpdateSpectatorParticipation();
             Capsule.enabled = false; transform.SetPositionAndRotation(feet, rotation);
             Physics.SyncTransforms(); Capsule.enabled = !spectatorPhysicsSuspended; Physics.SyncTransforms();

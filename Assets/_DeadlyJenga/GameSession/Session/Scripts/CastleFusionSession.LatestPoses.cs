@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Fusion;
 using UnityEngine;
 using P = DeadlyJenga.CastlePrototype.CastleLanProtocol;
@@ -9,9 +10,16 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class CastleFusionSession
     {
-        internal const string LatestPoseProtocol = "/latest-game-pose-2";
+        internal const string LatestPoseProtocol = "/latest-game-pose-3/block-motion-1/compact-avatar-1";
         readonly Dictionary<string, CastleLatestPosePage> latestPages = new Dictionary<string, CastleLatestPosePage>();
         readonly Dictionary<string, int> latestActorSequences = new Dictionary<string, int>();
+        readonly Dictionary<string, CastleLatestPosePage> receivedBotPages = new();
+        readonly Dictionary<string, P.Actor> fallbackBotPoses = new();
+        readonly List<(string id, DeadlyJenga.Core.INetworkActor actor)> sampledBots = new();
+        readonly HashSet<string> selectedBots = new();
+        readonly List<string> endedBots = new();
+        int botCursor;
+        double nextBotSample;
         CastleLatestPoseProvider latestProvider;
         CastleLatestPoseInput latestInput;
         const float NativePoseRecoveryAfter = 2f, NativePoseRecoveryInterval = 1f;
@@ -27,6 +35,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void UnbindLatestPoses(bool despawn)
         {
+            ClearMotionPages(despawn);
             if (latestProvider && latestProvider.Session == this)
             {
                 latestProvider.Session = null;
@@ -36,6 +45,14 @@ namespace DeadlyJenga.CastlePrototype
                 foreach (var page in latestPages.Values)
                     if (page && page.Object && page.Object.IsValid) runner.Despawn(page.Object);
             latestPages.Clear();
+            deprioritized.Clear();
+            receivedBotPages.Clear();
+            fallbackBotPoses.Clear();
+            selectedBots.Clear();
+            nextBotSample = 0;
+            botCursor = 0;
+            MatchHumanPoses.Reset();
+            MatchBotPoses.Reset();
             latestActorSequences.Clear();
             latestInput = default;
             lastNativeInputAccepted = 0;
@@ -52,7 +69,10 @@ namespace DeadlyJenga.CastlePrototype
             {
                 latestPages.Remove(actorId);
                 if (page && page.Object && page.Object.IsValid && runner && runner.IsRunning && runner.IsServer)
+                {
+                    ForgetRecipientPriorities(page.Object);
                     runner.Despawn(page.Object);
+                }
             }
             latestActorSequences.Remove(actorId);
         }
@@ -67,14 +87,17 @@ namespace DeadlyJenga.CastlePrototype
         bool SendLatestInput(byte[] raw)
         {
             if (!latestProvider || !latestDownlinkSeen) return false;
-            var packed = LivePoseCodec.Pack(raw, MaxPoseSize, Array.Empty<int>(), out _);
+            var packed = raw.Length <= CastleLatestPoseInput.Capacity ? raw :
+                LivePoseCodec.Pack(raw, MaxPoseSize, Array.Empty<int>(), out _);
             int serial = LivePoseWindow.NextSequence(ref poseSequence);
+            poseCaptured.Record(raw.Length);
             if (!CastleLatestPoseInput.TryPack(packed, serial, out latestInput)) return false;
             latestInput.SceneEpoch = sceneTag;
             if (!runner.ProvideInput) lastNativeInputAcceptedAt = Time.unscaledTime;
             // Stay off during lobby, loading and the first world handshake.
             runner.ProvideInput = true;
             posesInFlight.Submitted(packed.Length);
+            humanPosePublished.Record(packed.Length);
             posesInFlight.Traffic.RawSubmittedBytes += raw.Length;
             return true;
         }
@@ -97,7 +120,7 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     var payload = CastleLatestPoseInput.Unpack(ref input);
                     if (payload == null) continue;
-                    var raw = LivePoseCodec.Unpack(payload, MaxPoseSize, out _);
+                    var raw = payload[0] == P.Player ? payload : LivePoseCodec.Unpack(payload, MaxPoseSize, out _);
                     castle.FusionReceivePlayer(player.ToString(), raw);
                     peer.lastPoseSequence = peer.lastNativePoseSequence = input.Sequence;
                     peer.lastNativePoseAt = now;
@@ -106,17 +129,20 @@ namespace DeadlyJenga.CastlePrototype
                     peer.posesInFlight.Traffic.RawReceivedBytes += raw.Length;
                     peer.posesInFlight.Received(payload.Length, now);
                     peer.posesInFlight.Applied(payload.Length, now);
+                    RecordMatchPose(player.ToString(), payload.Length, false);
                 }
                 catch (InvalidDataException error) { Debug.LogWarning("Rejected latest player pose: " + error.Message, this); }
                 catch (EndOfStreamException error) { Debug.LogWarning("Rejected incomplete latest player pose: " + error.Message, this); }
             }
         }
 
-        bool PublishLatestPose(P.Actor actor)
+        bool PublishLatestPose(P.Actor actor, bool bot = false)
         {
             if (!latestProvider) return false;
             byte[] raw = P.Encode(P.Player, w => P.Write(w, actor));
-            var packed = LivePoseCodec.Pack(raw, MaxLiveBatchSize, Array.Empty<int>(), out _);
+            if (!bot) poseCaptured.Record(raw.Length);
+            var packed = raw.Length <= CastleLatestPosePage.ByteCapacity ? raw :
+                LivePoseCodec.Pack(raw, MaxLiveBatchSize, Array.Empty<int>(), out _);
             if (packed.Length > CastleLatestPosePage.ByteCapacity) return false;
             if (!latestPages.TryGetValue(actor.id, out var page) || !page)
             {
@@ -125,18 +151,56 @@ namespace DeadlyJenga.CastlePrototype
                 page = latestPages[actor.id] = instance.GetComponent<CastleLatestPosePage>();
             }
             int acceptedInput = 0;
-            foreach (var pair in peers)
+            if (!bot)
+                foreach (var pair in peers)
+                {
+                    if (pair.Value.posesInFlight.Traffic.PeerId == actor.id)
+                        acceptedInput = pair.Value.lastNativePoseSequence;
+                    if (!pair.Value.ready || !pair.Value.worldAcknowledged ||
+                        pair.Value.posesInFlight.Traffic.PeerId == actor.id && actor.kind == DeadlyJenga.Core.NetworkKinds.Survivor)
+                        continue;
+                    pair.Value.posesInFlight.Submitted(packed.Length);
+                    pair.Value.posesInFlight.Traffic.RawSubmittedBytes += raw.Length;
+                }
+            page.Publish(sceneTag, LivePoseWindow.NextSequence(ref poseSequence), acceptedInput, packed, bot);
+            if (bot)
             {
-                if (pair.Value.posesInFlight.Traffic.PeerId == actor.id)
-                    acceptedInput = pair.Value.lastNativePoseSequence;
-                if (!pair.Value.ready || !pair.Value.worldAcknowledged ||
-                    pair.Value.posesInFlight.Traffic.PeerId == actor.id && actor.kind == DeadlyJenga.Core.NetworkKinds.Survivor)
-                    continue;
-                pair.Value.posesInFlight.Submitted(packed.Length);
-                pair.Value.posesInFlight.Traffic.RawSubmittedBytes += raw.Length;
+                UpdateRecipientPriority(page.Object, actor.position, 18);
+                botPosePublished.Record(packed.Length);
             }
-            page.Publish(sceneTag, LivePoseWindow.NextSequence(ref poseSequence), acceptedInput, packed);
+            else humanPosePublished.Record(packed.Length);
             return true;
+        }
+
+        void PumpBotPoses()
+        {
+            if (!latestProvider || !HasAdmittedPeer()) return;
+            double now = Time.unscaledTimeAsDouble;
+            if (now < nextBotSample) return;
+            nextBotSample = AdvanceNetworkDeadline(nextBotSample, now, 1d / 12);
+            sampledBots.Clear();
+            endedBots.Clear();
+            endedBots.AddRange(selectedBots);
+            selectedBots.Clear();
+            foreach (var source in castle.BotSources())
+                if (selectedBots.Add(source.id)) sampledBots.Add(source);
+            foreach (var id in endedBots)
+            {
+                if (selectedBots.Contains(id)) continue;
+                fallbackBotPoses.Remove(id);
+                RemoveLatestPose(id);
+            }
+            if (sampledBots.Count == 0) return;
+            int limit = Mathf.Min(12, sampledBots.Count);
+            for (int i = 0; i < limit; i++)
+            {
+                int index = (botCursor + i) % sampledBots.Count;
+                var source = sampledBots[index];
+                var actor = P.Capture(source.id, source.actor);
+                if (PublishLatestPose(actor, bot: true)) fallbackBotPoses.Remove(actor.id);
+                else fallbackBotPoses[actor.id] = actor;
+            }
+            botCursor = (botCursor + limit) % sampledBots.Count;
         }
 
         internal bool AcceptLatestPage(NetworkRunner source, int scene) =>
@@ -152,13 +216,33 @@ namespace DeadlyJenga.CastlePrototype
             return true;
         }
 
-        internal void ReadLatestPage(byte[] payload, int sequence, int acceptedInput)
+        internal void ForgetMatchBotPage(NetworkRunner source, CastleLatestPosePage page)
+        {
+            string id = page.MatchBot;
+            if (source != runner || !receivedBotPages.TryGetValue(id, out var current) || current != page) return;
+            receivedBotPages.Remove(id);
+            MatchBotPoses.Forget(id);
+            castle.MarkBotPageRemoved(id);
+        }
+
+        internal void ReadLatestPage(CastleLatestPosePage page, byte[] payload, int sequence, int acceptedInput, bool bot)
         {
             try
             {
-                var raw = LivePoseCodec.Unpack(payload, MaxLiveBatchSize, out _);
+                var raw = payload[0] == P.Player ? payload : LivePoseCodec.Unpack(payload, MaxLiveBatchSize, out _);
                 using var reader = P.Reader(raw, P.Player);
                 var actor = P.ReadActor(reader);
+                if (reader.BaseStream.Position != reader.BaseStream.Length) throw new InvalidDataException("Trailing pose bytes");
+                if (bot)
+                {
+                    if (runner.ActivePlayers.Any(player => player.ToString() == actor.id) ||
+                        !AcceptLatestActor(actor.id, sequence) || !castle.FusionApplyLiveBot(actor)) return;
+                    castle.MarkBotPagePresent(actor.id);
+                    page.MatchBot = actor.id;
+                    receivedBotPages[actor.id] = page;
+                    RecordMatchPose(actor.id, payload.Length, true);
+                    return;
+                }
                 foreach (var player in runner.ActivePlayers)
                 {
                     if (player.ToString() != actor.id || !AcceptLatestActor(actor.id, sequence)) continue;
@@ -175,6 +259,7 @@ namespace DeadlyJenga.CastlePrototype
                     posesInFlight.Traffic.RawReceivedBytes += raw.Length;
                     posesInFlight.Received(payload.Length, lastHostPose);
                     posesInFlight.Applied(payload.Length, lastHostPose);
+                    RecordMatchPose(actor.id, payload.Length, false);
                     return;
                 }
             }

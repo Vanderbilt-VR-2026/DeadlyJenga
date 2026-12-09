@@ -142,6 +142,10 @@ namespace DeadlyJenga.CastlePrototype
                     if (botTest.HasValue)
                         Add(botTest.Value.enabled ? "Remove lobby test bots" : "Fill lobby with test bots",
                             botTest.Value.toggle, DeveloperTabAvailable);
+                    var blockStream = DeadlyJenga.Presentation.NetworkDiagnosticsHud.BlockStreamTest?.Invoke(session);
+                    if (blockStream.HasValue)
+                        Add(blockStream.Value.enabled ? "Switch to legacy block snapshots" : "Enable live block streaming",
+                            blockStream.Value.toggle, DeveloperTabAvailable);
                     Add(Demo?.Status??"No active demo session",()=>{},false);
                     Add(session.Multiplayer?.Status??"Local play",()=>{},false,CandyHudIcon.Friends);
                     Add(DeadlyJenga.Presentation.CandyMatchHud.ScoreboardPinned?"Hide standings":"Show standings",()=>DeadlyJenga.Presentation.CandyMatchHud.ScoreboardPinned=!DeadlyJenga.Presentation.CandyMatchHud.ScoreboardPinned);

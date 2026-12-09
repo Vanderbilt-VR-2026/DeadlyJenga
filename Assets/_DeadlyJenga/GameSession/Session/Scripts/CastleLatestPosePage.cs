@@ -13,19 +13,22 @@ namespace DeadlyJenga.CastlePrototype
         [Networked] int Length { get; set; }
         [Networked] int Sequence { get; set; }
         [Networked] int AcceptedInput { get; set; }
+        [Networked] bool Bot { get; set; }
 
         CastleLatestPoseProvider provider;
         int appliedSequence;
         internal int PublishedSequence => Sequence;
         internal string LobbyActor { get; set; }
+        internal string MatchBot { get; set; }
         public override void Spawned() => provider = Runner.GetComponent<CastleLatestPoseProvider>();
         public override void Despawned(NetworkRunner runner, bool hasState)
         {
             var lobbyRoom = IslandRoomConnection.Instance;
             if (lobbyRoom && LobbyActor != null) lobbyRoom.ForgetLobbyPosePage(runner, this);
+            if (provider && provider.Session && MatchBot != null) provider.Session.ForgetMatchBotPage(runner, this);
         }
 
-        internal void Publish(int scene, int sequence, int acceptedInput, byte[] payload)
+        internal void Publish(int scene, int sequence, int acceptedInput, byte[] payload, bool bot = false)
         {
             var words = Words;
             for (int start = 0; start < payload.Length; start += 4)
@@ -38,6 +41,7 @@ namespace DeadlyJenga.CastlePrototype
             SceneEpoch = scene;
             Length = payload.Length;
             AcceptedInput = acceptedInput;
+            Bot = bot;
             Sequence = sequence;
         }
 
@@ -71,7 +75,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             appliedSequence = Sequence;
             if (lobby) lobbyRoom.ReadLobbyPosePage(this, bytes);
-            else provider.Session.ReadLatestPage(bytes, appliedSequence, AcceptedInput);
+            else provider.Session.ReadLatestPage(this, bytes, appliedSequence, AcceptedInput, Bot);
         }
     }
 
@@ -83,11 +87,14 @@ namespace DeadlyJenga.CastlePrototype
         public override NetworkObjectAcquireResult AcquireInstance(NetworkRunner runner,
             in NetworkObjectAcquireContext context, out NetworkObject instance)
         {
-            if (!context.TypeId.IsPrefab || context.TypeId.AsPrefabId.RawValue != CastleLatestPosePage.PrefabNumber)
+            if (!context.TypeId.IsPrefab || context.TypeId.AsPrefabId.RawValue is not
+                (CastleLatestPosePage.PrefabNumber or CastleBlockMotionPage.PrefabNumber))
                 return base.AcquireInstance(runner, context, out instance);
-            var root = new GameObject("Castle human pose");
+            bool block = context.TypeId.AsPrefabId.RawValue == CastleBlockMotionPage.PrefabNumber;
+            var root = new GameObject(block ? "Castle block motion" : "Castle actor pose");
             instance = root.AddComponent<NetworkObject>();
-            root.AddComponent<CastleLatestPosePage>();
+            if (block) root.AddComponent<CastleBlockMotionPage>();
+            else root.AddComponent<CastleLatestPosePage>();
             baker.Bake(root);
             if (context.DontDestroyOnLoad) runner.MakeDontDestroyOnLoad(root);
             else runner.MoveToRunnerScene(root);
@@ -96,7 +103,8 @@ namespace DeadlyJenga.CastlePrototype
 
         public override void ReleaseInstance(NetworkRunner runner, in NetworkObjectReleaseContext context)
         {
-            if (!context.TypeId.IsPrefab || context.TypeId.AsPrefabId.RawValue != CastleLatestPosePage.PrefabNumber)
+            if (!context.TypeId.IsPrefab || context.TypeId.AsPrefabId.RawValue is not
+                (CastleLatestPosePage.PrefabNumber or CastleBlockMotionPage.PrefabNumber))
                 base.ReleaseInstance(runner, context);
             else if (!context.IsBeingDestroyed && context.Object)
                 Destroy(context.Object.gameObject);

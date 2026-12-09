@@ -252,12 +252,12 @@ namespace DeadlyJenga.CastlePrototype
                 peers[actor.id]=peer;
             }
             using(var reader=P.StateReader(actor))peer.ReadState(reader,true);
-            if (actor.id.StartsWith(IslandRoomConnection.LobbyBotPrefix, StringComparison.Ordinal)) botPoseUpdates.Record();
-            else humanPoseUpdates.Record();
+            var meter = actor.id.StartsWith(IslandRoomConnection.LobbyBotPrefix, StringComparison.Ordinal) ? LobbyBotPoses : LobbyHumanPoses;
+            meter.Record(actor.id, actor.state.Length);
         }
         public void ReceivePeers(List<P.Actor> actors,string local)
         {foreach(var id in peers.Keys.ToArray())if(!actors.Any(a=>a.id==id))RemovePeer(id);foreach(var actor in actors)if(actor.id!=local)ReceivePeer(actor);}
-        public void RemovePeer(string id){if(peers.TryGetValue(id,out var p)){if(p is Component c&&c)Destroy(c.gameObject);peers.Remove(id);}}
+        public void RemovePeer(string id){if(peers.TryGetValue(id,out var p)){if(p is Component c&&c)Destroy(c.gameObject);peers.Remove(id);}LobbyHumanPoses.Forget(id);LobbyBotPoses.Forget(id);}
         public void ClearPeers(){foreach(var id in peers.Keys.ToArray())RemovePeer(id);}
         void OnDestroy()
         {

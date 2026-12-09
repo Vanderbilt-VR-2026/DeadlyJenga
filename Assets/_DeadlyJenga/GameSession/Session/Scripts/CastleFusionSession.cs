@@ -196,7 +196,11 @@ namespace DeadlyJenga.CastlePrototype
             internal static int NextSequence(ref int sequence){sequence=unchecked(sequence+1);if(sequence==0)sequence=1;return sequence;}
         }
 
-        sealed class Peer { public readonly WorldDeltaCodec.Sender world=new WorldDeltaCodec.Sender();public int worldResyncs;public float nextWorldResync;public byte[] pendingWorldResync;public bool probedWorldReceipt,probedWorldRecovery,replacedWorld,replacedArrivalWorld,worldAcknowledged;public int pendingWorldBytes, chunkOffset, chunkAttempt;public float chunkRetryAt;public byte[] initialChunkPacket, retryChunkPacket;public Action chunksSubmitted; public readonly LivePoseWindow posesInFlight = new LivePoseWindow(PoseWindow,384*1024,MaxLiveBatchSize+LivePoseCodec.HeaderBytes);public readonly LivePoseReceipts receipts=new LivePoseReceipts(); public int lastPoseSequence,lastNativePoseSequence;public float lastNativePoseAt;public bool hasPoseSequence; public bool ready; public string rules; public byte[] welcome; public float nextWelcomeAt; public int waiting; public float lastPose, lastWorldReceipt, sentAt, lastCommand; public string admin; public byte[] disasters; public byte[] match; public float lastModeCommand; public int mysteryRound=-1,trailCount; }
+        sealed class Peer { public readonly WorldDeltaCodec.Sender world=new WorldDeltaCodec.Sender();public int worldResyncs;public float nextWorldResync;public byte[] pendingWorldResync;public bool probedWorldReceipt,probedWorldRecovery,replacedWorld,replacedArrivalWorld,worldAcknowledged;public int pendingWorldBytes, chunkOffset, chunkAttempt;public float chunkRetryAt;public byte[] initialChunkPacket, retryChunkPacket;public Action chunksSubmitted; public readonly LivePoseWindow posesInFlight = new LivePoseWindow(PoseWindow,384*1024,MaxLiveBatchSize+LivePoseCodec.HeaderBytes);public readonly LivePoseReceipts receipts=new LivePoseReceipts(); public int lastPoseSequence,lastNativePoseSequence;public float lastNativePoseAt;public bool hasPoseSequence; public bool ready; public string rules; public byte[] welcome; public float nextWelcomeAt; public int waiting; public float lastPose, lastWorldReceipt, sentAt, lastCommand; public string admin; public byte[] disasters; public byte[] match; public float lastModeCommand; public int mysteryRound=-1,trailCount;
+            public float nextCheckpoint;
+            public int checkpointRevision = int.MinValue;
+            public bool checkpointStreamsMotion;
+        }
         readonly Dictionary<PlayerRef, Peer> peers = new Dictionary<PlayerRef, Peer>();
         NetworkRunner runner;
         NetworkDelegates callbacks;
@@ -301,9 +305,8 @@ namespace DeadlyJenga.CastlePrototype
             if(scope==worldScope)return;
             foreach(var peer in peers.Values)peer.world.Invalidate();worldScope=scope;
         }
-        static string WorldContext(byte[] raw)
+        internal static string WorldContext(CastleLanProtocol.Snapshot frame)
         {
-            var frame=CastleLanProtocol.DecodeWorld(raw);
             var identity=new CastleLanProtocol.Snapshot{revision=frame.revision,settings=frame.settings,origin=frame.origin,originScale=frame.originScale,
                 blocks=Array.Empty<CastleLanProtocol.Pose>(),active=Array.Empty<bool>(),actors=frame.actors.OrderBy(a=>a.id,StringComparer.Ordinal)
                     .Select(a=>new CastleLanProtocol.Actor{id=a.id,kind=a.kind,active=a.active,state=Array.Empty<byte>()}).ToArray()};
@@ -456,7 +459,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 using (WorldApplyMarker.Auto()) castle.FusionApplyWorld(frame.raw);
                 worldReceiver.Applied(frame);lastWorld=Time.unscaledTime;pendingWorldResync=null;pendingWorldResyncSerial=0;sendWorldResync=false;
-                worldUpdatesApplied.Record();
+                worldUpdatesApplied.Record(packet.Length);
                 if (initial) TraceAdmission($"initial World applied serial={serial}");
             }
             Send(default,Ack,frame.Token(),serial);
@@ -561,10 +564,7 @@ namespace DeadlyJenga.CastlePrototype
             double frameTime = Time.unscaledTimeAsDouble;
             if (frameTime < nextPoseSend) return;
             // Keep the send clock on its phase, skipping missed slots after a slow frame.
-            double overdue = frameTime - nextPoseSend;
-            nextPoseSend = nextPoseSend == 0 || overdue >= PoseSendInterval
-                ? frameTime + PoseSendInterval
-                : nextPoseSend + PoseSendInterval;
+            nextPoseSend = AdvanceNetworkDeadline(nextPoseSend, frameTime, PoseSendInterval);
             if(!runner.IsServer)
             {
                 if (!welcomed || castle.WaitingForWorld) return;
@@ -620,6 +620,7 @@ namespace DeadlyJenga.CastlePrototype
         public void PauseForMigration(){UnbindLatestPoses(false);ResetPoseWindows();ResetDisasters();closing=true;pendingStamina=null;if(runner&&callbacks!=null)runner.RemoveCallbacks(callbacks);castle.FusionFreeze();}
         public void ResumeAfterMigration(NetworkRunner next)
         {
+            if (next.IsServer && castle.HasWorldCheckpoint) motionOverride = castle.BlockMotionActive;
             ResetPoseWindows();peers.Clear();socialPeers.Clear();socialServer.Clear();welcomed=false;closing=false;nextSend=0;
             runner=next;posesInFlight.Traffic.PeerId=next.LocalPlayer.ToString();sceneTag=SceneTag(next);BindWorldConnection();if(next.IsServer&&session.SurvivorBots!=null){if(Demo.target>0)session.SurvivorBots.TargetPopulation=Mathf.Max(1,Demo.target);session.SurvivorBots.AutoFill=Demo.autoFill;}castle.FusionRebind(next.LocalPlayer.ToString(),!next.IsServer,Demo.survivors,Demo.hands,Demo.survivorPreset,Demo.handPreset);
             if(next.IsServer&&session.Modes){session.Modes.ResumeAuthorityFromFrame();session.Modes.ReconcileHumanRoster(next.ActivePlayers.Select(p=>p.ToString()));}
@@ -807,6 +808,7 @@ namespace DeadlyJenga.CastlePrototype
                                 peer.lastPoseSequence = serial;peer.hasPoseSequence=true;
                                 peer.lastPose = Time.unscaledTime;
                                 peer.posesInFlight.Applied(payload.Length,Time.unscaledTime);
+                                RecordMatchPose(player.ToString(), payload.Length, false);
                             }
                             else peer.posesInFlight.Skipped();
                             peer.posesInFlight.Received(payload.Length,Time.unscaledTime);
@@ -854,7 +856,8 @@ namespace DeadlyJenga.CastlePrototype
                         if (LivePoseWindow.Newer(serial,lastPoseBatch,hasPoseBatch) && !castle.WaitingForWorld)
                         {
                             castle.FusionApplyLivePoses(rawPoses, runner.ActivePlayers.Select(p => p.ToString()),
-                                actorId => AcceptLatestActor(actorId, serial));
+                                actorId => AcceptLatestActor(actorId, serial),
+                                actor => RecordMatchPose(actor.id, actor.state.Length, false));
                             lastPoseBatch = serial;hasPoseBatch=true;lastHostPose=Time.unscaledTime;
                             posesInFlight.Applied(payload.Length,lastHostPose);
                         }
@@ -912,6 +915,8 @@ namespace DeadlyJenga.CastlePrototype
             }
             if (runner.IsServer)
             {
+                PumpBotPoses();
+                PumpBlockMotion();
                 PumpInitialWorldChunks(now);
                 foreach (var pair in peers)
                     if (now - pair.Value.lastPose > 1) castle.FusionSuspendPlayer(pair.Key.ToString());
@@ -941,35 +946,48 @@ namespace DeadlyJenga.CastlePrototype
                 Demo.roomNotice=room&&room.Owns(runner)?room.MatchNotice:"";
                 castle.FusionRoomNotice(Demo.roomNotice);
                 string admin=JsonUtility.ToJson(Demo);
+                bool streamMotion = MotionStreamOn;
+                int revision = (DeadlyJenga.Core.Services.World as DeadlyJenga.Core.ISyncedWorld)?.Revision ?? -1;
                 byte[] world = null, arrivalWorld = null;
                 string worldContext = null, arrivalContext = null;
                 foreach (var pair in peers)
                 {
-                    if (!pair.Value.ready || pair.Value.waiting != 0) continue;
-                    if (pair.Value.worldAcknowledged)
+                    var peer = pair.Value;
+                    if (!peer.ready) continue;
+                    if (peer.worldAcknowledged)
                     {
                         if(matchPacket!=null&&!ReferenceEquals(pair.Value.match,matchPacket)){var packet=matchPacket;Send(pair.Key,MatchState,packet,0,()=>pair.Value.match=packet);}
                         if(disasterVisualPacket!=null&&!ReferenceEquals(pair.Value.disasters,disasterVisualPacket)){var packet=disasterVisualPacket;Send(pair.Key,DisasterVisuals,packet,0,()=>pair.Value.disasters=packet);}
                         if(pair.Value.admin!=admin){Send(pair.Key,Admin,System.Text.Encoding.UTF8.GetBytes(admin),0,()=>pair.Value.admin=admin);}
                         string rules=MatchSetup.CaptureRules(session.Player);if(pair.Value.rules!=rules){Send(pair.Key,Rules,System.Text.Encoding.UTF8.GetBytes(rules),0,()=>pair.Value.rules=rules);}
                     }
+                    if (peer.waiting != 0 || streamMotion && peer.worldAcknowledged &&
+                        peer.checkpointRevision == revision && peer.checkpointStreamsMotion && now < peer.nextCheckpoint)
+                        continue;
                     try
                     {
-                        if (pair.Value.worldAcknowledged)
+                        if (peer.worldAcknowledged)
                         {
-                            if (world == null) { world = castle.FusionCaptureWorld(); worldContext = WorldContext(world); }
-                            SendWorld(pair.Key, pair.Value, world, worldContext, now);
+                            if (world == null)
+                            {
+                                world = castle.FusionCaptureCheckpoint(!latestProvider, LivePoseWindow.NextSequence(ref motionSequence),
+                                    streamMotion, latestProvider ? fallbackBotPoses.Values : null, out worldContext);
+                            }
+                            SendWorld(pair.Key, peer, world, worldContext, now);
                         }
                         else
                         {
                             // Admit the map and humans before sending the full bot roster.
                             if (arrivalWorld == null)
                             {
-                                arrivalWorld = castle.FusionCaptureWorld(includeBots: false);
-                                arrivalContext = WorldContext(arrivalWorld);
+                                arrivalWorld = castle.FusionCaptureCheckpoint(false, LivePoseWindow.NextSequence(ref motionSequence),
+                                    streamMotion, null, out arrivalContext);
                             }
-                            SendWorld(pair.Key, pair.Value, arrivalWorld, arrivalContext, now);
+                            SendWorld(pair.Key, peer, arrivalWorld, arrivalContext, now);
                         }
+                        peer.nextCheckpoint = now + CheckpointInterval;
+                        peer.checkpointRevision = revision;
+                        peer.checkpointStreamsMotion = streamMotion;
                     }
                     catch(Exception){Fail("World transfer encoding or send failed. Rejoin with the same game build.");return;}
                 }
@@ -1004,6 +1022,8 @@ namespace DeadlyJenga.CastlePrototype
 
         void RemovePlayer(PlayerRef player)
         {
+            MatchHumanPoses.Forget(player.ToString());
+            deprioritized.RemoveWhere(pair => pair.player == player);
             RemoveLatestPose(player.ToString());
             CancelHotpathPeer(player);
             if(peers.TryGetValue(player,out var departing)){departing.world.Reset();departing.posesInFlight.Clear();departing.receipts.Clear();}

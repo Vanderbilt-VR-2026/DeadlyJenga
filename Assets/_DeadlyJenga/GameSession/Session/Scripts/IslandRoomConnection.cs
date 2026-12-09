@@ -600,7 +600,7 @@ namespace DeadlyJenga.CastlePrototype
                     MapIndex=map;ModeIndex=mode;
                     SharedDemoControls=reader.ReadBoolean();var candy=ReadLobbyState(P.Text(reader,16000));if(reader.BaseStream.Position!=reader.BaseStream.Length)throw new System.IO.InvalidDataException("Trailing lobby state");
                     IslandLobby.Current.ReadCandyStock(candy);
-                    lobbyStateReceived.Record();
+                    lobbyStateReceived.Record(data.Length);
                     if(!welcomed)TraceRoomAdmission("initial lobby state accepted");
                     lastLobbyState=id;welcomed=true;lastLobbyStateAt=lastServer=Time.unscaledTime;Send(default,Ack,LobbyReceipt,id);
                 }
@@ -670,7 +670,7 @@ namespace DeadlyJenga.CastlePrototype
                     peer.sent=now;
                     peer.sentSelection=selectionVersion;
                     Send(pair.Key,State,packet,peer.waiting);
-                    lobbyStateSent.Record();
+                    lobbyStateSent.Record(packet.Length);
                 }
             }
             else

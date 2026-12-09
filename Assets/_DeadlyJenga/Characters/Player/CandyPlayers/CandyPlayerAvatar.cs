@@ -83,6 +83,7 @@ namespace DeadlyJenga.CandyPlayers
         {
             var frame = survivor && survivor.externallyDriven && LastFrame.scale > 0 ? LastFrame : ReadFrame();
             frame.airborne = survivor && !survivor.Grounded;
+            frame.teleportSerial = survivor ? survivor.NetworkTeleportSerial : (ushort)0;
             CharacterWire.WriteSurvivor(w, frame, (ColorIndex & 0xFF) | (Moments ? Moments.NetworkBits << 16 : 0),
                 EquippedAppearance, GetComponent<IEnemyActor>(), GetComponent<IBlasterControls>());
         }
@@ -203,11 +204,12 @@ namespace DeadlyJenga.CandyPlayers
                 var runningOffset = new Vector3(side * .21f, -.27f + pump * .086f, .47f + pump * .13f);
                 Vector3 walkingAngles = new(38f - swing * 15f, -side * 5f, -side * (67f + swing * 8f + idle * 3f));
                 Vector3 runningAngles = new(31f - pump * 24f, -side * (8f + 6f * pump), -side * 66f);
+                float curl = Mathf.Lerp(.38f + swing * .10f, .65f, handSprintBlend);
                 return new CandyHandPose
                 {
                     position = frame.head + facing * (Vector3.Lerp(desktopOffset, runningOffset, handSprintBlend) * frame.scale),
                     rotation = facing * Quaternion.Euler(Vector3.Lerp(walkingAngles, runningAngles, handSprintBlend)),
-                    skeleton = CandyHandSkeleton.Rest(isLeft, Mathf.Lerp(.38f + swing * .10f, .65f, handSprintBlend)),
+                    skeleton = CandyHandSkeleton.Rest(isLeft, curl), gripTemplate = 2, gripAmount = curl,
                     skeletonTracked = true
                 };
             }
@@ -216,7 +218,7 @@ namespace DeadlyJenga.CandyPlayers
             return new CandyHandPose {
                 position = frame.head + facing * (offset * frame.scale),
                 rotation = facing * Quaternion.Euler(51f - swing * 10f, -side * 10f, side * 24f + idle * 2f),
-                skeleton = CandyHandSkeleton.Rest(isLeft, .27f),
+                skeleton = CandyHandSkeleton.Rest(isLeft, .27f), gripTemplate = 2, gripAmount = .27f,
                 skeletonTracked = true
             };
         }

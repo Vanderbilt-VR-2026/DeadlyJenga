@@ -1,0 +1,229 @@
+using System;
+using System.Collections.Generic;
+using DeadlyJenga.Core;
+using Fusion;
+using UnityEngine;
+
+namespace DeadlyJenga.CastlePrototype
+{
+    public sealed partial class CastleFusionSession
+    {
+        const int MotionPagesPerSample = 8;
+        const double MotionInterval = 1d / 15;
+        const float CheckpointInterval = 3;
+        const int BlocksPerPage = CastleBlockMotionPage.BlockCount;
+        const float PositionThresholdSquared = .002f * .002f;
+        const float RotationThresholdDot = .9999965f;
+
+        readonly Dictionary<int, CastleBlockMotionPage> motionPages = new();
+        readonly List<(int page, float score)> dirtyMotionPages = new();
+        readonly List<Vector3> motionObservers = new();
+        readonly HashSet<(NetworkId page, PlayerRef player)> deprioritized = new();
+        readonly int[] packedMotion = new int[BlocksPerPage * 4];
+        Vector3[] sentBlockPositions;
+        Quaternion[] sentBlockRotations;
+        bool[] sentBlockActive;
+        bool[] sentBlockAsleep;
+        float[] lastMotionPageAt;
+        Transform motionRoot;
+        int motionRevision, motionSequence;
+        double nextMotionSample;
+        bool? motionOverride;
+        bool MotionStreamOn => latestProvider && Core.Services.World is ISyncedWorld &&
+            (motionOverride ?? MatchSetup.MapId == "castle");
+
+        NetworkUpdateCounter motionPageTraffic, motionBlockTraffic;
+        public NetworkUpdateCounter MotionPages => motionPageTraffic;
+        public NetworkUpdateCounter MotionBlocks => motionBlockTraffic;
+        public int PendingMotionPages { get; private set; }
+        public bool BlockStreaming => IsHost ? MotionStreamOn : castle && castle.BlockMotionActive;
+        public bool CanToggleBlockStreaming => IsHost && CanUseDemoControls && latestProvider && Core.Services.World is ISyncedWorld;
+
+        public void ToggleBlockStreaming()
+        {
+            if (!CanToggleBlockStreaming) return;
+            motionOverride = !MotionStreamOn;
+            if (!MotionStreamOn) ClearMotionPages(true);
+        }
+
+        internal bool AcceptBlockMotionPage(NetworkRunner source, int scene, int revision) =>
+            AcceptLatestPage(source, scene) && castle.CanApplyBlockPage(revision);
+
+        internal bool ApplyBlockMotion(int index, int sequence, CastleLanProtocol.Pose pose, bool active, bool settled) =>
+            castle.ApplyLiveBlock(index, sequence, pose, active, settled);
+
+        internal void RecordBlockPage(int slots, int changed)
+        {
+            motionPageTraffic.Record(slots * CastleBlockMotionPage.PoseBytes);
+            if (changed > 0) motionBlockTraffic.Record(0, changed);
+        }
+
+        void ClearMotionPages(bool despawn)
+        {
+            if (despawn && runner && runner.IsRunning && runner.IsServer)
+                foreach (var page in motionPages.Values)
+                    if (page && page.Object && page.Object.IsValid)
+                    {
+                        ForgetRecipientPriorities(page.Object);
+                        runner.Despawn(page.Object);
+                    }
+            motionPages.Clear();
+            dirtyMotionPages.Clear();
+            motionRoot = null;
+            nextMotionSample = 0;
+            PendingMotionPages = 0;
+        }
+
+        void PumpBlockMotion()
+        {
+            if (!MotionStreamOn || !runner.IsServer || !HasAdmittedPeer()) return;
+            var world = Core.Services.World;
+            var synced = (ISyncedWorld)world;
+            var blocks = world.Blocks;
+            if (motionRoot != synced.Root || motionRevision != synced.Revision || sentBlockPositions?.Length != blocks.Count)
+            {
+                ClearMotionPages(true);
+                motionRoot = synced.Root;
+                motionRevision = synced.Revision;
+                SeedBlockMotion(blocks);
+            }
+            double now = Time.unscaledTimeAsDouble;
+            if (now < nextMotionSample) return;
+            nextMotionSample = AdvanceNetworkDeadline(nextMotionSample, now, MotionInterval);
+
+            motionObservers.Clear();
+            foreach (var actor in castle.HumanPositions()) motionObservers.Add(actor.Value);
+            castle.AddInteractiveBlockPositions(motionObservers);
+            dirtyMotionPages.Clear();
+            for (int page = 0; page < lastMotionPageAt.Length; page++)
+            {
+                int start = page * BlocksPerPage;
+                int end = Mathf.Min(start + BlocksPerPage, blocks.Count);
+                float closest = float.PositiveInfinity;
+                bool dirty = false;
+                for (int index = start; index < end; index++)
+                {
+                    var block = blocks[index];
+                    bool active = block && block.gameObject.activeSelf;
+                    Vector3 position = block ? block.position : sentBlockPositions[index];
+                    if (active == sentBlockActive[index] && (!active ||
+                        (IsAsleep(block) == sentBlockAsleep[index] &&
+                         (position - sentBlockPositions[index]).sqrMagnitude <= PositionThresholdSquared &&
+                         Mathf.Abs(Quaternion.Dot(block.rotation, sentBlockRotations[index])) >= RotationThresholdDot))) continue;
+                    dirty = true;
+                    foreach (var observer in motionObservers) closest = Mathf.Min(closest, (observer - position).sqrMagnitude);
+                }
+                if (!dirty) continue;
+                float sinceSent = (float)now - lastMotionPageAt[page];
+                if (closest > 18 * 18 && sinceSent < .2f) continue;
+                // Distance matters most near players. Waiting pages gain priority during long collapses.
+                float score = Mathf.Min(80, Mathf.Sqrt(closest)) - Mathf.Min(80, sinceSent * 18);
+                dirtyMotionPages.Add((page, score));
+            }
+
+            dirtyMotionPages.Sort((a, b) => a.score.CompareTo(b.score));
+            int limit = Mathf.Min(MotionPagesPerSample, dirtyMotionPages.Count);
+            PendingMotionPages = dirtyMotionPages.Count - limit;
+            if (limit == 0) return;
+            int sequence = LivePoseWindow.NextSequence(ref motionSequence);
+            for (int i = 0; i < limit; i++)
+                PublishBlockMotionPage(blocks, dirtyMotionPages[i].page, sequence, (float)now);
+        }
+
+        bool HasAdmittedPeer()
+        {
+            foreach (var peer in peers.Values) if (peer.ready && peer.worldAcknowledged) return true;
+            return false;
+        }
+
+        void SeedBlockMotion(IReadOnlyList<Rigidbody> blocks)
+        {
+            sentBlockPositions = new Vector3[blocks.Count];
+            sentBlockRotations = new Quaternion[blocks.Count];
+            sentBlockActive = new bool[blocks.Count];
+            sentBlockAsleep = new bool[blocks.Count];
+            lastMotionPageAt = new float[(blocks.Count + BlocksPerPage - 1) / BlocksPerPage];
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                var block = blocks[i];
+                if (!block) continue;
+                sentBlockPositions[i] = block.position;
+                sentBlockRotations[i] = block.rotation;
+                sentBlockActive[i] = block.gameObject.activeSelf;
+                sentBlockAsleep[i] = sentBlockActive[i] && IsAsleep(block);
+            }
+        }
+
+        void PublishBlockMotionPage(IReadOnlyList<Rigidbody> blocks, int pageIndex, int sequence, float now)
+        {
+            if (!motionPages.TryGetValue(pageIndex, out var page) || !page)
+            {
+                var instance = runner.Spawn(NetworkPrefabId.FromRaw(CastleBlockMotionPage.PrefabNumber));
+                if (!instance) return;
+                page = motionPages[pageIndex] = instance.GetComponent<CastleBlockMotionPage>();
+            }
+            int start = pageIndex * BlocksPerPage;
+            int count = Mathf.Min(BlocksPerPage, blocks.Count - start);
+            int mask = 0, settledMask = 0, changed = 0;
+            Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                int index = start + i;
+                var block = blocks[index];
+                bool active = block && block.gameObject.activeSelf;
+                bool settled = active && IsAsleep(block);
+                Vector3 position = block ? block.position : Vector3.zero;
+                Quaternion rotation = block ? block.rotation : Quaternion.identity;
+                if (sentBlockActive[index] != active || sentBlockPositions[index] != position ||
+                    sentBlockRotations[index] != rotation) changed++;
+                sentBlockPositions[index] = position;
+                sentBlockRotations[index] = rotation;
+                sentBlockActive[index] = active;
+                sentBlockAsleep[index] = settled;
+                int at = i * 4;
+                packedMotion[at] = BitConverter.SingleToInt32Bits(position.x);
+                packedMotion[at + 1] = BitConverter.SingleToInt32Bits(position.y);
+                packedMotion[at + 2] = BitConverter.SingleToInt32Bits(position.z);
+                packedMotion[at + 3] = CastleBlockMotionPage.PackRotation(rotation);
+                if (active)
+                {
+                    mask |= 1 << i;
+                    if (settled) settledMask |= 1 << i;
+                    min = Vector3.Min(min, position);
+                    max = Vector3.Max(max, position);
+                }
+            }
+            page.Publish(sceneTag, motionRevision, start, count, mask, settledMask, sequence, packedMotion);
+            if (mask != 0) UpdateRecipientPriority(page.Object, (min + max) * .5f, 18 + (max - min).magnitude * .5f);
+            lastMotionPageAt[pageIndex] = now;
+            RecordBlockPage(count, changed);
+        }
+
+        static bool IsAsleep(Rigidbody body) => !body.isKinematic && body.IsSleeping();
+
+        void UpdateRecipientPriority(NetworkObject page, Vector3 position, float radius)
+        {
+            foreach (var pair in peers)
+            {
+                if (!pair.Value.ready || !pair.Value.worldAcknowledged ||
+                    !castle.TryParticipantPosition(pair.Key.ToString(), out var observer)) continue;
+                var key = (page.Id, pair.Key);
+                float limit = deprioritized.Contains(key) ? radius - 2 : radius + 2;
+                if ((observer - position).sqrMagnitude > limit * limit)
+                {
+                    if (deprioritized.Add(key)) page.SetPriority(pair.Key, 2);
+                }
+                else if (deprioritized.Remove(key)) page.ClearPriority(pair.Key);
+            }
+        }
+
+        void ForgetRecipientPriorities(NetworkObject page)
+        {
+            var id = page.Id;
+            deprioritized.RemoveWhere(pair => pair.page == id);
+        }
+
+        internal static double AdvanceNetworkDeadline(double deadline, double now, double period) =>
+            deadline <= 0 || now - deadline >= period ? now + period : deadline + period;
+    }
+}

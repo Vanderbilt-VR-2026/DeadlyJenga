@@ -14,7 +14,9 @@ namespace DeadlyJenga.CastlePrototype
         int previousVersion;
         bool previousHost;
         double previousTime;
-        long previousState, previousHuman, previousBot;
+        NetworkUpdateCounter previousHuman, previousBot, previousCaptured, previousPublished, previousBotSent;
+        NetworkUpdateCounter previousRoom, previousPages, previousBlocks;
+        long previousWorldCount, previousWorldBytes;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
@@ -24,6 +26,9 @@ namespace DeadlyJenga.CastlePrototype
                 session is IslandLobby lobby && lobby.CanToggleNetworkTestBots
                     ? (lobby.NetworkTestBotsEnabled, lobby.ToggleNetworkTestBots)
                     : null;
+            NetworkDiagnosticsHud.BlockStreamTest = session =>
+                session is CastlePlaySession match && match.TryGetComponent<CastleFusionSession>(out var fusion) &&
+                fusion.CanToggleBlockStreaming ? (fusion.BlockStreaming, fusion.ToggleBlockStreaming) : null;
         }
 
         string Read(ISessionInfo session)
@@ -42,45 +47,50 @@ namespace DeadlyJenga.CastlePrototype
         {
             var room = lobby.Room;
             bool host = room.IsHost;
+            double elapsed = BeginSample(lobby, room, room.ConnectionGeneration, host);
             var state = host ? room.LobbyStateSent : room.LobbyStateReceived;
-            var human = lobby.HumanPoseUpdates;
-            var bot = lobby.BotPoseUpdates;
-            double now = Time.unscaledTimeAsDouble;
-            double elapsed = BeginSample(lobby, room, room.ConnectionGeneration, host, now);
-
-            string stateRate = Rate(state.Count, previousState, elapsed);
-            string humanRate = Rate(human.Count, previousHuman, elapsed);
-            string botRate = Rate(bot.Count, previousBot, elapsed);
-            previousState = state.Count;
-            previousHuman = human.Count;
-            previousBot = bot.Count;
-
-            string path = host ? "Lobby state sent" : "Lobby state received";
-            string bots = host ? $"Bots simulated here  {lobby.SurvivorBots?.Count ?? 0}" : $"Bot poses received  {botRate}/s";
-            string receipt = host ? $"  |  Room ack age  {Milliseconds(room.OldestLobbyReceiptSeconds)}" : "";
+            string roomRate = Sample(state, ref previousRoom, elapsed);
+            string actors = ReadActors("Humans in", lobby.LobbyHumanPoses, ref previousHuman, elapsed);
+            string bots = host ? $"Bots simulated here  {lobby.SurvivorBots?.Count ?? 0}" :
+                ReadActors("Bots in", lobby.LobbyBotPoses, ref previousBot, elapsed);
+            string receipt = host ? $"  |  Room ack  {Milliseconds(room.OldestLobbyReceiptSeconds)}" : "";
+            string captured = CountRate(room.LobbyPoseCaptured, ref previousCaptured, elapsed);
+            string published = Sample(room.LobbyPosePublished, ref previousPublished, elapsed);
             return $"Lobby  •  {(host ? "Host" : "Guest")}  •  {room.HumanCount} players\n" +
                 $"Fusion RTT  {Milliseconds(room.PeerRttSeconds)}{receipt}\n" +
-                $"{path}  {stateRate}/s  |  Last  {Age(state, now)}\n" +
-                $"Human poses received  {humanRate}/s  |  Last  {Age(human, now)}\n{bots}";
+                $"Room state {(host ? "out" : "in")}  {roomRate}\n" +
+                $"Poses captured  {captured}/s  |  Out  {published}\n{actors}\n{bots}";
         }
 
         string ReadMatch(ISessionInfo session, CastleFusionSession connection)
         {
             bool host = connection.IsHost;
+            double elapsed = BeginSample(session, connection, 0, host);
             var applied = connection.WorldUpdatesApplied;
             long count = host ? connection.WorldTransfersSubmitted : applied.Count;
-            double now = Time.unscaledTimeAsDouble;
-            double elapsed = BeginSample(session, connection, 0, host, now);
-            string rate = Rate(count, previousState, elapsed);
-            previousState = count;
-            string label = host ? "World transfers sent" : "World snapshots applied";
-            string age = host ? "" : $"  |  Last  {Age(applied, now)}";
-            return $"Match  •  {(host ? "Host" : "Guest")}\n" +
-                $"Fusion RTT  {Milliseconds(connection.PeerRttSeconds)}\n{label}  {rate}/s{age}";
+            long bytes = host ? connection.WorldPayloadBytesSubmitted : applied.Bytes;
+            string checkpoints = Rate(count, previousWorldCount, elapsed);
+            string checkpointBytes = Rate(bytes, previousWorldBytes, elapsed, 1000);
+            previousWorldCount = count;
+            previousWorldBytes = bytes;
+            string humans = ReadActors("Humans in", connection.MatchHumanPoses, ref previousHuman, elapsed);
+            string bots = host ? "Bots out  " + Sample(connection.BotPosePublished, ref previousBotSent, elapsed) :
+                ReadActors("Bots in", connection.MatchBotPoses, ref previousBot, elapsed);
+            string captured = CountRate(connection.HumanPoseCaptured, ref previousCaptured, elapsed);
+            string published = Sample(connection.HumanPosePublished, ref previousPublished, elapsed);
+            string pages = Sample(connection.MotionPages, ref previousPages, elapsed);
+            string blocks = CountRate(connection.MotionBlocks, ref previousBlocks, elapsed);
+            string pending = host ? $"  |  Deferred pages  {connection.PendingMotionPages}" : "";
+            return $"Match  •  {(host ? "Host" : "Guest")}  •  {(connection.BlockStreaming ? "Live blocks" : "Legacy blocks")}\n" +
+                $"Fusion RTT  {Milliseconds(connection.PeerRttSeconds)}\n{humans}\n{bots}\n" +
+                $"Humans captured  {captured}/s  |  Out  {published}\n" +
+                $"World snapshots {(host ? "out" : "in")}  {checkpoints}/s  {checkpointBytes} kB/s\n" +
+                $"Block pages  {pages}  |  {blocks} blocks/s{pending}";
         }
 
-        double BeginSample(ISessionInfo session, Component connection, int version, bool host, double now)
+        double BeginSample(ISessionInfo session, Component connection, int version, bool host)
         {
+            double now = Time.unscaledTimeAsDouble;
             bool same = ReferenceEquals(session, previousSession) && connection == previousConnection &&
                 version == previousVersion && host == previousHost;
             double elapsed = same ? now - previousTime : 0;
@@ -92,10 +102,28 @@ namespace DeadlyJenga.CastlePrototype
             return elapsed;
         }
 
-        static string Rate(long count, long previous, double elapsed) =>
-            elapsed > 0 && count >= previous ? ((count - previous) / elapsed).ToString("F1") : "–";
+        static string ReadActors(string label, NetworkActorMeter stream, ref NetworkUpdateCounter previous, double elapsed)
+        {
+            string rate = Sample(stream.Updates, ref previous, elapsed);
+            return $"{label} ({stream.Actors})  {rate}  |  Worst gap  {Milliseconds(stream.ReadWorstGap())}";
+        }
+
+        static string Sample(NetworkUpdateCounter current, ref NetworkUpdateCounter previous, double elapsed)
+        {
+            string sample = $"{Rate(current.Count, previous.Count, elapsed)}/s  {Rate(current.Bytes, previous.Bytes, elapsed, 1000)} kB/s";
+            previous = current;
+            return sample;
+        }
+
+        static string CountRate(NetworkUpdateCounter current, ref NetworkUpdateCounter previous, double elapsed)
+        {
+            string rate = Rate(current.Count, previous.Count, elapsed);
+            previous = current;
+            return rate;
+        }
+
+        static string Rate(long value, long previous, double elapsed, double scale = 1) =>
+            elapsed > 0 && value >= previous ? ((value - previous) / elapsed / scale).ToString("F1") : "–";
         static string Milliseconds(double seconds) => seconds > 0 ? $"{seconds * 1000:F0} ms" : "–";
-        static string Age(NetworkUpdateCounter counter, double now) =>
-            counter.Count > 0 ? $"{Math.Max(0, now - counter.LastAt):F2}s" : "–";
     }
 }

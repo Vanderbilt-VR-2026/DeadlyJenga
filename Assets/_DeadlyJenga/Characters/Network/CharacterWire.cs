@@ -33,17 +33,75 @@ namespace DeadlyJenga.CharacterNetwork
         const int PoseBits = SprintPoseBit | AirbornePoseBit;
         const int HairShadeShift = 26;
         const int HairShadeMask = 3 << HairShadeShift;
+        // A NaN bit pattern cannot be the first coordinate of a valid legacy survivor frame.
+        const int CompactSurvivor = unchecked((int)0x7FC04301);
+
+        static void WriteCompactHand(BinaryWriter w, CandyHandPose hand, bool left)
+        {
+            byte format = hand.skeletonTracked ? (byte)3 : (byte)0;
+            if (hand.skeletonTracked && hand.gripTemplate == 1 &&
+                hand.skeleton.SamePose(CandyHandSkeleton.ControllerGrip(left, hand.gripAmount, hand.triggerAmount)))
+                format = 1;
+            if (hand.skeletonTracked && hand.gripTemplate == 2 &&
+                hand.skeleton.SamePose(CandyHandSkeleton.Rest(left, hand.gripAmount)))
+                format = 2;
+            w.Write((byte)(format | (hand.tracked ? 4 : 0)));
+            NetWire.Write(w, hand.position);
+            NetWire.Write(w, hand.rotation == default ? Quaternion.identity : hand.rotation);
+            if (format is 1 or 2) w.Write((byte)Mathf.RoundToInt(Mathf.Clamp01(hand.gripAmount) * 255));
+            if (format == 1) w.Write((byte)Mathf.RoundToInt(Mathf.Clamp01(hand.triggerAmount) * 255));
+            if (format != 3) return;
+            for (int i = 0; i < 20; i++)
+            {
+                Vector3 joint = hand.skeleton.Joint(i) * 1000;
+                w.Write((short)Mathf.RoundToInt(joint.x));
+                w.Write((short)Mathf.RoundToInt(joint.y));
+                w.Write((short)Mathf.RoundToInt(joint.z));
+            }
+        }
+
+        static CandyHandPose ReadCompactHand(BinaryReader r, bool left)
+        {
+            byte flags = r.ReadByte();
+            if (flags > 7) throw new InvalidDataException("Invalid compact hand flags");
+            int format = flags & 3;
+            var hand = new CandyHandPose { tracked = (flags & 4) != 0, skeletonTracked = format != 0,
+                position = NetWire.ReadVector(r), rotation = NetWire.ReadRotation(r) };
+            if (format is 1 or 2)
+            {
+                hand.gripTemplate = (byte)format;
+                hand.gripAmount = r.ReadByte() / 255f;
+                hand.triggerAmount = format == 1 ? r.ReadByte() / 255f : 0;
+                hand.skeleton = format == 1
+                    ? CandyHandSkeleton.ControllerGrip(left, hand.gripAmount, hand.triggerAmount)
+                    : CandyHandSkeleton.Rest(left, hand.gripAmount);
+            }
+            if (format == 3)
+                for (int i = 0; i < 20; i++)
+                {
+                    var joint = new Vector3(r.ReadInt16(), r.ReadInt16(), r.ReadInt16()) * .001f;
+                    if (joint.sqrMagnitude > .09f) throw new InvalidDataException("Hand joint outside wrist range");
+                    hand.skeleton.SetJoint(i, joint);
+                }
+            return hand;
+        }
 
         // Survivor: body frame plus color.
         public static void WriteSurvivor(BinaryWriter w, CandyAvatarFrame f, int color)
         {
+            w.Write(CompactSurvivor);
+            w.Write(f.teleportSerial);
             NetWire.Write(w, f.feet); NetWire.Write(w, f.head); NetWire.Write(w, f.headRotation); w.Write(f.scale);
-            WriteHandPose(w, f.left); WriteHandPose(w, f.right);
+            WriteCompactHand(w, f.left, true); WriteCompactHand(w, f.right, false);
             w.Write((color & ~PoseBits) | (f.sprinting ? SprintPoseBit : 0) | (f.airborne ? AirbornePoseBit : 0));
         }
         public static void ReadSurvivor(BinaryReader r, out CandyAvatarFrame frame, out int color)
         {
-            frame = new CandyAvatarFrame { feet = NetWire.ReadVector(r), head = NetWire.ReadVector(r), headRotation = NetWire.ReadRotation(r), scale = NetWire.ReadNumber(r), left = ReadHandPose(r), right = ReadHandPose(r) };
+            bool compact = r.ReadInt32() == CompactSurvivor;
+            if (!compact) r.BaseStream.Position -= sizeof(int);
+            frame = new CandyAvatarFrame { teleportSerial = compact ? r.ReadUInt16() : (ushort)0,
+                feet = NetWire.ReadVector(r), head = NetWire.ReadVector(r), headRotation = NetWire.ReadRotation(r), scale = NetWire.ReadNumber(r),
+                left = compact ? ReadCompactHand(r, true) : ReadHandPose(r), right = compact ? ReadCompactHand(r, false) : ReadHandPose(r) };
             if (frame.scale < .1f || frame.scale > 2) throw new InvalidDataException("Invalid avatar scale");
             color = r.ReadInt32();
             frame.sprinting = (color & SprintPoseBit) != 0;

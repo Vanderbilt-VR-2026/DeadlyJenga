@@ -83,6 +83,8 @@ namespace DeadlyJenga.CandyPlayers
     public struct CandyHandPose
     {
         public bool tracked,skeletonTracked;
+        internal byte gripTemplate;
+        internal float gripAmount, triggerAmount;
         public Vector3 position;
         public Quaternion rotation;
         public CandyHandSkeleton skeleton;
@@ -91,6 +93,7 @@ namespace DeadlyJenga.CandyPlayers
     {
         public Vector3 feet,head;
         public Quaternion headRotation;
+        internal ushort teleportSerial;
         public float scale;
         public bool seated;
         internal bool sprinting, airborne, hasGaitPhase;

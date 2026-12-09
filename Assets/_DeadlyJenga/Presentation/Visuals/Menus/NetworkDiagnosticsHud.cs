@@ -10,6 +10,7 @@ namespace DeadlyJenga.Presentation
         // DevTools supplies the reader. Presentation only owns the toggle and display.
         public static Func<Func<ISessionInfo, string>> CreateReader { get; set; }
         public static Func<ISessionInfo, (bool enabled, Action toggle)?> LobbyBotTest { get; set; }
+        public static Func<ISessionInfo, (bool enabled, Action toggle)?> BlockStreamTest { get; set; }
         internal static bool Shown { get; private set; }
         internal static void Toggle() => Shown = !Shown;
 
@@ -22,6 +23,7 @@ namespace DeadlyJenga.Presentation
         bool vr;
         Func<ISessionInfo, string> read;
         double nextSample;
+        float peakFrameMs;
 
         internal void Display(ISessionInfo session, bool developerAllowed)
         {
@@ -29,6 +31,7 @@ namespace DeadlyJenga.Presentation
             {
                 if (canvas) canvas.enabled = false;
                 read = null;
+                peakFrameMs = 0;
                 return;
             }
 
@@ -44,7 +47,7 @@ namespace DeadlyJenga.Presentation
                 canvas = root.GetComponent<Canvas>();
                 canvas.sortingOrder = 450;
                 card = CandyHudCards.Create((RectTransform)root.transform, "Network stats",
-                    new Vector2(-325, 220), new Vector2(400, 166), 19);
+                    new Vector2(-260, 206), new Vector2(494, 276), 18);
                 eye = null;
             }
             if (eye != view || vr != session.IsVR)
@@ -60,9 +63,11 @@ namespace DeadlyJenga.Presentation
                 nextSample = 0;
             }
             double now = Time.unscaledTimeAsDouble;
+            peakFrameMs = Mathf.Max(peakFrameMs, Time.unscaledDeltaTime * 1000);
             if (now < nextSample) return;
             nextSample = now + 1;
-            card.text = read(session);
+            card.text = read(session) + $"\nWorst local frame  {peakFrameMs:F0} ms";
+            peakFrameMs = 0;
         }
 
         void OnDisable()

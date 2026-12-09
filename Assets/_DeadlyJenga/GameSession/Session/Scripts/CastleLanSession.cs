@@ -12,7 +12,7 @@ using P = DeadlyJenga.CastlePrototype.CastleLanProtocol;
 namespace DeadlyJenga.CastlePrototype
 {
     [DefaultExecutionOrder(-150)]
-    public sealed class CastleLanSession : MonoBehaviour, IMultiplayerControls
+    public sealed partial class CastleLanSession : MonoBehaviour, IMultiplayerControls
     {
         [Serializable] public sealed class Advertisement
         {
@@ -162,6 +162,13 @@ namespace DeadlyJenga.CastlePrototype
         {
             var restoreWorld=targetWorld;
             if(!client&&restoreWorld==null)restoreWorld=CaptureWorld();
+            var latestBots = new Dictionary<string, P.Actor>(liveBotActors);
+            if (restoreWorld != null)
+                foreach (var actor in restoreWorld.actors) if (IsBotActor(actor.id)) latestBots.TryAdd(actor.id, actor);
+            liveBotActors.Clear();
+            retiredBots.Clear();
+            ClearSettledMigrationMotion();
+            ResetMotionPlayback();
             welcomed = false;
             awaitingReboundWorld = client;
             id=newId;fusionClient=client;fusionActors.Clear();livePoseAt.Clear();foreach(var key in views.Keys.ToArray())RemoveView(key);
@@ -174,8 +181,8 @@ namespace DeadlyJenga.CastlePrototype
                 var bots=session.SurvivorBots;var handBots=session.HandBots;
                 if(bots!=null){bool fill=bots.AutoFill;bots.Clear();bots.AutoFill=fill;bots.Running=true;bots.TargetPopulation=Mathf.Max(10,bots.TargetPopulation);bots.SelectPreset(survivorPreset);}
                 if(handBots!=null){handBots.Clear();handBots.Running=true;handBots.SelectPreset(handPreset);}
-                var survivorFrames=restoreWorld?.actors.Where(a=>a.id.StartsWith("bot:")).ToArray();
-                var handFrames=restoreWorld?.actors.Where(a=>a.id.StartsWith("bot-hand:")).ToArray();
+                var survivorFrames=latestBots.Values.Where(a=>a.kind==NetworkKinds.Survivor).ToArray();
+                var handFrames=latestBots.Values.Where(a=>a.kind==NetworkKinds.Hand).ToArray();
                 for(int i=0;i<survivors&&bots!=null;i++)
                 {
                     var bot=bots.SpawnOne();if(!bot||survivorFrames==null||i>=survivorFrames.Length)continue;
@@ -209,6 +216,16 @@ namespace DeadlyJenga.CastlePrototype
         }
         public byte[] FusionCaptureWorld() => FusionCaptureWorld(includeBots: true);
         internal byte[] FusionCaptureWorld(bool includeBots) => P.EncodeWorld(CaptureWorld(includeBots));
+        internal byte[] FusionCaptureCheckpoint(bool includeBots, int motionSequence, bool streamsMotion,
+            IEnumerable<P.Actor> fallbackBots, out string deltaContext)
+        {
+            var snapshot = CaptureWorld(includeBots);
+            snapshot.motionSequence = motionSequence;
+            snapshot.streamsMotion = streamsMotion;
+            if (fallbackBots != null) snapshot.actors = snapshot.actors.Concat(fallbackBots).ToArray();
+            deltaContext = CastleFusionSession.WorldContext(snapshot);
+            return P.EncodeWorld(snapshot);
+        }
         public byte[] FusionCapturePlayer() => P.Encode(P.Player, w => P.Write(w, LocalActor()));
         public P.Actor[] FusionCaptureLiveActors()
         {
@@ -225,7 +242,8 @@ namespace DeadlyJenga.CastlePrototype
         public void FusionApplyWorld(byte[] data)
         {
             var snapshot=P.DecodeWorld(data);float dt=Time.unscaledTime-lastWorldAt;
-            if(targetWorld!=null&&targetWorld.revision==snapshot.revision&&targetWorld.blocks.Length==snapshot.blocks.Length&&dt>.01f&&dt<1)
+            MergeLiveCheckpoint(snapshot);
+            if(!snapshot.streamsMotion&&targetWorld!=null&&targetWorld.revision==snapshot.revision&&targetWorld.blocks.Length==snapshot.blocks.Length&&dt>.01f&&dt<1)
             {migrationVelocity=new Vector3[snapshot.blocks.Length];migrationAngular=new Vector3[snapshot.blocks.Length];for(int i=0;i<snapshot.blocks.Length;i++)
                 {migrationVelocity[i]=Vector3.ClampMagnitude((snapshot.blocks[i].position-targetWorld.blocks[i].position)/dt,60);
                     var delta=snapshot.blocks[i].rotation*Quaternion.Inverse(targetWorld.blocks[i].rotation);delta.ToAngleAxis(out float angle,out Vector3 axis);if(angle>180)angle-=360;
@@ -236,6 +254,10 @@ namespace DeadlyJenga.CastlePrototype
         readonly Dictionary<string, float> livePoseAt = new Dictionary<string, float>();
 
         public void FusionApplyLivePoses(byte[] data, IEnumerable<string> activePlayers, Func<string, bool> acceptActor = null)
+            => FusionApplyLivePoses(data, activePlayers, acceptActor, null);
+
+        internal void FusionApplyLivePoses(byte[] data, IEnumerable<string> activePlayers, Func<string, bool> acceptActor,
+            Action<P.Actor> applied)
         {
             if (!IsClient || WaitingForWorld) return;
             var active = new HashSet<string>(activePlayers);
@@ -244,8 +266,8 @@ namespace DeadlyJenga.CastlePrototype
             for (int i = 0; i < count; i++)
             {
                 var actor = P.ReadActor(reader);
-                if (active.Contains(actor.id) && (acceptActor == null || acceptActor(actor.id)))
-                    FusionApplyLiveActor(actor);
+                if (active.Contains(actor.id) && (acceptActor == null || acceptActor(actor.id)) && FusionApplyLiveActor(actor))
+                    applied?.Invoke(actor);
             }
         }
 
@@ -260,6 +282,20 @@ namespace DeadlyJenga.CastlePrototype
             else ShowActor(actor, false);
             livePoseAt[actor.id] = Time.unscaledTime;
             return true;
+        }
+
+        internal bool FusionApplyLiveBot(P.Actor actor)
+        {
+            if (!FusionApplyLiveActor(actor)) return false;
+            liveBotActors[actor.id] = actor;
+            return true;
+        }
+
+        internal void FusionRemoveLiveBot(string actorId)
+        {
+            liveBotActors.Remove(actorId);
+            livePoseAt.Remove(actorId);
+            RemoveView(actorId);
         }
 
         bool HasFreshPose(string playerID) =>
@@ -282,7 +318,11 @@ namespace DeadlyJenga.CastlePrototype
         public void FusionRender()
         {
             if (IsClient && receivedWorld)
-                using (ReplicaBlocksMarker.Auto()) InterpolateWorld();
+                using (ReplicaBlocksMarker.Auto())
+                {
+                    if (targetWorld?.streamsMotion == true) RenderBlockMotion();
+                    else InterpolateWorld();
+                }
             using var actorRender = ActorRenderMarker.Auto();
             foreach(var pair in views)if(NetworkActors.Alive(pair.Value)&&!SuspendManagedView(pair.Key,pair.Value))pair.Value.Render(Time.unscaledDeltaTime);
             if(IsClient&&receivedWorld&&session.PlayingHand&&localPreview is INetworkActorView preview&&!SuspendManagedView(id,preview))preview.Render(Time.unscaledDeltaTime);
@@ -569,13 +609,22 @@ namespace DeadlyJenga.CastlePrototype
                 s.actors = actors.ToArray();
                 return s;
             }
-            // Bots and AI hands simulated here.
+            CaptureBotActors(actors);
+            s.actors = actors.ToArray(); return s;
+        }
+
+        internal void CaptureBotActors(List<P.Actor> actors)
+        {
+            foreach (var bot in BotSources()) actors.Add(P.Capture(bot.id, bot.actor));
+        }
+
+        internal IEnumerable<(string id, INetworkActor actor)> BotSources()
+        {
             var captured = new HashSet<INetworkActor>();
             foreach (var local in NetworkActors.Local)
                 if (NetworkActors.Alive(local) && !IsOwnCharacter(local) && local is Component part)
                 {
-                    actors.Add(P.Capture(LocalActorId(part), local));
-                    captured.Add(local);
+                    if (captured.Add(local)) yield return (LocalActorId(part), local);
                 }
             // Driven NPC avatars deliberately do not register as local input devices.
             if (session.SurvivorBots != null)
@@ -584,9 +633,26 @@ namespace DeadlyJenga.CastlePrototype
                     if (!member) continue;
                     var actor = member.GetComponent<INetworkActor>();
                     if (!NetworkActors.Alive(actor) || !captured.Add(actor)) continue;
-                    actors.Add(P.Capture(LocalActorId(member.transform), actor));
+                    yield return (LocalActorId(member.transform), actor);
                 }
-            s.actors = actors.ToArray(); return s;
+        }
+
+        internal void AddInteractiveBlockPositions(List<Vector3> positions)
+        {
+            if (NetworkActors.Alive(session.Player) && session.Player.gameObject.GetComponent<IModeActor>() is { } local)
+            {
+                if (local.StandingBody) positions.Add(local.StandingBody.position);
+                positions.Add(local.HandPose(true).position);
+                positions.Add(local.HandPose(false).position);
+            }
+            if (session.PlayingHand && NetworkActors.Alive(session.Hand)) positions.Add(session.Hand.transform.position);
+            foreach (string peer in fusionActors.Keys)
+                if (views.TryGetValue(peer, out var view) && view is IModeActor actor)
+                {
+                    if (actor.StandingBody) positions.Add(actor.StandingBody.position);
+                    positions.Add(actor.HandPose(true).position);
+                    positions.Add(actor.HandPose(false).position);
+                }
         }
         static string LocalActorId(Component part)
         {
@@ -606,18 +672,28 @@ namespace DeadlyJenga.CastlePrototype
                 hostRevision = s.revision;
                 w.SetReplica(true);
                 previousBlocks = new P.Pose[World.Blocks.Count];
+                ResetMotionPlayback();
             }
+            if (s.streamsMotion) PrepareMotionPlayback(s.blocks.Length);
+            else ResetMotionPlayback();
             var blocks = World.Blocks;
             if (blocks.Count != s.blocks.Length) throw new InvalidDataException("Demo block count changed unexpectedly");
             movingBlocks.Clear();
             for (int i = 0; i < blocks.Count; i++)
             {
                 var b = blocks[i];
+                if (!b) continue;
                 var target = s.blocks[i];
                 if (rebuild)
                 {
                     b.position = target.position;
                     b.rotation = target.rotation;
+                }
+                else if (s.streamsMotion)
+                {
+                    if (targetWorld == null || targetWorld.blocks[i].position != target.position ||
+                        targetWorld.blocks[i].rotation != target.rotation || targetWorld.active[i] != s.active[i])
+                        QueueBlockMotion(i, b, target, s.active[i], Time.unscaledTime);
                 }
                 else
                 {
@@ -635,11 +711,12 @@ namespace DeadlyJenga.CastlePrototype
             foreach(var actor in s.actors)
             {
                 present.Add(actor.id);
+                if (retiredBots.Contains(actor.id)) continue;
                 if(HasFreshPose(actor.id))continue;
                 if(actor.id==id)ApplyOwnHandFeedback(actor);
                 else ShowActor(actor,false);
             }
-            foreach (var key in views.Keys.Where(key => !present.Contains(key) && !HasFreshPose(key)).ToArray())
+            foreach (var key in views.Keys.Where(key => !present.Contains(key) && !HasFreshPose(key) && !liveBotActors.ContainsKey(key)).ToArray())
             { livePoseAt.Remove(key); RemoveView(key); }
             if (!receivedWorld)
             {

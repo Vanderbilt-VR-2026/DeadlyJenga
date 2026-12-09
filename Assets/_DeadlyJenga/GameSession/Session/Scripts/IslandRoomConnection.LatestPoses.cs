@@ -18,8 +18,9 @@ namespace DeadlyJenga.CastlePrototype
         readonly HashSet<string> liveLobbyPages = new();
         readonly List<string> expiredLobbyPages = new();
         readonly List<P.Actor> lobbyBotPoses = new();
+        readonly HashSet<string> publishedLobbyBots = new();
         CastleLatestPoseInput lobbyPoseInput;
-        double nextLobbyPose;
+        double nextLobbyPose, nextLobbyBotPose;
         int lobbyPoseSequence;
         int? lobbyInputTick;
 
@@ -70,7 +71,7 @@ namespace DeadlyJenga.CastlePrototype
         void TickLobbyPoses()
         {
             if (!LobbyPoseActive(Runner) || Time.unscaledTimeAsDouble < nextLobbyPose) return;
-            nextLobbyPose = Time.unscaledTimeAsDouble + LobbyPoseInterval;
+            nextLobbyPose = CastleFusionSession.AdvanceNetworkDeadline(nextLobbyPose, Time.unscaledTimeAsDouble, LobbyPoseInterval);
             var lobby = IslandLobby.Current;
             if (!IsHost)
             {
@@ -80,6 +81,7 @@ namespace DeadlyJenga.CastlePrototype
                     out var nextInput))
                 {
                     lobbyPoseInput = nextInput;
+                    lobbyPosePublished.Record(pose.Length);
                     lobbyPoseInput.SceneEpoch = LobbyPoseEpoch(Runner);
                     if (!Runner.ProvideInput) Runner.ProvideInput = true;
                 }
@@ -94,9 +96,20 @@ namespace DeadlyJenga.CastlePrototype
                 PublishLobbyPose(lobby.Capture(Runner.LocalPlayer.ToString()), sequence);
                 foreach (var peer in peers.Values)
                     if (peer.ready && peer.actor != null) PublishLobbyPose(peer.actor, peer.lastPose);
-                lobbyBotPoses.Clear();
-                lobby.CaptureLobbyBots(lobbyBotPoses, Mathf.Max(0, 10 - HumanCount));
-                foreach (var bot in lobbyBotPoses) PublishLobbyPose(bot, sequence);
+                double now = Time.unscaledTimeAsDouble;
+                if (now >= nextLobbyBotPose)
+                {
+                    nextLobbyBotPose = CastleFusionSession.AdvanceNetworkDeadline(nextLobbyBotPose, now, 1d / 10);
+                    lobbyBotPoses.Clear();
+                    publishedLobbyBots.Clear();
+                    lobby.CaptureLobbyBots(lobbyBotPoses, Mathf.Max(0, 10 - HumanCount));
+                    foreach (var bot in lobbyBotPoses)
+                    {
+                        PublishLobbyPose(bot, sequence);
+                        publishedLobbyBots.Add(bot.id);
+                    }
+                }
+                else liveLobbyPages.UnionWith(publishedLobbyBots);
             }
             expiredLobbyPages.Clear();
             foreach (string id in lobbyPages.Keys)
@@ -122,6 +135,7 @@ namespace DeadlyJenga.CastlePrototype
                 page = lobbyPages[actor.id] = instance.GetComponent<CastleLatestPosePage>();
             }
             page.Publish(LobbyPoseEpoch(Runner), sequence, 0, payload);
+            lobbyPosePublished.Record(payload.Length);
         }
 
         internal bool AcceptLobbyPosePage(NetworkRunner source, int epoch) =>
@@ -166,18 +180,22 @@ namespace DeadlyJenga.CastlePrototype
                 foreach (var page in lobbyPages.Values) DespawnLobbyPage(page);
             lobbyPages.Clear();
             receivedLobbyPages.Clear();
+            publishedLobbyBots.Clear();
             lobbyStateReceived = default;
             lobbyStateSent = default;
+            lobbyPoseCaptured = default;
+            lobbyPosePublished = default;
             if (IslandLobby.Current) IslandLobby.Current.ResetLobbyPoseCounters();
             lobbyInputTick = null;
             if (Runner && lobbyPoseInput.Length > 0) Runner.ProvideInput = false;
             lobbyPoseInput = default;
-            nextLobbyPose = 0;
+            nextLobbyPose = nextLobbyBotPose = 0;
         }
 
-        static byte[] EncodeLobbyPose(P.Actor actor, int capacity)
+        byte[] EncodeLobbyPose(P.Actor actor, int capacity)
         {
             var raw = P.Encode(P.Player, w => P.Write(w, actor));
+            lobbyPoseCaptured.Record(raw.Length);
             if (raw.Length <= capacity) return raw;
             if (raw.Length > MaxLobbyStateBytes) return null;
             var packed = CastleFusionSession.LivePoseCodec.Pack(raw, MaxLobbyStateBytes);
