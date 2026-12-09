@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    // A runtime-baked state page for one connected human. Replication supersedes old poses.
+    // A runtime-baked state page for one actor. Replication supersedes old poses.
     public sealed class CastleLatestPosePage : NetworkBehaviour
     {
         internal const uint PrefabNumber = 100001;
@@ -16,7 +16,14 @@ namespace DeadlyJenga.CastlePrototype
 
         CastleLatestPoseProvider provider;
         int appliedSequence;
+        internal int PublishedSequence => Sequence;
+        internal string LobbyActor { get; set; }
         public override void Spawned() => provider = Runner.GetComponent<CastleLatestPoseProvider>();
+        public override void Despawned(NetworkRunner runner, bool hasState)
+        {
+            var lobbyRoom = IslandRoomConnection.Instance;
+            if (lobbyRoom && LobbyActor != null) lobbyRoom.ForgetLobbyPosePage(runner, this);
+        }
 
         internal void Publish(int scene, int sequence, int acceptedInput, byte[] payload)
         {
@@ -36,16 +43,24 @@ namespace DeadlyJenga.CastlePrototype
 
         public override void FixedUpdateNetwork()
         {
-            if (HasStateAuthority && Runner.IsForward && provider && provider.Session)
-                provider.Session.ReadLatestInputs(Runner);
+            if (!HasStateAuthority || !Runner.IsForward) return;
+            if (SceneEpoch < 0)
+            {
+                var lobbyRoom = IslandRoomConnection.Instance;
+                if (lobbyRoom) lobbyRoom.ReadLobbyInputs(Runner);
+            }
+            else if (provider && provider.Session) provider.Session.ReadLatestInputs(Runner);
         }
 
         public override void Render()
         {
-            if (HasStateAuthority || !provider || !provider.Session ||
-                !CastleFusionSession.LivePoseWindow.Newer(Sequence, appliedSequence, appliedSequence != 0) ||
-                Length < 1 || Length > ByteCapacity || !provider.Session.AcceptLatestPage(Runner, SceneEpoch))
+            if (HasStateAuthority || !CastleFusionSession.LivePoseWindow.Newer(Sequence, appliedSequence, appliedSequence != 0) ||
+                Length < 1 || Length > ByteCapacity)
                 return;
+            bool lobby = SceneEpoch < 0;
+            var lobbyRoom = lobby ? IslandRoomConnection.Instance : null;
+            if (lobby ? !lobbyRoom || !lobbyRoom.AcceptLobbyPosePage(Runner, SceneEpoch) :
+                !provider || !provider.Session || !provider.Session.AcceptLatestPage(Runner, SceneEpoch)) return;
             var bytes = new byte[Length];
             var words = Words;
             for (int start = 0; start < bytes.Length; start += 4)
@@ -55,7 +70,8 @@ namespace DeadlyJenga.CastlePrototype
                     bytes[start + i] = (byte)(value >> (8 * i));
             }
             appliedSequence = Sequence;
-            provider.Session.ReadLatestPage(bytes, appliedSequence, AcceptedInput);
+            if (lobby) lobbyRoom.ReadLobbyPosePage(this, bytes);
+            else provider.Session.ReadLatestPage(bytes, appliedSequence, AcceptedInput);
         }
     }
 

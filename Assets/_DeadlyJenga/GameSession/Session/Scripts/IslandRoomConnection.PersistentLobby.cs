@@ -16,7 +16,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         internal void ResumeLobbyConnection()
         {
-            CompleteDeparture();peers.Clear();socialPeers.Clear();socialServer.Clear();waitingPose=0;welcomed=false;
+            CompleteDeparture();ResetLobbyPoses(true);peers.Clear();socialPeers.Clear();socialServer.Clear();welcomed=false;
             nextHello=nextSend=0;lastServer=Time.unscaledTime;
         }
         static bool IsLobbyScene(SceneRef scene)=>scene.IsIndex&&

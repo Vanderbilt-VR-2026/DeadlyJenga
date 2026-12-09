@@ -456,6 +456,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 using (WorldApplyMarker.Auto()) castle.FusionApplyWorld(frame.raw);
                 worldReceiver.Applied(frame);lastWorld=Time.unscaledTime;pendingWorldResync=null;pendingWorldResyncSerial=0;sendWorldResync=false;
+                worldUpdatesApplied.Record();
                 if (initial) TraceAdmission($"initial World applied serial={serial}");
             }
             Send(default,Ack,frame.Token(),serial);

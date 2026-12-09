@@ -135,6 +135,13 @@ namespace DeadlyJenga.CastlePrototype
                     Add("End round",()=>review.EndGame(),review?.CanEndGame==true,CandyHudIcon.Play);
                 });
                 Fold("diagnostics","Diagnostics",()=>{
+                    if (DeadlyJenga.Presentation.NetworkDiagnosticsHud.CreateReader != null)
+                        Add(DeadlyJenga.Presentation.NetworkDiagnosticsHud.Shown ? "Hide network HUD" : "Show network HUD",
+                            DeadlyJenga.Presentation.NetworkDiagnosticsHud.Toggle, DeveloperTabAvailable);
+                    var botTest = DeadlyJenga.Presentation.NetworkDiagnosticsHud.LobbyBotTest?.Invoke(session);
+                    if (botTest.HasValue)
+                        Add(botTest.Value.enabled ? "Remove lobby test bots" : "Fill lobby with test bots",
+                            botTest.Value.toggle, DeveloperTabAvailable);
                     Add(Demo?.Status??"No active demo session",()=>{},false);
                     Add(session.Multiplayer?.Status??"Local play",()=>{},false,CandyHudIcon.Friends);
                     Add(DeadlyJenga.Presentation.CandyMatchHud.ScoreboardPinned?"Hide standings":"Show standings",()=>DeadlyJenga.Presentation.CandyMatchHud.ScoreboardPinned=!DeadlyJenga.Presentation.CandyMatchHud.ScoreboardPinned);

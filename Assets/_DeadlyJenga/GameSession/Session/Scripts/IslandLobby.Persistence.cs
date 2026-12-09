@@ -124,6 +124,7 @@ namespace DeadlyJenga.CastlePrototype
             RetainRoots();
             if(MatchResident&&!VisitOwner)return;
             preserveVisitOnReturn=false;
+            networkTestBotsConnection=-1;
             CancelDeparture();MatchResident=true;VisitOwner=null;
             if(Current==this)Current=null;
             if(lobbyBots!=null){lobbyBots.AutoFill=false;lobbyBots.Running=false;lobbyBots.Clear();}
