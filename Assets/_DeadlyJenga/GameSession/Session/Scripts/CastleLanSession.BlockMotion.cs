@@ -10,7 +10,7 @@ namespace DeadlyJenga.CastlePrototype
         struct BlockBlend
         {
             internal P.Pose from, to;
-            internal float at, duration;
+            internal float at, duration, cadence;
         }
 
         readonly Dictionary<string, P.Actor> liveBotActors = new();
@@ -109,7 +109,7 @@ namespace DeadlyJenga.CastlePrototype
             EstimateLiveBlockVelocity(index, previous, pose, now - lastBlockSamples[index], active && !settled);
             targetWorld.blocks[index] = pose;
             targetWorld.active[index] = active;
-            QueueBlockMotion(index, body, pose, active, now);
+            QueueBlockMotion(index, body, pose, active, now, moving: active && !settled);
             return true;
         }
 
@@ -133,9 +133,20 @@ namespace DeadlyJenga.CastlePrototype
                 ? Vector3.ClampMagnitude(axis * (angle * Mathf.Deg2Rad / elapsed), 30) : Vector3.zero;
         }
 
-        void QueueBlockMotion(int index, Rigidbody body, P.Pose pose, bool active, float now)
+        void QueueBlockMotion(int index, Rigidbody body, P.Pose pose, bool active, float now, bool moving = false)
         {
-            float duration = Mathf.Clamp(now - lastBlockSamples[index], .055f, .14f);
+            // Far pages normally arrive every 200 ms. Pace playback to this block's stream.
+            float cadence = 0;
+            float duration = 1f / 15f;
+            float gap = now - lastBlockSamples[index];
+            float previous = blockBlends[index].cadence;
+            if (moving)
+            {
+                cadence = previous > 0 && gap > 0 && gap <= .4f
+                    ? Mathf.Clamp(Mathf.Lerp(previous, gap, .6f), .055f, .25f)
+                    : duration;
+                duration = cadence;
+            }
             lastBlockSamples[index] = now;
             bool wasActive = body.gameObject.activeSelf;
             if (active != wasActive) body.gameObject.SetActive(active);
@@ -143,11 +154,12 @@ namespace DeadlyJenga.CastlePrototype
             {
                 body.position = pose.position;
                 body.rotation = pose.rotation;
+                blockBlends[index] = default;
                 blendingBlocks.Remove(index);
                 return;
             }
             blockBlends[index] = new BlockBlend { from = new P.Pose(body.position, body.rotation), to = pose,
-                at = now, duration = duration };
+                at = now, duration = duration, cadence = cadence };
             blendingBlocks.Add(index);
         }
 

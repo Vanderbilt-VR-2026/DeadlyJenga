@@ -215,9 +215,11 @@ namespace DeadlyJenga.CastlePrototype
             matchPacket=CastleFusionWire.Compress(Encoding.UTF8.GetBytes(matchJson));
             if(modeRuntime.Active)foreach(var pair in peers)if(pair.Value.ready)
             {
-                Send(pair.Key,MysterySecret,Encoding.UTF8.GetBytes(modeRuntime.CaptureSecret(pair.Key.ToString())));
+                var secret = modeRuntime.CaptureSecret(pair.Key.ToString());
+                if (pair.Value.lastMysterySecret != secret || pair.Value.mysteryRound != modeRuntime.TrailRound)
+                    Send(pair.Key, MysterySecret, Encoding.UTF8.GetBytes(secret), 0, () => pair.Value.lastMysterySecret = secret);
                 var peer=pair.Value;int round=modeRuntime.TrailRound,cursor=peer.mysteryRound==round?peer.trailCount:0;
-                for(int i=0;i<2&&(cursor<modeRuntime.Trails.Count||i==0&&cursor==0);i++)
+                for(int i=0;i<2&&(cursor<modeRuntime.Trails.Count||i==0&&peer.mysteryRound!=round);i++)
                 {
                     int count=Mathf.Min(64,modeRuntime.Trails.Count-cursor),next=cursor+count;
                     var packet=Encoding.UTF8.GetBytes(modeRuntime.CaptureTrails(cursor));
