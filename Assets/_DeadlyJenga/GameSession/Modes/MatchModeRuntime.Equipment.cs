@@ -103,11 +103,13 @@ namespace DeadlyJenga.Modes
             else{destination.activePower=power.kind;destination.powerRemaining=power.remaining;}
         }
         static bool IsMovementPower(EquipmentKind kind)=>kind is EquipmentKind.Speed or EquipmentKind.Jump;
+        internal const string WeaponPickupPrefix = "weapon-pickup:";
         internal const string FireCommandPrefix = "fire:";
         bool SendEquipment(EquipmentCommand command)
         {
             if(Authority)return EquipmentCommandFor(LocalActorId,command);
-            string prefix = command.action == "trigger" || command.action == "attack" && !command.trackedMelee
+            string prefix = command.action == "pickup" ? WeaponPickupPrefix :
+                command.action == "trigger" || command.action == "attack" && !command.trackedMelee
                 ? FireCommandPrefix : "equipment:";
             CommandRequested?.Invoke(prefix + JsonUtility.ToJson(command));
             return true;
@@ -121,13 +123,21 @@ namespace DeadlyJenga.Modes
         public bool RequestThrust(bool active)=>SendEquipment(new EquipmentCommand{action="thrust",thrust=active});
         public bool RequestPickup(int id,bool swap)
         {
-            if (!Authority && !swap && Array.Exists(frame.pickups, pickup => pickup.id == id && IsMovementPower(pickup.kind)))
+            if (!Authority && CommandRequested == null) return false;
+            if (!Authority && Array.Exists(frame.pickups, pickup => pickup.id == id && IsMovementPower(pickup.kind)))
             {
                 CommandRequested?.Invoke("power-touch:" + id);
                 return true;
             }
             return SendEquipment(new EquipmentCommand{action="pickup",pickup=id,swap=swap});
         }
+
+        internal bool WeaponStillAvailable(int id) =>
+            Authority && simulation.Phase == RoundPhase.Playing &&
+            pickups.Exists(pickup => pickup.id == id && pickup.availableIn <= 0 && !IsMovementPower(pickup.kind));
+
+        internal bool TryTakeRequestedWeapon(string actor, EquipmentCommand request) =>
+            Authority && request?.action == "pickup" && EquipmentCommandFor(actor, request);
 
         EquipmentKind confirmedPower;
         int confirmedPowerRevision, confirmedPickup;

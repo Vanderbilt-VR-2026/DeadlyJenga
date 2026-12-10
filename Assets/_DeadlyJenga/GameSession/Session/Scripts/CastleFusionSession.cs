@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Buffers.Binary;
 using System.Linq;
 using System.IO;
+using DeadlyJenga.Modes;
 using Fusion;
 using Fusion.Sockets;
 using UnityEngine;
@@ -209,6 +210,9 @@ namespace DeadlyJenga.CastlePrototype
             public readonly int[] fireSequences = new int[4];
             public int powerTouchSerial, pendingPowerTouch;
             public float nextPowerTouch, powerTouchUntil, retryPowerTouchAt;
+            public MatchModeRuntime.EquipmentCommand pendingWeaponPickup;
+            public int weaponPickupSerial;
+            public float nextWeaponPickup, weaponPickupUntil, retryWeaponPickupAt;
         }
         readonly Dictionary<PlayerRef, Peer> peers = new Dictionary<PlayerRef, Peer>();
         NetworkRunner runner;
@@ -702,7 +706,7 @@ namespace DeadlyJenga.CastlePrototype
             };
             // Keep large checkpoints separate from timely match controls and impacts.
             if(collectingHotpath&&kind!=World&&kind!=ModeMatchSound&&kind!=ModeOutcome&&kind!=DisasterImpact&&
-                kind!=MatchHeartbeat&&kind!=DisasterVisuals&&kind!=PowerTouch&&kind!=PowerReceipt&&kind!=FireCommand&&
+                kind!=MatchHeartbeat&&kind!=DisasterVisuals&&kind!=PowerTouch&&kind!=PowerReceipt&&kind!=FireCommand&&kind!=WeaponPickup&&
                 kind!=WorldReceiptProbe&&kind!=WorldReceiptReplay&&kind!=WorldRecoveryProbe&&kind!=WorldRecoveryReplay&&kind!=WorldRefreshRequest)
             {
                 try{GetHotpathFrame(player).outbox.Add(kind,serial,sceneTag,bytes,submitted,onCanceled);}
@@ -803,6 +807,9 @@ namespace DeadlyJenga.CastlePrototype
                             payload.Length == 1 && payload[0] == 1) peer.lastHeartbeat = Time.unscaledTime;
                         else if (kind == FireCommand && receivedTag == sceneTag && peer.ready && peer.worldAcknowledged &&
                             serial != 0 && payload.Length is > 0 and <= 768) ReceiveFire(player, peer, serial, payload);
+                        else if (kind == WeaponPickup && receivedTag == sceneTag && peer.ready && peer.worldAcknowledged &&
+                            serial != 0 && payload.Length is > 0 and <= WeaponPickupMaxBytes)
+                            ReceiveWeaponPickup(player.ToString(), peer, serial, payload);
                         else if (kind == PowerTouch && receivedTag == sceneTag && peer.ready && peer.worldAcknowledged &&
                             payload.Length == sizeof(int)) ReceivePowerTouch(player, peer, serial, payload);
                         else if(kind==Command&&peer.ready&&SessionDevelopmentPolicy.DemoEnabled(session)&&IslandRoomConnection.Instance&&IslandRoomConnection.Instance.HasDemoPermission(player.ToString())&&payload.Length<=8192&&Time.unscaledTime-peer.lastCommand>=.15f)
@@ -953,7 +960,11 @@ namespace DeadlyJenga.CastlePrototype
             PumpPoses(now);if(poseSendFailed)return;
             if (runner.IsServer)
             {
-                foreach (var pair in peers) TryFinishPowerTouch(pair.Key, pair.Value, now);
+                foreach (var pair in peers)
+                {
+                    TryFinishPowerTouch(pair.Key, pair.Value, now);
+                    if (pair.Value.pendingWeaponPickup != null) TryFinishWeaponPickup(pair.Key.ToString(), pair.Value, now);
+                }
                 PumpOrdnance();
             }
             try{PumpWorldResync(now);}catch(Exception){Fail("World resynchronization send failed. Rejoin with the same game build.");return;}

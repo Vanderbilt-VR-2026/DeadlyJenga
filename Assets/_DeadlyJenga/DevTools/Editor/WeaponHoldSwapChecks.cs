@@ -210,6 +210,8 @@ namespace DeadlyJenga.DevTools.Editor
                 "Armed: the host announces Drop (blaster) and Swap (pistol) for audio and network copies");
             Check(!gate.Step(dropped?.id ?? 0, true, false, true, t + 3), "Still holding after a swap does not swap back");
 
+            CheckGuestPickupRetry();
+
             // 3. The real CandyEquipment with a test keyboard (E = pickup, V = holster).
             yield return RealInput(equipment, hold);
 
@@ -230,6 +232,51 @@ namespace DeadlyJenga.DevTools.Editor
             yield return new WaitForSeconds(spec.reloadSeconds + .4f);
             Check(Live().rounds == spec.magazine, $"Reload refills the magazine ({Live().rounds}/{spec.magazine})");
             Note("Bots pick up through the host (unchanged). VR grip hold uses the same gate; not pressed on a headset in this run.");
+        }
+
+        static void CheckGuestPickupRetry()
+        {
+            var position = player.transform.position;
+            var rotation = player.transform.rotation;
+            int pickup = Spawn(EquipmentKind.DualRifle);
+            var previous = Held();
+            var root = new GameObject("Guest pickup transport fixture");
+            root.SetActive(false);
+            try
+            {
+                var transport = root.AddComponent<CastleFusionSession>();
+                var type = typeof(CastleFusionSession);
+                type.GetField("modeRuntime", Any).SetValue(transport, runtime);
+                var peerType = type.GetNestedType("Peer", Any);
+                var peer = Activator.CreateInstance(peerType, true);
+                var pending = peerType.GetField("pendingWeaponPickup", Any);
+                var request = new MatchModeRuntime.EquipmentCommand { action = "pickup", pickup = pickup, swap = true };
+                pending.SetValue(peer, request);
+                peerType.GetField("weaponPickupUntil", Any).SetValue(peer, 10.35f);
+                var finish = type.GetMethod("TryFinishWeaponPickup", Any);
+
+                player.Teleport(position - player.transform.forward * 4, rotation);
+                Physics.SyncTransforms();
+                finish.Invoke(transport, new[] { (object)runtime.LocalActorId, peer, 10f });
+                Check(pending.GetValue(peer) != null && PickupExists(pickup) && Held() == previous,
+                    "A queued guest swap preserves the old weapon while the host pose is out of reach");
+
+                player.Teleport(position, rotation);
+                Physics.SyncTransforms();
+                finish.Invoke(transport, new[] { (object)runtime.LocalActorId, peer, 10.1f });
+                Check(pending.GetValue(peer) == null && !PickupExists(pickup) && Held() == EquipmentKind.DualRifle,
+                    "The host commits the queued swap once the actor is within reach");
+                int drops = runtime.Frame.pickups.Count(p => p.kind == previous);
+                finish.Invoke(transport, new[] { (object)runtime.LocalActorId, peer, 10.2f });
+                Check(runtime.Frame.pickups.Count(p => p.kind == previous) == drops,
+                    "A finished request does not create a second drop");
+            }
+            finally
+            {
+                player.Teleport(position, rotation);
+                typeof(CastleFusionSession).GetField("modeRuntime", Any).SetValue(root.GetComponent<CastleFusionSession>(), null);
+                Object.Destroy(root);
+            }
         }
 
         static void GateRules()

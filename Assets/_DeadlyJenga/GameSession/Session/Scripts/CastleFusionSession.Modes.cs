@@ -13,6 +13,7 @@ namespace DeadlyJenga.CastlePrototype
         const int MatchState=12, ModeCommand=13, ModeOutcome=14, MysterySecret=15, MysteryTrails=16;
         const int ModeMatchSound=17, MatchSoundBytes=13;
         const int PowerTouch=31, PowerReceipt=32, PowerReceiptBytes=13, FireCommand=33;
+        const int WeaponPickup = 35, WeaponPickupMaxBytes = 512;
         const string PowerTouchPrefix = "power-touch:";
         const int MatchStateJsonLimit = 512_000;
         const int AutomaticDisasterScheduleVersion = 1, AutomaticDisasterScheduleLimit = 32_768;
@@ -102,6 +103,13 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 return;
             }
+            if (command.StartsWith(MatchModeRuntime.WeaponPickupPrefix, StringComparison.Ordinal))
+            {
+                if (!castle.WaitingForWorld)
+                    Send(default, WeaponPickup, Encoding.UTF8.GetBytes(command.Substring(MatchModeRuntime.WeaponPickupPrefix.Length)),
+                        LivePoseWindow.NextSequence(ref sequence));
+                return;
+            }
             if (command.StartsWith(MatchModeRuntime.FireCommandPrefix, StringComparison.Ordinal))
             {
                 if (!castle.WaitingForWorld)
@@ -126,6 +134,41 @@ namespace DeadlyJenga.CastlePrototype
             previous = serial;
             ConnectModes();
             modeRuntime?.ReceiveFireCommand(player.ToString(), command);
+        }
+
+        void ReceiveWeaponPickup(string actorId, Peer peer, int serial, ReadOnlySpan<byte> payload)
+        {
+            float now = Time.unscaledTime;
+            if (!LivePoseWindow.Newer(serial, peer.weaponPickupSerial, peer.weaponPickupSerial != 0) ||
+                now < peer.nextWeaponPickup || !modeRuntime) return;
+            MatchModeRuntime.EquipmentCommand request;
+            try { request = JsonUtility.FromJson<MatchModeRuntime.EquipmentCommand>(Encoding.UTF8.GetString(payload)); }
+            catch (ArgumentException) { return; }
+            if (request?.action != "pickup" || request.pickup <= 0 ||
+                !modeRuntime.WeaponStillAvailable(request.pickup)) return;
+
+            peer.weaponPickupSerial = serial;
+            peer.nextWeaponPickup = now + .08f;
+            peer.pendingWeaponPickup = request;
+            peer.weaponPickupUntil = now + .35f;
+            peer.retryWeaponPickupAt = now;
+            TryFinishWeaponPickup(actorId, peer, now);
+        }
+
+        void TryFinishWeaponPickup(string actorId, Peer peer, float now)
+        {
+            var request = peer.pendingWeaponPickup;
+            if (request == null || now < peer.retryWeaponPickupAt) return;
+            if (!modeRuntime || now > peer.weaponPickupUntil || !modeRuntime.WeaponStillAvailable(request.pickup))
+            {
+                peer.pendingWeaponPickup = null;
+                return;
+            }
+            // A grip command can arrive before the pose that puts the guest within reach.
+            peer.retryWeaponPickupAt = now + .05f;
+            if (!modeRuntime.TryTakeRequestedWeapon(actorId, request)) return;
+            peer.pendingWeaponPickup = null;
+            nextMatch = 0;
         }
 
         void ReceivePowerTouch(PlayerRef player, Peer peer, int serial, ReadOnlySpan<byte> payload)
