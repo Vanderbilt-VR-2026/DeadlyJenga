@@ -174,13 +174,6 @@ namespace DeadlyJenga.CandyPlayers
             var turn = upright * Quaternion.Inverse(weapon.rotation);
             return new Pose(grip + turn * (weapon.position - grip), upright);
         }
-        // The support hand feeds the lollipop down the RPG barrel, following the desktop reload.
-        internal static void PoseVrRocketReload(ref CandyHandPose support, CandyHandPose primary, EquipmentState state,
-            bool supportLeft, float scale)
-        {
-            var weapon = CandyWeaponVisual.DrawnPose(EquipmentKind.RocketLauncher, primary, state.leftHanded, scale);
-            CandyWeaponVisual.PoseRocketLoadingHand(ref support, weapon, state, supportLeft, scale);
-        }
         Pose TrackedCarry(CandyHandPose tracked, EquipmentState state, bool handLeft)
         {
             var kind = state.kind;
@@ -442,7 +435,7 @@ namespace DeadlyJenga.CandyPlayers
         Pose AxeCarry(Pose gripPose, EquipmentState state, Quaternion aimRotation, out bool holdingSupport)
         {
             Vector3? supportPosition = null;
-            if (motor.IsVR && avatar.tracking)
+            if (motor.IsVR && avatar.tracking && UsesWeaponSupportDuringReload(state, motor.IsVR))
             {
                 bool handLeft = state.leftHanded;
                 var support = avatar.tracking.WorldHand(!handLeft);
@@ -691,17 +684,12 @@ namespace DeadlyJenga.CandyPlayers
             }
             if(EquipmentSpecifications.Get(state.kind).twoHanded||state.kind==EquipmentKind.Chainsaw)
             {
+                // Reloading moves the weapon's parts. VR keeps the support hand under tracking.
+                if (!UsesWeaponSupportDuringReload(state, motor.IsVR)) return;
                 bool holding = !motor.IsVR || (state.kind == EquipmentKind.LaserAxe ? axeSupport :
                     support.tracked && (grip?.IsPressed() == true || avatar.tracking && avatar.tracking.IsHybrid &&
                         (state.leftHanded ? avatar.tracking.RightPinching : avatar.tracking.LeftPinching)));
-                // In VR the free hand plays the authored lollipop reload instead of hanging still.
-                if(motor.IsVR&&state.kind==EquipmentKind.RocketLauncher&&state.reloadRemaining>0&&support.tracked)
-                {
-                    PoseVrRocketReload(ref support,hand,state,supportLeft,Scale);
-                    if(supportLeft)frame.left=support;else frame.right=support;
-                    return;
-                }
-                if(!holding||motor.IsVR&&state.reloadRemaining>0&&state.kind!=EquipmentKind.LaserAxe)return;
+                if(!holding)return;
                 var weapon=CandyWeaponVisual.DrawnPose(state.kind,hand,state.leftHanded,Scale);
                 if (!motor.IsVR && !motor.externallyDriven && state.kind == EquipmentKind.LaserAxe && !state.shotgun)
                 {

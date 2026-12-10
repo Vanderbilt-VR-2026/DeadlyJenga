@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace DeadlyJenga.DevTools.Editor
 {
-    // Q22/Q23 VR weapon holds: Chaingun upright in a thumb-up controller grip, RPG support hand loads the lollipop.
+    // Checks the VR chaingun grip and which platform animates the support hand during reloads.
     public static class WeaponFixChecks
     {
         const BindingFlags Statics = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
@@ -17,12 +17,13 @@ namespace DeadlyJenga.DevTools.Editor
         public static void Run()
         {
             report = ProjectPath.Report("WeaponFixChecks.txt");
-            File.WriteAllText(report, "Q22 Chaingun VR hold angle + Q23 RPG VR reload hand (edit-mode pose math; not headset)\n");
+            File.WriteAllText(report, "Chaingun VR hold angle and platform-specific reload hands (edit-mode pose checks)\n");
             int code = 1;
             try
             {
                 ChainGunHold();
-                RocketReloadHand();
+                ReloadSupportHands();
+                DesktopRocketReloadHand();
                 Log("COMPLETE");
                 code = 0;
             }
@@ -59,10 +60,25 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
-        static void RocketReloadHand()
+        static void ReloadSupportHands()
         {
-            var pose = typeof(CandyEquipment).GetMethod("PoseVrRocketReload", Statics);
-            Check(pose != null, "VR rocket reload hand helper exists");
+            var gate = typeof(CandyEquipment).GetMethod("UsesWeaponSupportDuringReload", Statics);
+            Check(gate != null, "Equipment has a shared reload support rule");
+            foreach (var kind in new[] { EquipmentKind.RocketLauncher, EquipmentKind.GrenadeLauncher,
+                EquipmentKind.ChainGun, EquipmentKind.Chainsaw, EquipmentKind.LaserAxe })
+            {
+                var state = new EquipmentState { kind = kind, drawn = true, reloadRemaining = .5f };
+                Check(!(bool)gate.Invoke(null, new object[] { state, true }), kind + " leaves the VR support hand tracked while reloading");
+                Check((bool)gate.Invoke(null, new object[] { state, false }), kind + " keeps desktop reload support");
+                state.reloadRemaining = 0;
+                Check((bool)gate.Invoke(null, new object[] { state, true }), kind + " restores normal VR support after reload");
+            }
+        }
+
+        static void DesktopRocketReloadHand()
+        {
+            var pose = typeof(CandyWeaponVisual).GetMethod("PoseRocketLoadingHand", Statics);
+            Check(pose != null, "Desktop rocket loading animation exists");
             float reload = EquipmentSpecifications.Get(EquipmentKind.RocketLauncher).reloadSeconds;
             var muzzle = (Vector3)typeof(CandyWeaponVisual).GetField("RocketMuzzle", Statics).GetValue(null);
             float scale = (float)typeof(CandyWeaponVisual).GetField("HandheldScale", Statics).GetValue(null);
@@ -74,12 +90,12 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (float phase in new[] { 0f, .3f, .5f })
             {
                 var state = new EquipmentState { kind = EquipmentKind.RocketLauncher, drawn = true, reloadRemaining = reload * (1 - phase) };
-                var args = new object[] { rest, primary, state, true, 1f };
+                var args = new object[] { rest, weapon, state, true, 1f };
                 pose.Invoke(null, args);
                 var support = (CandyHandPose)args[0];
                 float toMuzzle = Vector3.Distance(support.position, muzzleWorld);
                 Log($"  phase {phase:F1}: support hand {toMuzzle:F2} m from muzzle (rest {Vector3.Distance(rest.position, muzzleWorld):F2})");
-                if (phase == 0) Check(Vector3.Distance(support.position, rest.position) < .01f, "reload starts from the tracked hand");
+                if (phase == 0) Check(Vector3.Distance(support.position, rest.position) < .01f, "reload starts from the resting hand");
                 else Check(toMuzzle < .45f && support.skeletonTracked, $"support hand feeds the lollipop at phase {phase:F1}");
             }
         }
