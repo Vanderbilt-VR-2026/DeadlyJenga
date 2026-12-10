@@ -18,7 +18,7 @@ namespace DeadlyJenga.CastlePrototype
         public const double ManualStartSeconds = 3, AutoRepeatSeconds = 30;
 
         // These maps stay available from the developer browser while public Play is paused.
-        static readonly string[] paused = { "mode-shrine-city", "mode-walled-castle" };
+        static readonly string[] paused = { "block-spires", "mode-shrine-city", "mode-walled-castle" };
 
         static readonly string[] survivalMaps =
         {

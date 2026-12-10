@@ -191,7 +191,10 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                 var actual = pairs.Where(pair => pair.mode == mode).Select(pair => pair.map).ToHashSet();
                 Check(actual.SetEquals(expectedPvp), mode + " offers every eligible map: " + string.Join(", ", actual));
             }
-            foreach (var map in new[] { "castle", "block-spires", "tidal-circuit", "fossil-basin", "mode-tycoon",
+            Check(PlayApprovedMaps.Contains("block-spires") && PlayMenuRules.IsPaused("block-spires") &&
+                  !pairs.Any(p => p.map == "block-spires"),
+                "Pileup stays in the developer browser while paused in public Play");
+            foreach (var map in new[] { "castle", "tidal-circuit", "fossil-basin", "mode-tycoon",
                          "mode-twin-caldera", "mode-sphinx-junction", "mode-needlefrost-keep" })
                 Check(pairs.Any(p => p.map == map && p.mode == "survival"), "Survival is offered on " + map);
             Check(pairs.Any(p => p.mode == "teamtickets"), "Team Elimination is offered");

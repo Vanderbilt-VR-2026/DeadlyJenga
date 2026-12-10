@@ -106,10 +106,10 @@ namespace DeadlyJenga.Modes
             bool freshActive=false;
             foreach(var prefab in DemoDisasters.Prefabs)
             {
-                if(!prefab||PausedRotationDisaster(prefab.name)||!(prefab.GetComponent<IHazard>() is IMapHazard definition)||
+                if(!prefab||PausedRotationDisaster(prefab.name)||ExcludedFromPublicSurvival(prefab.name)||!(prefab.GetComponent<IHazard>() is IMapHazard definition)||
                     !definition.TryValidate(Services.World,out _))continue;
                 string key=prefab.name.ToLowerInvariant();
-                if(opening&&!StructuralDisaster(key))continue;
+                if(opening&&!StructuralDisaster(key)&&!(PublicDisasterSurvival&&FeaturedSurvivalDisaster(prefab.name)))continue;
                 if(play&&ModeSimulation.TeamMode(Rules.mode)&&simulation.Elapsed<180&&
                     (key.Contains("fire")||key.Contains("meteor")||key.Contains("ornament")||key.Contains("acid")||key.Contains("antigravity")))continue;
 
@@ -154,7 +154,8 @@ namespace DeadlyJenga.Modes
         bool LaunchScheduled(string id, float[] values, int? seed, string payload, GameObject prepared = null)
         {
             var prefab = Array.Find(DemoDisasters.Prefabs, candidate => candidate && candidate.name == id);
-            if (PausedRotationDisaster(id) || !prefab || prefab.GetComponent<IHazard>() is not IMapHazard definition)
+            if (PausedRotationDisaster(id) || ExcludedFromPublicSurvival(id) || !prefab ||
+                prefab.GetComponent<IHazard>() is not IMapHazard definition)
             {
                 if (prepared) Destroy(prepared);
                 return false;

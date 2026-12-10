@@ -32,12 +32,21 @@ namespace DeadlyJenga.Modes
 
         static bool IsSubstitute(string id) => id == "PowerOutage" || id == "AcidRain";
 
+        bool PublicDisasterSurvival => InPlayPlaylist && Rules.mode == GameModeKind.Survival;
+
+        static bool FeaturedSurvivalDisaster(string id) =>
+            id is "MeteorShower" or "Tornado" or "Tsunami" or "Kraken";
+
+        bool ExcludedFromPublicSurvival(string id) =>
+            PublicDisasterSurvival && id is ("PowerOutage" or "AcidRain" or "AntiGravity");
+
         bool EligibleAt(string id, float elapsed)
         {
-            if (PausedRotationDisaster(id)) return false;
+            if (PausedRotationDisaster(id) || ExcludedFromPublicSurvival(id)) return false;
             if (!InPlayPlaylist) return true;
             string key = id.ToLowerInvariant();
-            if (elapsed < 60 && !StructuralDisaster(key)) return false;
+            if (elapsed < 60 && !StructuralDisaster(key) &&
+                !(PublicDisasterSurvival && FeaturedSurvivalDisaster(id))) return false;
             return !ModeSimulation.TeamMode(Rules.mode) || elapsed >= 180 ||
                 !(key.Contains("fire") || key.Contains("meteor") || key.Contains("ornament") ||
                   key.Contains("acid") || key.Contains("antigravity"));
@@ -69,11 +78,13 @@ namespace DeadlyJenga.Modes
             debrisQuietSeconds = float.IsFinite(quiet) ? Mathf.Clamp(quiet, 3, 15) : 3;
             foreach (var prefab in DemoDisasters.Prefabs)
             {
-                if (!prefab || PausedRotationDisaster(prefab.name) ||
+                if (!prefab || PausedRotationDisaster(prefab.name) || ExcludedFromPublicSurvival(prefab.name) ||
                     prefab.GetComponent<IHazard>() is not IMapHazard hazard || !hazard.TryValidate(world, out _))
                     continue;
                 automaticCatalog.Add(prefab.name, prefab);
-                automaticWeights[prefab.name] = profile ? profile.WeightFor(prefab) : 1;
+                float weight = profile ? profile.WeightFor(prefab) : 1;
+                automaticWeights[prefab.name] = PublicDisasterSurvival && FeaturedSurvivalDisaster(prefab.name)
+                    ? weight * 3 : weight;
                 if (IsSubstitute(prefab.name)) substitutesByType.Add(hazard.Type);
             }
         }
