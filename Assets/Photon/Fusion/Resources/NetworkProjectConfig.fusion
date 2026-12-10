@@ -34,10 +34,10 @@
         "SimulationUpdateTimeMode": 0,
         "PlayerCount": 10,
         "TickRateSelection": {
-            "Client": 0,
-            "ClientSendInterval": 0,
-            "ServerTickInterval": 0,
-            "ServerSendInterval": 0,
+            "Client": 144,
+            "ClientSendInterval": 2,
+            "ServerTickInterval": 1,
+            "ServerSendInterval": 1,
             "ClientSendIndex": 0,
             "ServerIndex": 0,
             "ServerSendIndex": 0
@@ -64,7 +64,7 @@
         "ConnectionTimeout": 10.0,
         "ConnectionShutdownTime": 1.0,
         "ReliableDataTransferModes": 3,
-        "GameChannelSendCount": 2,
+        "GameChannelSendCount": 4,
         "GameReliableChannelSendCount": 1
     },
     "HostMigration": {

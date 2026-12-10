@@ -107,7 +107,7 @@ namespace DeadlyJenga.CastlePrototype
             if (nextFusionRates[0] != 0 || nextFusionRates[1] != 0 || nextFusionRates[2] != 0)
                 config.Simulation.TickRateSelection = SelectTestRates(config, nextFusionRates[0], nextFusionRates[1], nextFusionRates[2]);
             if (nextFusionRates[3] != 0)
-                config.Network.GameChannelSendCount = Math.Max(config.Network.GameChannelSendCount, nextFusionRates[3]);
+                config.Network.GameChannelSendCount = nextFusionRates[3];
             if (nextFusionRates[4] != 0)
                 config.Network.GameReliableChannelSendCount = Math.Max(config.Network.GameReliableChannelSendCount, nextFusionRates[4]);
         }

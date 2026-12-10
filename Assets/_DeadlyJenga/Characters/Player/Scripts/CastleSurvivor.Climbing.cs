@@ -10,7 +10,7 @@ namespace DeadlyJenga.CastlePrototype
         public bool climbingEnabled=true;
         public float climbSpeed=1.8f;
         [Tooltip("Stamina capacity in effort units. At default drain, one unit is one second of moving climb.")]
-        [Min(.2f)] public float climbGripSeconds=8;
+        [Min(.2f)] public float climbGripSeconds=12;
         [Tooltip("Normalized recovery speed: .65 restores 65% per second with the linear curve. Zero disables recovery.")]
         [Min(0)] public float climbRecoveryPerSecond=.65f;
         [Tooltip("Maximum nearby seam search in human-scale metres; scaled with the player. Never bridges empty space without finding a real face.")]
