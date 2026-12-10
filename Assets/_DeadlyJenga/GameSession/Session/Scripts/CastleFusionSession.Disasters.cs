@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Fusion;
 using UnityEngine;
 using DeadlyJenga.Core;
 
@@ -9,16 +10,35 @@ namespace DeadlyJenga.CastlePrototype
     {
         const int DisasterImpact = 10;
         const int DisasterVisuals = 11;
+        const int MaxDisasterPages = 4;
         [Serializable] sealed class DisasterPacket { public DisasterFrame[] frames; }
         sealed class RemoteDisaster : IDisasterState
-        {public DisasterFrame frame;public float received;public DisasterFrame Capture()=>Time.unscaledTime-received<3?frame:null;}
+        {
+            public DisasterFrame frame;
+            public float received, warning;
+            public DisasterFrame Capture()
+            {
+                float elapsed = Time.unscaledTime - received;
+                if (elapsed >= 3) return null;
+                frame.warning = Mathf.Max(0, warning - elapsed);
+                return frame.kind == "IncomingWarning" && frame.warning <= 0 ? null : frame;
+            }
+        }
         readonly List<RemoteDisaster> remoteDisasters=new List<RemoteDisaster>();
+        readonly List<CastleLatestPosePage> disasterPages = new();
+        readonly byte[][] receivedDisasterPages = new byte[MaxDisasterPages][];
+        int disasterSequence, disasterPending, disasterPageMask, disasterPagesExpected;
+        bool disasterHadActive;
+        NetworkUpdateCounter disasterTraffic;
+        public NetworkUpdateCounter DisasterUpdates => disasterTraffic;
         float nextDisasterVisuals;
+        float nextDisasterDetails;
         byte[] disasterVisualPacket;
         void CaptureDisasters()
         {
+            if (!HasAdmittedPeer()) return;
             if(Time.unscaledTime<nextDisasterVisuals)return;
-            nextDisasterVisuals=Time.unscaledTime+.2f;
+            nextDisasterVisuals=Time.unscaledTime+(latestProvider ? .1f : .2f);
             var frames=new List<DisasterFrame>();foreach(var source in DisasterStates.Active){var frame=source.Capture();if(frame!=null)frames.Add(frame);}
             if(Services.Rewind?.Rewinding==true)
             {
@@ -28,21 +48,134 @@ namespace DeadlyJenga.CastlePrototype
                 if(rewindIndex>=0)frames.RemoveAt(rewindIndex);
                 frames.Insert(0,rewindFrame);
             }
+            var match = modeRuntime ? modeRuntime.Frame : null;
+            if (match != null && match.disasterWarningRemaining > 0 && !string.IsNullOrEmpty(match.disasterWarning) &&
+                !frames.Exists(frame => frame.warning > 0 && frame.label == match.disasterWarning))
+                frames.Insert(0, new DisasterFrame {kind="IncomingWarning", label=match.disasterWarning,
+                    warning=match.disasterWarningRemaining});
             if(frames.Count>32)frames.RemoveRange(32,frames.Count-32);
-            disasterVisualPacket=CastleFusionWire.Compress(System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(new DisasterPacket{frames=frames.ToArray()})));
+            disasterVisualPacket = null;
+            if (frames.Count == 0 && !disasterHadActive && latestProvider) return;
+            byte[] full = EncodeDisasters(frames.ToArray());
+            if (!latestProvider)
+            {
+                if (full.Length < 256 * 1024) disasterVisualPacket = full;
+                return;
+            }
+            int capacity = MaxDisasterPages * CastleLatestPosePage.ByteCapacity;
+            byte[] live = full;
+            if (full.Length > capacity)
+            {
+                if (full.Length < 256 * 1024 && Time.unscaledTime >= nextDisasterDetails)
+                {
+                    disasterVisualPacket = full;
+                    nextDisasterDetails = Time.unscaledTime + 2;
+                }
+                var light = frames.ConvertAll(frame => new DisasterFrame {kind=frame.kind, label=frame.label,
+                    center=frame.center, size=frame.size, age=frame.age, warning=frame.warning, remaining=frame.remaining,
+                    values=frame.values, points=frame.points, residualOnly=frame.residualOnly});
+                live = EncodeDisasters(light.ToArray());
+                if (live.Length > capacity)
+                {
+                    foreach (var frame in light)
+                        if (frame.points?.Length > 12) Array.Resize(ref frame.points, 12);
+                    live = EncodeDisasters(light.ToArray());
+                }
+            }
+            if (live.Length <= capacity && PublishDisasterPages(live)) disasterHadActive = frames.Count != 0;
         }
-        void ReceiveDisasters(byte[] data)
+
+        static byte[] EncodeDisasters(DisasterFrame[] frames) =>
+            CastleFusionWire.Compress(System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(new DisasterPacket { frames=frames })));
+
+        bool PublishDisasterPages(byte[] data)
+        {
+            int limit = CastleLatestPosePage.ByteCapacity;
+            int count = (data.Length + limit - 1) / limit;
+            while (disasterPages.Count < count)
+            {
+                var instance = runner.Spawn(NetworkPrefabId.FromRaw(CastleLatestPosePage.PrefabNumber));
+                if (!instance) return false;
+                disasterPages.Add(instance.GetComponent<CastleLatestPosePage>());
+            }
+            int serial = LivePoseWindow.NextSequence(ref disasterSequence);
+            for (int index = 0; index < count; index++)
+            {
+                int offset = index * limit;
+                var fragment = data.AsSpan(offset, Math.Min(limit, data.Length - offset)).ToArray();
+                disasterPages[index].Publish(sceneTag, serial, (count << 8) | index, fragment, disaster: true);
+            }
+            disasterTraffic.Record(data.Length);
+            return true;
+        }
+
+        internal void ReadDisasterPage(byte[] fragment, int serial, int header)
+        {
+            int count = header >> 8, index = header & 255;
+            if (count < 1 || count > MaxDisasterPages || index >= count) return;
+            if (LivePoseWindow.Newer(serial, disasterPending, disasterPending != 0))
+            {
+                disasterPending = serial;
+                disasterPagesExpected = count;
+                disasterPageMask = 0;
+            }
+            if (serial != disasterPending || count != disasterPagesExpected || (disasterPageMask & (1 << index)) != 0) return;
+            receivedDisasterPages[index] = fragment;
+            disasterPageMask |= 1 << index;
+            if (disasterPageMask != (1 << count) - 1) return;
+            int length = 0;
+            for (int i = 0; i < count; i++) length += receivedDisasterPages[i].Length;
+            var packet = new byte[length];
+            int offset = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var page = receivedDisasterPages[i];
+                Buffer.BlockCopy(page, 0, packet, offset, page.Length);
+                offset += page.Length;
+            }
+            try { ReceiveDisasters(packet); disasterTraffic.Record(packet.Length); }
+            catch (System.IO.InvalidDataException error) { Debug.LogWarning("Invalid live disaster update: " + error.Message, this); }
+            catch (System.IO.IOException error) { Debug.LogWarning("Incomplete live disaster update: " + error.Message, this); }
+            catch (ArgumentException error) { Debug.LogWarning("Invalid live disaster update: " + error.Message, this); }
+        }
+
+        void ReceiveDisasters(byte[] data) => ApplyDisasterPacket(data, detailsOnly:false);
+
+        void ApplyDisasterPacket(byte[] data, bool detailsOnly)
         {
             var packet=JsonUtility.FromJson<DisasterPacket>(System.Text.Encoding.UTF8.GetString(CastleFusionWire.Decompress(data)));
             if(packet?.frames==null||packet.frames.Length>32)throw new System.IO.InvalidDataException("Invalid disaster frame list");
-            foreach(var source in remoteDisasters)DisasterStates.Active.Remove(source);remoteDisasters.Clear();
-            foreach(var frame in packet.frames)
+            foreach (var frame in packet.frames)
             {
                 if(frame==null||frame.points?.Length>128||frame.blocks?.Length>20000||frame.burns?.Length>20000)throw new System.IO.InvalidDataException("Invalid disaster detail");
                 if(frame.burns!=null)foreach(var burn in frame.burns)
                     if(burn.block<0||burn.block>=20000||!float.IsFinite(burn.flameRemaining)||!float.IsFinite(burn.smokeRemaining)||burn.flameRemaining<0||burn.flameRemaining>120||burn.smokeRemaining<0||burn.smokeRemaining>90)throw new System.IO.InvalidDataException("Invalid block burn state");
-                frame.sampledAt=Time.time;var source=new RemoteDisaster{frame=frame,received=Time.unscaledTime};remoteDisasters.Add(source);DisasterStates.Active.Add(source);
             }
+            var previous = new List<RemoteDisaster>(remoteDisasters);
+            if (!detailsOnly) remoteDisasters.Clear();
+            foreach (var frame in packet.frames)
+            {
+                var source = previous.Find(candidate => candidate.frame.kind == frame.kind && candidate.frame.label == frame.label &&
+                    candidate.frame.residualOnly == frame.residualOnly);
+                if (source != null) previous.Remove(source);
+                if (detailsOnly)
+                {
+                    if (source != null) { source.frame.blocks = frame.blocks; source.frame.burns = frame.burns; }
+                    continue;
+                }
+                if (source == null) { source = new RemoteDisaster(); DisasterStates.Active.Add(source); }
+                else
+                {
+                    frame.blocks ??= source.frame.blocks;
+                    frame.burns ??= source.frame.burns;
+                }
+                frame.sampledAt=Time.time;
+                source.frame=frame;
+                source.received=Time.unscaledTime;
+                source.warning=frame.warning;
+                remoteDisasters.Add(source);
+            }
+            if (!detailsOnly) foreach (var source in previous) DisasterStates.Active.Remove(source);
         }
         [Serializable] sealed class Impact { public Vector3 push; public float damage; }
         readonly Dictionary<string, Impact> disasterImpacts = new Dictionary<string, Impact>();
@@ -111,6 +244,14 @@ namespace DeadlyJenga.CastlePrototype
         {
             Tracked.Waves.Remove(remoteWave); remoteWave.frame = default; disasterImpacts.Clear();
             foreach(var source in remoteDisasters)DisasterStates.Active.Remove(source);remoteDisasters.Clear();disasterVisualPacket=null;nextDisasterVisuals=0;
+            if (runner && runner.IsRunning && runner.IsServer)
+                foreach (var page in disasterPages)
+                    if (page && page.Object && page.Object.IsValid) runner.Despawn(page.Object);
+            disasterPages.Clear();
+            Array.Clear(receivedDisasterPages, 0, receivedDisasterPages.Length);
+            disasterSequence = disasterPending = disasterPageMask = disasterPagesExpected = 0;
+            nextDisasterDetails = 0;
+            disasterHadActive = false;
             if (session) DemoDisasters.StopAll(session);
         }
     }

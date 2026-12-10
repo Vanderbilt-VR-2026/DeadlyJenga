@@ -769,25 +769,38 @@ namespace DeadlyJenga.CastlePrototype
             TabletText(page,"ROOM ACTIONS",new(0,49),new(940,30),19).color=CandyHudVisuals.Muted;
             TabletText(page,"PLAYER & REQUESTS",new(0,-165),new(940,30),19).color=CandyHudVisuals.Muted;
             TabletControl(tabletActions,page,()=>"Invite nearby",new(-244,-12),new(456,68),
-                ()=>session.Multiplayer?.InviteNearby(),allowed:()=>session.Multiplayer?.CanInviteNearby==true);
+                ()=>{if(session is ILobbyControls lobby)lobby.InviteNearby();else session.Multiplayer?.InviteNearby();},
+                allowed:()=>!InLobbyVisit&&(session is ILobbyControls lobby?lobby.CanInvite:session.Multiplayer?.CanInviteNearby==true));
             TabletControl(tabletActions,page,()=>"Copy room code",new(244,-12),new(456,68),()=>{
-                GUIUtility.systemCopyBuffer=MultiplayerPanel.JoinCode(session.Multiplayer);
-            },allowed:()=>session.Multiplayer!=null&&!string.IsNullOrEmpty(MultiplayerPanel.JoinCode(session.Multiplayer)));
+                GUIUtility.systemCopyBuffer=TabletJoinCode;
+            },allowed:()=>!string.IsNullOrEmpty(TabletJoinCode));
             TabletControl(tabletActions,page,()=>InLobbyVisit?"Return to match":
                 session is ILobbyControls?"Join by room code":MultiplayerPanel.LobbyAction(session.Multiplayer),
                 new(-244,-94),new(456,68),TabletRoomTravel,
                 allowed:()=>session is ILobbyControls lobby?(InLobbyVisit?lobby.CanStart:lobby.JoinEnabled):MatchRuntime.Current!=null);
             TabletControl(tabletActions,page,()=>{
+                if (session is ILobbyControls lobby)
+                    return lobby.Busy ? "Cancel connection" : lobby.Connected && lobby.IsHost ? "Leave / transfer host" :
+                        roomLeave.Pending(lobby,TabletJoinCode,Time.unscaledTime) ? "Confirm disconnect" : "Leave room";
                 var room=session.Multiplayer;
                 if(room==null||!room.CanLeave)return "Leave room";
                 if(!room.IsClient)return "Leave / transfer host";
                 return roomLeave.Pending(room,MultiplayerPanel.JoinCode(room),Time.unscaledTime)?"Confirm disconnect":"Leave room";
             },new(244,-94),new(456,68),()=>{
+                if (session is ILobbyControls lobby)
+                {
+                    if (lobby.CanLeave && roomLeave.Select(lobby, TabletJoinCode, lobby.Connected&&!lobby.IsHost&&!lobby.Busy, Time.unscaledTime))
+                        lobby.Leave();
+                    return;
+                }
                 var room=session.Multiplayer;
                 if(room!=null&&room.CanLeave&&roomLeave.Select(room,MultiplayerPanel.JoinCode(room),room.IsClient,Time.unscaledTime))
                     room.LeaveSession();
-            },allowed:()=>session.Multiplayer?.CanLeave==true,accent:TabletCoral);
+            },allowed:()=>!InLobbyVisit&&(session is ILobbyControls lobby?lobby.CanLeave:session.Multiplayer?.CanLeave==true),accent:TabletCoral);
         }
+
+        string TabletJoinCode => session is ILobbyControls lobby
+            ? lobby.Connected ? lobby.HostCode : "" : MultiplayerPanel.JoinCode(session.Multiplayer);
 
         bool InLobbyVisit => session is ILobbyControls && (session as ILobbyMatchVisitControls)?.VisitingLobby == true;
 
@@ -1280,7 +1293,9 @@ namespace DeadlyJenga.CastlePrototype
                 if(tabletPage==TabletPage.Room)
                 {
                     var room=session.Multiplayer;
-                    tabletRoomStatus.text=room==null||string.IsNullOrWhiteSpace(room.RoomInfo)?"Local play":room.RoomInfo;
+                    tabletRoomStatus.text=session is ILobbyControls lobby
+                        ? lobby.Connected ? $"{lobby.HostCode}  ·  {(lobby.IsHost ? "Host" : "Guest")}" : lobby.HostHint
+                        : room==null||string.IsNullOrWhiteSpace(room.RoomInfo)?"Local play":room.RoomInfo;
                     if(!string.IsNullOrWhiteSpace(room?.InvitationFrom))
                         tabletRoomStatus.text+="\nInvite from "+room.InvitationFrom;
                 }

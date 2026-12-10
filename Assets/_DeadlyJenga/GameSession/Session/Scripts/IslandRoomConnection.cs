@@ -605,7 +605,7 @@ namespace DeadlyJenga.CastlePrototype
                     lastLobbyState=id;welcomed=true;lastLobbyStateAt=lastServer=Time.unscaledTime;Send(default,Ack,LobbyReceipt,id);
                 }
             }
-            catch(Exception e){Status="Rejected lobby message: "+e.Message;Debug.LogWarning(Status);if(IsHost)runner.Disconnect(source);else _=Leave();}
+            catch(Exception e){Status="Rejected lobby message: "+e.Message;Debug.LogWarning(Status);if(IsHost)runner.Disconnect(source);else _=LeaveWithNetworkIssue("The host sent an invalid lobby update.", e.Message);}
         }
         void Update()
         {
@@ -677,9 +677,9 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if(!welcomed&&now>=nextHello){nextHello=now+1f;Send(default,Ready,P.Encode(P.Player,w=>w.Write(JsonUtility.ToJson(LocalIdentity))),++serial);}
                 if(now-lastServer>(welcomed?LobbyIdleTimeout:LobbyAdmissionTimeout))
-                {Status=welcomed?"Lobby connection lost.":"The host did not finish lobby setup.";Debug.LogWarning(Status);_=Leave();}
+                {_=LeaveWithNetworkIssue(welcomed?"Lobby connection lost.":"The host did not finish lobby setup.");}
                 else if(welcomed&&now-lastLobbyStateAt>LobbyStaleStateTimeout)
-                {Status="Lobby state stopped updating. Rejoin the room.";Debug.LogWarning(Status);_=Leave();}
+                {_=LeaveWithNetworkIssue("Lobby state stopped updating. Rejoin the room.");}
             }
         }
         static bool IsLobbyReceipt(ReadOnlySpan<byte> data) => data.Length == 1 && data[0] == LobbyReceipt[0];
@@ -908,30 +908,57 @@ namespace DeadlyJenga.CastlePrototype
             MatchSetup.FromLobby=true;MatchSetup.StartLocalSession=false;MatchSetup.ModeId=Catalog.modes[ModeIndex].id;MatchSetup.MapId=Catalog.maps[MapIndex].id;
             Status="Starting "+Catalog.modes[ModeIndex].title+"...";BeginDeparture(index,true);
         }
-        public async Task Leave()
+        string leaveReason;
+        public string LastNetworkIssue { get; private set; }
+        public string LastNetworkDetail { get; private set; }
+        public float LastNetworkIssueAt { get; private set; } = float.NegativeInfinity;
+
+        public Task Leave() => LeaveCore("Left room");
+
+        internal Task LeaveWithNetworkIssue(string message, string detail = null)
+        {
+            if (leaving) return Task.CompletedTask;
+            LastNetworkIssue = message;
+            LastNetworkDetail = detail;
+            LastNetworkIssueAt = Time.unscaledTime;
+            Debug.LogWarning(string.IsNullOrEmpty(detail) ? message : message + " " + detail, this);
+            return LeaveCore(message);
+        }
+
+        async Task LeaveCore(string reason)
         {
             if(leaving||transferringLobbyHost)return;
             var retiring=Runner;
             if(IsHost&&IslandLobby.Current&&!Busy&&!Departing&&!transitioning&&HumanCount>1&&
                 !await PrepareLobbyHandoff(retiring))return;
             if(!ReferenceEquals(Runner,retiring)||leaving)return;
-            leaving=true;int attempt=++generation;connecting?.Cancel();Busy=true;
+            leaveReason=reason;leaving=true;int attempt=++generation;connecting?.Cancel();Busy=true;
             if(retiring)
             {
                 FusionMigrationCleanup.BeforeShutdown(retiring);await retiring.Shutdown();
-                if(attempt==generation&&ReferenceEquals(Runner,retiring))Disconnected("Left room");
+                if(attempt==generation&&ReferenceEquals(Runner,retiring))Disconnected(reason);
             }
-            else Disconnected("Left room");
+            else Disconnected(reason);
         }
         void Disconnected(string reason)
         {
             if(!this)return;
+            bool requested = leaveReason == "Left room";
+            bool knownIssue = leaveReason != null && !requested;
+            reason = leaveReason ?? reason;
+            leaveReason = null;
+            if (!requested && !knownIssue)
+            {
+                LastNetworkIssue = "Connection to the room ended.";
+                LastNetworkDetail = reason;
+                LastNetworkIssueAt = Time.unscaledTime;
+            }
             lastMigrationSnapshotRunner=null;
             Migrating=false;ClearMarinaSpawnReservations();ResetMarinaCallbacks();
             GetComponent<RoomGameExperience>()?.TransportDisconnected();
             CancelDeparture();
             ClearPendingMap();receivedMapOffer=0;SwitchingMap=false;mapAcks.Clear();
-            string scene=SceneManager.GetActiveScene().name;bool inGame=!IslandLobby.Current&&scene!="Home";Status="Disconnected: "+reason;
+            string scene=SceneManager.GetActiveScene().name;bool inGame=!IslandLobby.Current&&scene!="Home";Status=requested?reason:"Disconnected: "+reason;
             connecting?.Dispose();connecting=null;
             if(IslandLobby.Current&&IslandLobby.Current.Voice)IslandLobby.Current.Voice.ResetLobbyAudio();
             ResetLobbyPoses(false);

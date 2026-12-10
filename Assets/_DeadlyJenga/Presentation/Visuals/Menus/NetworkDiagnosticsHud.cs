@@ -11,6 +11,7 @@ namespace DeadlyJenga.Presentation
         public static Func<Func<ISessionInfo, string>> CreateReader { get; set; }
         public static Func<ISessionInfo, (bool enabled, Action toggle)?> LobbyBotTest { get; set; }
         public static Func<ISessionInfo, (bool enabled, Action toggle)?> BlockStreamTest { get; set; }
+        public static Func<(string message, string detail, float at)> ReadConnectionNotice { get; set; }
         internal static bool Shown { get; private set; }
         internal static void Toggle() => Shown = !Shown;
 
@@ -19,6 +20,7 @@ namespace DeadlyJenga.Presentation
 
         Canvas canvas;
         Text card;
+        Text noticeCard;
         Camera eye;
         bool vr;
         Func<ISessionInfo, string> read;
@@ -27,7 +29,10 @@ namespace DeadlyJenga.Presentation
 
         internal void Display(ISessionInfo session, bool developerAllowed)
         {
-            if (!Shown || !developerAllowed || CreateReader == null)
+            bool diagnostics = Shown && developerAllowed && CreateReader != null;
+            var notice = ReadConnectionNotice?.Invoke() ?? default;
+            bool notify = !string.IsNullOrEmpty(notice.message) && Time.unscaledTime - notice.at < 18;
+            if (!diagnostics && !notify)
             {
                 if (canvas) canvas.enabled = false;
                 read = null;
@@ -48,6 +53,8 @@ namespace DeadlyJenga.Presentation
                 canvas.sortingOrder = 450;
                 card = CandyHudCards.Create((RectTransform)root.transform, "Network stats",
                     new Vector2(-260, 206), new Vector2(494, 276), 18);
+                noticeCard = CandyHudCards.Create((RectTransform)root.transform, "Connection notice",
+                    new Vector2(0, -203), new Vector2(550, 130), 24, TextAnchor.MiddleCenter);
                 eye = null;
             }
             if (eye != view || vr != session.IsVR)
@@ -56,7 +63,18 @@ namespace DeadlyJenga.Presentation
                 vr = session.IsVR;
                 CandyHudLayout.Configure(canvas, transform, eye, vr);
             }
-            canvas.enabled = !session.MenuOpen;
+            canvas.enabled = notify || !session.MenuOpen;
+            CandyHudCards.Visible(card, diagnostics && !session.MenuOpen);
+            CandyHudCards.Visible(noticeCard, notify);
+            if (notify)
+                noticeCard.text = diagnostics && !string.IsNullOrWhiteSpace(notice.detail)
+                    ? notice.message + "\n" + notice.detail : notice.message;
+            if (!diagnostics)
+            {
+                read = null;
+                peakFrameMs = 0;
+                return;
+            }
             if (read == null)
             {
                 read = CreateReader();
@@ -70,11 +88,12 @@ namespace DeadlyJenga.Presentation
             peakFrameMs = 0;
         }
 
-        void OnDisable()
+        internal void Hide()
         {
             if (canvas) canvas.enabled = false;
             read = null;
         }
+        void OnDisable() => Hide();
 
         void OnDestroy()
         {

@@ -14,6 +14,7 @@ namespace DeadlyJenga.CastlePrototype
         [Networked] int Sequence { get; set; }
         [Networked] int AcceptedInput { get; set; }
         [Networked] bool Bot { get; set; }
+        [Networked] bool Disaster { get; set; }
 
         CastleLatestPoseProvider provider;
         int appliedSequence;
@@ -28,7 +29,7 @@ namespace DeadlyJenga.CastlePrototype
             if (provider && provider.Session && MatchBot != null) provider.Session.ForgetMatchBotPage(runner, this);
         }
 
-        internal void Publish(int scene, int sequence, int acceptedInput, byte[] payload, bool bot = false)
+        internal void Publish(int scene, int sequence, int acceptedInput, byte[] payload, bool bot = false, bool disaster = false)
         {
             var words = Words;
             for (int start = 0; start < payload.Length; start += 4)
@@ -42,6 +43,7 @@ namespace DeadlyJenga.CastlePrototype
             Length = payload.Length;
             AcceptedInput = acceptedInput;
             Bot = bot;
+            Disaster = disaster;
             Sequence = sequence;
         }
 
@@ -75,6 +77,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             appliedSequence = Sequence;
             if (lobby) lobbyRoom.ReadLobbyPosePage(this, bytes);
+            else if (Disaster) provider.Session.ReadDisasterPage(bytes, appliedSequence, AcceptedInput);
             else provider.Session.ReadLatestPage(this, bytes, appliedSequence, AcceptedInput, Bot);
         }
     }

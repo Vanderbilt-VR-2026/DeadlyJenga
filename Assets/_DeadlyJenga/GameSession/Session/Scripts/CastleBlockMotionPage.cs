@@ -8,8 +8,9 @@ namespace DeadlyJenga.CastlePrototype
     {
         internal const uint PrefabNumber = 100002;
         internal const int BlockCount = 8;
-        internal const int PoseBytes = 16;
-        [Networked, Capacity(BlockCount * 4)] NetworkArray<int> Poses => default;
+        internal const int PoseBytes = 20;
+        internal const int PoseWords = PoseBytes / sizeof(int);
+        [Networked, Capacity(BlockCount * PoseWords)] NetworkArray<int> Poses => default;
         [Networked] int SceneEpoch { get; set; }
         [Networked] int MapRevision { get; set; }
         [Networked] int StartIndex { get; set; }
@@ -22,11 +23,18 @@ namespace DeadlyJenga.CastlePrototype
         int applied;
         public override void Spawned() => provider = Runner.GetComponent<CastleLatestPoseProvider>();
 
-        internal void Publish(int scene, int revision, int start, int count, int mask, int settledMask, int sequence, int[] data)
+        internal void Publish(int scene, int revision, int start, int count, int mask, int settledMask, int sequence,
+            int changedMask, int[] data)
         {
             var poses = Poses;
-            for (int i = 0; i < count * 4; i++)
-                if (poses[i] != data[i]) poses.Set(i, data[i]);
+            for (int slot = 0; slot < count; slot++)
+            {
+                if ((changedMask & (1 << slot)) == 0) continue;
+                int offset = slot * PoseWords;
+                for (int i = 0; i < PoseWords - 1; i++)
+                    if (poses[offset + i] != data[offset + i]) poses.Set(offset + i, data[offset + i]);
+                poses.Set(offset + PoseWords - 1, sequence);
+            }
             SceneEpoch = scene;
             MapRevision = revision;
             StartIndex = start;
@@ -44,19 +52,22 @@ namespace DeadlyJenga.CastlePrototype
                 !provider.Session.AcceptBlockMotionPage(Runner, SceneEpoch, MapRevision)) return;
 
             var poses = Poses;
-            int changed = 0;
+            int changed = 0, received = 0;
             for (int i = 0; i < Slots; i++)
             {
-                int offset = i * 4;
+                int offset = i * PoseWords;
+                int slotSequence = poses[offset + PoseWords - 1];
+                if (!CastleFusionSession.LivePoseWindow.Newer(slotSequence, applied, applied != 0)) continue;
+                received++;
                 var position = new Vector3(System.BitConverter.Int32BitsToSingle(poses[offset]),
                     System.BitConverter.Int32BitsToSingle(poses[offset + 1]), System.BitConverter.Int32BitsToSingle(poses[offset + 2]));
                 var pose = new P.Pose(position, UnpackRotation(poses[offset + 3]));
                 int bit = 1 << i;
-                if (provider.Session.ApplyBlockMotion(StartIndex + i, Sequence, pose,
+                if (provider.Session.ApplyBlockMotion(StartIndex + i, slotSequence, pose,
                     (ActiveMask & bit) != 0, (SettledMask & bit) != 0)) changed++;
             }
             applied = Sequence;
-            provider.Session.RecordBlockPage(Slots, changed);
+            provider.Session.RecordBlockPage(received, changed);
         }
 
         const float RotationLimit = .70710678f;

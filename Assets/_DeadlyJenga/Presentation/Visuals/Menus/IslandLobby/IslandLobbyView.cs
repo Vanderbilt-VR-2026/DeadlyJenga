@@ -330,6 +330,8 @@ namespace DeadlyJenga.CastlePrototype
             if ((map || mode) && !GameExperiencePanel.CanEditRawChoices(session)) return false;
 
             var choice = choices.FirstOrDefault(c => c.id == id);
+            var dialog = ActiveRoomDialog;
+            if (dialog && (choice == null || !choice.button || !choice.button.transform.IsChildOf(dialog))) return false;
             if (choice == null)
             {
                 if (id == "leave" && lobby.CanLeave) { MenuAim.Consume(); LeaveFromTerminal(); return true; }
@@ -367,19 +369,21 @@ namespace DeadlyJenga.CastlePrototype
         {
             Choice nearest=null;float distance=4;MarinaInteractionRange(ref distance);Vector3 selectionPoint=default;
             bool fittingGallery = wardrobeOpen && fittingCamera && fittingVr;
+            var dialog = ActiveRoomDialog;
             if (marina && !fittingGallery && Physics.Raycast(ray, out var obstruction, distance, 1 << Layers.Surface, QueryTriggerInteraction.Ignore))
                 distance = Mathf.Min(distance,obstruction.distance+.05f);
             foreach(var choice in choices)
             {
                 if(wardrobeOpen&&Player.IsVR&&choice.button&&!choice.button.transform.IsChildOf(wardrobePanel))continue;
                 if(!choice.button||!choice.button.transform.parent.gameObject.activeInHierarchy)continue;
+                if (dialog && !choice.button.transform.IsChildOf(dialog)) continue;
                 if(!RefreshChoice(choice))continue;
                 bool usable=choice.button.interactable;
                 if(choice.physical && usable)
                 {
                     if(Vector3.Dot(ray.direction,choice.collider.transform.forward)>0&&choice.collider.Raycast(ray,out var hit,distance)&&hit.distance<distance){nearest=choice;distance=hit.distance;selectionPoint=hit.point;}
                 }
-                else if(!choice.physical && MenuAim.TryPoint(ray,(RectTransform)choice.button.transform,distance,out _,out var point))
+                else if(!choice.physical && usable && MenuAim.TryPoint(ray,(RectTransform)choice.button.transform,distance,out _,out var point))
                 {
                     float depth=Vector3.Distance(ray.origin,point);
                     if(depth<distance){nearest=choice;distance=depth;selectionPoint=point;}

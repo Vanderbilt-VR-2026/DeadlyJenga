@@ -74,12 +74,12 @@ namespace DeadlyJenga.CastlePrototype
         void LateUpdate()
         {
             if (session == null || !worldMenu) return;
-            if (!networkHud && DeadlyJenga.Presentation.NetworkDiagnosticsHud.Shown)
+            if (!networkHud)
                 networkHud = gameObject.AddComponent<DeadlyJenga.Presentation.NetworkDiagnosticsHud>();
             if (networkHud && ReferenceEquals(Services.Session, session))
                 networkHud.Display(session, worldMenu.DeveloperTabAvailable);
             else if (networkHud)
-                networkHud.Display(session, false);
+                networkHud.Hide();
             AttachLocalStamina();
             bool lobbyAllows=lobbyView ? !lobbyView.WardrobeOpen && session is not ILobbyControls { CodeFocused: true } :
                 (session as ILobbyMatchVisitControls)?.VisitingLobby!=true && MatchRuntime.Current?.Frame?.phase!=RoundPhase.Results;
@@ -112,7 +112,7 @@ namespace DeadlyJenga.CastlePrototype
         void OnDisable()
         {
             if (worldMenu) worldMenu.Show(false,null);
-            if (networkHud) networkHud.Display(session, false);
+            if (networkHud) networkHud.Hide();
             shown=false;
         }
 

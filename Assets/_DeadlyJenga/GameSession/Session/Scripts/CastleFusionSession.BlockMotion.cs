@@ -19,7 +19,7 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<(int page, float score)> dirtyMotionPages = new();
         readonly List<Vector3> motionObservers = new();
         readonly HashSet<(NetworkId page, PlayerRef player)> deprioritized = new();
-        readonly int[] packedMotion = new int[BlocksPerPage * 4];
+        readonly int[] packedMotion = new int[BlocksPerPage * CastleBlockMotionPage.PoseWords];
         Vector3[] sentBlockPositions;
         Quaternion[] sentBlockRotations;
         bool[] sentBlockActive;
@@ -29,7 +29,7 @@ namespace DeadlyJenga.CastlePrototype
         int motionRevision, motionSequence;
         double nextMotionSample;
         bool? motionOverride;
-        bool MotionStreamOn => latestProvider && Core.Services.World is ISyncedWorld &&
+        bool MotionStreamOn => latestProvider && castle && castle.MatchWorld is ISyncedWorld &&
             (motionOverride ?? MatchSetup.MapId == "castle");
 
         NetworkUpdateCounter motionPageTraffic, motionBlockTraffic;
@@ -37,7 +37,7 @@ namespace DeadlyJenga.CastlePrototype
         public NetworkUpdateCounter MotionBlocks => motionBlockTraffic;
         public int PendingMotionPages { get; private set; }
         public bool BlockStreaming => IsHost ? MotionStreamOn : castle && castle.BlockMotionActive;
-        public bool CanToggleBlockStreaming => IsHost && CanUseDemoControls && latestProvider && Core.Services.World is ISyncedWorld;
+        public bool CanToggleBlockStreaming => IsHost && CanUseDemoControls && latestProvider && castle.MatchWorld is ISyncedWorld;
 
         public void ToggleBlockStreaming()
         {
@@ -77,7 +77,7 @@ namespace DeadlyJenga.CastlePrototype
         void PumpBlockMotion()
         {
             if (!MotionStreamOn || !runner.IsServer || !HasAdmittedPeer()) return;
-            var world = Core.Services.World;
+            var world = castle.MatchWorld;
             var synced = (ISyncedWorld)world;
             var blocks = world.Blocks;
             if (motionRoot != synced.Root || motionRevision != synced.Revision || sentBlockPositions?.Length != blocks.Count)
@@ -164,7 +164,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             int start = pageIndex * BlocksPerPage;
             int count = Mathf.Min(BlocksPerPage, blocks.Count - start);
-            int mask = 0, settledMask = 0, changed = 0;
+            int mask = 0, settledMask = 0, changed = 0, changedMask = 0;
             Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
             for (int i = 0; i < count; i++)
             {
@@ -174,17 +174,22 @@ namespace DeadlyJenga.CastlePrototype
                 bool settled = active && IsAsleep(block);
                 Vector3 position = block ? block.position : Vector3.zero;
                 Quaternion rotation = block ? block.rotation : Quaternion.identity;
-                if (sentBlockActive[index] != active || sentBlockPositions[index] != position ||
-                    sentBlockRotations[index] != rotation) changed++;
-                sentBlockPositions[index] = position;
-                sentBlockRotations[index] = rotation;
-                sentBlockActive[index] = active;
-                sentBlockAsleep[index] = settled;
-                int at = i * 4;
-                packedMotion[at] = BitConverter.SingleToInt32Bits(position.x);
-                packedMotion[at + 1] = BitConverter.SingleToInt32Bits(position.y);
-                packedMotion[at + 2] = BitConverter.SingleToInt32Bits(position.z);
-                packedMotion[at + 3] = CastleBlockMotionPage.PackRotation(rotation);
+                if (sentBlockActive[index] != active || active &&
+                    (sentBlockAsleep[index] != settled || (sentBlockPositions[index] - position).sqrMagnitude > PositionThresholdSquared ||
+                    Mathf.Abs(Quaternion.Dot(sentBlockRotations[index], rotation)) < RotationThresholdDot))
+                {
+                    changed++;
+                    changedMask |= 1 << i;
+                    sentBlockPositions[index] = position;
+                    sentBlockRotations[index] = rotation;
+                    sentBlockActive[index] = active;
+                    sentBlockAsleep[index] = settled;
+                    int at = i * CastleBlockMotionPage.PoseWords;
+                    packedMotion[at] = BitConverter.SingleToInt32Bits(position.x);
+                    packedMotion[at + 1] = BitConverter.SingleToInt32Bits(position.y);
+                    packedMotion[at + 2] = BitConverter.SingleToInt32Bits(position.z);
+                    packedMotion[at + 3] = CastleBlockMotionPage.PackRotation(rotation);
+                }
                 if (active)
                 {
                     mask |= 1 << i;
@@ -193,10 +198,11 @@ namespace DeadlyJenga.CastlePrototype
                     max = Vector3.Max(max, position);
                 }
             }
-            page.Publish(sceneTag, motionRevision, start, count, mask, settledMask, sequence, packedMotion);
+            if (changedMask == 0) return;
+            page.Publish(sceneTag, motionRevision, start, count, mask, settledMask, sequence, changedMask, packedMotion);
             if (mask != 0) UpdateRecipientPriority(page.Object, (min + max) * .5f, 18 + (max - min).magnitude * .5f);
             lastMotionPageAt[pageIndex] = now;
-            RecordBlockPage(count, changed);
+            RecordBlockPage(changed, changed);
         }
 
         static bool IsAsleep(Rigidbody body) => !body.isKinematic && body.IsSleeping();

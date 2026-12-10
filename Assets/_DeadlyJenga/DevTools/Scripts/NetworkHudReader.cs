@@ -22,6 +22,11 @@ namespace DeadlyJenga.CastlePrototype
         static void Register()
         {
             NetworkDiagnosticsHud.CreateReader = () => new NetworkHudReader().Read;
+            NetworkDiagnosticsHud.ReadConnectionNotice = () =>
+            {
+                var room = IslandRoomConnection.Instance;
+                return room ? (room.LastNetworkIssue, room.LastNetworkDetail, room.LastNetworkIssueAt) : default;
+            };
             NetworkDiagnosticsHud.LobbyBotTest = session =>
                 session is IslandLobby lobby && lobby.CanToggleNetworkTestBots
                     ? (lobby.NetworkTestBotsEnabled, lobby.ToggleNetworkTestBots)
@@ -81,11 +86,14 @@ namespace DeadlyJenga.CastlePrototype
             string pages = Sample(connection.MotionPages, ref previousPages, elapsed);
             string blocks = CountRate(connection.MotionBlocks, ref previousBlocks, elapsed);
             string pending = host ? $"  |  Deferred pages  {connection.PendingMotionPages}" : "";
+            var hazards = connection.DisasterUpdates;
+            string disasterAge = hazards.Count == 0 ? "–" : Milliseconds(Time.unscaledTimeAsDouble - hazards.LastAt);
             return $"Match  •  {(host ? "Host" : "Guest")}  •  {(connection.BlockStreaming ? "Live blocks" : "Legacy blocks")}\n" +
                 $"Fusion RTT  {Milliseconds(connection.PeerRttSeconds)}\n{humans}\n{bots}\n" +
                 $"Humans captured  {captured}/s  |  Out  {published}\n" +
                 $"World snapshots {(host ? "out" : "in")}  {checkpoints}/s  {checkpointBytes} kB/s\n" +
-                $"Block pages  {pages}  |  {blocks} blocks/s{pending}";
+                $"Block pages  {pages}  |  {blocks} blocks/s{pending}\n" +
+                $"Last disaster frame {(host ? "sent" : "received")}  {disasterAge}";
         }
 
         double BeginSample(ISessionInfo session, Component connection, int version, bool host)

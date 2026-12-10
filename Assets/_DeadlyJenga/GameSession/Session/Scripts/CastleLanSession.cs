@@ -36,8 +36,19 @@ namespace DeadlyJenga.CastlePrototype
             public P.Actor actor;
         }
         // The map, asked through Core. Networking never names a specific map type.
-        static IWorldQuery World => Services.World;
-        static ISyncedWorld Synced => Services.World as ISyncedWorld;
+        IWorldQuery boundMatchWorld;
+        internal IWorldQuery MatchWorld
+        {
+            get
+            {
+                if (!fusionMode) return Services.World;
+                if (Services.World is ISyncedWorld && !session.VisitingLobby)
+                    boundMatchWorld = Services.World;
+                return boundMatchWorld;
+            }
+        }
+        IWorldQuery World => MatchWorld;
+        ISyncedWorld Synced => World as ISyncedWorld;
         string id = Guid.NewGuid().ToString("N");
         readonly Dictionary<string, Nearby> nearby = new Dictionary<string, Nearby>();
         readonly Dictionary<string, Pending> pending = new Dictionary<string, Pending>();
@@ -317,12 +328,6 @@ namespace DeadlyJenga.CastlePrototype
 
         public void FusionRender()
         {
-            if (IsClient && receivedWorld)
-                using (ReplicaBlocksMarker.Auto())
-                {
-                    if (targetWorld?.streamsMotion == true) RenderBlockMotion();
-                    else InterpolateWorld();
-                }
             using var actorRender = ActorRenderMarker.Auto();
             foreach(var pair in views)if(NetworkActors.Alive(pair.Value)&&!SuspendManagedView(pair.Key,pair.Value))pair.Value.Render(Time.unscaledDeltaTime);
             if(IsClient&&receivedWorld&&session.PlayingHand&&localPreview is INetworkActorView preview&&!SuspendManagedView(id,preview))preview.Render(Time.unscaledDeltaTime);
@@ -421,6 +426,16 @@ namespace DeadlyJenga.CastlePrototype
         }
         void Update()
         {
+            if (fusionMode)
+            {
+                if (IsClient && receivedWorld && !awaitingReboundWorld)
+                    using (ReplicaBlocksMarker.Auto())
+                    {
+                        if (targetWorld?.streamsMotion == true) RenderBlockMotion();
+                        else InterpolateWorld();
+                    }
+                return;
+            }
             if (session == null || transport == null) return;
             while (completions.TryDequeue(out var action)) action();
             for (int i = 0; i < 64 && transport.Discovery.TryDequeue(out var packet); i++) Receive(packet);
@@ -713,7 +728,10 @@ namespace DeadlyJenga.CastlePrototype
                 present.Add(actor.id);
                 if (retiredBots.Contains(actor.id)) continue;
                 if(HasFreshPose(actor.id))continue;
-                if(actor.id==id)ApplyOwnHandFeedback(actor);
+                if(actor.id==id)
+                {
+                    if (session.PlayingHand && actor.kind == NetworkKinds.Hand) ApplyOwnHandFeedback(actor);
+                }
                 else ShowActor(actor,false);
             }
             foreach (var key in views.Keys.Where(key => !present.Contains(key) && !HasFreshPose(key) && !liveBotActors.ContainsKey(key)).ToArray())
