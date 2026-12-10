@@ -12,7 +12,7 @@ namespace DeadlyJenga.CastlePrototype
     {
         const int MatchState=12, ModeCommand=13, ModeOutcome=14, MysterySecret=15, MysteryTrails=16;
         const int ModeMatchSound=17, MatchSoundBytes=13;
-        const int PowerTouch=31, PowerReceipt=32, PowerReceiptBytes=13;
+        const int PowerTouch=31, PowerReceipt=32, PowerReceiptBytes=13, FireCommand=33;
         const string PowerTouchPrefix = "power-touch:";
         const int MatchStateJsonLimit = 512_000;
         const int AutomaticDisasterScheduleVersion = 1, AutomaticDisasterScheduleLimit = 32_768;
@@ -102,7 +102,30 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 return;
             }
+            if (command.StartsWith(MatchModeRuntime.FireCommandPrefix, StringComparison.Ordinal))
+            {
+                if (!castle.WaitingForWorld)
+                    Send(default, FireCommand, Encoding.UTF8.GetBytes(command.Substring(MatchModeRuntime.FireCommandPrefix.Length)),
+                        LivePoseWindow.NextSequence(ref sequence));
+                return;
+            }
             Send(default, ModeCommand, Encoding.UTF8.GetBytes(command));
+        }
+
+        void ReceiveFire(PlayerRef player, Peer peer, int serial, ReadOnlySpan<byte> payload)
+        {
+            MatchModeRuntime.EquipmentCommand command;
+            try { command = JsonUtility.FromJson<MatchModeRuntime.EquipmentCommand>(Encoding.UTF8.GetString(payload)); }
+            catch (ArgumentException) { return; }
+            if (command == null || command.trackedMelee || command.action is not ("attack" or "trigger")) return;
+
+            // Keep held input ordered independently of single shots and of the other hand.
+            int lane = command.action == "trigger" ? 0 : command.handSpecific ? (command.left ? 2 : 3) : 1;
+            ref int previous = ref peer.fireSequences[lane];
+            if (!LivePoseWindow.Newer(serial, previous, previous != 0)) return;
+            previous = serial;
+            ConnectModes();
+            modeRuntime?.ReceiveFireCommand(player.ToString(), command);
         }
 
         void ReceivePowerTouch(PlayerRef player, Peer peer, int serial, ReadOnlySpan<byte> payload)

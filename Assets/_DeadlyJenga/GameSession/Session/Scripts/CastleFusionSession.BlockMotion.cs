@@ -8,7 +8,8 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class CastleFusionSession
     {
-        const int MotionPagesPerSample = 8;
+        const int MotionPagesPerSample = 12;
+        const float MotionPageMaxWait = .4f;
         const double MotionInterval = 1d / 15;
         const float CheckpointInterval = 3;
         const int BlocksPerPage = CastleBlockMotionPage.BlockCount;
@@ -16,7 +17,7 @@ namespace DeadlyJenga.CastlePrototype
         const float RotationThresholdDot = .9999965f;
 
         readonly Dictionary<int, CastleBlockMotionPage> motionPages = new();
-        readonly List<(int page, float score)> dirtyMotionPages = new();
+        readonly List<(int page, float score, float age)> dirtyMotionPages = new();
         readonly List<Vector3> motionObservers = new();
         readonly HashSet<(NetworkId page, PlayerRef player)> deprioritized = new();
         readonly int[] packedMotion = new int[BlocksPerPage * CastleBlockMotionPage.PoseWords];
@@ -24,18 +25,21 @@ namespace DeadlyJenga.CastlePrototype
         Quaternion[] sentBlockRotations;
         bool[] sentBlockActive;
         bool[] sentBlockAsleep;
-        float[] lastMotionPageAt;
+        float[] lastMotionPageAt, motionDirtySince;
         Transform motionRoot;
         int motionRevision, motionSequence;
         double nextMotionSample;
         bool? motionOverride;
         bool MotionStreamOn => latestProvider && castle && castle.MatchWorld is ISyncedWorld &&
-            (motionOverride ?? MatchSetup.MapId == "castle");
+            motionOverride != false;
 
         NetworkUpdateCounter motionPageTraffic, motionBlockTraffic;
         public NetworkUpdateCounter MotionPages => motionPageTraffic;
         public NetworkUpdateCounter MotionBlocks => motionBlockTraffic;
         public int PendingMotionPages { get; private set; }
+        public float OldestDeferredMotionPageSeconds { get; private set; }
+        public int SettledCheckpointCorrections => castle ? castle.SettledCheckpointCorrections : 0;
+        public string MotionMapId => MatchSetup.MapId;
         public bool BlockStreaming => IsHost ? MotionStreamOn : castle && castle.BlockMotionActive;
         public bool CanToggleBlockStreaming => IsHost && CanUseDemoControls && latestProvider && castle.MatchWorld is ISyncedWorld;
 
@@ -72,11 +76,12 @@ namespace DeadlyJenga.CastlePrototype
             motionRoot = null;
             nextMotionSample = 0;
             PendingMotionPages = 0;
+            OldestDeferredMotionPageSeconds = 0;
         }
 
         void PumpBlockMotion()
         {
-            if (!MotionStreamOn || !runner.IsServer || !HasAdmittedPeer()) return;
+            if (!MotionStreamOn || !runner.IsServer) return;
             var world = castle.MatchWorld;
             var synced = (ISyncedWorld)world;
             var blocks = world.Blocks;
@@ -87,6 +92,7 @@ namespace DeadlyJenga.CastlePrototype
                 motionRevision = synced.Revision;
                 SeedBlockMotion(blocks);
             }
+            if (!HasAdmittedPeer()) return;
             double now = Time.unscaledTimeAsDouble;
             if (now < nextMotionSample) return;
             nextMotionSample = AdvanceNetworkDeadline(nextMotionSample, now, MotionInterval);
@@ -95,12 +101,14 @@ namespace DeadlyJenga.CastlePrototype
             foreach (var actor in castle.HumanPositions()) motionObservers.Add(actor.Value);
             castle.AddInteractiveBlockPositions(motionObservers);
             dirtyMotionPages.Clear();
+            int deferred = 0;
+            float oldestDeferred = 0;
             for (int page = 0; page < lastMotionPageAt.Length; page++)
             {
                 int start = page * BlocksPerPage;
                 int end = Mathf.Min(start + BlocksPerPage, blocks.Count);
                 float closest = float.PositiveInfinity;
-                bool dirty = false;
+                bool dirty = false, finalPose = false;
                 for (int index = start; index < end; index++)
                 {
                     var block = blocks[index];
@@ -111,23 +119,47 @@ namespace DeadlyJenga.CastlePrototype
                          (position - sentBlockPositions[index]).sqrMagnitude <= PositionThresholdSquared &&
                          Mathf.Abs(Quaternion.Dot(block.rotation, sentBlockRotations[index])) >= RotationThresholdDot))) continue;
                     dirty = true;
+                    finalPose |= !active || IsAsleep(block);
                     foreach (var observer in motionObservers) closest = Mathf.Min(closest, (observer - position).sqrMagnitude);
                 }
-                if (!dirty) continue;
+                if (!dirty)
+                {
+                    motionDirtySince[page] = -1;
+                    continue;
+                }
+                if (motionDirtySince[page] < 0) motionDirtySince[page] = (float)now;
+                float age = (float)now - motionDirtySince[page];
                 float sinceSent = (float)now - lastMotionPageAt[page];
-                if (closest > 18 * 18 && sinceSent < .2f) continue;
-                // Distance matters most near players. Waiting pages gain priority during long collapses.
-                float score = Mathf.Min(80, Mathf.Sqrt(closest)) - Mathf.Min(80, sinceSent * 18);
-                dirtyMotionPages.Add((page, score));
+                if (!finalPose && closest > 18 * 18 && sinceSent < .2f)
+                {
+                    deferred++;
+                    oldestDeferred = Mathf.Max(oldestDeferred, age);
+                    continue;
+                }
+                float score = Mathf.Min(80, Mathf.Sqrt(closest)) - (finalPose ? 20 : 0);
+                dirtyMotionPages.Add((page, score, age));
             }
 
-            dirtyMotionPages.Sort((a, b) => a.score.CompareTo(b.score));
+            dirtyMotionPages.Sort((a, b) =>
+            {
+                if (a.age >= MotionPageMaxWait || b.age >= MotionPageMaxWait) return b.age.CompareTo(a.age);
+                return a.score.CompareTo(b.score);
+            });
             int limit = Mathf.Min(MotionPagesPerSample, dirtyMotionPages.Count);
-            PendingMotionPages = dirtyMotionPages.Count - limit;
-            if (limit == 0) return;
-            int sequence = LivePoseWindow.NextSequence(ref motionSequence);
-            for (int i = 0; i < limit; i++)
-                PublishBlockMotionPage(blocks, dirtyMotionPages[i].page, sequence, (float)now);
+            int sequence = limit > 0 ? LivePoseWindow.NextSequence(ref motionSequence) : 0;
+            for (int i = 0; i < dirtyMotionPages.Count; i++)
+            {
+                var item = dirtyMotionPages[i];
+                if (i < limit && PublishBlockMotionPage(blocks, item.page, sequence, (float)now))
+                {
+                    motionDirtySince[item.page] = -1;
+                    continue;
+                }
+                deferred++;
+                oldestDeferred = Mathf.Max(oldestDeferred, item.age);
+            }
+            PendingMotionPages = deferred;
+            OldestDeferredMotionPageSeconds = oldestDeferred;
         }
 
         bool HasAdmittedPeer()
@@ -143,6 +175,8 @@ namespace DeadlyJenga.CastlePrototype
             sentBlockActive = new bool[blocks.Count];
             sentBlockAsleep = new bool[blocks.Count];
             lastMotionPageAt = new float[(blocks.Count + BlocksPerPage - 1) / BlocksPerPage];
+            motionDirtySince = new float[lastMotionPageAt.Length];
+            Array.Fill(motionDirtySince, -1f);
             for (int i = 0; i < blocks.Count; i++)
             {
                 var block = blocks[i];
@@ -154,12 +188,12 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
 
-        void PublishBlockMotionPage(IReadOnlyList<Rigidbody> blocks, int pageIndex, int sequence, float now)
+        bool PublishBlockMotionPage(IReadOnlyList<Rigidbody> blocks, int pageIndex, int sequence, float now)
         {
             if (!motionPages.TryGetValue(pageIndex, out var page) || !page)
             {
                 var instance = runner.Spawn(NetworkPrefabId.FromRaw(CastleBlockMotionPage.PrefabNumber));
-                if (!instance) return;
+                if (!instance) return false;
                 page = motionPages[pageIndex] = instance.GetComponent<CastleBlockMotionPage>();
             }
             int start = pageIndex * BlocksPerPage;
@@ -198,11 +232,12 @@ namespace DeadlyJenga.CastlePrototype
                     max = Vector3.Max(max, position);
                 }
             }
-            if (changedMask == 0) return;
+            if (changedMask == 0) return true;
             page.Publish(sceneTag, motionRevision, start, count, mask, settledMask, sequence, changedMask, packedMotion);
             if (mask != 0) UpdateRecipientPriority(page.Object, (min + max) * .5f, 18 + (max - min).magnitude * .5f);
             lastMotionPageAt[pageIndex] = now;
             RecordBlockPage(changed, changed);
+            return true;
         }
 
         static bool IsAsleep(Rigidbody body) => !body.isKinematic && body.IsSleeping();

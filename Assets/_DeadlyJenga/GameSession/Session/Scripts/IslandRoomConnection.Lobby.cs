@@ -77,12 +77,15 @@ namespace DeadlyJenga.CastlePrototype
                 value.handPreset < 0 || value.handPreset > 100) return "actor preset out of range";
             if (value.disasters == null || value.disasters.Length > 32) return "disaster list missing or oversized";
 
+            var installedDisasters = DemoDisasters.CatalogPrefabs;
+            var ids = new HashSet<string>();
             for (int index = 0; index < value.disasters.Length; index++)
             {
                 var hazard = value.disasters[index];
-                if (hazard == null || hazard.values == null) return $"disaster entry {index} missing";
-                var prefab = DemoDisasters.Prefabs.FirstOrDefault(p => p.name == hazard.id);
-                if (!prefab) return $"disaster entry {index} unavailable in the local catalog";
+                if (hazard == null || hazard.values == null || string.IsNullOrEmpty(hazard.id) ||
+                    hazard.id.Length > 128 || !ids.Add(hazard.id)) return $"disaster entry {index} missing, duplicated or invalid";
+                var prefab = Array.Find(installedDisasters, p => p && p.name == hazard.id);
+                if (!prefab) return $"disaster '{hazard.id}' unavailable in the installed catalog";
                 var parameters = DemoDisasters.Parameters(prefab);
                 if (parameters.Count != hazard.values.Length) return $"{prefab.name} parameter count differs";
                 for (int i = 0; i < parameters.Count; i++)

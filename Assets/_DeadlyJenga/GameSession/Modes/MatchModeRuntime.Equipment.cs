@@ -103,11 +103,21 @@ namespace DeadlyJenga.Modes
             else{destination.activePower=power.kind;destination.powerRemaining=power.remaining;}
         }
         static bool IsMovementPower(EquipmentKind kind)=>kind is EquipmentKind.Speed or EquipmentKind.Jump;
+        internal const string FireCommandPrefix = "fire:";
         bool SendEquipment(EquipmentCommand command)
         {
             if(Authority)return EquipmentCommandFor(LocalActorId,command);
-            CommandRequested?.Invoke("equipment:"+JsonUtility.ToJson(command));return true;
+            string prefix = command.action == "trigger" || command.action == "attack" && !command.trackedMelee
+                ? FireCommandPrefix : "equipment:";
+            CommandRequested?.Invoke(prefix + JsonUtility.ToJson(command));
+            return true;
         }
+        internal void ReceiveFireCommand(string actor, EquipmentCommand command)
+        {
+            if (Authority && command != null && !command.trackedMelee && command.action is "attack" or "trigger")
+                EquipmentCommandFor(actor, command);
+        }
+
         public bool RequestThrust(bool active)=>SendEquipment(new EquipmentCommand{action="thrust",thrust=active});
         public bool RequestPickup(int id,bool swap)
         {

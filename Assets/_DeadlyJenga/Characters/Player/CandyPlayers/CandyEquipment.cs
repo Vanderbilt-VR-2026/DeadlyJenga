@@ -434,6 +434,7 @@ namespace DeadlyJenga.CandyPlayers
                 if ((Runtime as IXrMeleeRuntime)?.RequestXrMeleeStrike(muzzle, offhand ? !left : left) != true) return false;
             }
             else if (Runtime?.RequestEquipmentAttack(muzzle) != true) return false;
+            PredictRecoil(state, muzzle, offhand);
             if(!EquipmentSpecifications.Get(state.kind).twoHanded)
                 GetComponent<SurvivorMoments>()?.Cancel();
             lastAttackKind=state.kind;lastAttackTime=Time.time;if(!handSpecific&&!xrMelee)nextFire=Time.time+(state.kind>EquipmentKind.PoweredArmor?EquipmentSpecifications.Get(state.kind).cooldown:((state.kind==EquipmentKind.Blaster||state.kind==EquipmentKind.PoweredArmor)?EquipmentSpecifications.Get(state.kind).cooldown:state.kind==EquipmentKind.DualRifle?(state.shotgun?.20f:EquipmentSpecifications.Get(state.kind).cooldown):state.kind==EquipmentKind.SheriffHammer?(state.shotgun?.28f:.75f):.9f));return true;

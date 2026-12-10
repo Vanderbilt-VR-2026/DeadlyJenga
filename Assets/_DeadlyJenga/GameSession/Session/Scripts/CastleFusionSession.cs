@@ -206,6 +206,7 @@ namespace DeadlyJenga.CastlePrototype
             public CastleLanProtocol.Actor visitorActor;
             public float visitorAt;
             public int lastVisitorPublished;
+            public readonly int[] fireSequences = new int[4];
             public int powerTouchSerial, pendingPowerTouch;
             public float nextPowerTouch, powerTouchUntil, retryPowerTouchAt;
         }
@@ -701,7 +702,7 @@ namespace DeadlyJenga.CastlePrototype
             };
             // Keep large checkpoints separate from timely match controls and impacts.
             if(collectingHotpath&&kind!=World&&kind!=ModeMatchSound&&kind!=ModeOutcome&&kind!=DisasterImpact&&
-                kind!=MatchHeartbeat&&kind!=PowerTouch&&kind!=PowerReceipt&&
+                kind!=MatchHeartbeat&&kind!=PowerTouch&&kind!=PowerReceipt&&kind!=FireCommand&&
                 kind!=WorldReceiptProbe&&kind!=WorldReceiptReplay&&kind!=WorldRecoveryProbe&&kind!=WorldRecoveryReplay)
             {
                 try{GetHotpathFrame(player).outbox.Add(kind,serial,sceneTag,bytes,submitted,onCanceled);}
@@ -800,6 +801,8 @@ namespace DeadlyJenga.CastlePrototype
                     {
                         if (kind == MatchHeartbeat && receivedTag == sceneTag && peer.ready && serial != 0 &&
                             payload.Length == 1 && payload[0] == 1) peer.lastHeartbeat = Time.unscaledTime;
+                        else if (kind == FireCommand && receivedTag == sceneTag && peer.ready && peer.worldAcknowledged &&
+                            serial != 0 && payload.Length is > 0 and <= 768) ReceiveFire(player, peer, serial, payload);
                         else if (kind == PowerTouch && receivedTag == sceneTag && peer.ready && peer.worldAcknowledged &&
                             payload.Length == sizeof(int)) ReceivePowerTouch(player, peer, serial, payload);
                         else if(kind==Command&&peer.ready&&SessionDevelopmentPolicy.DemoEnabled(session)&&IslandRoomConnection.Instance&&IslandRoomConnection.Instance.HasDemoPermission(player.ToString())&&payload.Length<=8192&&Time.unscaledTime-peer.lastCommand>=.15f)

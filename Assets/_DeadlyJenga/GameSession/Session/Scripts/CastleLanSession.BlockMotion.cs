@@ -18,6 +18,8 @@ namespace DeadlyJenga.CastlePrototype
         BlockBlend[] blockBlends;
         int[] blockSequences;
         float[] lastBlockSamples;
+        bool[] lastBlockSettled;
+        internal int SettledCheckpointCorrections { get; private set; }
         readonly HashSet<int> blendingBlocks = new();
         readonly List<int> completedBlocks = new();
         internal bool BlockMotionActive => targetWorld?.streamsMotion == true;
@@ -39,6 +41,8 @@ namespace DeadlyJenga.CastlePrototype
             blockBlends = null;
             blockSequences = null;
             lastBlockSamples = null;
+            lastBlockSettled = null;
+            SettledCheckpointCorrections = 0;
             blendingBlocks.Clear();
         }
 
@@ -56,18 +60,29 @@ namespace DeadlyJenga.CastlePrototype
             blockBlends = new BlockBlend[count];
             blockSequences = new int[count];
             lastBlockSamples = new float[count];
+            lastBlockSettled = new bool[count];
         }
 
         void MergeLiveCheckpoint(P.Snapshot snapshot)
         {
             if (targetWorld == null || targetWorld.revision != snapshot.revision ||
                 blockSequences == null || blockSequences.Length != snapshot.blocks.Length) return;
+            SettledCheckpointCorrections = 0;
             for (int i = 0; i < blockSequences.Length; i++)
+            {
                 if (CastleFusionSession.LivePoseWindow.Newer(blockSequences[i], snapshot.motionSequence, snapshot.motionSequence != 0))
                 {
                     snapshot.blocks[i] = targetWorld.blocks[i];
                     snapshot.active[i] = targetWorld.active[i];
                 }
+                else if (lastBlockSettled[i] && (snapshot.active[i] != targetWorld.active[i] ||
+                    snapshot.active[i] && ((snapshot.blocks[i].position - targetWorld.blocks[i].position).sqrMagnitude > .05f * .05f ||
+                    Quaternion.Angle(snapshot.blocks[i].rotation, targetWorld.blocks[i].rotation) > 5f)))
+                {
+                    SettledCheckpointCorrections++;
+                    lastBlockSettled[i] = false;
+                }
+            }
         }
 
         internal bool CanApplyBlockPage(int revision) => !WaitingForWorld && targetWorld != null &&
@@ -81,6 +96,7 @@ namespace DeadlyJenga.CastlePrototype
             var body = World.Blocks[index];
             if (!body) return false;
             blockSequences[index] = sequence;
+            lastBlockSettled[index] = settled;
             var previous = targetWorld.blocks[index];
             if (previous.position == pose.position && previous.rotation == pose.rotation && targetWorld.active[index] == active)
             {
