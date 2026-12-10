@@ -14,7 +14,7 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class RoomGameExperience
     {
-        const int TeamEliminationTeams = 4;
+        const int TeamEliminationTeams = 2;
         const int VipTeams = 4;
         const int TeamEliminationPlayersPerTeam = 6;
 

@@ -1852,11 +1852,11 @@ namespace DeadlyJenga.DevTools.Editor
             var frame = runtime.Frame;
             var counts = frame.players.Where(player => player.role == "survivor").GroupBy(player => player.team)
                 .Select(team => team.Count()).ToArray();
-            Check(counts.Length == 4 && counts.All(count => count == 6),
-                "Cargo starts with four teams of six players including bots: " + string.Join(", ", counts));
-            Check(frame.rules.teamCount == 4 && frame.rules.tickets == 30 &&
-                  frame.teams.Length == 4 && frame.teams.All(team => team.tickets == 30),
-                "All four teams start with 30 lives");
+            Check(counts.Length == 2 && counts.All(count => count == 6),
+                "Cargo starts with two teams of six players including bots: " + string.Join(", ", counts));
+            Check(frame.rules.teamCount == 2 && frame.rules.tickets == 30 &&
+                  frame.teams.Length == 2 && frame.teams.All(team => team.tickets == 30),
+                "Both teams start with 30 lives");
             yield return EndMatchToLobby("Team Elimination roster", true);
         }
 
