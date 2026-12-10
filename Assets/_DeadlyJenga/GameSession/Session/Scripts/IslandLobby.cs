@@ -171,6 +171,8 @@ namespace DeadlyJenga.CastlePrototype
             if(VisitOwner)
             {
                 if(!roundBotsReturned)RefreshVisitingBots(VisitOwner);
+                foreach(var peer in peers.Values)peer.Render(Time.unscaledDeltaTime);
+                ApplyLobbyIdentities();
                 TickMarinaSocial();
                 return;
             }

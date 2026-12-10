@@ -10,10 +10,11 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class CastleFusionSession
     {
-        internal const string LatestPoseProtocol = "/latest-game-pose-3/block-motion-2/compact-avatar-1/disaster-pages-1";
+        internal const string LatestPoseProtocol = "/latest-game-pose-4/block-motion-2/compact-avatar-1/disaster-pages-1";
         readonly Dictionary<string, CastleLatestPosePage> latestPages = new Dictionary<string, CastleLatestPosePage>();
         readonly Dictionary<string, int> latestActorSequences = new Dictionary<string, int>();
         readonly Dictionary<string, CastleLatestPosePage> receivedBotPages = new();
+        readonly Dictionary<string, CastleLatestPosePage> visitorPages = new(), receivedVisitorPages = new();
         readonly Dictionary<string, P.Actor> fallbackBotPoses = new();
         readonly List<(string id, DeadlyJenga.Core.INetworkActor actor)> sampledBots = new();
         readonly HashSet<string> selectedBots = new();
@@ -36,14 +37,21 @@ namespace DeadlyJenga.CastlePrototype
         void UnbindLatestPoses(bool despawn)
         {
             ClearMotionPages(despawn);
+            ResetOrdnance();
             if (latestProvider && latestProvider.Session == this)
             {
                 latestProvider.Session = null;
                 if (runner && runner.IsRunning) runner.ProvideInput = false;
             }
             if (despawn && runner && runner.IsRunning && runner.IsServer)
+            {
                 foreach (var page in latestPages.Values)
                     if (page && page.Object && page.Object.IsValid) runner.Despawn(page.Object);
+                ClearNativePages(visitorPages.Values);
+            }
+            if (LocalLobbyVisit) IslandLobby.Persistent.ClearPeers();
+            visitorPages.Clear();
+            receivedVisitorPages.Clear();
             latestPages.Clear();
             deprioritized.Clear();
             receivedBotPages.Clear();
@@ -84,7 +92,7 @@ namespace DeadlyJenga.CastlePrototype
                 input.Set(latestInput);
         }
 
-        bool SendLatestInput(byte[] raw)
+        bool SendLatestInput(byte[] raw, bool visitor = false)
         {
             if (!latestProvider || !latestDownlinkSeen) return false;
             var packed = raw.Length <= CastleLatestPoseInput.Capacity ? raw :
@@ -93,6 +101,7 @@ namespace DeadlyJenga.CastlePrototype
             poseCaptured.Record(raw.Length);
             if (!CastleLatestPoseInput.TryPack(packed, serial, out latestInput)) return false;
             latestInput.SceneEpoch = sceneTag;
+            latestInput.Visitor = visitor ? 1 : 0;
             if (!runner.ProvideInput) lastNativeInputAcceptedAt = Time.unscaledTime;
             // Stay off during lobby, loading and the first world handshake.
             runner.ProvideInput = true;
@@ -121,7 +130,26 @@ namespace DeadlyJenga.CastlePrototype
                     var payload = CastleLatestPoseInput.Unpack(ref input);
                     if (payload == null) continue;
                     var raw = payload[0] == P.Player ? payload : LivePoseCodec.Unpack(payload, MaxPoseSize, out _);
-                    castle.FusionReceivePlayer(player.ToString(), raw);
+                    string id = player.ToString();
+                    if (input.Visitor == 1)
+                    {
+                        var actor = DecodePose(raw);
+                        if (actor.kind != DeadlyJenga.Core.NetworkKinds.Survivor) continue;
+                        actor.id = id;
+                        if (LocalLobbyVisit) IslandLobby.Persistent.ReceivePeer(actor);
+                        peer.visitorActor = actor;
+                        peer.visitorAt = now;
+                    }
+                    else if (input.Visitor == 0)
+                    {
+                        castle.FusionReceivePlayer(id, raw);
+                        if (peer.visitorActor != null)
+                        {
+                            peer.visitorActor = null;
+                            RemoveVisitorPose(id);
+                        }
+                    }
+                    else continue;
                     peer.lastPoseSequence = peer.lastNativePoseSequence = input.Sequence;
                     peer.lastNativePoseAt = now;
                     peer.hasPoseSequence = true;
@@ -129,11 +157,100 @@ namespace DeadlyJenga.CastlePrototype
                     peer.posesInFlight.Traffic.RawReceivedBytes += raw.Length;
                     peer.posesInFlight.Received(payload.Length, now);
                     peer.posesInFlight.Applied(payload.Length, now);
-                    RecordMatchPose(player.ToString(), payload.Length, false);
+                    if (input.Visitor == 0) RecordMatchPose(id, payload.Length, false);
                 }
-                catch (InvalidDataException error) { Debug.LogWarning("Rejected latest player pose: " + error.Message, this); }
-                catch (EndOfStreamException error) { Debug.LogWarning("Rejected incomplete latest player pose: " + error.Message, this); }
+                catch (Exception error) when (error is IOException or InvalidDataException or FormatException or ArgumentException)
+                { Debug.LogWarning("Rejected latest player pose: " + error.Message, this); }
             }
+        }
+
+        internal bool LocalLobbyVisit => session && session.VisitingLobby && IslandLobby.Persistent &&
+            IslandLobby.Persistent.VisitOwner == session && DeadlyJenga.Core.NetworkActors.Alive(IslandLobby.Persistent.Player) &&
+            IslandLobby.Persistent.Player.gameObject.activeInHierarchy;
+
+        internal int LocalVisitorSpawnSlot
+        {
+            get
+            {
+                if (!runner || !runner.IsRunning) return 3;
+                int earlierPlayers = runner.ActivePlayers.Count(player => player.PlayerId < runner.LocalPlayer.PlayerId);
+                return (3 + earlierPlayers) % 10;
+            }
+        }
+
+        static P.Actor DecodePose(byte[] raw)
+        {
+            using var reader = P.Reader(raw, P.Player);
+            var actor = P.ReadActor(reader);
+            if (reader.BaseStream.Position != reader.BaseStream.Length) throw new InvalidDataException("Trailing pose bytes");
+            return actor;
+        }
+
+        byte[] CaptureVisitorPose() => P.Encode(P.Player,
+            writer => P.Write(writer, IslandLobby.Persistent.Capture(runner.LocalPlayer.ToString())));
+
+        void PumpVisitorPoses(float now)
+        {
+            string local = runner.LocalPlayer.ToString();
+            if (LocalLobbyVisit) PublishVisitorPose(local, CaptureVisitorPose());
+            else RemoveVisitorPose(local);
+            foreach (var pair in peers)
+            {
+                var peer = pair.Value;
+                if (peer.visitorActor == null) continue;
+                if (now - peer.visitorAt >= 2f)
+                {
+                    RemoveVisitorPose(peer.visitorActor.id);
+                    peer.visitorActor = null;
+                    continue;
+                }
+                if (peer.lastVisitorPublished == peer.lastNativePoseSequence) continue;
+                if (PublishVisitorPose(peer.visitorActor.id, P.Encode(P.Player, writer => P.Write(writer, peer.visitorActor))))
+                    peer.lastVisitorPublished = peer.lastNativePoseSequence;
+            }
+        }
+
+        bool PublishVisitorPose(string id, byte[] raw)
+        {
+            if (raw.Length > CastleLatestPosePage.ByteCapacity) return false;
+            if (!visitorPages.TryGetValue(id, out var page) || !page)
+            {
+                var instance = runner.Spawn(NetworkPrefabId.FromRaw(CastleLatestPosePage.PrefabNumber));
+                if (!instance) return false;
+                page = visitorPages[id] = instance.GetComponent<CastleLatestPosePage>();
+            }
+            page.Publish(sceneTag, LivePoseWindow.NextSequence(ref poseSequence), 0, raw, visitor: true);
+            return true;
+        }
+
+        void RemoveVisitorPose(string id)
+        {
+            if (visitorPages.Remove(id, out var page) && page && page.Object && page.Object.IsValid &&
+                runner && runner.IsRunning && runner.IsServer) runner.Despawn(page.Object);
+            if (LocalLobbyVisit) IslandLobby.Persistent.RemovePeer(id);
+        }
+
+        internal void ReadVisitorPage(CastleLatestPosePage page, byte[] payload)
+        {
+            try
+            {
+                var actor = DecodePose(payload);
+                if (actor.kind != DeadlyJenga.Core.NetworkKinds.Survivor ||
+                    !runner.ActivePlayers.Any(player => player != runner.LocalPlayer && player.ToString() == actor.id)) return;
+                IslandLobby.Persistent.ReceivePeer(actor);
+                page.MatchVisitor = actor.id;
+                receivedVisitorPages[actor.id] = page;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or FormatException or ArgumentException)
+            { Debug.LogWarning("Invalid Marina visitor pose: " + error.Message, this); }
+        }
+
+        internal void ForgetVisitorPage(NetworkRunner source, CastleLatestPosePage page)
+        {
+            string id = page.MatchVisitor;
+            if (source != runner || !receivedVisitorPages.TryGetValue(id, out var current) || current != page) return;
+            receivedVisitorPages.Remove(id);
+            if (LocalLobbyVisit) IslandLobby.Persistent.RemovePeer(id);
         }
 
         bool PublishLatestPose(P.Actor actor, bool bot = false)

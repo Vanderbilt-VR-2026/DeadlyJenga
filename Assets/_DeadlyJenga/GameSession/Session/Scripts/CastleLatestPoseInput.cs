@@ -19,7 +19,7 @@ namespace DeadlyJenga.CastlePrototype
         public int Sequence;
         public int Length;
         public int SceneEpoch;
-        int reserved;
+        internal int Visitor;
         WordBlock block0, block1, block2, block3, block4, block5;
         WordBlock block6, block7, block8, block9, block10, block11;
 

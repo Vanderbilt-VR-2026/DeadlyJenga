@@ -184,8 +184,7 @@ namespace DeadlyJenga.CandyPlayers
         Pose TrackedCarry(CandyHandPose tracked, EquipmentState state, bool handLeft)
         {
             var kind = state.kind;
-            var gripRotation = tracked.rotation;
-            var controllerRight = gripRotation * Vector3.right;
+            var controllerRight = tracked.rotation * Vector3.right;
             tracked.rotation = avatar.WristRotation(tracked, handLeft);
             var weapon = CandyWeaponVisual.DrawnPose(kind, tracked, handLeft, Scale);
             if (kind == EquipmentKind.ChainGun) weapon = ChainGunVrGrip(weapon, tracked.position, handLeft);
@@ -198,9 +197,7 @@ namespace DeadlyJenga.CandyPlayers
             if (kind == EquipmentKind.LaserAxe || kind == EquipmentKind.PoweredArmor)
                 return weapon;
             bool melee = EquipmentSpecifications.Get(kind).melee && !(kind == EquipmentKind.Chainsaw && state.shotgun);
-            // The grenade launcher follows the grip axes, not the independently posed menu ray.
-            Quaternion adjusted = kind == EquipmentKind.GrenadeLauncher && !tracked.skeletonTracked
-                ? gripRotation : weapon.rotation;
+            Quaternion adjusted = weapon.rotation;
             if (melee && kind != EquipmentKind.Chainsaw && kind != EquipmentKind.MurderSword && kind != EquipmentKind.BoxingGlove && kind != EquipmentKind.LaserClaws)
                 adjusted *= Quaternion.Euler(0, 0, 90f);
             var angles = avatar.vrGunRotation;
@@ -282,14 +279,13 @@ namespace DeadlyJenga.CandyPlayers
                     aim=new Pose(position,Quaternion.LookRotation(target-position));
                 }
                 var state=Equipment;
-                if(Local&&state.drawn&&IsShoulderLauncher(state.kind)&&!UsesTrackedGrenadeGrip(state.kind))
+                if(Local&&state.drawn&&IsShoulderLauncher(state.kind)&&!HasTrackedLauncherGrip())
                     aim=ClearLauncherView(aim,head.position,head.rotation,Scale,
                         avatar.viewCamera?avatar.viewCamera.nearClipPlane:.035f,state.kind);
                 return aim;
             }
         }
-        bool UsesTrackedGrenadeGrip(EquipmentKind kind) => kind == EquipmentKind.GrenadeLauncher &&
-            motor && motor.IsVR && avatar.tracking && avatar.tracking.WorldHand(left).tracked;
+        bool HasTrackedLauncherGrip() => motor && motor.IsVR && avatar.tracking && avatar.tracking.WorldHand(left).tracked;
 
         Vector3 EquipmentAimPoint(Vector3 origin, Vector3 direction, float range)
         {
@@ -596,7 +592,7 @@ namespace DeadlyJenga.CandyPlayers
             pose=PresentedRecoil(pose,state,state.leftHanded);
             bool cosmeticMove=(pose.position-gripPose.position).sqrMagnitude>.000001f||
                 Mathf.Abs(Quaternion.Dot(pose.rotation,gripPose.rotation))<.99999f;
-            if(cosmeticMove&&Local&&IsShoulderLauncher(state.kind)&&!UsesTrackedGrenadeGrip(state.kind)&&avatar.viewCamera)
+            if(cosmeticMove&&Local&&IsShoulderLauncher(state.kind)&&!HasTrackedLauncherGrip()&&avatar.viewCamera)
             {
                 var eye=avatar.viewCamera;
                 pose=ClearLauncherView(pose,eye.transform.position,eye.transform.rotation,Scale,

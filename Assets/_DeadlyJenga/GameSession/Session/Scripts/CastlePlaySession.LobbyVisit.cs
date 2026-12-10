@@ -30,7 +30,8 @@ namespace DeadlyJenga.CastlePrototype
         void TickEliminationVisit()
         {
             if(!EliminatedLobbySpectator) { dismissedEliminationVisit=false; return; }
-            if (!dismissedEliminationVisit && CanVisitLobby && Modes.Frame.phase == RoundPhase.Playing) VisitLobby();
+            if (!dismissedEliminationVisit && CanVisitLobby &&
+                Modes.Frame.phase is RoundPhase.Playing or RoundPhase.Victory) VisitLobby();
         }
         public bool CanVisitLobby=>Ready&&!VisitingLobby&&!loadingLobby&&enabled;
         public void VisitLobby()

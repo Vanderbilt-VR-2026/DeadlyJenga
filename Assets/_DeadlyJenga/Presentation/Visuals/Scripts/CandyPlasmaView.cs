@@ -39,7 +39,8 @@ namespace DeadlyJenga.Presentation
 
         void Update()
         {
-            var state = lobby ? null : MatchRuntime.Current?.Frame.blaster;
+            var match = lobby ? null : MatchRuntime.Current;
+            var state = match?.Frame.blaster;
             if (!ReferenceEquals(state, frame)) { frame = state; received = Time.time; }
             float elapsed = Mathf.Min(.25f, Time.time - received);
             visible.Clear();
@@ -77,7 +78,8 @@ namespace DeadlyJenga.Presentation
                         shots.Add(shot.id, effect);
                     }
                     Vector3 forward = shot.velocity.sqrMagnitude > .001f ? shot.velocity : Vector3.forward;
-                    effect.Root.SetPositionAndRotation(shot.position + Vector3.ClampMagnitude(shot.velocity * elapsed, .5f),
+                    float prediction = match.Authority ? 0 : Mathf.Min(elapsed, .14f);
+                    effect.Root.SetPositionAndRotation(shot.position + shot.velocity * prediction,
                         Quaternion.LookRotation(forward));
                     if (shot.kind == EquipmentKind.PoweredArmor)
                         DrawRepulsorBolt(effect, Time.time + shot.id * .17f);

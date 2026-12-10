@@ -355,11 +355,12 @@ namespace DeadlyJenga.CastlePrototype
                 if (verticalSpeed < 0) verticalSpeed = -1;
             }
             if(Sinking||InputSuspended||externallyDriven||!vrInputFocused||!Alive)ClearSprint();
+            float effectiveGravity=gravity*DisasterGravity(out float fallLimit);
             if (jumpPressed)
             {
                 if (!Sinking && (modeRules==null||modeRules.canJump) && !jumped && (Grounded || Time.time - lastGrounded < .07f))
                 {
-                    verticalSpeed = Mathf.Sqrt(2 * gravity * EffectiveJumpHeight); Grounded = false;
+                    verticalSpeed = Mathf.Sqrt(2 * effectiveGravity * EffectiveJumpHeight); Grounded = false;
                     jumped = true; support = null; airborneSince = Time.time; ActionStatus = "Jump";
                 }
                 else if ((!ManualVRClimb || !LessonClimb) && (Sinking || !Grounded && Time.time - airborneSince > .06f) && TryStartVault()) return;
@@ -403,7 +404,6 @@ namespace DeadlyJenga.CastlePrototype
             {
                 slopeVelocity=Vector3.MoveTowards(Vector3.ProjectOnPlane(slopeVelocity,Vector3.up),Vector3.zero,1.5f*dt);
             }
-            float effectiveGravity=gravity*DisasterGravity(out float fallLimit);
             if(Time.time<hoverUntil){effectiveGravity=0;slopeVelocity=hoverVelocity;verticalSpeed=hoverVertical;}
             if(verticalSpeed < -fallLimit)verticalSpeed=-fallLimit;
             if(!float.IsPositiveInfinity(fallLimit))peakFallSpeed=Mathf.Min(peakFallSpeed,fallLimit);

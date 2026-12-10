@@ -76,7 +76,29 @@ namespace DeadlyJenga.Modes
             (state??emptyEquipment).CopyTo(destination);
             if(state==null)destination.actor=id;
             // Q94: the authority keeps powers beside the slot. Alone, a power keeps the old power-only shape.
-            if(!Authority||power==null||power==state)return;
+            if (!Authority)
+            {
+                if (id == LocalActorId && frame.phase == RoundPhase.Playing &&
+                    frame.revision <= confirmedPowerRevision && Time.time < confirmedPowerUntil &&
+                    Time.unscaledTime < confirmedPowerFreshUntil)
+                {
+                    float remaining = confirmedPowerUntil - Time.time;
+                    if (destination.kind == EquipmentKind.None || IsMovementPower(destination.kind))
+                    {
+                        destination.kind = confirmedPower;
+                        destination.remaining = remaining;
+                        destination.activePower = EquipmentKind.None;
+                        destination.powerRemaining = 0;
+                    }
+                    else
+                    {
+                        destination.activePower = confirmedPower;
+                        destination.powerRemaining = remaining;
+                    }
+                }
+                return;
+            }
+            if(power==null||power==state)return;
             if(destination.kind==EquipmentKind.None){destination.kind=power.kind;destination.remaining=power.remaining;}
             else{destination.activePower=power.kind;destination.powerRemaining=power.remaining;}
         }
@@ -87,7 +109,54 @@ namespace DeadlyJenga.Modes
             CommandRequested?.Invoke("equipment:"+JsonUtility.ToJson(command));return true;
         }
         public bool RequestThrust(bool active)=>SendEquipment(new EquipmentCommand{action="thrust",thrust=active});
-        public bool RequestPickup(int id,bool swap)=>SendEquipment(new EquipmentCommand{action="pickup",pickup=id,swap=swap});
+        public bool RequestPickup(int id,bool swap)
+        {
+            if (!Authority && !swap && Array.Exists(frame.pickups, pickup => pickup.id == id && IsMovementPower(pickup.kind)))
+            {
+                CommandRequested?.Invoke("power-touch:" + id);
+                return true;
+            }
+            return SendEquipment(new EquipmentCommand{action="pickup",pickup=id,swap=swap});
+        }
+
+        EquipmentKind confirmedPower;
+        int confirmedPowerRevision, confirmedPickup;
+        float confirmedPowerUntil, confirmedPowerFreshUntil;
+
+        internal bool PowerStillAvailable(int id) =>
+            pickups.Exists(pickup => pickup.id == id && IsMovementPower(pickup.kind) && pickup.availableIn <= 0);
+
+        internal bool TryTakeTouchedPower(string actor, int pickup, out EquipmentState power)
+        {
+            power = null;
+            return Authority && PowerStillAvailable(pickup) &&
+                EquipmentCommandFor(actor, new EquipmentCommand { action = "pickup", pickup = pickup }) &&
+                activePowers.TryGetValue(actor, out power);
+        }
+
+        internal void ConfirmTouchedPower(int id, int revision, EquipmentKind kind, float remaining)
+        {
+            if (Authority || session.VisitingLobby || frame.phase != RoundPhase.Playing || id < 1 ||
+                revision < frame.revision || revision < confirmedPowerRevision ||
+                !IsMovementPower(kind) || !float.IsFinite(remaining) || remaining <= 0 || remaining > 20)
+                return;
+            confirmedPower = kind;
+            confirmedPowerRevision = revision;
+            confirmedPickup = id;
+            confirmedPowerUntil = Time.time + remaining;
+            confirmedPowerFreshUntil = Time.unscaledTime + 1.5f;
+            HideConfirmedPickup(frame);
+        }
+
+        void HideConfirmedPickup(MatchFrame snapshot)
+        {
+            if (confirmedPickup == 0 || snapshot.phase != RoundPhase.Playing ||
+                snapshot.revision > confirmedPowerRevision || Time.unscaledTime >= confirmedPowerFreshUntil) return;
+            int index = Array.FindIndex(snapshot.pickups, pickup => pickup.id == confirmedPickup);
+            if (index < 0) return;
+            if (snapshot.pickups[index].station) snapshot.pickups[index].availableIn = 15;
+            else snapshot.pickups = Array.FindAll(snapshot.pickups, pickup => pickup.id != confirmedPickup);
+        }
         public bool RequestEquipment(bool drawn,bool leftHanded,bool shotgun)=>SendEquipment(new EquipmentCommand{action="state",drawn=drawn,left=leftHanded,shotgun=shotgun});
         public bool RequestEquipmentAttack(Pose muzzle)=>SendEquipment(new EquipmentCommand{action="attack",position=muzzle.position,forward=muzzle.rotation*Vector3.forward});
         public bool RequestHandAttack(Pose muzzle, bool left) => SendEquipment(new EquipmentCommand

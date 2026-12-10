@@ -48,6 +48,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if (!peers.TryGetValue(player, out var peer) || !peer.ready ||
                     !source.TryGetInputForPlayer<CastleLatestPoseInput>(player, out var input) || input.SceneEpoch != epoch ||
+                    input.Visitor != 0 ||
                     !CastleFusionSession.LivePoseWindow.Newer(input.Sequence, peer.lastPose, peer.lastPose != 0))
                     continue;
                 var payload = CastleLatestPoseInput.Unpack(ref input);
@@ -146,6 +147,7 @@ namespace DeadlyJenga.CastlePrototype
             try
             {
                 var actor = DecodeLobbyPose(payload);
+                if (actor.id == Runner.LocalPlayer.ToString()) return;
                 if (!actor.id.StartsWith(LobbyBotPrefix, StringComparison.Ordinal) &&
                     !Runner.ActivePlayers.Any(player => player.ToString() == actor.id))
                     return;

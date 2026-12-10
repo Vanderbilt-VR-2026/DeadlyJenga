@@ -203,6 +203,11 @@ namespace DeadlyJenga.CastlePrototype
             public int checkpointRevision = int.MinValue;
             public bool checkpointStreamsMotion;
             public float lastHeartbeat;
+            public CastleLanProtocol.Actor visitorActor;
+            public float visitorAt;
+            public int lastVisitorPublished;
+            public int powerTouchSerial, pendingPowerTouch;
+            public float nextPowerTouch, powerTouchUntil, retryPowerTouchAt;
         }
         readonly Dictionary<PlayerRef, Peer> peers = new Dictionary<PlayerRef, Peer>();
         NetworkRunner runner;
@@ -572,6 +577,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if (!welcomed || castle.WaitingForWorld) return;
                 if (!latestProvider && !posesInFlight.CanCapture()) return;
+                if (LocalLobbyVisit && SendLatestInput(CaptureVisitorPose(), visitor: true)) return;
                 var raw = castle.FusionCapturePlayer();
                 bool sentNative = SendLatestInput(raw);
                 if (sentNative && now - lastNativeInputAcceptedAt < NativePoseRecoveryAfter) return;
@@ -585,6 +591,7 @@ namespace DeadlyJenga.CastlePrototype
             var actors = castle.FusionCaptureLiveActors();
             if (latestProvider)
             {
+                PumpVisitorPoses(now);
                 int coveredReliableSequence = poseSequence;
                 actors = actors.Where(actor => !PublishLatestPose(actor)).ToArray();
                 if (actors.Length == 0)
@@ -694,7 +701,8 @@ namespace DeadlyJenga.CastlePrototype
             };
             // Keep large checkpoints separate from timely match controls and impacts.
             if(collectingHotpath&&kind!=World&&kind!=ModeMatchSound&&kind!=ModeOutcome&&kind!=DisasterImpact&&
-                kind!=MatchHeartbeat&&kind!=WorldReceiptProbe&&kind!=WorldReceiptReplay&&kind!=WorldRecoveryProbe&&kind!=WorldRecoveryReplay)
+                kind!=MatchHeartbeat&&kind!=PowerTouch&&kind!=PowerReceipt&&
+                kind!=WorldReceiptProbe&&kind!=WorldReceiptReplay&&kind!=WorldRecoveryProbe&&kind!=WorldRecoveryReplay)
             {
                 try{GetHotpathFrame(player).outbox.Add(kind,serial,sceneTag,bytes,submitted,onCanceled);}
                 catch{onCanceled?.Invoke();throw;}
@@ -792,6 +800,8 @@ namespace DeadlyJenga.CastlePrototype
                     {
                         if (kind == MatchHeartbeat && receivedTag == sceneTag && peer.ready && serial != 0 &&
                             payload.Length == 1 && payload[0] == 1) peer.lastHeartbeat = Time.unscaledTime;
+                        else if (kind == PowerTouch && receivedTag == sceneTag && peer.ready && peer.worldAcknowledged &&
+                            payload.Length == sizeof(int)) ReceivePowerTouch(player, peer, serial, payload);
                         else if(kind==Command&&peer.ready&&SessionDevelopmentPolicy.DemoEnabled(session)&&IslandRoomConnection.Instance&&IslandRoomConnection.Instance.HasDemoPermission(player.ToString())&&payload.Length<=8192&&Time.unscaledTime-peer.lastCommand>=.15f)
                         {peer.lastCommand=Time.unscaledTime;CastleDemoCommands.ExecuteFromPeer(session,JsonUtility.FromJson<CastleDemoCommand>(System.Text.Encoding.UTF8.GetString(payload.ToArray())),player.ToString());}
                         else if(kind==ModeCommand&&peer.ready&&payload.Length<=8192&&Time.unscaledTime-peer.lastModeCommand>=.08f)
@@ -873,6 +883,8 @@ namespace DeadlyJenga.CastlePrototype
                     }
                     else if (kind == PoseReceiptGroup&&payload.Length>=7&&payload.Length<=3+LivePoseReceipts.Capacity*4) ApplyPoseReceipts(posesInFlight,payload.ToArray(),Time.unscaledTime);
                     else if(kind==MatchState&&welcomed&&payload.Length<=512000)ReceiveMatch(payload);
+                    else if (kind == PowerReceipt && receivedTag == sceneTag && welcomed && payload.Length == PowerReceiptBytes)
+                        ReceivePowerReceipt(serial, payload);
                     else if(kind==ModeOutcome&&welcomed&&payload.Length<=1024)ReceiveOutcome(payload);
                     else if(kind==ModeMatchSound&&welcomed&&receivedTag==sceneTag&&payload.Length==MatchSoundBytes)ReceiveMatchSound(payload);
                     else if(kind==MysterySecret&&welcomed&&payload.Length<=8192){ConnectModes();modeRuntime?.ReceiveSecret(System.Text.Encoding.UTF8.GetString(payload.ToArray()));}
@@ -917,6 +929,11 @@ namespace DeadlyJenga.CastlePrototype
                 Send(default, MatchHeartbeat, MatchHeartbeatPayload, LivePoseWindow.NextSequence(ref sequence));
             }
             PumpPoses(now);if(poseSendFailed)return;
+            if (runner.IsServer)
+            {
+                foreach (var pair in peers) TryFinishPowerTouch(pair.Key, pair.Value, now);
+                PumpOrdnance();
+            }
             try{PumpWorldResync(now);}catch(Exception){Fail("World resynchronization send failed. Rejoin with the same game build.");return;}
             FlushPoseReceipts(now);if(poseSendFailed)return;
             if(pendingStamina!=null&&now>=nextStamina){if(SessionDevelopmentPolicy.CanRequestLocal(session))Send(default,Command,System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(pendingStamina)));pendingStamina=null;nextStamina=now+.2f;}
@@ -1037,6 +1054,7 @@ namespace DeadlyJenga.CastlePrototype
             MatchHumanPoses.Forget(player.ToString());
             deprioritized.RemoveWhere(pair => pair.player == player);
             RemoveLatestPose(player.ToString());
+            RemoveVisitorPose(player.ToString());
             CancelHotpathPeer(player);
             if(peers.TryGetValue(player,out var departing)){departing.world.Reset();departing.posesInFlight.Clear();departing.receipts.Clear();}
             InvalidateWorldSenders();modeRuntime?.UnregisterRemote(player.ToString());peers.Remove(player); socialPeers.Remove(player); castle.FusionRemovePlayer(player.ToString());

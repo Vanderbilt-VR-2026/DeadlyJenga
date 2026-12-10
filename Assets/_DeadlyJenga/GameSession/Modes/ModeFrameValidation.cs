@@ -34,6 +34,21 @@ namespace DeadlyJenga.Modes
             foreach(var field in typeof(ModeRules).GetFields())if(field.FieldType==typeof(float)&&!Number((float)field.GetValue(rules)))return false;
             return Text(rules.environmentSkin,40,true)&&MatchModeRuntime.ValidMysterySettings(rules.mystery);
         }
+        internal static bool Ordnance(EquipmentProjectileFrame[] weaponProjectiles, BlasterFrame blaster)
+        {
+            if(weaponProjectiles==null||weaponProjectiles.Length>64)return false;
+            var projectileIds=new HashSet<int>();foreach(var shot in weaponProjectiles)if(shot==null||shot.id<1||!projectileIds.Add(shot.id)||!Text(shot.owner,128)||!ValidRocketCandy(shot.kind,shot.rocketCandyVariant)||!ValidSpikerCrystal(shot.kind,shot.spikerCrystal)||shot.kind!=EquipmentKind.RocketLauncher&&shot.kind!=EquipmentKind.GrenadeLauncher&&shot.kind!=EquipmentKind.Chainsaw&&shot.kind!=EquipmentKind.DualUzi||!Position(shot.position)||!Position(shot.velocity)||shot.velocity.sqrMagnitude>10000||!Number(shot.remaining)||shot.remaining<=0||shot.remaining>5)return false;
+            if(blaster!=null)
+            {
+                if(blaster.shots==null||blaster.impacts==null||blaster.shots.Length>64||blaster.impacts.Length>64)return false;
+                static bool PlasmaKind(EquipmentKind kind) =>
+                    kind is EquipmentKind.None or EquipmentKind.Blaster or EquipmentKind.PoweredArmor;
+                var projectiles=new HashSet<int>();foreach(var shot in blaster.shots)if(shot==null||shot.id<1||!projectiles.Add(shot.id)||!PlasmaKind(shot.kind)||!Position(shot.position)||!Position(shot.velocity)||shot.velocity.sqrMagnitude>1600)return false;
+                projectiles.Clear();foreach(var impact in blaster.impacts)if(impact==null||impact.id<1||!projectiles.Add(impact.id)||!PlasmaKind(impact.kind)||!Position(impact.position)||!Number(impact.remaining)||impact.remaining<0||impact.remaining>.5f)return false;
+            }
+            return true;
+        }
+
         public static bool EquipmentActions(MatchFrame frame)
         {
             if(frame==null||frame.equipmentActions==null||frame.equipmentActions.Length>32||frame.equipmentSequence<0||!Text(frame.equipmentEpoch,32,true))return false;
@@ -146,16 +161,7 @@ namespace DeadlyJenga.Modes
             }
             var pickupIds=new HashSet<int>();
             foreach(var pickup in frame.pickups)if(pickup==null||pickup.id<1||!pickupIds.Add(pickup.id)||pickup.kind<EquipmentKind.Speed||pickup.kind>EquipmentKind.CompactSidearm||!Position(pickup.position)||!ValidRocketCandy(pickup.kind,pickup.rocketCandyVariant)||pickup.rounds<-1||pickup.rounds>(pickup.kind==EquipmentKind.RocketLauncher?5:EquipmentSpecifications.Get(pickup.kind).magazine)||!Number(pickup.remaining)||pickup.remaining<=0||pickup.remaining>20||!Number(pickup.availableIn)||pickup.availableIn<0||pickup.availableIn>15||pickup.randomSpawn&&(pickup.station||pickup.supportBlock< -1||pickup.supportBlock>=blockCount||!Position(pickup.supportLocal)||!Number(pickup.expiresIn)||pickup.expiresIn<=0||pickup.expiresIn>600))return false;
-            if(frame.weaponProjectiles==null||frame.weaponProjectiles.Length>64)return false;
-            var projectileIds=new HashSet<int>();foreach(var shot in frame.weaponProjectiles)if(shot==null||shot.id<1||!projectileIds.Add(shot.id)||!Text(shot.owner,128)||!ValidRocketCandy(shot.kind,shot.rocketCandyVariant)||!ValidSpikerCrystal(shot.kind,shot.spikerCrystal)||shot.kind!=EquipmentKind.RocketLauncher&&shot.kind!=EquipmentKind.GrenadeLauncher&&shot.kind!=EquipmentKind.Chainsaw&&shot.kind!=EquipmentKind.DualUzi||!Position(shot.position)||!Position(shot.velocity)||shot.velocity.sqrMagnitude>10000||!Number(shot.remaining)||shot.remaining<=0||shot.remaining>5)return false;
-            if(frame.blaster!=null)
-            {
-                if(frame.blaster.shots==null||frame.blaster.impacts==null||frame.blaster.shots.Length>64||frame.blaster.impacts.Length>64)return false;
-                static bool PlasmaKind(EquipmentKind kind) =>
-                    kind is EquipmentKind.None or EquipmentKind.Blaster or EquipmentKind.PoweredArmor;
-                var projectiles=new HashSet<int>();foreach(var shot in frame.blaster.shots)if(shot==null||shot.id<1||!projectiles.Add(shot.id)||!PlasmaKind(shot.kind)||!Position(shot.position)||!Position(shot.velocity)||shot.velocity.sqrMagnitude>1600)return false;
-                projectiles.Clear();foreach(var impact in frame.blaster.impacts)if(impact==null||impact.id<1||!projectiles.Add(impact.id)||!PlasmaKind(impact.kind)||!Position(impact.position)||!Number(impact.remaining)||impact.remaining<0||impact.remaining>.5f)return false;
-            }
+            if(!Ordnance(frame.weaponProjectiles,frame.blaster))return false;
             if(frame.players==null||frame.players.Length>256||frame.topTen==null||frame.topTen.Length>10||frame.secondaryLeaders==null||frame.secondaryLeaders.Length>5||frame.teams==null||frame.teams.Length>8||frame.flags==null||frame.flags.Length>8||frame.claims==null||frame.claims.Length>Mathf.Max(0,blockCount))return false;
             bool vipMode = frame.rules.mode == GameModeKind.Vip;
             if (vipMode && frame.teams.Length != frame.rules.teamCount) return false;

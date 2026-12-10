@@ -10,7 +10,7 @@ namespace DeadlyJenga.CastlePrototype
     {
         const int DisasterImpact = 10;
         const int DisasterVisuals = 11;
-        const int MaxDisasterPages = 4;
+        const int MaxLiveFramePages = 4;
         [Serializable] sealed class DisasterPacket { public DisasterFrame[] frames; }
         sealed class RemoteDisaster : IDisasterState
         {
@@ -26,8 +26,8 @@ namespace DeadlyJenga.CastlePrototype
         }
         readonly List<RemoteDisaster> remoteDisasters=new List<RemoteDisaster>();
         readonly List<CastleLatestPosePage> disasterPages = new();
-        readonly byte[][] receivedDisasterPages = new byte[MaxDisasterPages][];
-        int disasterSequence, disasterPending, disasterPageMask, disasterPagesExpected;
+        readonly LiveFramePages receivedDisasterPages = new();
+        int disasterSequence;
         bool disasterHadActive;
         NetworkUpdateCounter disasterTraffic;
         public NetworkUpdateCounter DisasterUpdates => disasterTraffic;
@@ -62,7 +62,7 @@ namespace DeadlyJenga.CastlePrototype
                 if (full.Length < 256 * 1024) disasterVisualPacket = full;
                 return;
             }
-            int capacity = MaxDisasterPages * CastleLatestPosePage.ByteCapacity;
+            int capacity = MaxLiveFramePages * CastleLatestPosePage.ByteCapacity;
             byte[] live = full;
             if (full.Length > capacity)
             {
@@ -90,49 +90,82 @@ namespace DeadlyJenga.CastlePrototype
 
         bool PublishDisasterPages(byte[] data)
         {
-            int limit = CastleLatestPosePage.ByteCapacity;
-            int count = (data.Length + limit - 1) / limit;
-            while (disasterPages.Count < count)
-            {
-                var instance = runner.Spawn(NetworkPrefabId.FromRaw(CastleLatestPosePage.PrefabNumber));
-                if (!instance) return false;
-                disasterPages.Add(instance.GetComponent<CastleLatestPosePage>());
-            }
-            int serial = LivePoseWindow.NextSequence(ref disasterSequence);
-            for (int index = 0; index < count; index++)
-            {
-                int offset = index * limit;
-                var fragment = data.AsSpan(offset, Math.Min(limit, data.Length - offset)).ToArray();
-                disasterPages[index].Publish(sceneTag, serial, (count << 8) | index, fragment, disaster: true);
-            }
+            if (!PublishLiveFrame(disasterPages, ref disasterSequence, data, ordnance: false)) return false;
             disasterTraffic.Record(data.Length);
             return true;
         }
 
+        bool PublishLiveFrame(List<CastleLatestPosePage> pages, ref int sequence, byte[] data, bool ordnance)
+        {
+            int limit = CastleLatestPosePage.ByteCapacity;
+            int count = (data.Length + limit - 1) / limit;
+            if (count < 1 || count > MaxLiveFramePages) return false;
+            while (pages.Count < count)
+            {
+                var instance = runner.Spawn(NetworkPrefabId.FromRaw(CastleLatestPosePage.PrefabNumber));
+                if (!instance) return false;
+                pages.Add(instance.GetComponent<CastleLatestPosePage>());
+            }
+            int serial = LivePoseWindow.NextSequence(ref sequence);
+            for (int index = 0; index < count; index++)
+            {
+                int offset = index * limit;
+                var fragment = data.AsSpan(offset, Math.Min(limit, data.Length - offset)).ToArray();
+                pages[index].Publish(sceneTag, serial, (count << 8) | index, fragment, disaster: !ordnance, ordnance: ordnance);
+            }
+            return true;
+        }
+
+        void ClearNativePages(IEnumerable<CastleLatestPosePage> pages)
+        {
+            if (!runner || !runner.IsRunning || !runner.IsServer) return;
+            foreach (var page in pages)
+                if (page && page.Object && page.Object.IsValid) runner.Despawn(page.Object);
+        }
+
+        sealed class LiveFramePages
+        {
+            readonly byte[][] fragments = new byte[MaxLiveFramePages][];
+            int pending, expected, mask;
+
+            internal byte[] Receive(byte[] fragment, int serial, int header)
+            {
+                int count = header >> 8, index = header & 255;
+                if (count < 1 || count > MaxLiveFramePages || index >= count) return null;
+                if (LivePoseWindow.Newer(serial, pending, pending != 0))
+                {
+                    pending = serial;
+                    expected = count;
+                    mask = 0;
+                }
+                if (serial != pending || count != expected || (mask & (1 << index)) != 0) return null;
+                fragments[index] = fragment;
+                mask |= 1 << index;
+                if (mask != (1 << count) - 1) return null;
+                int length = 0;
+                for (int i = 0; i < count; i++) length += fragments[i].Length;
+                var packet = new byte[length];
+                int offset = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    var page = fragments[i];
+                    Buffer.BlockCopy(page, 0, packet, offset, page.Length);
+                    offset += page.Length;
+                }
+                return packet;
+            }
+
+            internal void Reset()
+            {
+                Array.Clear(fragments, 0, fragments.Length);
+                pending = expected = mask = 0;
+            }
+        }
+
         internal void ReadDisasterPage(byte[] fragment, int serial, int header)
         {
-            int count = header >> 8, index = header & 255;
-            if (count < 1 || count > MaxDisasterPages || index >= count) return;
-            if (LivePoseWindow.Newer(serial, disasterPending, disasterPending != 0))
-            {
-                disasterPending = serial;
-                disasterPagesExpected = count;
-                disasterPageMask = 0;
-            }
-            if (serial != disasterPending || count != disasterPagesExpected || (disasterPageMask & (1 << index)) != 0) return;
-            receivedDisasterPages[index] = fragment;
-            disasterPageMask |= 1 << index;
-            if (disasterPageMask != (1 << count) - 1) return;
-            int length = 0;
-            for (int i = 0; i < count; i++) length += receivedDisasterPages[i].Length;
-            var packet = new byte[length];
-            int offset = 0;
-            for (int i = 0; i < count; i++)
-            {
-                var page = receivedDisasterPages[i];
-                Buffer.BlockCopy(page, 0, packet, offset, page.Length);
-                offset += page.Length;
-            }
+            var packet = receivedDisasterPages.Receive(fragment, serial, header);
+            if (packet == null) return;
             try { ReceiveDisasters(packet); disasterTraffic.Record(packet.Length); }
             catch (System.IO.InvalidDataException error) { Debug.LogWarning("Invalid live disaster update: " + error.Message, this); }
             catch (System.IO.IOException error) { Debug.LogWarning("Incomplete live disaster update: " + error.Message, this); }
@@ -244,12 +277,10 @@ namespace DeadlyJenga.CastlePrototype
         {
             Tracked.Waves.Remove(remoteWave); remoteWave.frame = default; disasterImpacts.Clear();
             foreach(var source in remoteDisasters)DisasterStates.Active.Remove(source);remoteDisasters.Clear();disasterVisualPacket=null;nextDisasterVisuals=0;
-            if (runner && runner.IsRunning && runner.IsServer)
-                foreach (var page in disasterPages)
-                    if (page && page.Object && page.Object.IsValid) runner.Despawn(page.Object);
+            ClearNativePages(disasterPages);
             disasterPages.Clear();
-            Array.Clear(receivedDisasterPages, 0, receivedDisasterPages.Length);
-            disasterSequence = disasterPending = disasterPageMask = disasterPagesExpected = 0;
+            receivedDisasterPages.Reset();
+            disasterSequence = 0;
             nextDisasterDetails = 0;
             disasterHadActive = false;
             if (session) DemoDisasters.StopAll(session);

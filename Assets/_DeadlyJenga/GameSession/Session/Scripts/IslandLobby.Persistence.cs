@@ -156,7 +156,8 @@ namespace DeadlyJenga.CastlePrototype
             if(identity!=null)Player.gameObject.GetComponent<IModeActor>()?.SetIdentity("lobby-visitor",identity.DisplayName,-1,identity.Color);
             if (owner.EliminatedLobbySpectator)
             {
-                int slot=UsesMarinaSpawns?3:2;
+                var transport=owner.GetComponent<CastleFusionSession>();
+                int slot=transport?transport.LocalVisitorSpawnSlot:UsesMarinaSpawns?3:2;
                 if (TryMarinaSpawnPose(slot,out var pose,out _,Player.gameObject)!=MarinaSpawnResult.Accepted)
                     pose=new CastleLanProtocol.Pose(SafeSpawnPoint(),Quaternion.identity);
                 var tv=transform.TransformPoint(UsesMarinaSpawns?new Vector3(5.48f,1.86f,7.35f):new Vector3(-4.8f,.12f,-4.7f));
@@ -174,6 +175,7 @@ namespace DeadlyJenga.CastlePrototype
             if(VisitOwner!=owner)return;
             preserveVisitOnReturn=returningWithRoom&&PlayerAlreadyInMarina;
             VisitOwner=null;
+            ClearPeers();
             if(!roundBotsReturned)ClearVisitingBots();
             if(!preserveVisitOnReturn)
             {

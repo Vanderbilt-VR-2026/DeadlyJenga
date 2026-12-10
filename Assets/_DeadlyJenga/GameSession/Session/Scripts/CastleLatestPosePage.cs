@@ -15,21 +15,26 @@ namespace DeadlyJenga.CastlePrototype
         [Networked] int AcceptedInput { get; set; }
         [Networked] bool Bot { get; set; }
         [Networked] bool Disaster { get; set; }
+        [Networked] bool Visitor { get; set; }
+        [Networked] bool Ordnance { get; set; }
 
         CastleLatestPoseProvider provider;
         int appliedSequence;
         internal int PublishedSequence => Sequence;
         internal string LobbyActor { get; set; }
         internal string MatchBot { get; set; }
+        internal string MatchVisitor { get; set; }
         public override void Spawned() => provider = Runner.GetComponent<CastleLatestPoseProvider>();
         public override void Despawned(NetworkRunner runner, bool hasState)
         {
             var lobbyRoom = IslandRoomConnection.Instance;
             if (lobbyRoom && LobbyActor != null) lobbyRoom.ForgetLobbyPosePage(runner, this);
             if (provider && provider.Session && MatchBot != null) provider.Session.ForgetMatchBotPage(runner, this);
+            if (provider && provider.Session && MatchVisitor != null) provider.Session.ForgetVisitorPage(runner, this);
         }
 
-        internal void Publish(int scene, int sequence, int acceptedInput, byte[] payload, bool bot = false, bool disaster = false)
+        internal void Publish(int scene, int sequence, int acceptedInput, byte[] payload,
+            bool bot = false, bool disaster = false, bool visitor = false, bool ordnance = false)
         {
             var words = Words;
             for (int start = 0; start < payload.Length; start += 4)
@@ -44,6 +49,8 @@ namespace DeadlyJenga.CastlePrototype
             AcceptedInput = acceptedInput;
             Bot = bot;
             Disaster = disaster;
+            Visitor = visitor;
+            Ordnance = ordnance;
             Sequence = sequence;
         }
 
@@ -67,6 +74,7 @@ namespace DeadlyJenga.CastlePrototype
             var lobbyRoom = lobby ? IslandRoomConnection.Instance : null;
             if (lobby ? !lobbyRoom || !lobbyRoom.AcceptLobbyPosePage(Runner, SceneEpoch) :
                 !provider || !provider.Session || !provider.Session.AcceptLatestPage(Runner, SceneEpoch)) return;
+            if (!lobby && Visitor && !provider.Session.LocalLobbyVisit) return;
             var bytes = new byte[Length];
             var words = Words;
             for (int start = 0; start < bytes.Length; start += 4)
@@ -78,6 +86,8 @@ namespace DeadlyJenga.CastlePrototype
             appliedSequence = Sequence;
             if (lobby) lobbyRoom.ReadLobbyPosePage(this, bytes);
             else if (Disaster) provider.Session.ReadDisasterPage(bytes, appliedSequence, AcceptedInput);
+            else if (Ordnance) provider.Session.ReadOrdnancePage(bytes, appliedSequence, AcceptedInput);
+            else if (Visitor) provider.Session.ReadVisitorPage(this, bytes);
             else provider.Session.ReadLatestPage(this, bytes, appliedSequence, AcceptedInput, Bot);
         }
     }

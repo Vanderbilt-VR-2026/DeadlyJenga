@@ -464,11 +464,40 @@ namespace DeadlyJenga.Modes
             simulation.Kill(id,killer);return true;
         }
         public string CaptureFrameJson()=>JsonUtility.ToJson(frame);
+        int liveOrdnanceRevision = -1;
+        float liveOrdnanceUntil;
+
+        internal void ResetLiveOrdnance()
+        {
+            liveOrdnanceRevision = -1;
+            liveOrdnanceUntil = 0;
+        }
+
+        internal void ReceiveLiveOrdnance(int revision, string epoch, RoundPhase phase,
+            EquipmentProjectileFrame[] projectiles, BlasterFrame blaster)
+        {
+            if (Authority || revision < frame.revision || revision < liveOrdnanceRevision ||
+                phase != frame.phase || epoch != frame.equipmentEpoch || !ModeFrameValidation.Ordnance(projectiles, blaster))
+                return;
+            liveOrdnanceRevision = revision;
+            liveOrdnanceUntil = Time.unscaledTime + .35f;
+            frame.weaponProjectiles = projectiles;
+            frame.blaster = blaster;
+        }
+
         public bool ReceiveFrameJson(string json)
         {
             if(Authority||string.IsNullOrEmpty(json)||json.Length>512000)return false;
             MatchFrame incoming;try{incoming=JsonUtility.FromJson<MatchFrame>(json);}catch{return false;}
             if(incoming==null||incoming.revision<=frame.revision||!ModeFrameValidation.Frame(incoming,Services.World?.Blocks?.Count??0))return false;
+            if (incoming.phase == frame.phase && incoming.equipmentEpoch == frame.equipmentEpoch &&
+                incoming.revision <= liveOrdnanceRevision && Time.unscaledTime < liveOrdnanceUntil)
+            {
+                incoming.weaponProjectiles = frame.weaponProjectiles;
+                incoming.blaster = frame.blaster;
+            }
+            else ResetLiveOrdnance();
+            HideConfirmedPickup(incoming);
             foreach(var flag in incoming.flags)if(string.IsNullOrEmpty(flag.carrier))flag.carrier=null;
             frame=incoming;MatchSetup.ModeId=ModeId(frame.rules.mode);ApplyFrames();TickCamera();return true;
         }

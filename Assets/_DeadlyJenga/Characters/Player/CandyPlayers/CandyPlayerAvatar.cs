@@ -81,7 +81,9 @@ namespace DeadlyJenga.CandyPlayers
         // Third byte of the synced color value: the emote showing right now (index + 1, or 0).
         public void WriteState(BinaryWriter w)
         {
-            var frame = survivor && survivor.externallyDriven && LastFrame.scale > 0 ? LastFrame : ReadFrame();
+            // Network reads reuse the local presentation sample. They must not advance tracking or grip smoothing.
+            var frame = LastFrame.scale > 0 && (!survivor || LastFrame.teleportSerial == survivor.NetworkTeleportSerial)
+                ? LastFrame : ReadFrame();
             frame.airborne = survivor && !survivor.Grounded;
             frame.teleportSerial = survivor ? survivor.NetworkTeleportSerial : (ushort)0;
             CharacterWire.WriteSurvivor(w, frame, (ColorIndex & 0xFF) | (Moments ? Moments.NetworkBits << 16 : 0),
@@ -247,6 +249,7 @@ namespace DeadlyJenga.CandyPlayers
             if(!Rig)return;
             Rig.calibration=!remoteDriven&&survivor&&survivor.IsVR&&!survivor.externallyDriven?CandyAvatarCalibration.Current:null;
             var frame=ReadFrame();
+            if (survivor) frame.teleportSerial = survivor.NetworkTeleportSerial;
             bool climbing=survivor&&survivor.Climbing;
             if(climbing)
             {
