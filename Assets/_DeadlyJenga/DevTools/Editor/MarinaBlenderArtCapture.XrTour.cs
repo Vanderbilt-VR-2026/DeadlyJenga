@@ -83,7 +83,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return null;
         }
 
-        static Vector3[] BurnoutRoute(Transform crate,Vector3 feet,float margin)
+        static Vector3[] CrateLapRoute(Transform crate,Vector3 feet,float margin)
         {
             float x=crate.lossyScale.x*.5f;
             float z=crate.lossyScale.z*.5f;
@@ -502,91 +502,38 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
                         yield return Wait(.82f);
                     }
-                    bool OrbitShown() => Showing("1 / Circle the crate 360°");
-                    bool HoldShown() => Showing("2 / Hold until grip runs out");
-                    if(!OrbitShown() || PlayerPrefs.GetInt(Seen)==1)
-                        throw new InvalidOperationException($"The real climb did not unlock Grip burnout. Feet {motor.FootPosition}, grip {motor.Stamina:F3}, motor {motor.ActionStatus}.");
-                    Check(!HoldShown(),"Climb leads to the full 360° lap instruction before the burnout instruction");
-                    Check(TutorialSounds(1)>=4,$"Each finished step plays the step-complete cue ({TutorialSounds(1)} so far)");
-                    var orbitPreview = Card().GetComponentsInChildren<RawImage>().Single(image => image.name == "Player and training crate");
-                    var orbitFrame = orbitPreview.uvRect;
-                    yield return Wait(.2f);
-                    Check(orbitPreview.uvRect != orbitFrame, "The first phase plays the corner or dismount demonstration");
-                    Frame("05-burnout");
-                    yield return Live("05-burnout");
-                    var purple=targets[2];
-                    // Stage the optional dismount. The lap itself uses alternating tracked grip input.
-                    deadline=Time.realtimeSinceStartup+20;
-                    while(motor.Stamina<.99f && Time.realtimeSinceStartup<deadline) yield return null;
-                    Vector3 entry=purple.TransformPoint(new Vector3(0,.16f,-.5f))
-                        -purple.forward*(motor.Capsule.radius+.055f);
-                    motor.Teleport(entry,Quaternion.LookRotation(purple.forward));
-                    Drive(Vector2.zero,false);
+                    bool OrbitShown() => Showing("Circle the crate 360°");
+                    Check(OrbitShown() && PlayerPrefs.GetInt(Seen) != 1, "Climb leads to the crate lap");
+                    Check(TutorialSounds(1) >= 4, "The movement steps play their completion cues");
+                    Frame("05-crate-lap");
+                    yield return Live("05-crate-lap");
+                    var purple = targets[2];
+                    Vector3 entry = purple.TransformPoint(new Vector3(0,.16f,-.5f))
+                        - purple.forward * (motor.Capsule.radius + .055f);
+                    motor.Teleport(entry, Quaternion.LookRotation(purple.forward));
+                    Drive(Vector2.zero, false);
                     yield return null;
-                    var tracking=motor.GetComponent<CandyTrackingSource>();
-                    Check(tracking&&tracking.trackingOrigin,"Burnout uses the active tracked hands");
-                    var stamina=motor.GetComponent<CandyStaminaHud>();
-                    Check(stamina && !lobby.MenuOpen && view==lobby.ActiveCamera,
-                        "Live Marina survivor has the stamina HUD on its own active view before the grip");
-                    // Let the lesson register the initial grip before moving along the first edge.
-                    yield return GripPull(motor,tracking,NextGripIsLeft(motor,0),CratePalm(purple,motor.FootPosition),Vector3.zero);
-                    bool caught=motor.Climbing,completedLap=false;
-                    Check(caught,$"Burnout registers the initial grip on purple at {motor.FootPosition}");
-                    var route=BurnoutRoute(purple,motor.FootPosition,motor.Capsule.radius+.09f);
-                    float lowestGrip=1,until=Time.realtimeSinceStartup+35;
-                    bool sawFatigue=false;
-                    Rect heldFrame = default;
-                    bool heldFrameStayedStill = true;
-                    int grip=0,waypoint=0;
-                    while((OrbitShown() || HoldShown()) && Time.realtimeSinceStartup<until)
+                    var tracking = motor.GetComponent<CandyTrackingSource>();
+                    Check(tracking && tracking.trackingOrigin, "The crate lap uses the active tracked hands");
+                    yield return GripPull(motor, tracking, NextGripIsLeft(motor,0), CratePalm(purple,motor.FootPosition), Vector3.zero);
+                    Check(motor.Climbing, "The lap starts with a grip on the purple crate");
+                    var route = CrateLapRoute(purple, motor.FootPosition, motor.Capsule.radius + .09f);
+                    float lowestGrip = motor.Stamina, until = Time.realtimeSinceStartup + 35;
+                    int grip = 0, waypoint = 0;
+                    while (OrbitShown() && Time.realtimeSinceStartup < until)
                     {
-                        if(motor.Climbing)
-                        {
-                            if(!caught) Log($"XR caught purple at {motor.FootPosition}, grip {motor.Stamina:F3}");
-                            caught=true;
-                            if (!completedLap && HoldShown())
-                            {
-                                completedLap=true;
-                                Check(!OrbitShown() &&
-                                    Showing("Stop moving. Hold until you drop."),
-                                    "After the real 360°, a distinct stationary grip lesson replaces the orbit");
-                                heldFrame = orbitPreview.uvRect;
-                                Frame("05b-hold-to-burnout");
-                            }
-                            lowestGrip=Mathf.Min(lowestGrip,motor.Stamina);
-                            if (!sawFatigue && motor.Stamina <= .25f && stamina && stamina.Opacity >= .5f &&
-                                stamina.VrRenderer && stamina.VrRenderer.transform.parent == view.transform)
-                            {
-                                sawFatigue=true;
-                                var alpha=VrScreenEffectChecks.AlphaMap(view,stamina.VrRenderer);
-                                Check(alpha.Average()>.004f && alpha.Max()>.15f,
-                                    $"Natural VR climb draws fatigue in the live eye image (grip {motor.Stamina:F3}, HUD opacity {stamina.Opacity:F2}, peak pixel alpha {alpha.Max():F2})");
-                                CaptureEye(view,null,"05-stamina-fatigue",extra:true);
-                                var shell=stamina.VrRenderer;
-                                shell.enabled=false;
-                                try { CaptureEye(view,null,"05-stamina-matched-clear",extra:true); }
-                                finally { shell.enabled=true; }
-                            }
-                        }
-                        else if(caught) break;
-                        if(completedLap)
-                        {
-                            heldFrameStayedStill &= orbitPreview.uvRect == heldFrame;
-                            yield return null;
-                            continue;
-                        }
-                        var feet=motor.FootPosition;
-                        while(waypoint<route.Length-1 && Vector3.Distance(feet,route[waypoint])<.12f) waypoint++;
-                        Vector3 pull=Vector3.ClampMagnitude(route[waypoint]-feet,.34f);
-                        yield return GripPull(motor,tracking,NextGripIsLeft(motor,grip++),CratePalm(purple,feet),pull);
+                        lowestGrip = Mathf.Min(lowestGrip, motor.Stamina);
+                        var feet = motor.FootPosition;
+                        while (waypoint < route.Length - 1 && Vector3.Distance(feet, route[waypoint]) < .12f) waypoint++;
+                        Vector3 pull = Vector3.ClampMagnitude(route[waypoint] - feet, .34f);
+                        yield return GripPull(motor, tracking, NextGripIsLeft(motor, grip++), CratePalm(purple, feet), pull);
                     }
-                    Log($"XR burnout caught={caught} lap={completedLap} handoffs={grip} waypoint={waypoint} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
-                    Check(completedLap && heldFrameStayedStill,"The stationary burnout demonstration followed the real four-sided lap");
-                    Check(sawFatigue,$"Real grip consumption reaches visible fatigue before release (lowest grip {lowestGrip:F3}, HUD opacity {(stamina?stamina.Opacity:0):F2})");
-                    SetSimGrip(true,false);
-                    SetSimGrip(false,false);
-                    Drive(Vector2.zero,false); yield return Wait(.85f);
-                    Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen)!=1,"Continuous lap and exhaustion lead to tablet lesson");
+                    Check(lowestGrip == 1 && !Showing("2 / Hold until grip runs out"), "Grip stays full and the course skips burnout");
+                    SetSimGrip(true, false);
+                    SetSimGrip(false, false);
+                    Drive(Vector2.zero, false);
+                    yield return Wait(.85f);
+                    Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen) != 1, "The crate lap leads directly to the tablet lesson");
                     lobby.SetMenu(true);
                     yield return null;
                     yield return null;

@@ -70,6 +70,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
             block.transform.SetPositionAndRotation(new Vector3(120,45,2),Quaternion.identity);block.transform.localScale=new Vector3(6,10,2);block.SyncSurface();block.RefreshAppearance();Physics.SyncTransforms();
             void Tick(int n,Vector2 input,bool held){for(int i=0;i<n;i++)motor.Simulate(input,false,1f/60,held);}
             void Setup(){motor.Teleport(new Vector3(120,42,.82f),Quaternion.identity);Tick(15,Vector2.zero,true);}
+            motor.ClimbStaminaEnabled = true;
             Setup();float start=motor.GripRemaining;Tick(30,Vector2.up,true);float spent=start-motor.GripRemaining;
             Assert(motor.Climbing&&Mathf.Abs(spent-.125f)<.002f,"Default capacity drains one effort unit per moving second.");
             motor.climbGripSeconds=8;start=motor.GripRemaining;Tick(30,Vector2.up,true);

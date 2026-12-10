@@ -231,6 +231,26 @@ namespace DeadlyJenga.DevTools.Editor
             fixture.Frame.rules=ModeSimulation.Defaults(GameModeKind.CaptureFlag);fixture.Frame.metricLabel="Captures";fixture.Frame.remaining=-1;fixture.Frame.players=Enumerable.Range(1,100).Select(i=>new MatchPlayerFrame{id=i==75?fixture.LocalActorId:"player-"+i,name="Explorer "+i,rank=i,metric=101-i,alive=true,team=i==75?0:1,position=Vector3.one*1000,viewPosition=Vector3.one*1000}).ToArray();
             fixture.Frame.topTen=fixture.Frame.players.Take(10).ToArray();foreach(var player in fixture.Frame.players.Skip(10))player.rank=0;fixture.Frame.teams=new[]{new MatchTeamFrame{id=0,name="Violet",captures=2},new MatchTeamFrame{id=1,name="Mint",captures=1}};fixture.Frame.mystery=new MysteryPublicFrame();
             var own=fixture.Frame.players[74];var flags=new[]{new FlagFrame{team=0,home=point,position=point},new FlagFrame{team=1,home=point+Vector3.forward*35,position=point+Vector3.forward*35}};fixture.Frame.flags=flags;Refresh(session);
+            fixture.Frame.phase = RoundPhase.Playing;
+            fixture.Frame.disasterWarning = "Tornado";
+            fixture.Frame.disasterWarningRemaining = 3;
+            own.dying = true;
+            own.pendingOutcome = "Respawn";
+            CandyMatchHud.ScoreboardPinned = true;
+            typeof(CandyMatchHud).GetField("nextDisasterSample", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(hud, 0f);
+            Refresh(session);
+            var disasterCanvas = (Canvas)typeof(CandyMatchHud).GetField("disasterCanvas", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(hud);
+            Check(disasterCanvas.enabled && disasterCanvas.sortingOrder > 500 &&
+                disasterCanvas.GetComponentsInChildren<Text>().Any(t => t.text == "Tornado"),
+                "The live disaster notice stays above the death paint while waiting to respawn");
+            own.pendingOutcome = "Spectator";
+            Refresh(session);
+            Check(!disasterCanvas.enabled, "The respawn notice exception does not apply to an eliminated spectator");
+            own.dying = false;
+            own.pendingOutcome = null;
+            fixture.Frame.disasterWarning = "";
+            CandyMatchHud.ScoreboardPinned = false;
+            Refresh(session);
             Check(!TextOf(hud,"board").transform.parent.gameObject.activeSelf,"Full standings stay out of the default view");
             CandyMatchHud.ScoreboardPinned=true;Refresh(session);
             Check(TextOf(hud,"board").text.Contains("YOUR POSITION")&&TextOf(hud,"board").text.Contains("Explorer 75")&&TextOf(hud,"board").text.Contains("YOU · 75."),"Local rank is reconstructed and pinned when the wire rank is zero outside the top ten");

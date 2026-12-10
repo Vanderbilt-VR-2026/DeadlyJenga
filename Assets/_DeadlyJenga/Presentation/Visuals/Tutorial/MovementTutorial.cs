@@ -274,6 +274,7 @@ namespace DeadlyJenga.CastlePrototype
                 traversal = (lessonPlayer as ITutorialTraversal)?.LimitTraversal(
                     step != (int)Motion.Jump, vr && step != (int)Motion.Jump);
             ResetLap();
+            practiceGripDrain = step == (int)Motion.Burnout && Settings?.CurrentRules.drainRate > 0;
             confirmationUntil=0; index = step; shownAt = Time.unscaledTime; confirmed = 0; performed = false;
             nextTrailAt = 0;
             if(step==0) { atEntrance=sprintCue=false; if(inviting) { walkingSeconds=0; looked=sprinted=false; } }

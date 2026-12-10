@@ -13,7 +13,7 @@ namespace DeadlyJenga.CastlePrototype
         IPlayableCharacter lessonPlayer;
         ILobbyCombatPractice practice;
         BoxCollider practiceTarget;
-        bool combat, gripping, fullLap;
+        bool combat, gripping, fullLap, practiceGripDrain;
         int lastHits;
         int edges;
         float previousAngle, arc, outsideSince, stageSince;
@@ -45,7 +45,7 @@ namespace DeadlyJenga.CastlePrototype
             // The atlas shows movement around the corners. Once the lap counts, hold the same pose.
             if (!fullLap) orbitFrame = (int)(age*16)%64;
             clip.uvRect = new Rect(orbitFrame%8*.125f,(7-orbitFrame/8)*.125f,.125f,.125f);
-            titleText.text = fullLap ? BurnoutTitle : OrbitTitle;
+            titleText.text = fullLap ? BurnoutTitle : practiceGripDrain ? OrbitTitle : "Circle the crate 360°";
             titleText.rectTransform.sizeDelta = new Vector2(268,24);
             titleText.rectTransform.anchoredPosition = new Vector2(0,-16);
             caption.enabled = false;
@@ -84,6 +84,7 @@ namespace DeadlyJenga.CastlePrototype
             edges|=1<<side;
             if (!fullLap && edges == 15 && Mathf.Abs(arc) >= 359)
             {
+                if (!practiceGripDrain) return true;
                 fullLap = true;
                 Reward(false);
                 TutorialSound(CandyTutorialSounds.Cue.StepComplete);

@@ -77,7 +77,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             handPhysics = PhysicsProfile.CopyRules(),
             playStyle = vrPlayStyle.ToString(), movement = vrMovement.ToString(), turn = vrTurn.ToString(), snapAngle = vrSnapAngle, smoothDegrees = vrSmoothDegreesPerSecond,
-            gripSeconds = climbGripSeconds, drainRate = climbDrainPerSecond, recoveryRate = climbRecoveryPerSecond, recoveryDelay = climbRecoveryDelay,
+            gripSeconds = climbGripSeconds, drainRate = EffectiveClimbDrain, recoveryRate = climbRecoveryPerSecond, recoveryDelay = climbRecoveryDelay,
             drainCurve = climbDrainCurve.ToString(), recoveryCurve = climbRecoveryCurve.ToString(), drainDegree = climbDrainDegree, recoveryDegree = climbRecoveryDegree
         };
 
@@ -132,7 +132,7 @@ namespace DeadlyJenga.CastlePrototype
             vrSnapAngle = rules.snapAngle;
             vrSmoothDegreesPerSecond = rules.smoothDegrees;
             climbGripSeconds = rules.gripSeconds;
-            climbDrainPerSecond = rules.drainRate;
+            if (ClimbStaminaEnabled) climbDrainPerSecond = rules.drainRate;
             climbRecoveryPerSecond = rules.recoveryRate;
             climbRecoveryDelay = rules.recoveryDelay;
             if (Enum.TryParse(rules.drainCurve, out StaminaCurve drainCurve)) climbDrainCurve = drainCurve;
