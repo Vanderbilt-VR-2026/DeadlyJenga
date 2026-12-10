@@ -62,7 +62,7 @@ namespace DeadlyJenga.CandyArt.Marina
             playIcon.UseVertexMesh();
             targets.Find(target => target.id == "play-auto").glyph = playIcon;
             ActionText("PLAY", new Vector2(268, 86), 72, auto).rectTransform.anchoredPosition = new Vector2(42, 0);
-            autoSubtitle = Text("Random Mode and Map", new Vector2(0, -54), new Vector2(540, 26), 20, start);
+            autoSubtitle = Text("Team Deathmatch · Obstacle Circuit", new Vector2(0, -54), new Vector2(540, 26), 20, start);
             autoSubtitle.color = Cream;
             var custom = Button("play-custom", new Vector2(0, -112), new Vector2(300, 46), Lilac, () => OpenPlayPage(PlayPage.Custom),
                 () => play.CanChoosePlay, start);
@@ -134,8 +134,13 @@ namespace DeadlyJenga.CandyArt.Marina
             Panel("Countdown readout backing", running, new Vector2(0, -29), new Vector2(568, 40), ProjectionInk);
             runningTime = Text("", new Vector2(0, -29), new Vector2(650, 38), 30, running);
             runningTime.color = Cream;
-            var stop = Button("play-stop", new Vector2(0, -88), new Vector2(460, 64), Coral, StopPlay, () => play.CanStopPlay, running);
-            stopLabel = ActionText("STOP AUTO PLAY", new Vector2(440, 56), 38, stop);
+            var stop = Button("play-stop", new Vector2(-157, -88), new Vector2(299, 60), Coral, StopPlay, () => play.CanStopPlay, running);
+            stopLabel = ActionText("STOP AUTO PLAY", new Vector2(287, 54), 29, stop);
+            var restart = Button("play-restart", new Vector2(157, -88), new Vector2(299, 60), Mint,
+                () => play.StartAutoPlay(PlayScope.Everything),
+                () => play.CanStopPlay && (lobby as IGameExperienceControls)?.GamePhase is
+                    (RoomGamePhase.Choosing or RoomGamePhase.Selected or RoomGamePhase.WaitingReady), running);
+            ActionText("RESTART OPENER", new Vector2(287, 54), 29, restart);
             runningHint = Text("", new Vector2(0, -133), new Vector2(640, 20), 14, running);
             runningHint.color = Cream;
             playPage = PlayPage.Start;
@@ -279,7 +284,7 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 case PlayPage.Start:
                     mainHeading.text = "PLAY";
-                    autoSubtitle.text = play.CanChoosePlay ? "Random Mode and Map" :
+                    autoSubtitle.text = play.CanChoosePlay ? "Team Deathmatch · Obstacle Circuit" :
                         lobby.Busy ? "Connecting…" : "The host picks the game";
                     break;
                 case PlayPage.Custom:
@@ -356,7 +361,7 @@ namespace DeadlyJenga.CandyArt.Marina
                         seconds > 0 ? $"Starts in {Mathf.CeilToInt(seconds)} s" : phase == RoomGamePhase.Choosing ? "" : "Get ready…";
                     stopLabel.text = scope == PlayScope.None ? "CANCEL" : "STOP AUTO PLAY";
                     runningHint.text = play.CanStopPlay ? (scope == PlayScope.None ? "Cancel goes back to the Play menu." :
-                        "Stop ends Auto Play and goes back to the Play menu. You can stop from the tablet during a match too.") :
+                        "Restart returns to Obstacle Circuit Team Deathmatch.") :
                         "Only the host can stop Auto Play. Leave the room to stop playing.";
                     break;
             }

@@ -157,6 +157,14 @@ namespace DeadlyJenga.CastlePrototype
                 session.SetMenu(false);
             },allowed:()=>session is IPlayMenuControls play&&play.AutoPlayScope!=PlayScope.None&&play.CanStopPlay,accent:TabletCoral,font:22);
 
+            TabletControl(tabletTabs, nav, () => "RESTART OPENER", new(330,-366), new(300,50), () =>
+            {
+                (session as IPlayMenuControls)?.StartAutoPlay(PlayScope.Everything);
+                session.SetMenu(false);
+            }, allowed: () => session is IPlayMenuControls { CanStopPlay: true } &&
+                GameExperiencePanel.Resolve(session)?.GamePhase is (RoomGamePhase.Playing or RoomGamePhase.Results),
+                accent: TabletCoral, font: 22);
+
             TabletRule(nav,new Vector2(0,270),new Vector2(1010,4),TabletCoral);
 
             for (int i=0;i<tabletPages.Length;i++)

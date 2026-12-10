@@ -998,10 +998,10 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator MainEntryReview()
         {
-            Require(Shown("play-auto") && Shown("play-custom"), "The main terminal offers random Play and Custom Play");
+            Require(Shown("play-auto") && Shown("play-custom"), "The main terminal offers the default opener and Custom Play");
             var labels = Face("play-auto").parent.GetComponentsInChildren<UnityEngine.UI.Text>()
                 .Select(text => text.text).ToArray();
-            Check(labels.Contains("PLAY") && labels.Contains("Random Mode and Map"),
+            Check(labels.Contains("PLAY") && labels.Contains("Team Deathmatch · Obstacle Circuit"),
                 "The actual lobby terminal has the new Play title and subtitle");
             Shot("main-terminal-play");
 
@@ -1708,11 +1708,11 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator Screens()
         {
             yield return ExpectPage("Start", "The Play lobby opens on the start screen");
-            Check(Shown("play-auto") && Shown("play-custom"), "Start screen shows random Play and Custom Play");
+            Check(Shown("play-auto") && Shown("play-custom"), "Start screen shows the default opener and Custom Play");
             var entry = Face("play-auto");
             var labels = entry.parent.GetComponentsInChildren<UnityEngine.UI.Text>().Select(text => text.text).ToArray();
-            Check(labels.Contains("PLAY") && labels.Contains("Random Mode and Map"),
-                "The large random Play button shows its title and subtitle");
+            Check(labels.Contains("PLAY") && labels.Contains("Team Deathmatch · Obstacle Circuit"),
+                "The large Play button shows its title and subtitle");
             Check(!Shown("marina-play") && !Shown("marina-modes") && !Shown("marina-maps"), "The old GO button, mode and map cards are hidden");
             CheckLargest("play-auto");
             CheckReachable(new[] { "play-auto", "play-custom" });
@@ -1862,19 +1862,21 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator PvpDisasters()
         {
-            const string mapId = "castle";
             foreach (string mode in new[] { "vip", "teamtickets" })
             {
+                bool opener = mode == PlayMenuRules.OpenerMode;
+                string mapId = opener ? PlayMenuRules.OpenerMap : "castle";
                 yield return Press("play-custom", "Open Custom Play");
                 yield return Press("play-pvp", "Open PvP");
                 int modeIndex = Enumerable.Range(0, Play.PlayPvpModes.Count).Single(i => Play.PlayPvpModes[i].id == mode);
                 yield return Press("play-pvp-mode-" + modeIndex, "Open " + mode);
                 int mapIndex = Enumerable.Range(0, Play.PlayMaps(mode).Count).Single(i => Play.PlayMaps(mode)[i].id == mapId);
-                yield return Press("play-pvp-map-" + mapIndex, "Start Cargo");
+                yield return Press("play-pvp-map-" + mapIndex, "Start " + mapId);
                 yield return PlayMatch("play:" + mode + "/" + mapId, mode);
 
                 var runtime = MatchRuntime.Current as MatchModeRuntime;
-                float cadence = mode == "vip" ? 60 : 30;
+                const float cadence = 60;
+                float duration = opener ? 20 : 30;
                 Require(runtime != null && runtime.Rules.automaticDisasters &&
                         runtime.Rules.disasterMinInterval == cadence && runtime.Rules.disasterMaxInterval == cadence &&
                         runtime.Rules.disasterLateInterval == cadence && runtime.Rules.maxConcurrentDisasters == 1,
@@ -1897,8 +1899,9 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(Mathf.Abs(starts[0].at - cadence) <= 1f && Mathf.Abs(starts[1].at - cadence * 2) <= 1f,
                         $"{mode} launches at {starts[0].at:F2}s and {starts[1].at:F2}s");
                     var firstEnd = ends.Find(item => item.type == starts[0].type);
-                    Check(firstEnd.type && Mathf.Abs(firstEnd.at - starts[0].at - 30) <= 1f,
-                        $"{mode} first disaster ends at {firstEnd.at:F2}s");
+                    Check(firstEnd.type && firstEnd.at >= starts[0].at &&
+                        firstEnd.at - starts[0].at <= duration + 1f,
+                        $"{mode} first disaster ends by its {duration}-second cap ({firstEnd.at:F2}s)");
                 }
                 finally
                 {
@@ -2570,6 +2573,9 @@ namespace DeadlyJenga.DevTools.Editor
                 string profile = ProfileId;
                 Require(Phase is RoomGamePhase.LoadingGame or RoomGamePhase.Playing, $"Cycle {cycle}: Auto Play launches a game ({profile})");
                 launched.Add(profile);
+                if (scope == PlayScope.Everything)
+                    Check((cycle == 1) == (profile == PlayMenuRules.OpenerProfile),
+                        $"Cycle {cycle}: main Play opens on Obstacle Circuit, then rotates ({profile})");
                 CheckApprovedPair(profile, $"Cycle {cycle}");
                 string family = PlayMenuRules.Family(profile.Substring(5).Split('/')[0]);
                 Check(scope == PlayScope.Everything || family == (scope == PlayScope.Pvp ? PlayMenuRules.Pvp : PlayMenuRules.Survival),
@@ -2587,6 +2593,7 @@ namespace DeadlyJenga.DevTools.Editor
                 while (Phase != RoomGamePhase.Selected && Time.realtimeSinceStartup < deadline) yield return null;
                 Check(Phase == RoomGamePhase.Selected && Play.PlayCountdown > 0, $"Cycle {cycle}: the next game waits the lobby interval ({Play.PlayCountdown:F1} s left, next {Play.PlayNextTitle})");
                 Check(Shown("play-stop") && Play.CanStopPlay, $"Cycle {cycle}: STOP AUTO PLAY is available during the interval");
+                Check(Shown("play-restart"), $"Cycle {cycle}: RESTART OPENER is on the main screen");
                 if (cycle == 1) { yield return Wait(.3f); Shot("08-interval-" + scope.ToString().ToLowerInvariant()); }
                 if (cycle == 2)
                 {

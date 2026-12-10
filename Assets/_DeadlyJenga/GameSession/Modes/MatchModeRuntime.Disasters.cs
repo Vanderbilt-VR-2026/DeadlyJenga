@@ -27,6 +27,10 @@ namespace DeadlyJenga.Modes
 
         bool InPlayPlaylist=>RoomGameExperience.ForManagedMatch(session)?.PlayerPlaylist==true;
         bool PlayDisasters=>InPlayPlaylist;
+        bool PublicPvpDisasters => InPlayPlaylist && Rules.mode is (GameModeKind.TeamTickets or GameModeKind.Vip);
+        bool CircuitOpenerDisasters => PublicPvpDisasters && Rules.mode == GameModeKind.TeamTickets &&
+            MatchChoices.MapId == PlayMenuRules.OpenerMap;
+        float PvpDisasterDuration => CircuitOpenerDisasters ? PlayMenuRules.OpenerDisasterDuration : PublicPvpDisasterDuration;
         static bool StructuralDisaster(string key)=>key.Contains("earthquake")||key.Contains("tornado")||key.Contains("tsunami")||key.Contains("catattack")||key.Contains("evilsanta");
         static bool PausedRotationDisaster(string id)=>id=="Vampire"||id=="Icey"||id=="Flying Dragon"||id=="Dragon Attack";
 
@@ -109,7 +113,7 @@ namespace DeadlyJenga.Modes
                 if(!prefab||PausedRotationDisaster(prefab.name)||ExcludedFromPublicSurvival(prefab.name)||!(prefab.GetComponent<IHazard>() is IMapHazard definition)||
                     !definition.TryValidate(Services.World,out _))continue;
                 string key=prefab.name.ToLowerInvariant();
-                if(opening&&!StructuralDisaster(key)&&!(PublicDisasterSurvival&&FeaturedSurvivalDisaster(prefab.name)))continue;
+                if(opening&&!StructuralDisaster(key)&&!(PublicDisasterSurvival&&FeaturedDisaster(prefab.name)))continue;
                 if(play&&ModeSimulation.TeamMode(Rules.mode)&&simulation.Elapsed<180&&
                     (key.Contains("fire")||key.Contains("meteor")||key.Contains("ornament")||key.Contains("acid")||key.Contains("antigravity")))continue;
 
@@ -127,7 +131,7 @@ namespace DeadlyJenga.Modes
         float[] BuildModeDisasterValues(GameObject prefab)
         {
             bool play=InPlayPlaylist;
-            bool publicPvp=play&&(Rules.mode==GameModeKind.TeamTickets||Rules.mode==GameModeKind.Vip);
+            bool publicPvp = PublicPvpDisasters;
             bool structural=StructuralDisaster(prefab.name.ToLowerInvariant());
             var parameters=DemoDisasters.Parameters(prefab);var values=new float[parameters.Count];
             for(int i=0;i<values.Length;i++)
@@ -141,7 +145,7 @@ namespace DeadlyJenga.Modes
                     float scale=play&&structural&&!parameter.Contains("damage")?.85f:.55f;
                     if(parameter.Contains("force")||parameter.Contains("pull")||parameter.Contains("damage"))values[i]=parameters[i].Clamp(values[i]*scale);
                     if(parameter=="duration")
-                        values[i]=parameters[i].Clamp(publicPvp ? PublicPvpDisasterDuration : Mathf.Min(values[i],CustomTeamDisasterDuration));
+                        values[i]=parameters[i].Clamp(publicPvp ? PvpDisasterDuration : Mathf.Min(values[i],CustomTeamDisasterDuration));
                 }
             }
             MapDisasterProfile.ApplyMatchTier(prefab, MapDisasterProfile.AutomaticTier,
@@ -167,14 +171,13 @@ namespace DeadlyJenga.Modes
                 return false;
             }
             values ??= BuildModeDisasterValues(prefab);
-            bool publicPvp=InPlayPlaylist&&(Rules.mode==GameModeKind.TeamTickets||Rules.mode==GameModeKind.Vip);
             bool started = prepared
                 ? DemoDisasters.LaunchPreloadedForMode(session, prepared, out var hazard)
                 : DemoDisasters.ExecuteForMode(session, id, values, out hazard, seed: seed, payload: payload);
             if(started&&hazard!=null)
             {
-                if(publicPvp)
-                    timedDisasters.Add((hazard,simulation.Elapsed+PublicPvpDisasterDuration));
+                if (PublicPvpDisasters)
+                    timedDisasters.Add((hazard, simulation.Elapsed + PvpDisasterDuration));
                 else if(Rules.mode==GameModeKind.Survival||prefab.GetComponent<IDemoHazard>()?.Toggle==true)
                     timedDisasters.Add((hazard,simulation.Elapsed+SurvivalDisasterDuration));
                 playedDisasters.Add(id);lastDisaster=id;

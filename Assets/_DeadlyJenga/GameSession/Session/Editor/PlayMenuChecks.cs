@@ -385,6 +385,31 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             Tick(60);
             Check(S().phase == GameFlowPhase.Idle && S().round == 5, "a STOP during loading still leaves the start menu with no next game");
 
+            Check(pairs.Any(p => PlayMenuRules.IsOpener(p.map, p.mode)), "The demo opener is an approved Play pair");
+            flow.QueuePlay(1, PlayMenuRules.AutoSurvival, survival, true, 3);
+            Check(!flow.RestartPlay(2, true) && !flow.RestartPlay(1, false),
+                "Restart requires room authority and a compatible opener");
+            Check(flow.RestartPlay(1, true) && S().profileId == PlayMenuRules.OpenerProfile &&
+                  S().remaining == 3 && S().playChoice == PlayMenuRules.Auto,
+                "Restart replaces the queued pair with the demo opener");
+            Tick(4);
+            flow.SceneCompleted(1, S().operationId, GameFlowEffect.LoadGame);
+            int previousRound = S().round;
+            Check(flow.RestartPlay(1, true) && S().phase == GameFlowPhase.LoadingLobby && S().round == previousRound &&
+                  S().launchIds.SequenceEqual(new[] { "a", "b" }),
+                "Restart returns the same room from an active match without resetting the round counter");
+            flow = new RoomGameFlow(S());
+            flow.SceneCompleted(1, S().operationId, GameFlowEffect.ReturnLobby);
+            Tick(1);
+            Check(flow.ChooseCompleted(1, S().operationId, S().attempts, PlayMenuRules.OpenerProfile, true) &&
+                  S().playChoice == PlayMenuRules.Auto && S().remaining == 3,
+                "A restored restart keeps the short countdown and continues the ordinary rotation afterward");
+            Tick(4);
+            Check(S().round == previousRound + 1 && S().launchIds.SequenceEqual(new[] { "a", "b" }),
+                "The restarted match includes the same room roster");
+            RunRound(flow);
+            flow.CancelPlay(1);
+
             Check(!flow.QueuePlay(1, "vip-everywhere", survival, true, 3), "unknown Play choices are refused");
             bool rejected = false;
             try { new RoomGameFlow(new GameFlowState { roomId = "x", authorityTerm = 1, demo = true, playChoice = PlayMenuRules.Auto }); }

@@ -34,7 +34,7 @@ namespace DeadlyJenga.Modes
 
         bool PublicDisasterSurvival => InPlayPlaylist && Rules.mode == GameModeKind.Survival;
 
-        static bool FeaturedSurvivalDisaster(string id) =>
+        static bool FeaturedDisaster(string id) =>
             id is "MeteorShower" or "Tornado" or "Tsunami" or "Kraken";
 
         bool ExcludedFromPublicSurvival(string id) =>
@@ -45,8 +45,11 @@ namespace DeadlyJenga.Modes
             if (PausedRotationDisaster(id) || ExcludedFromPublicSurvival(id)) return false;
             if (!InPlayPlaylist) return true;
             string key = id.ToLowerInvariant();
+            if (PublicPvpDisasters)
+                return id is "PowerOutage" or "AntiGravity" || FeaturedDisaster(id) ||
+                    elapsed >= 60 && (elapsed >= 180 || !(key.Contains("fire") || key.Contains("ornament") || key.Contains("acid")));
             if (elapsed < 60 && !StructuralDisaster(key) &&
-                !(PublicDisasterSurvival && FeaturedSurvivalDisaster(id))) return false;
+                !(PublicDisasterSurvival && FeaturedDisaster(id))) return false;
             return !ModeSimulation.TeamMode(Rules.mode) || elapsed >= 180 ||
                 !(key.Contains("fire") || key.Contains("meteor") || key.Contains("ornament") ||
                   key.Contains("acid") || key.Contains("antigravity"));
@@ -74,6 +77,7 @@ namespace DeadlyJenga.Modes
             automaticWeights.Clear();
             var profile = MapDisasterProfile.AutomaticScheduleProfile();
             automaticCadence = AutomaticDisasterSchedule.NormalizeCadence(profile ? profile.automaticCadenceSeconds : 0);
+            if (CircuitOpenerDisasters) automaticCadence = PlayMenuRules.OpenerDisasterCadence;
             float quiet = profile ? profile.automaticDebrisQuietSeconds : 3;
             debrisQuietSeconds = float.IsFinite(quiet) ? Mathf.Clamp(quiet, 3, 15) : 3;
             foreach (var prefab in DemoDisasters.Prefabs)
@@ -83,7 +87,7 @@ namespace DeadlyJenga.Modes
                     continue;
                 automaticCatalog.Add(prefab.name, prefab);
                 float weight = profile ? profile.WeightFor(prefab) : 1;
-                automaticWeights[prefab.name] = PublicDisasterSurvival && FeaturedSurvivalDisaster(prefab.name)
+                automaticWeights[prefab.name] = (PublicDisasterSurvival || PublicPvpDisasters) && FeaturedDisaster(prefab.name)
                     ? weight * 3 : weight;
                 if (IsSubstitute(prefab.name)) substitutesByType.Add(hazard.Type);
             }
@@ -99,7 +103,8 @@ namespace DeadlyJenga.Modes
             var queue = new List<AutomaticDisasterSchedule.Entry>();
             var legal = new List<string>();
             var used = new HashSet<string>(StringComparer.Ordinal);
-            float first = elapsed + (Rules.mode == GameModeKind.Survival ? 20 : automaticCadence);
+            float first = CircuitOpenerDisasters ? PlayMenuRules.OpenerDisasterCadence :
+                elapsed + (Rules.mode == GameModeKind.Survival ? 20 : automaticCadence);
             float end = Rules.roundSeconds > 0 ? Rules.roundSeconds : elapsed + 600;
             if (survivalSchedule.Length > 0)
             {
@@ -113,10 +118,13 @@ namespace DeadlyJenga.Modes
             {
                 legal.Clear();
                 foreach (string id in automaticCatalog.Keys)
-                    if (!IsSubstitute(id) && automaticWeights[id] > 0 && EligibleAt(id, launch)) legal.Add(id);
+                    if ((!IsSubstitute(id) || PublicPvpDisasters && id == "PowerOutage") && automaticWeights[id] > 0 && EligibleAt(id, launch)) legal.Add(id);
                 if (legal.Count == 0) continue;
-                if (!legal.Exists(id => !used.Contains(id))) used.Clear();
-                legal.RemoveAll(used.Contains);
+                if (!PublicPvpDisasters)
+                {
+                    if (!legal.Exists(id => !used.Contains(id))) used.Clear();
+                    legal.RemoveAll(used.Contains);
+                }
                 if (legal.Count > 1) legal.Remove(previous);
                 legal.Sort(StringComparer.Ordinal);
                 string selected = DrawAutomaticWeighted(legal, random);
