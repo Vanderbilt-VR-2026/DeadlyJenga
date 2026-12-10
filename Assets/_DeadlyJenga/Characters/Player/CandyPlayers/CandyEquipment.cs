@@ -174,18 +174,10 @@ namespace DeadlyJenga.CandyPlayers
             var turn = upright * Quaternion.Inverse(weapon.rotation);
             return new Pose(grip + turn * (weapon.position - grip), upright);
         }
-        // The support hand feeds the lollipop down the RPG barrel, following the desktop reload.
-        internal static void PoseVrRocketReload(ref CandyHandPose support, CandyHandPose primary, EquipmentState state,
-            bool supportLeft, float scale)
-        {
-            var weapon = CandyWeaponVisual.DrawnPose(EquipmentKind.RocketLauncher, primary, state.leftHanded, scale);
-            CandyWeaponVisual.PoseRocketLoadingHand(ref support, weapon, state, supportLeft, scale);
-        }
         Pose TrackedCarry(CandyHandPose tracked, EquipmentState state, bool handLeft)
         {
             var kind = state.kind;
-            var gripRotation = tracked.rotation;
-            var controllerRight = gripRotation * Vector3.right;
+            var controllerRight = tracked.rotation * Vector3.right;
             tracked.rotation = avatar.WristRotation(tracked, handLeft);
             var weapon = CandyWeaponVisual.DrawnPose(kind, tracked, handLeft, Scale);
             if (kind == EquipmentKind.ChainGun) weapon = ChainGunVrGrip(weapon, tracked.position, handLeft);
@@ -198,9 +190,7 @@ namespace DeadlyJenga.CandyPlayers
             if (kind == EquipmentKind.LaserAxe || kind == EquipmentKind.PoweredArmor)
                 return weapon;
             bool melee = EquipmentSpecifications.Get(kind).melee && !(kind == EquipmentKind.Chainsaw && state.shotgun);
-            // The grenade launcher follows the grip axes, not the independently posed menu ray.
-            Quaternion adjusted = kind == EquipmentKind.GrenadeLauncher && !tracked.skeletonTracked
-                ? gripRotation : weapon.rotation;
+            Quaternion adjusted = weapon.rotation;
             if (melee && kind != EquipmentKind.Chainsaw && kind != EquipmentKind.MurderSword && kind != EquipmentKind.BoxingGlove && kind != EquipmentKind.LaserClaws)
                 adjusted *= Quaternion.Euler(0, 0, 90f);
             var angles = avatar.vrGunRotation;
@@ -282,14 +272,13 @@ namespace DeadlyJenga.CandyPlayers
                     aim=new Pose(position,Quaternion.LookRotation(target-position));
                 }
                 var state=Equipment;
-                if(Local&&state.drawn&&IsShoulderLauncher(state.kind)&&!UsesTrackedGrenadeGrip(state.kind))
+                if(Local&&state.drawn&&IsShoulderLauncher(state.kind)&&!HasTrackedLauncherGrip())
                     aim=ClearLauncherView(aim,head.position,head.rotation,Scale,
                         avatar.viewCamera?avatar.viewCamera.nearClipPlane:.035f,state.kind);
                 return aim;
             }
         }
-        bool UsesTrackedGrenadeGrip(EquipmentKind kind) => kind == EquipmentKind.GrenadeLauncher &&
-            motor && motor.IsVR && avatar.tracking && avatar.tracking.WorldHand(left).tracked;
+        bool HasTrackedLauncherGrip() => motor && motor.IsVR && avatar.tracking && avatar.tracking.WorldHand(left).tracked;
 
         Vector3 EquipmentAimPoint(Vector3 origin, Vector3 direction, float range)
         {
@@ -438,6 +427,7 @@ namespace DeadlyJenga.CandyPlayers
                 if ((Runtime as IXrMeleeRuntime)?.RequestXrMeleeStrike(muzzle, offhand ? !left : left) != true) return false;
             }
             else if (Runtime?.RequestEquipmentAttack(muzzle) != true) return false;
+            PredictRecoil(state, muzzle, offhand);
             if(!EquipmentSpecifications.Get(state.kind).twoHanded)
                 GetComponent<SurvivorMoments>()?.Cancel();
             lastAttackKind=state.kind;lastAttackTime=Time.time;if(!handSpecific&&!xrMelee)nextFire=Time.time+(state.kind>EquipmentKind.PoweredArmor?EquipmentSpecifications.Get(state.kind).cooldown:((state.kind==EquipmentKind.Blaster||state.kind==EquipmentKind.PoweredArmor)?EquipmentSpecifications.Get(state.kind).cooldown:state.kind==EquipmentKind.DualRifle?(state.shotgun?.20f:EquipmentSpecifications.Get(state.kind).cooldown):state.kind==EquipmentKind.SheriffHammer?(state.shotgun?.28f:.75f):.9f));return true;
@@ -445,7 +435,7 @@ namespace DeadlyJenga.CandyPlayers
         Pose AxeCarry(Pose gripPose, EquipmentState state, Quaternion aimRotation, out bool holdingSupport)
         {
             Vector3? supportPosition = null;
-            if (motor.IsVR && avatar.tracking)
+            if (motor.IsVR && avatar.tracking && UsesWeaponSupportDuringReload(state, motor.IsVR))
             {
                 bool handLeft = state.leftHanded;
                 var support = avatar.tracking.WorldHand(!handLeft);
@@ -596,7 +586,7 @@ namespace DeadlyJenga.CandyPlayers
             pose=PresentedRecoil(pose,state,state.leftHanded);
             bool cosmeticMove=(pose.position-gripPose.position).sqrMagnitude>.000001f||
                 Mathf.Abs(Quaternion.Dot(pose.rotation,gripPose.rotation))<.99999f;
-            if(cosmeticMove&&Local&&IsShoulderLauncher(state.kind)&&!UsesTrackedGrenadeGrip(state.kind)&&avatar.viewCamera)
+            if(cosmeticMove&&Local&&IsShoulderLauncher(state.kind)&&!HasTrackedLauncherGrip()&&avatar.viewCamera)
             {
                 var eye=avatar.viewCamera;
                 pose=ClearLauncherView(pose,eye.transform.position,eye.transform.rotation,Scale,
@@ -694,17 +684,12 @@ namespace DeadlyJenga.CandyPlayers
             }
             if(EquipmentSpecifications.Get(state.kind).twoHanded||state.kind==EquipmentKind.Chainsaw)
             {
+                // Reloading moves the weapon's parts. VR keeps the support hand under tracking.
+                if (!UsesWeaponSupportDuringReload(state, motor.IsVR)) return;
                 bool holding = !motor.IsVR || (state.kind == EquipmentKind.LaserAxe ? axeSupport :
                     support.tracked && (grip?.IsPressed() == true || avatar.tracking && avatar.tracking.IsHybrid &&
                         (state.leftHanded ? avatar.tracking.RightPinching : avatar.tracking.LeftPinching)));
-                // In VR the free hand plays the authored lollipop reload instead of hanging still.
-                if(motor.IsVR&&state.kind==EquipmentKind.RocketLauncher&&state.reloadRemaining>0&&support.tracked)
-                {
-                    PoseVrRocketReload(ref support,hand,state,supportLeft,Scale);
-                    if(supportLeft)frame.left=support;else frame.right=support;
-                    return;
-                }
-                if(!holding||motor.IsVR&&state.reloadRemaining>0&&state.kind!=EquipmentKind.LaserAxe)return;
+                if(!holding)return;
                 var weapon=CandyWeaponVisual.DrawnPose(state.kind,hand,state.leftHanded,Scale);
                 if (!motor.IsVR && !motor.externallyDriven && state.kind == EquipmentKind.LaserAxe && !state.shotgun)
                 {

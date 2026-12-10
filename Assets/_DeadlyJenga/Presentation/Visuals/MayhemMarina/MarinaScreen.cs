@@ -154,7 +154,7 @@ namespace DeadlyJenga.CandyArt.Marina
             joinTitle=CabinetAction(joinFace,"marina-join","Room code",17,Lilac,()=>detail?.Invoke("join-code"));
             CabinetAction(joinFace,"marina-nearby","Find nearby",-27,new Color(.34f,.17f,.45f),()=>detail?.Invoke("join-nearby"),()=>lobby.JoinEnabled);
             hostTitle=CabinetAction(hostFace,"marina-host","Create room",17,Mint,()=>detail?.Invoke("host"));
-            CabinetAction(hostFace,"marina-invite","Invite nearby",-27,new Color(.29f,.18f,.41f),()=>detail?.Invoke("host-invite"),()=>lobby.CanInvite);
+            CabinetAction(hostFace,"marina-leave","Leave room",-27,new Color(.29f,.18f,.41f),()=>detail?.Invoke("room-leave"),()=>lobby.CanLeave);
 
             joinStatus=Text("",new Vector2(0,-62),new Vector2(165,23),14,joinFace);
             hostStatus=Text("",new Vector2(0,-62),new Vector2(165,23),14,hostFace);
@@ -363,7 +363,7 @@ namespace DeadlyJenga.CandyArt.Marina
             playTitle.text=visiting?(lobby.CanStart?"Return to match":"WATCH LIVE"):
                 lobby.StartPending&&lobby.CanStart?"Cancel start":playlist?(experience.LocalReady&&!lobby.CanStart?"READY":"GO"):"Start match";
             joinTitle.text=visiting?"Room info":"Room code";
-            hostTitle.text=visiting?"Room info":lobby.Connected?(lobby.IsHost?"Manage room":"Create room"):"Create room";
+            hostTitle.text=visiting?"Room info":lobby.Connected?(lobby.IsHost?"Manage room":"Room info"):"Create room";
             joinStatus.text=visiting?(MatchEnded?"Match complete":"Match in progress"):lobby.Busy?"Connecting…":lobby.Connected?"In a room":"Find your friends";
             hostStatus.text=visiting?(MatchEnded?"Match complete":"Match in progress"):lobby.Busy?"Working…":lobby.IsHost&&lobby.Connected?"You are host":lobby.Connected?"Joined as guest":"Host your friends";
             var details=lobby as ILobbyDetails;
@@ -613,10 +613,11 @@ namespace DeadlyJenga.CandyArt.Marina
             }
         }
         LineRenderer aimBeam;
+        internal bool RoomDialogOpen { get; set; }
         void LateUpdate()
         {
             if (aimBeam) aimBeam.enabled = false;
-            if(!AnyFaceVisible||ModalBlocked||!NetworkActors.Alive(session?.Player)||!session.Player.gameObject.activeInHierarchy){CandySoundSuite.TerminalFocus(ref terminalAudioTarget,null);requireRelease=true;if(aimDot)aimDot.gameObject.SetActive(false);if(focusPanel)focusPanel.gameObject.SetActive(false);return;}if(Time.unscaledTime>=refreshAt){refreshAt=Time.unscaledTime+.2f;Refresh();}
+            if(!AnyFaceVisible||ModalBlocked||RoomDialogOpen||!NetworkActors.Alive(session?.Player)||!session.Player.gameObject.activeInHierarchy){CandySoundSuite.TerminalFocus(ref terminalAudioTarget,null);requireRelease=true;if(aimDot)aimDot.gameObject.SetActive(false);if(focusPanel)focusPanel.gameObject.SetActive(false);return;}if(Time.unscaledTime>=refreshAt){refreshAt=Time.unscaledTime+.2f;Refresh();}
             var player=session?.Player;if(!NetworkActors.Alive(player)||!player.ViewCamera){aimDot.gameObject.SetActive(false);return;}
             var mouse=Mouse.current;var keyboard=Keyboard.current;
             bool gamepadInteract = !player.IsVR && MenuGamepad.InteractPressed;

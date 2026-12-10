@@ -10,7 +10,7 @@ namespace DeadlyJenga.CastlePrototype
         public bool climbingEnabled=true;
         public float climbSpeed=1.8f;
         [Tooltip("Stamina capacity in effort units. At default drain, one unit is one second of moving climb.")]
-        [Min(.2f)] public float climbGripSeconds=8;
+        [Min(.2f)] public float climbGripSeconds=12;
         [Tooltip("Normalized recovery speed: .65 restores 65% per second with the linear curve. Zero disables recovery.")]
         [Min(0)] public float climbRecoveryPerSecond=.65f;
         [Tooltip("Maximum nearby seam search in human-scale metres; scaled with the player. Never bridges empty space without finding a real face.")]
@@ -18,6 +18,10 @@ namespace DeadlyJenga.CastlePrototype
         [Tooltip("Fast falling, spinning and violently accelerated blocks break grip.")]
         public float climbBreakSpeed=5.5f,climbBreakFallSpeed=2.5f,climbBreakSpin=1.8f,climbBreakAcceleration=22;
         public bool Climbing { get; private set; }
+        // Leave off for normal play. Stamina validation can enable it on its test survivor.
+        public bool ClimbStaminaEnabled { get; set; }
+        float EffectiveClimbDrain => ClimbStaminaEnabled ? Mathf.Max(0, climbDrainPerSecond) : 0f;
+        bool UnlimitedClimbStamina => !ClimbStaminaEnabled || PowerupUnlimitedStamina;
         public float GripRemaining { get; private set; }=1;
         public float ClimbProgress=>Mathf.Clamp01(climbElapsed/.14f);
         public Vector3 ClimbNormal=>climbNormal;
@@ -52,11 +56,9 @@ namespace DeadlyJenga.CastlePrototype
             useArClimb = ArClimbSaved;
         }
 
-        // VR climb & vault mode (Q09). "AR Climb" = grab walls with the grip.
-        // "Simple Jump" = the historic route: hold Jump to climb, jump at a ledge to vault (first-run default).
-        // Menus read UseArClimb / ArClimbPreference and call SetUseArClimb (e.g. via SendMessage).
+        // Keep the preference key so existing Simple Jump choices survive the menu rename.
         public const string ArClimbPreference = ClimbPreferencePrefix + "UseArClimb";
-        public static bool ArClimbSaved => PlayerPrefs.GetInt(ArClimbPreference, 0) != 0;
+        public static bool ArClimbSaved => PlayerPrefs.GetInt(ArClimbPreference, 1) != 0;
         public static bool UsesGripClimb(bool arClimb, bool vr, bool externallyDriven) => arClimb && vr && !externallyDriven;
         bool useArClimb;
         public bool UseArClimb => useArClimb;
@@ -72,7 +74,7 @@ namespace DeadlyJenga.CastlePrototype
             for (int side = 0; side < 2; side++)
             {
                 gripPressUntil[side] = float.NegativeInfinity;
-                gripWasHeld[side] = HybridXRInput.GripHeld(side == 0);
+                gripWasHeld[side] = VrClimbGripHeld(side == 0);
             }
             useArClimb = value;
         }
@@ -83,7 +85,7 @@ namespace DeadlyJenga.CastlePrototype
 
         int drivingGrip = -1;
         readonly float[] gripPressUntil = new float[2];
-        bool ManualVRClimb => UsesGripClimb(useArClimb, IsVR, externallyDriven);
+        bool ManualVRClimb => UsesGripClimb(useArClimb || InLesson, IsVR, externallyDriven);
         readonly Collider[] gripContacts = new Collider[32];
         readonly Collider[] heldFaces = new Collider[2];
         readonly Vector3[] localGrip = new Vector3[2];
@@ -139,9 +141,16 @@ namespace DeadlyJenga.CastlePrototype
             return false;
         }
 
+        bool VrClimbGripHeld(bool left)
+        {
+            if (HybridXRInput.ControllerTracked(left)) return HybridXRInput.GripHeld(left);
+            return candyTracking && (left ? candyTracking.LeftPinching : candyTracking.RightPinching);
+        }
+
         bool UpdateGripClimb(float dt)
         {
-            if (PowerupUnlimitedStamina) GripRemaining = 1;
+            bool unlimitedStamina = UnlimitedClimbStamina;
+            if (unlimitedStamina) GripRemaining = 1;
             climbCooldown = Mathf.Max(0, climbCooldown - dt);
             climbStun = Mathf.Max(0, climbStun - dt);
             bool allowed = Alive && climbingEnabled && !CarryingFlag && modeRules?.canClimb != false &&
@@ -154,7 +163,7 @@ namespace DeadlyJenga.CastlePrototype
             for (int side = 0; side < 2; side++)
             {
                 bool left = side == 0;
-                bool held = HybridXRInput.GripHeld(left);
+                bool held = VrClimbGripHeld(left);
                 bool pressed = held && !gripWasHeld[side];
                 gripWasHeld[side] = held;
                 var hand = candyTracking ? candyTracking.WorldHand(left) : default;
@@ -231,7 +240,7 @@ namespace DeadlyJenga.CastlePrototype
                         climbCooldown = 0f;
                     }
                 }
-                if (tryAssist && vrGripVaultAssist && modeRules?.canVault != false && TryGripVaultAssist())
+                if (tryAssist && LessonVault && vrGripVaultAssist && modeRules?.canVault != false && TryGripVaultAssist())
                     return true;
                 RecoverGrip(dt);
                 return false;
@@ -251,13 +260,13 @@ namespace DeadlyJenga.CastlePrototype
             Vector3 stepVelocity = (transform.position - beforeMove) / dt;
             float sampleWeight = vrReleaseSmoothing > 0f ? 1f - Mathf.Exp(-dt / vrReleaseSmoothing) : 1f;
             gripMoveVelocity = Vector3.Lerp(gripMoveVelocity, stepVelocity, sampleWeight);
-            if (!PowerupUnlimitedStamina)
+            if (!unlimitedStamina)
                 GripRemaining = 1 - CastleStaminaCurve.Advance(1 - GripRemaining,
-                    dt * Mathf.Max(0, climbDrainPerSecond) / Mathf.Max(.2f, climbGripSeconds), climbDrainCurve, climbDrainDegree);
+                    dt * EffectiveClimbDrain / Mathf.Max(.2f, climbGripSeconds), climbDrainCurve, climbDrainDegree);
             ActionStatus = "Climbing";
             if (GripRemaining > 0)
             {
-                if (stepVelocity.y > .03f * playerScale && modeRules?.canVault != false)
+                if (LessonVault && stepVelocity.y > .03f * playerScale && modeRules?.canVault != false)
                 {
                     Vector3 anchor = climbCollider.transform.TransformPoint(localGrip[drivingGrip]);
                     Vector3 intoWall = anchor - Feet;
@@ -372,7 +381,8 @@ namespace DeadlyJenga.CastlePrototype
         }
         bool UpdateClimb(Vector2 input,bool held,float dt,bool jumpPressed,bool climbToggle)
         {
-            if(PowerupUnlimitedStamina)GripRemaining=1;
+            bool unlimitedStamina = UnlimitedClimbStamina;
+            if (unlimitedStamina) GripRemaining = 1;
             climbCooldown=Mathf.Max(0,climbCooldown-dt);climbStun=Mathf.Max(0,climbStun-dt);
             if(!held){climbMustRelease=false;climbHold=0;}else climbHold+=dt;
             if(!Climbing)
@@ -465,10 +475,15 @@ namespace DeadlyJenga.CastlePrototype
                 if(Vector3.Distance(shoulder,planted)>.48f*playerScale)PlantClimbHand(i);
                 climbHandReach[i]=Mathf.Min(1,climbHandReach[i]+dt/.1f);
             }
-            if(!PowerupUnlimitedStamina)GripRemaining=1-CastleStaminaCurve.Advance(1-GripRemaining,dt*Mathf.Max(0,climbDrainPerSecond)/Mathf.Max(.2f,climbGripSeconds)*(input.sqrMagnitude>.01f?1f:.85f),climbDrainCurve,climbDrainDegree);climbElapsed+=dt;
+            if (!unlimitedStamina)
+                GripRemaining = 1 - CastleStaminaCurve.Advance(1 - GripRemaining,
+                    dt * EffectiveClimbDrain / Mathf.Max(.2f, climbGripSeconds) * (input.sqrMagnitude > .01f ? 1f : .85f),
+                    climbDrainCurve, climbDrainDegree);
+            climbElapsed += dt;
             climbLocalFeet=climbBlock.Anchor.InverseTransformPoint(Feet);climbWorldFeet=climbBlock.Anchor.TransformPoint(climbLocalFeet);
             climbLastVelocity=climbPointVelocity;climbLastRotation=climbBlock.Anchor.rotation;
-            verticalSpeed=0;Grounded=false;ActionStatus="Scramble · grip "+Mathf.CeilToInt(GripRemaining*100)+"% · "+(isToggle?"jump to drop":"release to drop");
+            verticalSpeed=0;Grounded=false;ActionStatus = (unlimitedStamina ? "Scramble" : "Scramble · grip " + Mathf.CeilToInt(GripRemaining * 100) + "%") +
+                " · " + (isToggle ? "jump to drop" : "release to drop");
             if(GripRemaining<=0){ReleaseClimb("Grip exhausted — find secure footing",true);return false;}
             if(input.y>.1f&&ClimbMantle())return true;
             return true;

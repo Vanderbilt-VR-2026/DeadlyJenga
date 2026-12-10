@@ -171,6 +171,8 @@ namespace DeadlyJenga.CastlePrototype
             if(VisitOwner)
             {
                 if(!roundBotsReturned)RefreshVisitingBots(VisitOwner);
+                foreach(var peer in peers.Values)peer.Render(Time.unscaledDeltaTime);
+                ApplyLobbyIdentities();
                 TickMarinaSocial();
                 return;
             }
@@ -182,7 +184,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 nextLobbyPopulation=Time.unscaledTime+1;
                 bool populate=(!Room.Connected||Room.IsHost)&&!Room.Busy&&!Room.Departing&&
-                    (ExperienceProvider.IsRotatingLobby||HomeSession.AutofillLobby&&!Room.Connected&&Experience==GameExperience.Demo);
+                    (NetworkTestBotsEnabled||ExperienceProvider.IsRotatingLobby||HomeSession.AutofillLobby&&!Room.Connected&&Experience==GameExperience.Demo);
                 lobbyBots.AutoFill=false;
                 lobbyBots.Running=populate;
                 if(!populate){if(lobbyBots.Count>0)lobbyBots.Clear();}
@@ -190,7 +192,7 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     int humans=Room.Connected?Mathf.Max(1,Room.HumanCount):1;
                     lobbyBots.SetHumanPlayerCount(humans);
-                    int target=Room!=null&&Room.Setup.population>0?Mathf.Clamp(Room.Setup.population,1,10):10;
+                    int target=!NetworkTestBotsEnabled&&Room!=null&&Room.Setup.population>0?Mathf.Clamp(Room.Setup.population,1,10):10;
                     if (ExperienceProvider.IsRotatingLobby)
                         target = Mathf.Max(target, humans + ExperienceProvider.ReturningBotCount);
                     lobbyBots.TargetPopulation=target;
@@ -228,14 +230,14 @@ namespace DeadlyJenga.CastlePrototype
             if (!MatchResident||VisitOwner) SetMenu(MenuOpen);
         }
         public P.Actor Capture(string id)=>P.Capture(id,Player.gameObject.GetComponent<INetworkActor>());
-        internal void CaptureLobbyBots(List<P.Actor> actors)
+        internal void CaptureLobbyBots(List<P.Actor> actors,int limit)
         {
-            if(lobbyBots?.Members==null||!ExperienceProvider.IsRotatingLobby)return;
+            if(lobbyBots?.Members==null||(!ExperienceProvider.IsRotatingLobby&&!NetworkTestBotsEnabled))return;
             foreach(var bot in lobbyBots.Members)
             {
-                if(actors.Count>=10)break;
+                if(actors.Count>=limit)break;
                 if(bot&&bot.GetComponent<INetworkActor>() is { } actor)
-                    actors.Add(P.Capture("lobby-bot:"+bot.GetInstanceID(),actor));
+                    actors.Add(P.Capture(IslandRoomConnection.LobbyBotPrefix+bot.GetInstanceID(),actor));
             }
         }
         public bool TryPeerPosition(string id,out Vector3 position)
@@ -252,10 +254,12 @@ namespace DeadlyJenga.CastlePrototype
                 peers[actor.id]=peer;
             }
             using(var reader=P.StateReader(actor))peer.ReadState(reader,true);
+            var meter = actor.id.StartsWith(IslandRoomConnection.LobbyBotPrefix, StringComparison.Ordinal) ? LobbyBotPoses : LobbyHumanPoses;
+            meter.Record(actor.id, actor.state.Length);
         }
         public void ReceivePeers(List<P.Actor> actors,string local)
         {foreach(var id in peers.Keys.ToArray())if(!actors.Any(a=>a.id==id))RemovePeer(id);foreach(var actor in actors)if(actor.id!=local)ReceivePeer(actor);}
-        public void RemovePeer(string id){if(peers.TryGetValue(id,out var p)){if(p is Component c&&c)Destroy(c.gameObject);peers.Remove(id);}}
+        public void RemovePeer(string id){if(peers.TryGetValue(id,out var p)){if(p is Component c&&c)Destroy(c.gameObject);peers.Remove(id);}LobbyHumanPoses.Forget(id);LobbyBotPoses.Forget(id);}
         public void ClearPeers(){foreach(var id in peers.Keys.ToArray())RemovePeer(id);}
         void OnDestroy()
         {

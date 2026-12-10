@@ -5,6 +5,9 @@ namespace DeadlyJenga.CandyPlayers
 {
     public sealed partial class CandyEquipment
     {
+        static bool UsesWeaponSupportDuringReload(EquipmentState state, bool vr)
+            => !vr || state.reloadRemaining <= 0;
+
         Pose PresentedReloadGrip(Pose pose, EquipmentState state, bool handLeft)
         {
             if (motor && motor.IsVR || !state.drawn || state.reloadRemaining <= 0 ||

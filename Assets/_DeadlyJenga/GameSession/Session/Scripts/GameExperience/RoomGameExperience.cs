@@ -184,15 +184,16 @@ namespace DeadlyJenga.CastlePrototype
                     return (!playMapPicked&&!playModePicked?"PLAY AGAIN · ":"START · ")+pair;
                 if(choice==PlayMenuRules.AutoPvp)return "PvP AUTO PLAY · random PvP game";
                 if(choice==PlayMenuRules.AutoSurvival)return "SURVIVAL AUTO PLAY · random map";
-                return "AUTO PLAY · or pick a mode or map";
+                return "PLAY · Team Deathmatch on Obstacle Circuit";
             }
         }
         // The host's START: draw or take the pair now so every machine sees the same countdown.
         bool QueuePlayCommand(string sender,string choice)
         {
             var s=State;
-            if(!PlayMenuRules.ValidChoice(choice)||!LobbyVisible)return false;
-            var profile=PickPlayProfile(choice,s);
+            if (!PlayMenuRules.ValidChoice(choice) || !LobbyVisible ||
+                s.phase is not (GameFlowPhase.Idle or GameFlowPhase.Failed)) return false;
+            var profile = (choice == PlayMenuRules.Auto ? AvailableOpener(s) : null) ?? PickPlayProfile(choice, s);
             if(!IsPlayProfile(profile)||!room.ExperienceSelect(profile,ProfileRules(profile)))return false;
             flow.EnrollPlaylist(s.authorityTerm,sender,true);
             return flow.QueuePlay(s.authorityTerm,choice,profile.id,ProfileAvailable(profile.id,s.humanIds.Length),PlayMenuRules.ManualStartSeconds);
@@ -257,7 +258,7 @@ namespace DeadlyJenga.CastlePrototype
             if(roster.Length==0)return false;
             if(flow.SetRoster(State.authorityTerm,roster))CommitFlow();
             preparedHomeRoom="";
-            if(!automatic)EnsureFirstRoundSelection();
+            if (!automatic) EnsureFirstRoundSelection(preferOpener: true);
             CommitFlow();
             return true;
         }
@@ -327,7 +328,9 @@ namespace DeadlyJenga.CastlePrototype
             }
             else if(leader&&command.verb=="start"&&s.playerPlaylist)
             {
-                if(QueuePlayCommand(sender,command.value))CommitFlow();
+                changed = command.value == PlayMenuRules.Restart
+                    ? RestartPlayCommand() : QueuePlayCommand(sender, command.value);
+                if (changed) CommitFlow();
                 return;
             }
             else if(leader&&command.verb=="start")changed=flow.RequestStart(s.authorityTerm,s.selectionVersion,s.rosterVersion);

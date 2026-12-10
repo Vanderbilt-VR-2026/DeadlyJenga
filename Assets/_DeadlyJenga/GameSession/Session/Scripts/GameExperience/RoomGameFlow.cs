@@ -91,7 +91,7 @@ namespace DeadlyJenga.CastlePrototype
                 throw new ArgumentException("Game phase needs a selected profile.");
             if (s.playerPlaylist && s.demo || s.openDevelopment && !s.demo)
                 throw new ArgumentException("Conflicting room entry policies.");
-            if (s.playChoice == null || s.playChoice.Length > 0 && (!s.playerPlaylist || !PlayMenuRules.ValidChoice(s.playChoice)))
+            if (s.playChoice == null || s.playChoice.Length > 0 && (!s.playerPlaylist || !PlayMenuRules.ValidChoice(s.playChoice) && s.playChoice != PlayMenuRules.Restart))
                 throw new ArgumentException("Invalid Play menu choice.");
             if (s.demo && (s.automatic || s.phase != GameFlowPhase.Idle || s.pending != GameFlowEffect.None))
                 throw new ArgumentException("Demo cannot own an automatic Game transition.");
@@ -209,7 +209,13 @@ namespace DeadlyJenga.CastlePrototype
             data.profileId = profileId; data.startRequested = false; checked { data.selectionVersion++; }
             ClearReady();
             ClearOperation(); data.phase = GameFlowPhase.Selected;
-            data.remaining = data.timings.selection; Changed(); return true;
+            if (data.playChoice == PlayMenuRules.Restart)
+            {
+                data.playChoice = PlayMenuRules.Auto;
+                data.remaining = PlayMenuRules.ManualStartSeconds;
+            }
+            else data.remaining = data.timings.selection;
+            Changed(); return true;
         }
 
         public bool Tick(int term, double seconds, bool eligible, bool lobbyVisible)
@@ -247,8 +253,7 @@ namespace DeadlyJenga.CastlePrototype
                 Begin(GameFlowEffect.ChooseProfile, GameFlowPhase.Choosing, data.timings.profileTimeout);
             else if (data.phase == GameFlowPhase.Selected && data.remaining == 0)
                 data.phase = GameFlowPhase.WaitingReady;
-            else if (data.phase == GameFlowPhase.WaitingReady && (everyoneReady || data.playerPlaylist && (data.round>0 ||
-                Array.TrueForAll(data.humanIds,id=>Array.IndexOf(data.playlistIds,id)>=0))) && eligible && humans > 0 && (data.automatic || data.startRequested))
+            else if (data.phase == GameFlowPhase.WaitingReady && (everyoneReady || data.playerPlaylist) && eligible && humans > 0 && (data.automatic || data.startRequested))
             { checked { data.round++; } data.launchIds=(string[])data.humanIds.Clone(); ClearReady(); Begin(GameFlowEffect.LoadGame, GameFlowPhase.LoadingGame, SceneTimeout(GameFlowEffect.LoadGame)); }
             else if (data.phase == GameFlowPhase.Results && data.automatic && data.remaining == 0)
                 Begin(GameFlowEffect.ReturnLobby, GameFlowPhase.LoadingLobby, data.timings.sceneTimeout);
@@ -287,6 +292,29 @@ namespace DeadlyJenga.CastlePrototype
             if (!Select(term, profile, eligible)) return false;
             data.playChoice = choice; data.automatic = true; data.remaining = delay;
             Changed(); return true;
+        }
+
+        public static bool CanRestartPlay(GameFlowPhase phase) =>
+            phase is GameFlowPhase.Playing or GameFlowPhase.Results or
+                GameFlowPhase.Choosing or GameFlowPhase.Selected or GameFlowPhase.WaitingReady;
+
+        public bool RestartPlay(int term, bool eligible)
+        {
+            if (!Owns(term) || !data.playerPlaylist || !eligible || !CanRestartPlay(data.phase)) return false;
+            if (data.phase is GameFlowPhase.Playing or GameFlowPhase.Results)
+            {
+                if (!ReturnToLobby(term)) return false;
+                data.playChoice = PlayMenuRules.Restart;
+            }
+            else
+            {
+                if (!Select(term, PlayMenuRules.OpenerProfile, true)) return false;
+                data.playChoice = PlayMenuRules.Auto;
+                data.remaining = PlayMenuRules.ManualStartSeconds;
+            }
+            data.automatic = true;
+            Changed();
+            return true;
         }
 
         // Play menu CANCEL: stop a queued start or the next Auto Play draw and go back to the menu.

@@ -120,14 +120,16 @@ namespace DeadlyJenga.DevTools.Editor
         static void CheckClimb()
         {
             float capacity=player.climbGripSeconds,drain=player.climbDrainPerSecond,climb=player.climbSpeed;
+            bool staminaEnabled = player.ClimbStaminaEnabled;
             try
             {
+                player.ClimbStaminaEnabled = true;
                 player.climbGripSeconds=.2f;player.climbDrainPerSecond=4;player.climbSpeed=.1f;player.InputSuspended=false;
                 player.Teleport(new Vector3(0,.06f,-2.24f),Quaternion.identity);Apply(speed);
                 for(int i=0;i<60;i++)player.Simulate(Vector2.up,false,.02f,true);
                 Check(player.Climbing&&player.GripRemaining>.999f,"Unlimited stamina failed during an actual climb.");player.Remove(speed);
             }
-            finally{player.climbGripSeconds=capacity;player.climbDrainPerSecond=drain;player.climbSpeed=climb;player.InputSuspended=true;}
+            finally{player.ClimbStaminaEnabled=staminaEnabled;player.climbGripSeconds=capacity;player.climbDrainPerSecond=drain;player.climbSpeed=climb;player.InputSuspended=true;}
             File.AppendAllText(Report,"PASS Actual sustained climb keeps full stamina under accelerated drain.\n");
         }
         static void Finish(int code){SessionState.SetBool(Key,false);SessionState.SetBool(Key+"Restore",true);SessionState.SetInt(Key+"Exit",code);EditorApplication.ExitPlaymode();}

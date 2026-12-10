@@ -10,12 +10,14 @@ namespace DeadlyJenga.CastlePrototype
     public sealed partial class MovementTutorial : MonoBehaviour
     {
         const string SeenKey = "DeadlyJenga.MovementTutorialSeen.";
-        enum Motion { Walk, Jump, Vault, Climb, Burnout, Settings }
-        static readonly string[] Titles = { "Move & look", "Jump", "Vault", "Climb", "Grip burnout", "Movement Settings" };
-        static readonly string[] Hints = { "Find the first gem", "Land on the red crate", "Vault onto the green crate", "Climb onto the purple crate", "Grip around all four corners", "Open your tablet" };
+        enum Motion { Walk, Jump, Vault, Climb, Settings }
+        static readonly string[] Titles = { "Move & look", "Jump", "Vault", "Climb", "Movement Settings" };
+        static readonly string[] Hints = { "Find the first gem", "Land on the red crate", "Vault onto the green crate", "Climb onto the purple crate", "Open your tablet" };
         static MovementTutorial instance;
         readonly Transform[] crates = new Transform[3];
         readonly InputAction vrNext = new InputAction("Tour navigation", InputActionType.Button, "<XRController>/triggerPressed");
+        readonly InputAction vrStartRight = new InputAction("Tour start (right)", InputActionType.Button, "<XRController>{RightHand}/primaryButton");
+        readonly InputAction vrStartLeft = new InputAction("Tour start (left)", InputActionType.Button, "<XRController>{LeftHand}/primaryButton");
         int index = -1, vaultBaseline;
         bool vr, performed, inviting;
         bool offeredThisLobby, replayRequested;
@@ -71,11 +73,13 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
         void Awake() => instance = this;
-        void OnEnable() => vrNext.Enable();
-        void OnDisable() { vrNext.Disable(); Stop(false); }
+        void OnEnable() { vrNext.Enable(); vrStartRight.Enable(); vrStartLeft.Enable(); }
+        void OnDisable() { vrNext.Disable(); vrStartRight.Disable(); vrStartLeft.Disable(); Stop(false); }
         void OnDestroy()
         {
             vrNext.Dispose();
+            vrStartRight.Dispose();
+            vrStartLeft.Dispose();
             if (canvas) Destroy(canvas.gameObject);
             if (pin) Destroy(pin.gameObject);
             if (pinMaterial) Destroy(pinMaterial);
@@ -108,7 +112,6 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if(combat && !inviting) CheckRange();
                 HideLessonVisuals();
-                ResetLap();
                 if (index < 0) readyAt = 0;
                 ResetNavigation(); haveSample=false; return;
             }
@@ -151,11 +154,7 @@ namespace DeadlyJenga.CastlePrototype
             cardReveal.alpha = Mathf.SmoothStep(0, 1, (Time.unscaledTime - revealedAt) / .24f);
             if (vr) FollowHead(session.ActiveCamera.transform);
             if (ReadInputs()) { ResetNavigation(); haveSample=false; RefreshPanel(); }
-            if (!combat && index == (int)Motion.Burnout && vr && !ar)
-            {
-                Show((int)Motion.Settings);
-                settingsStep = true;
-            }
+
             if (settingsStep && !tablet) tablet = GetComponent<SessionPresentation>();
             bool tabletGuiding = settingsStep && tablet && tablet.TabletVisible;
             if (tabletGuiding)
@@ -182,9 +181,8 @@ namespace DeadlyJenga.CastlePrototype
                 if(confirmed==0) bodyText.text=session.MenuOpen?"Select Movement Settings":"Open your tablet";
                 if(confirmed==0) titleText.text=session.MenuOpen?"Movement Settings":vr?(left?"Press Y":right?"Grip + B":"Thumb + middle"):gamepad?"Press Menu":"Press Esc";
             }
-            else if(index!=(int)Motion.Burnout) AnimateInput((Motion)index, Time.unscaledTime - shownAt);
+            else AnimateInput((Motion)index, Time.unscaledTime - shownAt);
             bool reached = confirmed == 0 && Reached(motor);
-            if (!reached && confirmed == 0 && index == (int)Motion.Burnout) AnimateOrbit(motor);
             if (reached)
             {
                 Reward(false);
@@ -224,14 +222,13 @@ namespace DeadlyJenga.CastlePrototype
                 if (age >= 2 && !session.MenuOpen) OfferCombat();
             }
             else if (age >= .58f)
-                Show(index == (int)Motion.Climb && vr && !ar ? (int)Motion.Settings : index + 1);
+                Show(index + 1);
         }
         bool Reached(IMovementState motor)
         {
             if (index==(int)Motion.Settings) return Session.MenuOpen && tablet && tablet.MovementSettingsVisible;
             var player = Session.Player;
             var feet = LessonFeet();
-            if (index==(int)Motion.Burnout) return CheckLap(motor,feet);
             if (index == 0)
             {
                 var offset=feet-course.position;
@@ -269,9 +266,10 @@ namespace DeadlyJenga.CastlePrototype
         {
             traversal?.Dispose(); traversal=null;
             lessonPlayer=Session.Player;
-            if(!inviting && !combat && (step==(int)Motion.Jump || step==(int)Motion.Vault))
-                traversal=(lessonPlayer as ITutorialTraversal)?.LimitTraversal(step==(int)Motion.Vault,false);
-            ResetLap();
+            if (!inviting && !combat && step < (int)Motion.Settings &&
+                (vr || step is (int)Motion.Jump or (int)Motion.Vault))
+                traversal = (lessonPlayer as ITutorialTraversal)?.LimitTraversal(
+                    step != (int)Motion.Jump, vr && step != (int)Motion.Jump);
             confirmationUntil=0; index = step; shownAt = Time.unscaledTime; confirmed = 0; performed = false;
             nextTrailAt = 0;
             if(step==0) { atEntrance=sprintCue=false; if(inviting) { walkingSeconds=0; looked=sprinted=false; } }
@@ -292,7 +290,6 @@ namespace DeadlyJenga.CastlePrototype
             edgeArrow.SetActive(false);
             invitationLoop.gameObject.SetActive(inviting);
             weaponPreview.gameObject.SetActive(false);
-            burnoutGripBar.gameObject.SetActive(false);
             caption.enabled = true;
             clip.rectTransform.localScale = Vector3.one;
             if (!combat) invitationTitle.text="Movement tutorial";
@@ -307,8 +304,7 @@ namespace DeadlyJenga.CastlePrototype
             else if (!inviting)
             {
                 titleText.rectTransform.sizeDelta=new Vector2(103,24);
-                ConfigureInput(index==(int)Motion.Burnout?Motion.Climb:(Motion)index);
-                if (index == (int)Motion.Burnout) AnimateOrbit((IMovementState)Session.Player);
+                ConfigureInput((Motion)index);
             }
             UpdateNavigationLabel();
         }
@@ -348,7 +344,6 @@ namespace DeadlyJenga.CastlePrototype
             controls=new GameObject("Controls",typeof(RectTransform)).GetComponent<RectTransform>();
             controls.SetParent(panel,false); controls.anchoredPosition=new Vector2(63,34); controls.localScale=Vector3.one*.49f;
             BuildInput(controls);
-            BuildBurnoutGripBar();
             look=Picture(stage,"Look control",new Vector2(146,146));
             titleText=Label(panel,"",new Vector2(103,24),new Vector2(-63,-15),17,TextAnchor.MiddleCenter);
             bodyText=Label(panel,"",new Vector2(274,18),new Vector2(0,-37),15,TextAnchor.MiddleCenter);

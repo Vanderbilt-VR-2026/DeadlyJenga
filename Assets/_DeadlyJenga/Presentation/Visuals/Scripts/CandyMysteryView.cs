@@ -59,7 +59,7 @@ namespace DeadlyJenga.Presentation
                 if(lastMatch!=null){ResetClues();lastMatch=null;lastElapsed=-1;}
                 return;
             }
-            if(!canvas)Build();canvas.enabled=mystery.Active&&!session.MenuOpen&&!CandyMatchHud.Expanded;
+            if(!canvas)Build();canvas.enabled=mystery.Active&&!CandyDeathOverlay.GameplayHudHidden&&!session.MenuOpen&&!CandyMatchHud.Expanded;
             if(eye!=session.ActiveCamera||vr!=session.IsVR)
             {
                 eye=session.ActiveCamera;vr=session.IsVR;

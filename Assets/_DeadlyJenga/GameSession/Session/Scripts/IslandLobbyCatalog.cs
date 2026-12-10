@@ -118,7 +118,7 @@ namespace DeadlyJenga.CastlePrototype
                 content.Append("|ack-anchored-lossless-world-xor-v1");
                 content.Append("|lateupdate-lossless-hotpath-bundle-v1|play-entry-rotation-v1");
                 content.Append("|compact-sidearm-1|rocket-candy-1|pvp-two-slot-equipment-1");
-                content.Append("|play-menu-1|rotating-vip-1|alien-bat-starters-1|low-disasters-balance-1");
+                content.Append("|play-menu-2|rotating-vip-1|alien-bat-starters-1|low-disasters-balance-1|play-circuit-opener-1|weapon-pickup-lane-1|play-team-count-2|no-flying-hand-pickup-1|play-spawn-and-starter-2");
                 foreach(var map in maps)content.Append("|map:").Append(map.id).Append(":").Append(string.Join(",",map.supportedModes??Array.Empty<string>()));
                 foreach(var mode in modes)content.Append("|mode:").Append(mode.id).Append(':').Append(mode.available);
                 using(var hash=System.Security.Cryptography.SHA256.Create())

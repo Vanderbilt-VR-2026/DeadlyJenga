@@ -83,22 +83,6 @@ namespace DeadlyJenga.DevTools.Editor
             yield return null;
         }
 
-        static Vector3[] BurnoutRoute(Transform crate,Vector3 feet,float margin)
-        {
-            float x=crate.lossyScale.x*.5f;
-            float z=crate.lossyScale.z*.5f;
-            float diagonal=margin*.707107f;
-            var offsets=new Vector2[] {
-                new Vector2(x,-z-margin),new Vector2(x+diagonal,-z-diagonal),new Vector2(x+margin,-z),
-                new Vector2(x+margin,z),new Vector2(x+diagonal,z+diagonal),new Vector2(x,z+margin),
-                new Vector2(-x,z+margin),new Vector2(-x-diagonal,z+diagonal),new Vector2(-x-margin,z),
-                new Vector2(-x-margin,-z),new Vector2(-x-diagonal,-z-diagonal),new Vector2(-x,-z-margin),
-                new Vector2(.4f,-z-margin)
-            };
-            Vector3 center=new Vector3(crate.position.x,feet.y,crate.position.z);
-            return offsets.Select(point=>center+crate.right*point.x+crate.forward*point.y).ToArray();
-        }
-
         // How many times MovementTutorial asked for each CandyTutorialSounds cue (Start, StepComplete, SkipHold, Complete).
         static int TutorialSounds(int cue)=>((int[])typeof(MovementTutorial).GetField("TutorialSoundCalls",
             System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null))[cue];
@@ -242,7 +226,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(keyboardRig) keyboardRig.enabled=false;
                 lobby.SetMenu(false);
                 lobby.SetExperience(GameExperience.Game);
-                ((CastleSurvivor)lobby.Player).SetUseArClimb(true);
+                ((CastleSurvivor)lobby.Player).SetUseArClimb(false);
                 var view=lobby.ActiveCamera;
                 void Frame(string name) => CaptureEye(view, Card(), name);
                 IEnumerator Live(string name) => LiveCard(probe, view, Card, name);
@@ -271,9 +255,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(Showing("Try the crate course?"), "Explicit replay opens the invitation within one second");
                 yield return null;
                 SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
-                Check(Showing("Begin Tutorial?") && !Showing("Move"),"First trigger requests start confirmation");
-                SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
-                Check(Showing("Move"),"Second trigger accepts optional course");
+                Check(Showing("Try the crate course?"),"Tapping the trigger leaves the invitation open");
+                SimRig.rightPrimary=true; yield return Wait(.12f); SimRig.rightPrimary=false; yield return Wait(.12f);
+                Check(Showing("Move"),"Pressing A starts the optional course");
                 Check(TutorialSounds(0)>=1,"Accepting the course plays the tutorial start cue");
                 var handed=Services.Session.Player.gameObject.GetComponent<IBlasterControls>();
                 var originalLeft=handed.LeftHanded;
@@ -418,14 +402,8 @@ namespace DeadlyJenga.DevTools.Editor
                         if(!Showing(titles[step])) throw new InvalidOperationException("Did not reach "+titles[step]+" prompt. Feet "+motor.FootPosition);
                         if (step == 2)
                         {
-                            motor.SetUseArClimb(false);
-                            yield return null;
-                            yield return null;
-                            Check((Showing("Hold A") || Showing("Hold X") || Showing("A") || Showing("X")) && !Showing("Grip + pull"), "Climb switches live to Simple Jump");
-                            motor.SetUseArClimb(true);
-                            yield return null;
-                            yield return null;
-                            Check(Showing("Grip + pull"), "Climb switches live back to the tracked grip instruction");
+                            Check(!motor.UseArClimb && Showing("Grip + pull"),
+                                "Climb teaches tracked grip even with Simple Jump saved");
                         }
                         var clip=Card().GetComponentsInChildren<RawImage>().Single(r=>r.name=="Player and training crate");
                         Check(clip.uvRect.width==.125f && clip.uvRect.height==.125f,titles[step]+" first visible frame uses one atlas cell");
@@ -439,10 +417,14 @@ namespace DeadlyJenga.DevTools.Editor
                             "Local 3D pin marks the "+titles[step]+" crate");
                         Vector3 toward=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).normalized;
                         motor.transform.rotation=Quaternion.LookRotation(toward);
-                        if(step==2)
+                        if(step>0)
                         {
                             var tracker=motor.GetComponent<CandyTrackingSource>();
                             Check(tracker&&tracker.trackingOrigin,"Tracked-grip lesson has a live tracking origin");
+                            var inside = Physics.OverlapSphere(goal.position, .01f, 1 << Layers.Surface,
+                                QueryTriggerInteraction.Ignore);
+                            Check(inside.Any(c => c is BoxCollider && Climbables.TryGet(c, out _)),
+                                "The " + titles[step] + " crate can be found for gripping from the inside");
                             Vector3 firstPalm=CratePalm(goal,motor.FootPosition);
                             Vector3 face=goal.InverseTransformPoint(firstPalm);
                             bool faceX=Mathf.Abs(face.x)>.495f;
@@ -485,114 +467,28 @@ namespace DeadlyJenga.DevTools.Editor
                             SetSimGrip(true,false);
                             SetSimGrip(false,false);
                             Log($"Tracked climb reached face {reachedFace}; handoffs {pulls}.");
-                            Check(!Showing(titles[step]),"Climb completed through tracked grips at "+motor.FootPosition);
+                            Check(!Showing(titles[step]),titles[step]+" completed through tracked grips at "+motor.FootPosition);
                             yield return Wait(.82f);
                             continue;
                         }
-                        float airborne=0;
-                        bool jumped=false, secondPress=false;
+                        bool jumped=false;
                         for(int i=0;i<550 && Showing(titles[step]);i++)
                         {
                             var local=goal.InverseTransformPoint(motor.FootPosition);
                             float distance=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).magnitude;
-                            bool launch=step<2 && !jumped && motor.Grounded && distance<2.1f;
+                            bool launch=!jumped && motor.Grounded && distance<2.1f;
                             if(launch) jumped=true;
-                            if(jumped && !motor.Grounded) airborne+=.02f;
-                            bool vault=step==1 && !secondPress && airborne>.06f && motor.TryFindLedge(out _,out _);
-                            if(vault) secondPress=true;
                             bool atTop=local.y>=.48f && Mathf.Abs(local.x)<.46f && Mathf.Abs(local.z)<.46f;
-                            Drive(atTop?Vector2.zero:Vector2.up,launch || vault);
+                            Drive(atTop?Vector2.zero:Vector2.up,launch);
                             yield return null;
                         }
                         Drive(Vector2.zero,false);
                         Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
                         yield return Wait(.82f);
                     }
-                    bool OrbitShown() => Showing("1 / Circle the crate 360°");
-                    bool HoldShown() => Showing("2 / Hold until grip runs out");
-                    if(!OrbitShown() || PlayerPrefs.GetInt(Seen)==1)
-                        throw new InvalidOperationException($"The real climb did not unlock Grip burnout. Feet {motor.FootPosition}, grip {motor.Stamina:F3}, motor {motor.ActionStatus}.");
-                    Check(!HoldShown(),"Climb leads to the full 360° lap instruction before the burnout instruction");
-                    Check(TutorialSounds(1)>=4,$"Each finished step plays the step-complete cue ({TutorialSounds(1)} so far)");
-                    var orbitPreview = Card().GetComponentsInChildren<RawImage>().Single(image => image.name == "Player and training crate");
-                    var orbitFrame = orbitPreview.uvRect;
-                    yield return Wait(.2f);
-                    Check(orbitPreview.uvRect != orbitFrame, "The first phase plays the corner or dismount demonstration");
-                    Frame("05-burnout");
-                    yield return Live("05-burnout");
-                    var purple=targets[2];
-                    // Stage the optional dismount. The lap itself uses alternating tracked grip input.
-                    deadline=Time.realtimeSinceStartup+20;
-                    while(motor.Stamina<.99f && Time.realtimeSinceStartup<deadline) yield return null;
-                    Vector3 entry=purple.TransformPoint(new Vector3(0,.16f,-.5f))
-                        -purple.forward*(motor.Capsule.radius+.055f);
-                    motor.Teleport(entry,Quaternion.LookRotation(purple.forward));
-                    Drive(Vector2.zero,false);
-                    yield return null;
-                    var tracking=motor.GetComponent<CandyTrackingSource>();
-                    Check(tracking&&tracking.trackingOrigin,"Burnout uses the active tracked hands");
-                    var stamina=motor.GetComponent<CandyStaminaHud>();
-                    Check(stamina && !lobby.MenuOpen && view==lobby.ActiveCamera,
-                        "Live Marina survivor has the stamina HUD on its own active view before the grip");
-                    // Let the lesson register the initial grip before moving along the first edge.
-                    yield return GripPull(motor,tracking,NextGripIsLeft(motor,0),CratePalm(purple,motor.FootPosition),Vector3.zero);
-                    bool caught=motor.Climbing,completedLap=false;
-                    Check(caught,$"Burnout registers the initial grip on purple at {motor.FootPosition}");
-                    var route=BurnoutRoute(purple,motor.FootPosition,motor.Capsule.radius+.09f);
-                    float lowestGrip=1,until=Time.realtimeSinceStartup+35;
-                    bool sawFatigue=false;
-                    Rect heldFrame = default;
-                    bool heldFrameStayedStill = true;
-                    int grip=0,waypoint=0;
-                    while((OrbitShown() || HoldShown()) && Time.realtimeSinceStartup<until)
-                    {
-                        if(motor.Climbing)
-                        {
-                            if(!caught) Log($"XR caught purple at {motor.FootPosition}, grip {motor.Stamina:F3}");
-                            caught=true;
-                            if (!completedLap && HoldShown())
-                            {
-                                completedLap=true;
-                                Check(!OrbitShown() &&
-                                    Showing("Stop moving. Hold until you drop."),
-                                    "After the real 360°, a distinct stationary grip lesson replaces the orbit");
-                                heldFrame = orbitPreview.uvRect;
-                                Frame("05b-hold-to-burnout");
-                            }
-                            lowestGrip=Mathf.Min(lowestGrip,motor.Stamina);
-                            if (!sawFatigue && motor.Stamina <= .25f && stamina && stamina.Opacity >= .5f &&
-                                stamina.VrRenderer && stamina.VrRenderer.transform.parent == view.transform)
-                            {
-                                sawFatigue=true;
-                                var alpha=VrScreenEffectChecks.AlphaMap(view,stamina.VrRenderer);
-                                Check(alpha.Average()>.004f && alpha.Max()>.15f,
-                                    $"Natural VR climb draws fatigue in the live eye image (grip {motor.Stamina:F3}, HUD opacity {stamina.Opacity:F2}, peak pixel alpha {alpha.Max():F2})");
-                                CaptureEye(view,null,"05-stamina-fatigue",extra:true);
-                                var shell=stamina.VrRenderer;
-                                shell.enabled=false;
-                                try { CaptureEye(view,null,"05-stamina-matched-clear",extra:true); }
-                                finally { shell.enabled=true; }
-                            }
-                        }
-                        else if(caught) break;
-                        if(completedLap)
-                        {
-                            heldFrameStayedStill &= orbitPreview.uvRect == heldFrame;
-                            yield return null;
-                            continue;
-                        }
-                        var feet=motor.FootPosition;
-                        while(waypoint<route.Length-1 && Vector3.Distance(feet,route[waypoint])<.12f) waypoint++;
-                        Vector3 pull=Vector3.ClampMagnitude(route[waypoint]-feet,.34f);
-                        yield return GripPull(motor,tracking,NextGripIsLeft(motor,grip++),CratePalm(purple,feet),pull);
-                    }
-                    Log($"XR burnout caught={caught} lap={completedLap} handoffs={grip} waypoint={waypoint} minimum grip={lowestGrip:F3} final grip={motor.Stamina:F3} feet={motor.FootPosition} status={motor.ActionStatus}");
-                    Check(completedLap && heldFrameStayedStill,"The stationary burnout demonstration followed the real four-sided lap");
-                    Check(sawFatigue,$"Real grip consumption reaches visible fatigue before release (lowest grip {lowestGrip:F3}, HUD opacity {(stamina?stamina.Opacity:0):F2})");
-                    SetSimGrip(true,false);
-                    SetSimGrip(false,false);
-                    Drive(Vector2.zero,false); yield return Wait(.85f);
-                    Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen)!=1,"Continuous lap and exhaustion lead to tablet lesson");
+                    Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen) != 1,
+                        "Completing the climb leads directly to the tablet lesson");
+                    Check(TutorialSounds(1) >= 4, "The movement steps play their completion cues");
                     lobby.SetMenu(true);
                     yield return null;
                     yield return null;

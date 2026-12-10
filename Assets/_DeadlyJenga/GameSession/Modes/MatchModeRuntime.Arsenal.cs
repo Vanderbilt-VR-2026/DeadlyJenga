@@ -27,7 +27,21 @@ namespace DeadlyJenga.Modes
             if(!command.held){StopArsenalTrigger(id);PublishEquipment();return true;}
             var actor=FindActor(id);if(!state.drawn||!Finite(command.position)||!Finite(command.forward)||command.forward.sqrMagnitude<.5f||command.forward.sqrMagnitude>2||(command.position-actor.ViewPose.position).sqrMagnitude>4)return false;
             if(!heldWeapons.TryGetValue(id,out var held)){held=new HeldWeapon{start=Time.time};heldWeapons[id]=held;}
-            if(!held.down){held.start=Time.time;held.burst=0;}held.down=true;held.seen=Time.time;held.pose=new Pose(command.position,Quaternion.LookRotation(command.forward));return true;
+            bool starting = !held.down;
+            if (starting) { held.start = Time.time; held.burst = 0; }
+            held.down = true;
+            held.seen = Time.time;
+            held.pose = new Pose(command.position, Quaternion.LookRotation(command.forward));
+            if (starting && !actor.IsBot)
+            {
+                var spec = EquipmentSpecifications.Get(state.kind);
+                if (state.kind == EquipmentKind.ChainGun && spec.charge <= 0 && state.reloadRemaining <= 0)
+                    TickHeldChaingun(id, held, command, spec.cooldown * ChaingunIntervalScale);
+                else if (spec.charge <= 0 && !(state.kind == EquipmentKind.Chainsaw && state.shotgun) &&
+                    AttackEquipment(id, state, command) && heldWeapons.TryGetValue(id, out var active))
+                    active.burst++;
+            }
+            return true;
         }
         void TickArsenal(float dt)
         {

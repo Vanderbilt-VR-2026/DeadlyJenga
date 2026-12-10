@@ -29,6 +29,9 @@ namespace DeadlyJenga.Modes
         bool AllowsSurvivalPickup(EquipmentKind kind)=>Rules.mode!=GameModeKind.Survival||
             kind is EquipmentKind.Speed or EquipmentKind.Jump or EquipmentKind.FlyingHand;
 
+        static bool AllowsEquipmentPickup(EquipmentKind kind) =>
+            kind != EquipmentKind.FlyingHand && !ReservedLoadoutWeapon(kind);
+
         static readonly EquipmentState emptyEquipment = new EquipmentState();
 
         public EquipmentState EquipmentFor(string id)
@@ -76,18 +79,107 @@ namespace DeadlyJenga.Modes
             (state??emptyEquipment).CopyTo(destination);
             if(state==null)destination.actor=id;
             // Q94: the authority keeps powers beside the slot. Alone, a power keeps the old power-only shape.
-            if(!Authority||power==null||power==state)return;
+            if (!Authority)
+            {
+                if (id == LocalActorId && frame.phase == RoundPhase.Playing &&
+                    frame.revision <= confirmedPowerRevision && Time.time < confirmedPowerUntil &&
+                    Time.unscaledTime < confirmedPowerFreshUntil)
+                {
+                    float remaining = confirmedPowerUntil - Time.time;
+                    if (destination.kind == EquipmentKind.None || IsMovementPower(destination.kind))
+                    {
+                        destination.kind = confirmedPower;
+                        destination.remaining = remaining;
+                        destination.activePower = EquipmentKind.None;
+                        destination.powerRemaining = 0;
+                    }
+                    else
+                    {
+                        destination.activePower = confirmedPower;
+                        destination.powerRemaining = remaining;
+                    }
+                }
+                return;
+            }
+            if(power==null||power==state)return;
             if(destination.kind==EquipmentKind.None){destination.kind=power.kind;destination.remaining=power.remaining;}
             else{destination.activePower=power.kind;destination.powerRemaining=power.remaining;}
         }
         static bool IsMovementPower(EquipmentKind kind)=>kind is EquipmentKind.Speed or EquipmentKind.Jump;
+        internal const string WeaponPickupPrefix = "weapon-pickup:";
+        internal const string FireCommandPrefix = "fire:";
         bool SendEquipment(EquipmentCommand command)
         {
             if(Authority)return EquipmentCommandFor(LocalActorId,command);
-            CommandRequested?.Invoke("equipment:"+JsonUtility.ToJson(command));return true;
+            string prefix = command.action == "pickup" ? WeaponPickupPrefix :
+                command.action == "trigger" || command.action == "attack" && !command.trackedMelee
+                ? FireCommandPrefix : "equipment:";
+            CommandRequested?.Invoke(prefix + JsonUtility.ToJson(command));
+            return true;
         }
+        internal void ReceiveFireCommand(string actor, EquipmentCommand command)
+        {
+            if (Authority && command != null && !command.trackedMelee && command.action is "attack" or "trigger")
+                EquipmentCommandFor(actor, command);
+        }
+
         public bool RequestThrust(bool active)=>SendEquipment(new EquipmentCommand{action="thrust",thrust=active});
-        public bool RequestPickup(int id,bool swap)=>SendEquipment(new EquipmentCommand{action="pickup",pickup=id,swap=swap});
+        public bool RequestPickup(int id,bool swap)
+        {
+            if (!Authority && CommandRequested == null) return false;
+            if (!Authority && Array.Exists(frame.pickups, pickup => pickup.id == id && IsMovementPower(pickup.kind)))
+            {
+                CommandRequested?.Invoke("power-touch:" + id);
+                return true;
+            }
+            return SendEquipment(new EquipmentCommand{action="pickup",pickup=id,swap=swap});
+        }
+
+        internal bool WeaponStillAvailable(int id) =>
+            Authority && simulation.Phase == RoundPhase.Playing &&
+            pickups.Exists(pickup => pickup.id == id && pickup.availableIn <= 0 && !IsMovementPower(pickup.kind));
+
+        internal bool TryTakeRequestedWeapon(string actor, EquipmentCommand request) =>
+            Authority && request?.action == "pickup" && EquipmentCommandFor(actor, request);
+
+        EquipmentKind confirmedPower;
+        int confirmedPowerRevision, confirmedPickup;
+        float confirmedPowerUntil, confirmedPowerFreshUntil;
+
+        internal bool PowerStillAvailable(int id) =>
+            pickups.Exists(pickup => pickup.id == id && IsMovementPower(pickup.kind) && pickup.availableIn <= 0);
+
+        internal bool TryTakeTouchedPower(string actor, int pickup, out EquipmentState power)
+        {
+            power = null;
+            return Authority && PowerStillAvailable(pickup) &&
+                EquipmentCommandFor(actor, new EquipmentCommand { action = "pickup", pickup = pickup }) &&
+                activePowers.TryGetValue(actor, out power);
+        }
+
+        internal void ConfirmTouchedPower(int id, int revision, EquipmentKind kind, float remaining)
+        {
+            if (Authority || session.VisitingLobby || frame.phase != RoundPhase.Playing || id < 1 ||
+                revision < frame.revision || revision < confirmedPowerRevision ||
+                !IsMovementPower(kind) || !float.IsFinite(remaining) || remaining <= 0 || remaining > 20)
+                return;
+            confirmedPower = kind;
+            confirmedPowerRevision = revision;
+            confirmedPickup = id;
+            confirmedPowerUntil = Time.time + remaining;
+            confirmedPowerFreshUntil = Time.unscaledTime + 1.5f;
+            HideConfirmedPickup(frame);
+        }
+
+        void HideConfirmedPickup(MatchFrame snapshot)
+        {
+            if (confirmedPickup == 0 || snapshot.phase != RoundPhase.Playing ||
+                snapshot.revision > confirmedPowerRevision || Time.unscaledTime >= confirmedPowerFreshUntil) return;
+            int index = Array.FindIndex(snapshot.pickups, pickup => pickup.id == confirmedPickup);
+            if (index < 0) return;
+            if (snapshot.pickups[index].station) snapshot.pickups[index].availableIn = 15;
+            else snapshot.pickups = Array.FindAll(snapshot.pickups, pickup => pickup.id != confirmedPickup);
+        }
         public bool RequestEquipment(bool drawn,bool leftHanded,bool shotgun)=>SendEquipment(new EquipmentCommand{action="state",drawn=drawn,left=leftHanded,shotgun=shotgun});
         public bool RequestEquipmentAttack(Pose muzzle)=>SendEquipment(new EquipmentCommand{action="attack",position=muzzle.position,forward=muzzle.rotation*Vector3.forward});
         public bool RequestHandAttack(Pose muzzle, bool left) => SendEquipment(new EquipmentCommand
@@ -176,7 +268,7 @@ namespace DeadlyJenga.Modes
         }
         EquipmentPickup AddPickup(EquipmentKind kind,Vector3 point,float remaining=20,bool station=false)
         {
-            if(pickups.Count>=128||!Finite(point)||!AllowsSurvivalPickup(kind)||ReservedLoadoutWeapon(kind))return null;
+            if(pickups.Count>=128||!Finite(point)||!AllowsSurvivalPickup(kind)||!AllowsEquipmentPickup(kind))return null;
             var pickup=new EquipmentPickup{id=++nextPickup,kind=kind,position=point,remaining=remaining,station=station};pickups.Add(pickup);return pickup;
         }
         static bool PickupPathClear(Vector3 origin, Vector3 point)
@@ -194,7 +286,7 @@ namespace DeadlyJenga.Modes
         bool TakeEquipment(string id,int pickupId,bool swap)
         {
             var actor=FindActor(id);var pickup=pickups.Find(x=>x.id==pickupId);
-            if(actor==null||pickup==null||ReservedLoadoutWeapon(pickup.kind)||!AllowsSurvivalPickup(pickup.kind)||pickup.kind==EquipmentKind.FlyingHand&&actor.IsBot||pickup.availableIn>0||Vector3.Distance(actor.transform.position,pickup.position)>1.65f)return false;
+            if(actor==null||pickup==null||!AllowsEquipmentPickup(pickup.kind)||!AllowsSurvivalPickup(pickup.kind)||pickup.availableIn>0||Vector3.Distance(actor.transform.position,pickup.position)>1.65f)return false;
             var eye = actor.ViewPose.position;
             if (!PickupPathClear(eye, pickup.position) && (actor.IsBot ||
                 !PickupWithinReach(actor.HandPose(true).position, eye, pickup.position) &&
@@ -244,12 +336,6 @@ namespace DeadlyJenga.Modes
             AnnounceEquipment(id,equipment[id],previous.kind==EquipmentKind.None?EquipmentAction.Pickup:EquipmentAction.Swap,pickup.position);
             if(pickup.station)pickup.availableIn=15;else pickups.Remove(pickup);
             randomPickups.Remove(pickup.id);
-            if (pickup.kind == EquipmentKind.FlyingHand)
-            {
-                equipment.Remove(id);
-                if (pvpOtherSlot.Remove(id, out var other)) DropFallenWeapon(id, actor.transform.position, other);
-                simulation.HandPower(id, 30);
-            }
             if(MysteryActive)mystery.SetSpecial(id,false);
             if (actor.IsBot)
             {
@@ -331,7 +417,7 @@ namespace DeadlyJenga.Modes
             if(actor==null||participant==null||!participant.frame.alive||participant.frame.dying)return false;
             return GiveEquipmentTo(id,kind,true,true);
         }
-        bool GiveEquipmentTo(string id,EquipmentKind kind,bool dropPrevious,bool publish)
+        bool GiveEquipmentTo(string id,EquipmentKind kind,bool dropPrevious,bool publish,bool announce=true)
         {
             var actor=FindActor(id);if(actor==null||!AllowsSurvivalPickup(kind))return false;
             if(kind==EquipmentKind.FlyingHand){if(actor.IsBot)return false;DropEquipment(id,actor.transform.position);AnnounceEquipment(id,new EquipmentState{kind=kind},EquipmentAction.Pickup,actor.transform.position);simulation.HandPower(id,30);return true;}
@@ -363,7 +449,7 @@ namespace DeadlyJenga.Modes
             StopArsenalTrigger(id);
             if (replaceOther) StorePvpWeapon(id, heldItem);
             equipment[id]=state;weaponCooldown.Remove(id);thrustSeen.Remove(id);sheriffDrops.Remove(id);
-            AnnounceEquipment(id,state,previous.kind==EquipmentKind.None?EquipmentAction.Pickup:EquipmentAction.Swap,actor.ViewPose.position);
+            if (announce) AnnounceEquipment(id,state,previous.kind==EquipmentKind.None?EquipmentAction.Pickup:EquipmentAction.Swap,actor.ViewPose.position);
             if(publish)PublishEquipment();return true;
         }
         void TickEquipment(float dt)
@@ -500,13 +586,17 @@ namespace DeadlyJenga.Modes
                 {
                     bool activeMelee = PvpMelee(active.kind);
                     if (!pvpOtherSlot.TryGetValue(player.id, out var other) || PvpMelee(other.kind) == activeMelee)
-                        pvpOtherSlot[player.id] = PvpStarter(player.id, !activeMelee, active.leftHanded, false);
+                    {
+                        if (player.bot || activeMelee)
+                            pvpOtherSlot[player.id] = PvpStarter(player.id, !activeMelee, active.leftHanded, false);
+                        else pvpOtherSlot.Remove(player.id);
+                    }
                     pvpIssuedLife[player.id] = player.deaths;
                 }
             foreach (var pickup in saved.pickups ?? Array.Empty<EquipmentPickup>())
             {
                 nextPickup = Mathf.Max(nextPickup, pickup.id);
-                if (!ReservedLoadoutWeapon(pickup.kind) && (!pickup.randomSpawn || AllowsRandomPickup(pickup.kind)))
+                if (AllowsEquipmentPickup(pickup.kind) && (!pickup.randomSpawn || AllowsRandomPickup(pickup.kind)))
                     pickups.Add(pickup);
             }
             RestoreArsenal(saved);RestoreRandomPickups();stationsSeeded=pickups.Exists(x=>x.station);

@@ -191,7 +191,10 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
                 var actual = pairs.Where(pair => pair.mode == mode).Select(pair => pair.map).ToHashSet();
                 Check(actual.SetEquals(expectedPvp), mode + " offers every eligible map: " + string.Join(", ", actual));
             }
-            foreach (var map in new[] { "castle", "block-spires", "tidal-circuit", "fossil-basin", "mode-tycoon",
+            Check(PlayApprovedMaps.Contains("block-spires") && PlayMenuRules.IsPaused("block-spires") &&
+                  !pairs.Any(p => p.map == "block-spires"),
+                "Pileup stays in the developer browser while paused in public Play");
+            foreach (var map in new[] { "castle", "tidal-circuit", "fossil-basin", "mode-tycoon",
                          "mode-twin-caldera", "mode-sphinx-junction", "mode-needlefrost-keep" })
                 Check(pairs.Any(p => p.map == map && p.mode == "survival"), "Survival is offered on " + map);
             Check(pairs.Any(p => p.mode == "teamtickets"), "Team Elimination is offered");
@@ -199,12 +202,12 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
         static void CheckRandomPickupDefaults()
         {
-            var excluded = new[] { EquipmentKind.LaserAxe, EquipmentKind.StockPistol, EquipmentKind.Chainsaw };
+            var excluded = new[] { EquipmentKind.LaserAxe, EquipmentKind.StockPistol, EquipmentKind.Chainsaw, EquipmentKind.FlyingHand };
             foreach (GameModeKind mode in Enum.GetValues(typeof(GameModeKind)))
             {
                 var settings = MatchModeRuntime.DefaultPowerupSpawns(mode);
                 Check(excluded.All(kind => settings.types.Single(item => item.kind == kind).weight == 0),
-                    mode + " omits Titan Axe, Stock Pistol and Saw Wheel Shooter from default random weights");
+                    mode + " omits Titan Axe, Stock Pistol, Saw Wheel Shooter and Flying Hand from default random weights");
                 Check(settings.types.Any(item => item.kind == EquipmentKind.Speed && item.weight > 0) &&
                       settings.types.Any(item => item.kind == EquipmentKind.Jump && item.weight > 0),
                     mode + " keeps random speed and jump pickups");
@@ -319,7 +322,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
         {
             var survival = "play:" + pairs.First(p => p.mode == "survival");
             var state = new GameFlowState { roomId = "room", authorityTerm = 1, playerPlaylist = true,
-                humanIds = new[] { "a" }, playlistIds = new[] { "a" }, timings = new GameFlowTimings { selection = 30, sceneTimeout = 75 } };
+                humanIds = new[] { "a", "b" }, playlistIds = new[] { "a" }, timings = new GameFlowTimings { selection = 30, sceneTimeout = 75 } };
             var flow = new RoomGameFlow(state);
             GameFlowState S() => flow.State;
             void Tick(double seconds) { while (seconds > 0) { double step = Math.Min(1, seconds); seconds -= step; flow.Tick(1, step, true, true); } }
@@ -334,7 +337,9 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
             flow.QueuePlay(1, PlayMenuRules.Manual, survival, true, PlayMenuRules.ManualStartSeconds);
             Tick(4);
-            Check(S().phase == GameFlowPhase.LoadingGame && S().round == 1 && S().profileId == survival, "manual pair loads after 3 s");
+            Check(S().phase == GameFlowPhase.LoadingGame && S().round == 1 && S().profileId == survival &&
+                  S().launchIds.SequenceEqual(new[] { "a", "b" }),
+                "manual first round loads both room members after the countdown, including the guest without a separate GO");
             RunRound(flow);
             Check(S().phase == GameFlowPhase.Idle && !S().automatic && S().playChoice == PlayMenuRules.Manual,
                 "after a manual round the lobby waits for Play Again or another choice");
@@ -379,6 +384,31 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
             flow.SceneCompleted(1, S().operationId, GameFlowEffect.ReturnLobby);
             Tick(60);
             Check(S().phase == GameFlowPhase.Idle && S().round == 5, "a STOP during loading still leaves the start menu with no next game");
+
+            Check(pairs.Any(p => PlayMenuRules.IsOpener(p.map, p.mode)), "The demo opener is an approved Play pair");
+            flow.QueuePlay(1, PlayMenuRules.AutoSurvival, survival, true, 3);
+            Check(!flow.RestartPlay(2, true) && !flow.RestartPlay(1, false),
+                "Restart requires room authority and a compatible opener");
+            Check(flow.RestartPlay(1, true) && S().profileId == PlayMenuRules.OpenerProfile &&
+                  S().remaining == 3 && S().playChoice == PlayMenuRules.Auto,
+                "Restart replaces the queued pair with the demo opener");
+            Tick(4);
+            flow.SceneCompleted(1, S().operationId, GameFlowEffect.LoadGame);
+            int previousRound = S().round;
+            Check(flow.RestartPlay(1, true) && S().phase == GameFlowPhase.LoadingLobby && S().round == previousRound &&
+                  S().launchIds.SequenceEqual(new[] { "a", "b" }),
+                "Restart returns the same room from an active match without resetting the round counter");
+            flow = new RoomGameFlow(S());
+            flow.SceneCompleted(1, S().operationId, GameFlowEffect.ReturnLobby);
+            Tick(1);
+            Check(flow.ChooseCompleted(1, S().operationId, S().attempts, PlayMenuRules.OpenerProfile, true) &&
+                  S().playChoice == PlayMenuRules.Auto && S().remaining == 3,
+                "A restored restart keeps the short countdown and continues the ordinary rotation afterward");
+            Tick(4);
+            Check(S().round == previousRound + 1 && S().launchIds.SequenceEqual(new[] { "a", "b" }),
+                "The restarted match includes the same room roster");
+            RunRound(flow);
+            flow.CancelPlay(1);
 
             Check(!flow.QueuePlay(1, "vip-everywhere", survival, true, 3), "unknown Play choices are refused");
             bool rejected = false;

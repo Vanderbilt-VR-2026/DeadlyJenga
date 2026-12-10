@@ -134,7 +134,27 @@ namespace DeadlyJenga.CastlePrototype
                     var review=MatchRuntime.Current as IMatchReviewControls;
                     Add("End round",()=>review.EndGame(),review?.CanEndGame==true,CandyHudIcon.Play);
                 });
+                var fusionRates = DeadlyJenga.Presentation.NetworkDiagnosticsHud.FusionRateControls?.Invoke(session);
+                if (fusionRates != null)
+                    Fold("fusion-rates","Fusion rates for next room",()=>{
+                        foreach (var row in fusionRates)
+                            Add(row.label,row.change ?? (()=>{}),row.change!=null,caption:row.hint);
+                    });
                 Fold("diagnostics","Diagnostics",()=>{
+                    if (DeadlyJenga.Presentation.NetworkDiagnosticsHud.CreateReader != null)
+                        Add(DeadlyJenga.Presentation.NetworkDiagnosticsHud.Shown ? "Hide network HUD" : "Show network HUD",
+                            DeadlyJenga.Presentation.NetworkDiagnosticsHud.Toggle, DeveloperTabAvailable);
+                    var botTest = DeadlyJenga.Presentation.NetworkDiagnosticsHud.LobbyBotTest?.Invoke(session);
+                    if (botTest.HasValue)
+                        Add(botTest.Value.enabled ? "Remove lobby test bots" : "Fill lobby with test bots",
+                            botTest.Value.toggle, DeveloperTabAvailable);
+                    var blockRates = DeadlyJenga.Presentation.NetworkDiagnosticsHud.BlockMotionControls?.Invoke(session);
+                    if (blockRates != null)
+                        foreach (var row in blockRates) Add(row.label,row.change,caption:row.hint);
+                    var blockStream = DeadlyJenga.Presentation.NetworkDiagnosticsHud.BlockStreamTest?.Invoke(session);
+                    if (blockStream.HasValue)
+                        Add(blockStream.Value.enabled ? "Switch to legacy block snapshots" : "Enable live block streaming",
+                            blockStream.Value.toggle, DeveloperTabAvailable);
                     Add(Demo?.Status??"No active demo session",()=>{},false);
                     Add(session.Multiplayer?.Status??"Local play",()=>{},false,CandyHudIcon.Friends);
                     Add(DeadlyJenga.Presentation.CandyMatchHud.ScoreboardPinned?"Hide standings":"Show standings",()=>DeadlyJenga.Presentation.CandyMatchHud.ScoreboardPinned=!DeadlyJenga.Presentation.CandyMatchHud.ScoreboardPinned);

@@ -51,9 +51,10 @@ namespace DeadlyJenga.Modes
             {
                 var player = participant.frame;
                 if (pvpIssuedLife.TryGetValue(player.id, out int life) && life == player.deaths) continue;
-                if (!LoadoutRecipient(player.id) || !GiveEquipmentTo(player.id, EquipmentKind.Blaster, false, false))
+                if (!LoadoutRecipient(player.id) || !GiveEquipmentTo(player.id, EquipmentKind.Blaster, false, false, announce: false))
                     continue;
-                pvpOtherSlot[player.id] = PvpStarter(player.id, true, equipment[player.id].leftHanded, false);
+                if (player.bot) pvpOtherSlot[player.id] = PvpStarter(player.id, true, equipment[player.id].leftHanded, false);
+                else pvpOtherSlot.Remove(player.id);
                 pvpIssuedLife[player.id] = player.deaths;
             }
         }
@@ -104,7 +105,10 @@ namespace DeadlyJenga.Modes
             bool changeSlot = PvpMelee(active.kind) != secondary;
             var next = active;
             if (changeSlot && !pvpOtherSlot.TryGetValue(id, out next))
+            {
+                if (secondary && !actor.IsBot) return false;
                 next = PvpStarter(id, secondary, active.leftHanded, false);
+            }
             if (!CanUseEquipmentDuringTraversal(actor, next.kind, active.leftHanded)) return false;
             if (!changeSlot && next.drawn) return true;
 

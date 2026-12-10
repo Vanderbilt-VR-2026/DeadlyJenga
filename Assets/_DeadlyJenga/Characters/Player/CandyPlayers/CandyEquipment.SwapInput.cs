@@ -58,6 +58,7 @@ namespace DeadlyJenga.CandyPlayers
         const int PickupOccluders = (1 << Layers.Block) | (1 << Layers.Surface) | 1;
         int pendingPickup;
         float nextPickupRequest, nextPowerRequest;
+        int lastTouchedPower;
         float leftGrabUntil, rightGrabUntil;
         bool leftGripHeld, rightGripHeld;
         bool pickupNeedsHold;
@@ -175,9 +176,11 @@ namespace DeadlyJenga.CandyPlayers
             }
 
             pickupNeedsHold = needsHold;
-            if (touchingPower != null && now >= nextPowerRequest)
+            if (touchingPower == null) lastTouchedPower = 0;
+            else if (touchingPower.id != lastTouchedPower || now >= nextPowerRequest)
             {
-                nextPowerRequest = now + .45f;
+                lastTouchedPower = touchingPower.id;
+                nextPowerRequest = now + .20f;
                 Runtime?.RequestPickup(touchingPower.id, false);
             }
             if (focused != null)

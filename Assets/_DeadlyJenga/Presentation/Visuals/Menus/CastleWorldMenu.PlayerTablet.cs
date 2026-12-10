@@ -115,7 +115,7 @@ namespace DeadlyJenga.CastlePrototype
 
         internal const string TabletOpenedPreference = "DeadlyJenga.PlayerTabletOpened";
 
-        bool DeveloperTabAvailable => session is ILobbyControls
+        internal bool DeveloperTabAvailable => session is ILobbyControls
             ? SessionPresentation.LobbyDeveloperAvailable(session)
             : DemoMode && GameExperiencePanel.Resolve(session)?.Experience != GameExperience.Game;
 
@@ -156,6 +156,14 @@ namespace DeadlyJenga.CastlePrototype
                 (session as IPlayMenuControls)?.StopPlay();
                 session.SetMenu(false);
             },allowed:()=>session is IPlayMenuControls play&&play.AutoPlayScope!=PlayScope.None&&play.CanStopPlay,accent:TabletCoral,font:22);
+
+            TabletControl(tabletTabs, nav, () => "RESTART OPENER", new(330,-366), new(300,50), () =>
+            {
+                (session as IPlayMenuControls)?.StartAutoPlay(PlayScope.Everything);
+                session.SetMenu(false);
+            }, allowed: () => session is IPlayMenuControls { CanStopPlay: true } &&
+                GameExperiencePanel.Resolve(session)?.GamePhase is (RoomGamePhase.Playing or RoomGamePhase.Results),
+                accent: TabletCoral, font: 22);
 
             TabletRule(nav,new Vector2(0,270),new Vector2(1010,4),TabletCoral);
 
@@ -310,9 +318,9 @@ namespace DeadlyJenga.CastlePrototype
             tabletRefreshAt = 0;
         }
 
-        // VR climb & vault: Simple Jump by default, or AR Climb with a grip.
+        // VR Climb is the default. Simple Jump is available as an alternative.
         // The survivor owns the rule; the menu only passes on the choice.
-        bool ArClimb => PlayerPrefs.GetInt("SurvivorVR.Climb.UseArClimb", 0) != 0;
+        bool ArClimb => PlayerPrefs.GetInt("SurvivorVR.Climb.UseArClimb", 1) != 0;
         void SetTabletArClimb(bool arClimb)
         {
             if (session.Player != null)
@@ -508,15 +516,15 @@ namespace DeadlyJenga.CastlePrototype
             MovementToggle("Head bob", 8, -52, () => HeadBobEnabled, SetTabletHeadBob);
             MovementToggle("Vertical look", 5, -122, () => VerticalLook, SetTabletVerticalLook);
 
-            // Row 5: Climb & Vault mode (VR): Simple Jump or AR Climb
+            // Row 5: Climb & Vault mode (VR)
             const float climbRowY = -192;
             TabletRule(comfortMainGroup, new Vector2(0, climbRowY), new Vector2(990, 60), new Color(.27f, .10f, .30f), true);
             MovementIcon(3, new Vector2(-453, climbRowY), 68);
             TabletText(comfortMainGroup, "Climb & Vault", new Vector2(-326, climbRowY), new Vector2(180, 50), 21, TextAnchor.MiddleLeft);
             TabletControl(tabletActions, comfortMainGroup, () => "Simple Jump", new Vector2(-128, climbRowY), new Vector2(190, 48),
                 () => SetTabletArClimb(false), () => !ArClimb, () => true, TabletCoral, font: 22).Button.name = "Climb & Vault Simple Jump";
-            TabletControl(tabletActions, comfortMainGroup, () => "AR Climb", new Vector2(72, climbRowY), new Vector2(190, 48),
-                () => SetTabletArClimb(true), () => ArClimb, () => true, TabletCoral, font: 22).Button.name = "Climb & Vault AR Climb";
+            TabletControl(tabletActions, comfortMainGroup, () => "VR Climb", new Vector2(72, climbRowY), new Vector2(190, 48),
+                () => SetTabletArClimb(true), () => ArClimb, () => true, TabletCoral, font: 22).Button.name = "Climb & Vault VR Climb";
 
             // Bottom Row (y = -277):
             // Left: Speed / Snap Angle Traversal with stacked ▲ / ▼ buttons to the right
@@ -769,25 +777,38 @@ namespace DeadlyJenga.CastlePrototype
             TabletText(page,"ROOM ACTIONS",new(0,49),new(940,30),19).color=CandyHudVisuals.Muted;
             TabletText(page,"PLAYER & REQUESTS",new(0,-165),new(940,30),19).color=CandyHudVisuals.Muted;
             TabletControl(tabletActions,page,()=>"Invite nearby",new(-244,-12),new(456,68),
-                ()=>session.Multiplayer?.InviteNearby(),allowed:()=>session.Multiplayer?.CanInviteNearby==true);
+                ()=>{if(session is ILobbyControls lobby)lobby.InviteNearby();else session.Multiplayer?.InviteNearby();},
+                allowed:()=>!InLobbyVisit&&(session is ILobbyControls lobby?lobby.CanInvite:session.Multiplayer?.CanInviteNearby==true));
             TabletControl(tabletActions,page,()=>"Copy room code",new(244,-12),new(456,68),()=>{
-                GUIUtility.systemCopyBuffer=MultiplayerPanel.JoinCode(session.Multiplayer);
-            },allowed:()=>session.Multiplayer!=null&&!string.IsNullOrEmpty(MultiplayerPanel.JoinCode(session.Multiplayer)));
+                GUIUtility.systemCopyBuffer=TabletJoinCode;
+            },allowed:()=>!string.IsNullOrEmpty(TabletJoinCode));
             TabletControl(tabletActions,page,()=>InLobbyVisit?"Return to match":
                 session is ILobbyControls?"Join by room code":MultiplayerPanel.LobbyAction(session.Multiplayer),
                 new(-244,-94),new(456,68),TabletRoomTravel,
                 allowed:()=>session is ILobbyControls lobby?(InLobbyVisit?lobby.CanStart:lobby.JoinEnabled):MatchRuntime.Current!=null);
             TabletControl(tabletActions,page,()=>{
+                if (session is ILobbyControls lobby)
+                    return lobby.Busy ? "Cancel connection" : lobby.Connected && lobby.IsHost ? "Leave / transfer host" :
+                        roomLeave.Pending(lobby,TabletJoinCode,Time.unscaledTime) ? "Confirm disconnect" : "Leave room";
                 var room=session.Multiplayer;
                 if(room==null||!room.CanLeave)return "Leave room";
                 if(!room.IsClient)return "Leave / transfer host";
                 return roomLeave.Pending(room,MultiplayerPanel.JoinCode(room),Time.unscaledTime)?"Confirm disconnect":"Leave room";
             },new(244,-94),new(456,68),()=>{
+                if (session is ILobbyControls lobby)
+                {
+                    if (lobby.CanLeave && roomLeave.Select(lobby, TabletJoinCode, lobby.Connected&&!lobby.IsHost&&!lobby.Busy, Time.unscaledTime))
+                        lobby.Leave();
+                    return;
+                }
                 var room=session.Multiplayer;
                 if(room!=null&&room.CanLeave&&roomLeave.Select(room,MultiplayerPanel.JoinCode(room),room.IsClient,Time.unscaledTime))
                     room.LeaveSession();
-            },allowed:()=>session.Multiplayer?.CanLeave==true,accent:TabletCoral);
+            },allowed:()=>session is ILobbyControls lobby?lobby.CanLeave:session.Multiplayer?.CanLeave==true,accent:TabletCoral);
         }
+
+        string TabletJoinCode => session is ILobbyControls lobby
+            ? lobby.Connected ? lobby.HostCode : "" : MultiplayerPanel.JoinCode(session.Multiplayer);
 
         bool InLobbyVisit => session is ILobbyControls && (session as ILobbyMatchVisitControls)?.VisitingLobby == true;
 
@@ -1280,7 +1301,9 @@ namespace DeadlyJenga.CastlePrototype
                 if(tabletPage==TabletPage.Room)
                 {
                     var room=session.Multiplayer;
-                    tabletRoomStatus.text=room==null||string.IsNullOrWhiteSpace(room.RoomInfo)?"Local play":room.RoomInfo;
+                    tabletRoomStatus.text=session is ILobbyControls lobby
+                        ? lobby.Connected ? $"{lobby.HostCode}  ·  {(lobby.IsHost ? "Host" : "Guest")}" : lobby.HostHint
+                        : room==null||string.IsNullOrWhiteSpace(room.RoomInfo)?"Local play":room.RoomInfo;
                     if(!string.IsNullOrWhiteSpace(room?.InvitationFrom))
                         tabletRoomStatus.text+="\nInvite from "+room.InvitationFrom;
                 }

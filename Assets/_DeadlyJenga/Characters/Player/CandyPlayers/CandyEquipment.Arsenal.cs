@@ -117,7 +117,11 @@ namespace DeadlyJenga.CandyPlayers
         {
             if(!held||motor.IsVR&&(!avatar.tracking||!avatar.tracking.WorldHand(left).tracked)){ReleaseHeldArsenal();return;}
             if(Time.unscaledTime<nextHeld&&sentHeld)return;
-            nextHeld=Time.unscaledTime+.08f;sentHeld=(Runtime as IHeldEquipmentRuntime)?.RequestEquipmentTrigger(true,AssistAim(MuzzlePose))==true;
+            bool starting = !sentHeld;
+            var muzzle = AssistAim(MuzzlePose);
+            nextHeld = Time.unscaledTime + .08f;
+            sentHeld = (Runtime as IHeldEquipmentRuntime)?.RequestEquipmentTrigger(true, muzzle) == true;
+            if (starting && sentHeld) PredictRecoil(state, muzzle, secondary: false);
         }
     }
 }

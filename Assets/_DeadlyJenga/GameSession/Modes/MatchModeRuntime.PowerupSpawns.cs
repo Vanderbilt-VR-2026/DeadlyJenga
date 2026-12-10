@@ -22,7 +22,7 @@ namespace DeadlyJenga.Modes
         public int RandomPickupCount=>Authority?randomPickups.Count:frame.randomPickupCount;
         public float NextSpawnIn=>Authority?Mathf.Max(0,nextRandomPickup-Time.time):frame.nextPowerupIn;
         static bool AllowsRandomPickup(EquipmentKind kind) =>
-            !ReservedLoadoutWeapon(kind) &&
+            AllowsEquipmentPickup(kind) &&
             kind is not (EquipmentKind.LaserAxe or EquipmentKind.StockPistol or EquipmentKind.Chainsaw);
 
         public static PowerupSpawnSettings DefaultPowerupSpawns(GameModeKind mode)
@@ -35,7 +35,7 @@ namespace DeadlyJenga.Modes
                 types=Enumerable.Range(1,EquipmentSpecifications.All.Length-1).Select(i=>new PowerupSpawnWeight
                 {
                     kind=(EquipmentKind)i,
-                    weight=!AllowsRandomPickup((EquipmentKind)i)?0:mystery?(i<=2?50:0):i<=2?8:i==(int)EquipmentKind.FlyingHand?4:
+                    weight=!AllowsRandomPickup((EquipmentKind)i)?0:mystery?(i<=2?50:0):i<=2?8:
                         i==(int)EquipmentKind.PoweredArmor?5:10
                 }).ToArray()
             };

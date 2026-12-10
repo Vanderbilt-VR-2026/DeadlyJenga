@@ -104,15 +104,17 @@ namespace DeadlyJenga.CastlePrototype
         RectTransform marinaJoinScreen,marinaHostScreen;
         Text marinaHostCode,marinaHostCount,marinaJoinRegion,marinaHostRegion,marinaJoinMessage;
         Font marinaRoomFont;
-        bool marinaHostOptions;
+        bool marinaHostOptions, marinaCodePage;
         RectTransform marinaJoinVisit,marinaHostVisit;
+        Text marinaJoinVisitCode, marinaHostVisitCode;
         string marinaDisplayedHostCode;
         RectTransform marinaHostWarningPanel,marinaJoinWarningPanel;
         System.Action pendingJoinAction;
-        bool openedHostForConfirmation;
 
         bool ConfirmingJoin => marinaJoinWarningPanel && marinaJoinWarningPanel.gameObject.activeSelf;
         bool ConfirmingHostStation => marinaHostWarningPanel && marinaHostWarningPanel.gameObject.activeSelf;
+        RectTransform ActiveRoomDialog => ConfirmingJoin ? marinaJoinWarningPanel :
+            ConfirmingHostStation ? marinaHostWarningPanel : null;
 
         void BuildMarinaRoomScreens()
         {
@@ -138,11 +140,15 @@ namespace DeadlyJenga.CastlePrototype
             RoomLabel(marinaJoinScreen,"Room code",0,242,400,54,46);
             marinaJoinRegion=RoomLabel(marinaJoinScreen,"",0,-48,860,30,24);
             RoomButton(marinaJoinScreen,"marina-submit-code",()=>"Join",0,-153,754,136,glaze,RoomPurple,
-                RequestJoinCodeChoice,()=>lobby.JoinEnabled&&lobby.CodeValid&&!ConfirmingJoin,88);
+                RequestJoinCodeChoice,()=>lobby.JoinEnabled&&lobby.CodeValid&&!ConfirmingJoin,88)
+                .visible=()=>!lobby.Connected&&!lobby.Busy;
             var nearby=RoomButton(marinaJoinScreen,"marina-find-nearby",()=>"Find nearby",0,-269,395,67,linkArt,
-                Color.white,lobby.DetectNearby,()=>lobby.JoinEnabled&&!ConfirmingJoin,47,true);
+                Color.white,()=>{marinaCodePage=false;lobby.DetectNearby();},()=>lobby.JoinEnabled&&!ConfirmingJoin,47,true);
             RoomLine((RectTransform)nearby.button.transform,0,-25,202,new Color(1,.91f,.73f,.85f));
             marinaJoinMessage=RoomLabel(marinaJoinScreen,"",0,-352,1000,59,28);
+            RoomButton(marinaJoinScreen,"marina-leave-join",()=>TerminalLeaveLabel("Leave Room"),
+                0,-153,754,136,glaze,RoomCoral,LeaveFromTerminal,()=>lobby.CanLeave,57)
+                .visible=()=>lobby.Connected||lobby.Busy;
 
             RoomLabel(marinaHostScreen,"HOST",-110,313,410,98,86).name="Host room heading";
             var badge=RoomImage(marinaHostScreen,"Connected player badge",RoomSprite(220,78,38,CabinetSurface.Glaze),
@@ -162,12 +168,11 @@ namespace DeadlyJenga.CastlePrototype
                     GUIUtility.systemCopyBuffer=lobby.HostCode;
                     copiedHostCodeUntil=Time.unscaledTime+1.5f;
                 },()=>lobby.Connected&&!lobby.Busy,61);
-            var invite=RoomButton(marinaHostScreen,"marina-invite-nearby",()=>"Invite Nearby",0,-237,804,137,glaze,
-                new Color(.57f,.29f,.64f),lobby.InviteNearby,()=>lobby.CanInvite,60);
+            var leave=RoomButton(marinaHostScreen,"marina-leave-host",()=>TerminalLeaveLabel("Leave Room"),
+                0,-237,804,137,glaze,RoomCoral,LeaveFromTerminal,()=>lobby.CanLeave,57);
             CandyChoiceIcon(copy,LobbyTerminalGlyph.Symbol.Copy,-247,0,67);
-            CandyChoiceIcon(invite,LobbyTerminalGlyph.Symbol.Invite,-247,0,67);
             CandyText(copy,70,0,520,105,56);
-            CandyText(invite,70,0,520,105,52);
+            CandyText(leave,0,0,750,105,52);
             RoomButton(marinaHostScreen,"marina-host-options",()=>RequestId!=null?"!":"…",
                 460,322,76,66,linkArt,Color.white,()=>{marinaHostOptions=true;UpdateMarinaRoomScreens();},
                 ()=>lobby.Connected&&!lobby.Busy,40,true);
@@ -175,8 +180,8 @@ namespace DeadlyJenga.CastlePrototype
                 Color.white,()=>{marinaHostOptions=false;UpdateMarinaRoomScreens();},()=>true,29,true).visible=
                 ()=>marinaHostOptions&&lobby.Connected&&!lobby.Busy;
 
-            marinaJoinVisit=BuildRoomVisitNotice(joinStation,candyJoinContent,"JOIN");
-            marinaHostVisit=BuildRoomVisitNotice(hostStation,candyHostContent,"HOST");
+            marinaJoinVisit=BuildRoomVisitNotice(joinStation,candyJoinContent,out marinaJoinVisitCode);
+            marinaHostVisit=BuildRoomVisitNotice(hostStation,candyHostContent,out marinaHostVisitCode);
             foreach(var pair in new[]{(joinStation,candyJoinContent,"marina-close-join"),(hostStation,candyHostContent,"marina-close-host")})
             {
                 var controls=new GameObject("Marina cabinet navigation",typeof(RectTransform)).GetComponent<RectTransform>();
@@ -254,7 +259,6 @@ namespace DeadlyJenga.CastlePrototype
 
         void ConfirmHostFromStation()
         {
-            openedHostForConfirmation = false;
             if (marinaHostWarningPanel) marinaHostWarningPanel.gameObject.SetActive(false);
             if (lobby.CanHost) lobby.Host();
         }
@@ -262,15 +266,15 @@ namespace DeadlyJenga.CastlePrototype
         void CancelHostFromStation()
         {
             if (marinaHostWarningPanel) marinaHostWarningPanel.gameObject.SetActive(false);
-            if (openedHostForConfirmation)
-            {
-                openedHostForConfirmation = false;
-                SetMarinaDetail(hostStation, false);
-            }
         }
+
+        bool SwitchingOccupiedRoom => lobby.Connected && (!lobby.IsHost ||
+            lobby is ILobbyDetails details && details.ConnectedCount > 1);
 
         void PromptJoin(System.Action action)
         {
+            if (!SwitchingOccupiedRoom || !marinaJoinWarningPanel) { action?.Invoke(); return; }
+            lobby.UnfocusCode();
             pendingJoinAction = action;
             if (marinaJoinWarningPanel)
             {
@@ -295,12 +299,14 @@ namespace DeadlyJenga.CastlePrototype
 
         void RequestHostChoice()
         {
+            if (!lobby.CanHost) return;
             if (lobby != null && lobby.GetType().Name == "FixtureLobby")
             {
                 if (lobby.CanHost) lobby.Host();
                 return;
             }
-            PromptHostFromStation();
+            if (SwitchingOccupiedRoom && marinaHostWarningPanel) PromptHostFromStation();
+            else lobby.Host();
         }
 
         void RequestJoinCodeChoice()
@@ -433,24 +439,28 @@ namespace DeadlyJenga.CastlePrototype
             return sprite;
         }
 
-        RectTransform BuildRoomVisitNotice(RectTransform station,RectTransform template,string heading)
+        RectTransform BuildRoomVisitNotice(RectTransform station,RectTransform template,out Text code)
         {
-            var notice=new GameObject(heading+" live match notice",typeof(RectTransform)).GetComponent<RectTransform>();
+            var notice=new GameObject("Live match room info",typeof(RectTransform)).GetComponent<RectTransform>();
             notice.SetParent(station,false);
             notice.localScale=template.localScale;
             notice.sizeDelta=template.sizeDelta;
-            RoomLabel(notice,heading,0,292,670,110,100);
+            RoomLabel(notice,"ROOM INFO",0,292,670,110,78);
+            code=RoomLabel(notice,"",0,166,970,80,52);
             RoomLabel(notice,"MATCH IN PROGRESS",0,60,970,88,62);
-            RoomLabel(notice,"Room changes are available after the match.",0,-70,970,80,40);
-            RoomLabel(notice,"Watch live on the spectator TVs.",0,-162,970,78,35);
+            RoomLabel(notice,"Watch live on the spectator TVs.",0,-70,970,80,40);
+            RoomButton(notice,station==joinStation?"marina-visit-leave-join":"marina-visit-leave-host",
+                ()=>TerminalLeaveLabel("Leave Room"),0,-222,804,110,
+                RoomSprite(804,110,44,CabinetSurface.Glaze),RoomCoral,LeaveFromTerminal,()=>lobby.CanLeave,52);
             return notice;
         }
 
         void UpdateMarinaRoomScreens()
         {
             if(!marinaJoinScreen)return;
-            bool codePage=!lobby.ShowingNearby&&(lobby.CodeFocused||!lobby.Connected&&lobby.InvitationFrom==null);
-            bool roomPage=(lobby.Busy||lobby.Connected&&lobby.IsHost)&&!marinaHostOptions;
+            bool codePage=lobby.Connected||marinaCodePage||
+                !lobby.ShowingNearby&&(lobby.CodeFocused||lobby.InvitationFrom==null);
+            bool roomPage=(lobby.Busy||lobby.Connected)&&!marinaHostOptions;
             if(!lobby.Connected)marinaHostOptions=false;
             bool visiting=(lobby as ILobbyMatchVisitControls)?.VisitingLobby==true;
             marinaJoinScreen.gameObject.SetActive(!visiting&&codePage);
@@ -459,6 +469,7 @@ namespace DeadlyJenga.CastlePrototype
             candyHostContent.gameObject.SetActive(!visiting&&!roomPage);
             marinaJoinVisit.gameObject.SetActive(visiting);
             marinaHostVisit.gameObject.SetActive(visiting);
+            if (visiting) marinaJoinVisitCode.text=marinaHostVisitCode.text=lobby.HostCode;
 
             if(codePage&&joinStation.gameObject.activeSelf)
             {
@@ -471,8 +482,7 @@ namespace DeadlyJenga.CastlePrototype
                     marinaCodeSlots[i].text=index<code.Length?code[index].ToString():"·";
                 }
                 string hint=lobby.JoinHint??"";
-                marinaJoinMessage.text=lobby.Busy||hint.StartsWith("Connection failed",System.StringComparison.Ordinal)||
-                    hint.StartsWith("Check the code",System.StringComparison.Ordinal)?hint:"";
+                marinaJoinMessage.text=hint;
             }
             if(roomPage&&hostStation.gameObject.activeSelf)
             {
@@ -511,7 +521,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (!piano) return;
             var eye = Player.ViewCamera;
-            bool visible = joinStation.gameObject.activeSelf && lobby.CodeFocused && !wardrobeOpen && eye;
+            bool visible = joinStation.gameObject.activeSelf && lobby.CodeFocused && !ConfirmingJoin && !wardrobeOpen && eye;
             if (piano.gameObject.activeSelf == visible) return;
             draggingKeyboard = false;
             if (visible) PlaceFloatingKeyboard(eye);
@@ -539,21 +549,23 @@ namespace DeadlyJenga.CastlePrototype
             switch (page)
             {
                 case "join-code":
-                    if (lobby.JoinEnabled) lobby.ShowCodeEntry();
+                    marinaCodePage = true;
+                    lobby.UnfocusCode();
                     SetMarinaDetail(joinStation, true);
                     break;
                 case "join-nearby":
+                    marinaCodePage = false;
                     if (lobby.JoinEnabled) lobby.DetectNearby();
                     SetMarinaDetail(joinStation, true);
                     break;
                 case "host":
-                    openedHostForConfirmation = true;
+                    marinaHostOptions=false;
+                    if (!lobby.Connected && lobby.CanHost) lobby.Host();
                     SetMarinaDetail(hostStation, true);
-                    RequestHostChoice();
                     break;
-                case "host-invite":
+                case "room-leave":
                     SetMarinaDetail(hostStation, true);
-                    if (lobby.CanInvite) lobby.InviteNearby();
+                    LeaveFromTerminal();
                     break;
                 case "maps":
                 case "modes":
@@ -573,7 +585,8 @@ namespace DeadlyJenga.CastlePrototype
                 SetMarinaDetail(hostStation,false);
             if (open && station!=setupStation && setupStation.gameObject.activeSelf)
                 SetMarinaDetail(setupStation,false);
-            if (station == joinStation && !open) { lobby.UnfocusCode(); CancelJoinFromStation(); }
+            terminalLeave.Clear();
+            if (station == joinStation && !open) { marinaCodePage=false; lobby.UnfocusCode(); CancelJoinFromStation(); }
             if (station == hostStation && !open) { marinaHostOptions = false; CancelHostFromStation(); }
             UpdateMarinaRoomScreens();
             if(open)
@@ -590,6 +603,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void RefreshMarinaDisplays()
         {
+            marinaScreen.RoomDialogOpen = ActiveRoomDialog;
             bool mainDetail = setupStation.gameObject.activeSelf;
             marinaScreen.Visible = !mainDetail && !wardrobeOpen;
             marinaScreen.SetCabinetVisibility(!joinStation.gameObject.activeSelf && !wardrobeOpen,
@@ -603,6 +617,8 @@ namespace DeadlyJenga.CastlePrototype
         void CloseMarinaDetail()
         {
             lobby?.UnfocusCode();
+            marinaCodePage=false;
+            terminalLeave.Clear();
             marinaHostOptions=false;
             CancelJoinFromStation();
             CancelHostFromStation();

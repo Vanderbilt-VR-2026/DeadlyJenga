@@ -17,6 +17,8 @@ namespace DeadlyJenga.Presentation
         readonly Image warning;
         readonly RenderTexture backdrop;
         readonly Material frontLayer;
+        static readonly int PreviewForward = Shader.PropertyToID("_PreviewForward");
+        static readonly int PreviewRight = Shader.PropertyToID("_PreviewRight");
 
         internal Texture Backdrop => backdrop;
         internal bool Showing => canvas && canvas.gameObject.activeSelf;
@@ -68,7 +70,7 @@ namespace DeadlyJenga.Presentation
             canvas.sortingOrder = 32760;
             var rect = (RectTransform)root.transform;
             rect.sizeDelta = new Vector2(1280, 720);
-            rect.localScale = Vector3.one * .00165f;
+            rect.localScale = Vector3.one * .0033f;
             opacity = root.GetComponent<CanvasGroup>();
             opacity.blocksRaycasts = false;
             opacity.interactable = false;
@@ -96,19 +98,21 @@ namespace DeadlyJenga.Presentation
             Art(mapCard.rectTransform, mapArt, new Vector2(Width - 14, 226), new Vector2(0, 21));
             Label(mapCard.rectTransform, map, 30, -110, 48);
 
-            var shader = Shader.Find("UI/Default");
+            var shader = Resources.Load<Shader>("CandyScenery/CandyMenuForeground");
             if (shader)
             {
                 frontLayer = new Material(shader) { name = "Travel artwork overlay", renderQueue = 4901 };
-                frontLayer.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
                 foreach (var graphic in root.GetComponentsInChildren<Graphic>(true)) graphic.material = frontLayer;
             }
 
-            if (mapArt)
+            var slide = HomeMenuView.TravelBackdropSlide;
+            if (slide)
             {
-                backdrop = new RenderTexture(16, 9, 0, RenderTextureFormat.ARGB32)
-                    { name = "Blurred Play map backdrop", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-                Graphics.Blit(mapArt, backdrop);
+                backdrop = HomeMenuView.CreateBackdropTexture();
+                var blurShader = Resources.Load<Shader>("CandyHomeBlur");
+                var blur = blurShader ? new Material(blurShader) : null;
+                try { HomeMenuView.BlurBackdrop(slide, backdrop, HomeMenuView.BackdropCrop(slide, 16f / 9f), blur); }
+                finally { if (blur) Object.Destroy(blur); }
             }
         }
 
@@ -132,23 +136,32 @@ namespace DeadlyJenga.Presentation
             image.raycastTarget = false;
         }
 
-        internal void Render(Camera eye, float amount, float elapsed)
+        internal void Render(Camera eye, Material curtain, float amount, float elapsed)
         {
             bool visible = amount > .001f && eye;
             if (Showing != visible) canvas.gameObject.SetActive(visible);
             if (!visible) return;
 
-            Follow(eye);
+            Anchor(eye, curtain);
             opacity.alpha = amount;
             float pulse = .5f - .5f * Mathf.Cos(elapsed * 2.9f);
             warning.color = Color.Lerp(new Color(.34f, .008f, .025f), new Color(1, .10f, .14f), pulse * pulse);
         }
 
-        internal void Follow(Camera eye)
+        internal void Anchor(Camera eye, Material curtain)
         {
-            if (!Showing || !eye) return;
-            if (canvas.worldCamera != eye) canvas.worldCamera = eye;
-            canvas.transform.SetPositionAndRotation(eye.transform.position + eye.transform.forward * 1.5f, eye.transform.rotation);
+            if (!Showing || !eye || canvas.worldCamera == eye) return;
+            canvas.worldCamera = eye;
+            Vector3 forward = Vector3.ProjectOnPlane(eye.transform.forward, Vector3.up);
+            if (forward.sqrMagnitude < .001f) forward = canvas.transform.forward;
+            forward.Normalize();
+            canvas.transform.SetPositionAndRotation(eye.transform.position + forward * 3f,
+                Quaternion.LookRotation(forward, Vector3.up));
+            if (curtain)
+            {
+                curtain.SetVector(PreviewForward, forward);
+                curtain.SetVector(PreviewRight, canvas.transform.right);
+            }
         }
 
         public void Dispose()

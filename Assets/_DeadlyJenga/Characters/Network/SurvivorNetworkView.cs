@@ -12,6 +12,10 @@ namespace DeadlyJenga.CharacterNetwork
         NetworkContext context;
         CandyPlayerRig rig;
         CandyAvatarFrame target, frame;
+        readonly CandyAvatarFrame[] poseHistory = new CandyAvatarFrame[12];
+        readonly double[] poseTimes = new double[12];
+        int poseStart, poseCount;
+        double poseSpacing = .067, playbackAt;
         CandyEatingPose eatingCandy;
         int color;
         AvatarAppearance appearance;
@@ -82,13 +86,16 @@ namespace DeadlyJenga.CharacterNetwork
 
         public void ReadState(BinaryReader r, bool isActive)
         {
+            bool restart = !initialized || !active || suspended || !isActive;
+            ushort previousTeleport = target.teleportSerial;
             CharacterWire.ReadSurvivor(r, out target, out color,out appearance,out enemy,out blaster);
+            restart |= target.teleportSerial != previousTeleport;
             // A connected human cannot grant themselves NPC rules through their visual payload.
             if(context.host)enemy=null;
             if (active && !isActive && rig) Burst();
             active = isActive; suspended = false; hasTarget = true;if(!active)weaponVisual?.Hide();
             if(!active&&blasterModel)blasterModel.gameObject.SetActive(false);
-            transform.SetPositionAndRotation(target.feet, Quaternion.Euler(0,target.headRotation.eulerAngles.y,0));
+            BufferPose(restart);
             int bits = (color >> 16) & 0xFF;
             if (!active || suspended || bits == 0 || bits > Emotes.Survivor.Length) emote = null;
             else if (bits != lastEmoteBits)
@@ -100,7 +107,8 @@ namespace DeadlyJenga.CharacterNetwork
                 GameEvents.RaiseEmoted(rig ? rig.gameObject : gameObject, emote);
             }
             lastEmoteBits = active && !suspended ? bits : 0;
-            if (!initialized) { frame = target; initialized = true; }
+            if (context.host || restart) PlaceRoot(context.host ? target : frame);
+            initialized = true;
             UpdateCollisionBody();
             if (!rig)
             {
@@ -135,9 +143,10 @@ namespace DeadlyJenga.CharacterNetwork
         void UpdateCollisionPose()
         {
             if(!collisionBody||!collisionBody.enabled)return;
-            float height=Mathf.Max(.2f,1.7f*frame.scale);
-            float radius=Mathf.Max(.05f,.24f*frame.scale);
-            collisionBody.transform.position=frame.feet;
+            var pose = context.host ? target : frame;
+            float height=Mathf.Max(.2f,1.7f*pose.scale);
+            float radius=Mathf.Max(.05f,.24f*pose.scale);
+            collisionBody.transform.position=pose.feet;
             if(!Mathf.Approximately(collisionBody.height,height))collisionBody.height=height;
             if(!Mathf.Approximately(collisionBody.radius,radius))collisionBody.radius=radius;
             Vector3 center=Vector3.up*height*.5f;
@@ -148,16 +157,78 @@ namespace DeadlyJenga.CharacterNetwork
         public CandyPlayerRig.GaitState Gait { get => rig ? rig.Gait : default; set { if (rig) rig.Gait = value; } }
 
         // Replay tools: skip the easing and stand exactly where the last state says.
-        public void SnapToState() { if (hasTarget) { frame = target; UpdateCollisionPose(); } }
+        public void SnapToState()
+        {
+            if (!hasTarget) return;
+            BufferPose(true);
+            PlaceRoot(frame);
+            UpdateCollisionPose();
+        }
+
+        void PlaceRoot(CandyAvatarFrame pose) => transform.SetPositionAndRotation(
+            pose.feet, Quaternion.Euler(0, pose.headRotation.eulerAngles.y, 0));
+
+        void BufferPose(bool restart)
+        {
+            double now = Time.unscaledTimeAsDouble;
+            if (poseCount != 0 && !restart)
+            {
+                int last = (poseStart + poseCount - 1) % poseTimes.Length;
+                double gap = now - poseTimes[last];
+                if (gap <= .001)
+                {
+                    poseHistory[last] = target;
+                    return;
+                }
+                float snapDistance = Mathf.Max(3, (float)gap * 35);
+                restart = gap > .4 || (poseHistory[last].feet - target.feet).sqrMagnitude > snapDistance * snapDistance;
+                if (!restart) poseSpacing += (System.Math.Min(gap, .15) - poseSpacing) * .15;
+            }
+            if (restart || poseCount == 0)
+            {
+                poseStart = poseCount = 0;
+                poseSpacing = .067;
+                playbackAt = now - poseSpacing;
+                frame = target;
+            }
+            if (poseCount == poseTimes.Length)
+            {
+                poseStart = (poseStart + 1) % poseTimes.Length;
+                poseCount--;
+            }
+            int next = (poseStart + poseCount++) % poseTimes.Length;
+            poseTimes[next] = now;
+            poseHistory[next] = target;
+        }
+
+        void SamplePose()
+        {
+            if (poseCount < 2) { frame = target; return; }
+            double delay = System.Math.Clamp(poseSpacing * 1.35, .05, .14);
+            playbackAt = System.Math.Max(playbackAt, Time.unscaledTimeAsDouble - delay);
+            while (poseCount > 2 && poseTimes[(poseStart + 1) % poseTimes.Length] <= playbackAt)
+            {
+                poseStart = (poseStart + 1) % poseTimes.Length;
+                poseCount--;
+            }
+            int end = (poseStart + 1) % poseTimes.Length;
+            var from = poseHistory[poseStart];
+            var to = poseHistory[end];
+            float t = Mathf.Clamp01((float)((playbackAt - poseTimes[poseStart]) / (poseTimes[end] - poseTimes[poseStart])));
+            frame = t < .5f ? from : to;
+            frame.feet = Vector3.Lerp(from.feet, to.feet, t);
+            frame.head = Vector3.Lerp(from.head, to.head, t);
+            frame.headRotation = Quaternion.Slerp(from.headRotation, to.headRotation, t);
+            frame.left = Blend(from.left, to.left, t);
+            frame.right = Blend(from.right, to.right, t);
+        }
 
         public void Render(float dt)
         {
             eatingCandy = CandyEatingPose.Track(gameObject, eatingCandy);
             if (!hasTarget || !active || !rig) return;
-            float t = 1 - Mathf.Exp(-20 * dt);
-            frame.feet = Vector3.Lerp(frame.feet, target.feet, t); frame.head = Vector3.Lerp(frame.head, target.head, t);
-            frame.headRotation = Quaternion.Slerp(frame.headRotation, target.headRotation, t); frame.scale = target.scale; frame.seated = target.seated; frame.sprinting = target.sprinting;
-            frame.left = Blend(frame.left, target.left, t); frame.right = Blend(frame.right, target.right, t);
+            SamplePose();
+            if (!context.host) PlaceRoot(frame);
             UpdateCollisionPose();
             bool generatedActor = IsBot || context.actorId?.StartsWith("lobby-bot:", System.StringComparison.Ordinal) == true;
             var rendered = generatedActor ? frame : CandyPlayerRig.UprightTrackingPose(frame);
@@ -203,7 +274,10 @@ namespace DeadlyJenga.CharacterNetwork
 
         static CandyHandPose Blend(CandyHandPose from, CandyHandPose to, float t)
         {
-            to.position = Vector3.Lerp(from.position, to.position, t); to.rotation = Quaternion.Slerp(from.rotation, to.rotation, t); return to;
+            var hand = t < .5f ? from : to;
+            hand.position = Vector3.Lerp(from.position, to.position, t);
+            hand.rotation = Quaternion.Slerp(from.rotation, to.rotation, t);
+            return hand;
         }
 
         void OnDestroy() { eatingCandy?.Stop(); if (rig) Destroy(rig.gameObject); }

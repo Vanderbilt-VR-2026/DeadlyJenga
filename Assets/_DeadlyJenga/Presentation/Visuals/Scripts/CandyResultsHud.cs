@@ -79,7 +79,7 @@ namespace DeadlyJenga.Presentation
                 }
                 else if (!ended) announcedRoundEnd = false;
             }
-            bool show = frame?.phase == RoundPhase.Results && session != null && !CandyDeathOverlay.GameOverActive
+            bool show = frame?.phase == RoundPhase.Results && session != null && !CandyDeathOverlay.GameOverActive && !CandyDeathOverlay.GameplayHudHidden
                 && (session as ILobbyMatchVisitControls)?.VisitingLobby != true;
             if (!show)
             {

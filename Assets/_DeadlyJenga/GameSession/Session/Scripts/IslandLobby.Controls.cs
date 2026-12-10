@@ -50,6 +50,8 @@ namespace DeadlyJenga.CastlePrototype
             var box = owner.AddComponent<BoxCollider>();
             box.center = center;
             box.size = size;
+            if (!statueSurface && owner.layer == Layers.Surface)
+                owner.AddComponent<MarinaLobbySurface>();
         }
         GameObject Collider(string name,Transform pose)
         {
@@ -83,7 +85,7 @@ namespace DeadlyJenga.CastlePrototype
         public void TypeCode(char value)
         {if(!JoinEnabled)return;value=char.ToUpperInvariant(value);if((value>='A'&&value<='Z'||value>='0'&&value<='9'||value=='-')&&enteredCode.Length<12)enteredCode+=value;}
         public void EraseCode(){if(enteredCode.Length>0)enteredCode=enteredCode.Substring(0,enteredCode.Length-1);}
-        public void Join(){if(JoinEnabled&&CodeValid)_=Room.Join(enteredCode);}
+        public void Join(){if(JoinEnabled&&CodeValid){UnfocusCode();_=Room.Join(enteredCode);}}
         public void DetectNearby(){if(VisitingLobby)return;Room.ScanNearby();showingNearby=true;UnfocusCode();nearbyPage=0;scanningUntil=Time.unscaledTime+2;}
         public void ShowCodeEntry(){showingNearby=false;FocusCode();}
         IslandDiscovery.Entry NearbyEntry(int slot)=>Room.Discovery?.JoinableAt(nearbyPage,3,slot);
@@ -100,7 +102,7 @@ namespace DeadlyJenga.CastlePrototype
         public void NextNearbyPage()=>nearbyPage++;
         public string InvitationFrom=>Room.Discovery?.Invitation?.message.name;
         public void AcceptInvitation(){if(!VisitingLobby)Room.AcceptInvite();}
-        public bool CanLeave=>!VisitingLobby&&(Room.Connected||Room.Busy);
+        public bool CanLeave=>Room&&(Room.Connected||Room.Busy);
         public bool Busy=>Room.Busy;
         public void Leave(){if(CanLeave)_=Room.Leave();}
         public string JoinHint{get;private set;}=""; 

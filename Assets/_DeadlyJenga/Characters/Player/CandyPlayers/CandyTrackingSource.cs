@@ -81,7 +81,10 @@ namespace DeadlyJenga.CandyPlayers
                 if(result.rotation==default)result.rotation=Quaternion.identity;
                 if(style){result.position+=result.rotation*style.controllerPalmOffset;result.rotation*=Quaternion.Euler(isLeft?style.leftControllerRotation:style.rightControllerRotation);}
                 float Analog(string name)=>controller.TryGetChildControl<UnityEngine.InputSystem.Controls.AxisControl>(name)?.ReadValue()??0;
-                result.skeleton=CandyHandSkeleton.ControllerGrip(isLeft,Analog("grip"),Analog("trigger"));
+                result.gripTemplate=1;
+                result.gripAmount=Mathf.Clamp01(Analog("grip"));
+                result.triggerAmount=Mathf.Clamp01(Analog("trigger"));
+                result.skeleton=CandyHandSkeleton.ControllerGrip(isLeft,result.gripAmount,result.triggerAmount);
                 return result;
             }
             // The controller was just put down. Its side keeps the controller layout for a moment (see ControllerOwner),

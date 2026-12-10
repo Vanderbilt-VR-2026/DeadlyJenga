@@ -185,8 +185,8 @@ namespace DeadlyJenga.Presentation
 
             // The shader covers both eye viewports in clip space. This position is only for renderer culling.
             curtain.transform.position=camera.transform.position;
-            // The tracked camera can update again before rendering, after LateUpdate.
-            mapPreview?.Follow(camera);
+            // Anchor against the active eye if scene travel switched cameras after LateUpdate.
+            mapPreview?.Anchor(camera, curtainMaterial);
         }
         void AfterCamera(ScriptableRenderContext context,Camera camera)
         {
@@ -491,11 +491,11 @@ namespace DeadlyJenga.Presentation
             float previewMix=0;
             if(mapPreview!=null)
             {
-                previewMix=!arrival&&!finishing&&!awaitingDepartureReveal
-                    ? Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.2f,2.2f,elapsed)) *
-                      (1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(6.8f,7.7f,elapsed)))
+                previewMix = !arrival && !finishing && !awaitingDepartureReveal
+                    ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1.2f, 2.2f, elapsed)) *
+                        (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(6.8f, 7.7f, elapsed)))
                     : 0;
-                mapPreview.Render(ViewCamera,previewMix,elapsed);
+                mapPreview.Render(ViewCamera, curtainMaterial, previewMix, elapsed);
             }
             float strength=finishing?1-Mathf.SmoothStep(0,1,Mathf.Clamp01(finishTime/.35f)):arrival?1:Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.12f,p));
             var session = Services.Session;
@@ -512,7 +512,7 @@ namespace DeadlyJenga.Presentation
                 var color=TravelWhite;
                 color.a=fade;
                 curtainMaterial.SetColor(CurtainColor,color);
-                curtainMaterial.SetFloat(CurtainPreviewMix,previewMix);
+                curtainMaterial.SetFloat(CurtainPreviewMix, mapPreview?.Backdrop ? previewMix : 0);
                 // Transparent world-space UI sorts by layer/order before material queue.
                 // The travel preview's own canvas is at short.MaxValue - 7.
                 int order = previewMix > 0 ? short.MaxValue - 8 : short.MaxValue;

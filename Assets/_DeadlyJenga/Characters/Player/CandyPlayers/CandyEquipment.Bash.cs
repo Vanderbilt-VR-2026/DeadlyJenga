@@ -95,6 +95,30 @@ namespace DeadlyJenga.CandyPlayers
 
         float primaryKickAt=float.NegativeInfinity,pairedKickAt=float.NegativeInfinity;
         EquipmentKind kickKind;
+        readonly System.Collections.Generic.List<(EquipmentKind kind, Vector3 muzzle, float at)> predictedShots = new();
+
+        void PredictRecoil(EquipmentState state, Pose muzzle, bool secondary)
+        {
+            var specification = EquipmentSpecifications.Get(state.kind);
+            if (practice != null || MatchRuntime.Current?.Authority != false || specification.charge > 0 ||
+                specification.melee || state.reloadRemaining > 0 || state.magazineInitialized && state.rounds <= 0)
+                return;
+            kickKind = state.kind;
+            if (secondary) pairedKickAt = Time.time;
+            else primaryKickAt = Time.time;
+            if (predictedShots.Count == 16) predictedShots.RemoveAt(0);
+            predictedShots.Add((state.kind, muzzle.position, Time.time));
+        }
+
+        bool ConfirmPredictedRecoil(EquipmentActionFrame action)
+        {
+            predictedShots.RemoveAll(shot => Time.time - shot.at > .55f);
+            int index = predictedShots.FindIndex(shot => shot.kind == action.kind &&
+                (shot.muzzle - action.position).sqrMagnitude < .04f);
+            if (index < 0) return false;
+            predictedShots.RemoveAt(index);
+            return true;
+        }
         float sprintCarryBlend;
         int sprintCarryFrame=-1;
 
@@ -128,6 +152,7 @@ namespace DeadlyJenga.CandyPlayers
                 if(action.kind==state.kind&&action.action==EquipmentAction.Shot&&action.remaining>=.55f&&
                     (!EquipmentSpecifications.Get(action.kind).melee||action.shotgun))
                 {
+                    if (ConfirmPredictedRecoil(action)) continue;
                     kickKind=action.kind;
                     if(visual!=null&&visual.IsPairedShot(action.position))
                         pairedKickAt=Time.time;

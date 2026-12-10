@@ -41,7 +41,26 @@ namespace DeadlyJenga.CastlePrototype
         internal void StartAutoPlay(PlayScope scope)
         {
             if(scope==PlayScope.None)return;
+            if (scope == PlayScope.Everything && CanRestartPlay)
+            {
+                ClearPlayPicks();
+                Submit("start", PlayMenuRules.Restart);
+                return;
+            }
             QueueAutoPlay(scope==PlayScope.Pvp?PlayMenuRules.Pvp:scope==PlayScope.Survival?PlayMenuRules.Survival:"");
+        }
+
+        bool CanRestartPlay => PlayMenuActive && IsAuthority && room.LocalIsLobbyHost &&
+            !room.Busy && !room.RoomSceneBusy && !room.Departing && !WaitingForRoster &&
+            !TransportRecovering && RoomGameFlow.CanRestartPlay(State.phase);
+
+        bool RestartPlayCommand()
+        {
+            var state = State;
+            if (!CanRestartPlay || AvailableOpener(state) is not { } opener) return false;
+            if (state.phase is not (GameFlowPhase.Playing or GameFlowPhase.Results) &&
+                (!LobbyVisible || !room.ExperienceSelect(opener, ProfileRules(opener)))) return false;
+            return flow.RestartPlay(state.authorityTerm, true);
         }
 
         // One game on the picked pair: the room shows it, then START queues it behind the short countdown.
@@ -61,7 +80,7 @@ namespace DeadlyJenga.CastlePrototype
                 var s=State;
                 if(s==null||!s.playerPlaylist||!s.automatic)return PlayScope.None;
                 return s.playChoice==PlayMenuRules.AutoPvp?PlayScope.Pvp:s.playChoice==PlayMenuRules.AutoSurvival?PlayScope.Survival:
-                    s.playChoice==PlayMenuRules.Auto?PlayScope.Everything:PlayScope.None;
+                    s.playChoice is PlayMenuRules.Auto or PlayMenuRules.Restart ? PlayScope.Everything : PlayScope.None;
             }
         }
 

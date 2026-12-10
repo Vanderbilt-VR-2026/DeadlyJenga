@@ -27,7 +27,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         void UpdateArrows(IMovementState motor)
         {
-            if(confirmed!=0 || index<0 || index>(int)Motion.Burnout){HideArrows();return;}
+            if(confirmed!=0 || index<0 || index>(int)Motion.Climb){HideArrows();return;}
             if(!arrows)
             {
                 arrows=new GameObject("Local course ribbons",typeof(MeshFilter),typeof(MeshRenderer));
@@ -63,35 +63,7 @@ namespace DeadlyJenga.CastlePrototype
                 var end=lip+front*.085f;var start=end;start.y=Top(green).y+.10f;
                 Curve(start,(start+end)*.5f,end,.30f);
             }
-            else
-            {
-                var body=Session.Player.gameObject.GetComponent<CharacterController>();
-                var feet=body?body.bounds.center-Vector3.up*body.bounds.extents.y:Session.Player.transform.position;
-                var lip=Edge(purple,green.position);var outward=Vector3.ProjectOnPlane(lip-purple.position,up).normalized;
-                if(motor.Grounded && purple.InverseTransformPoint(feet).y>=.47f)
-                    Curve(lip-outward*.28f+up*.08f,lip+outward*1.35f+up*.9f,lip+outward*.12f-up*1.55f,.28f);
-                else
-                {
-                    float y=gripping?Mathf.Clamp(feet.y+.65f,purple.position.y-purple.lossyScale.y*.47f,Top(purple).y-.4f):Top(purple).y-1.6f;
-                    for(int segment=0;segment<5;segment++)
-                    {
-                        int first=ribbon.Count;
-                        for(int n=0;n<=36;n++)
-                        {
-                            float t=n/36f, a=(segment+.94f*t)*Mathf.PI*2/5;
-                            var point=Ring(purple,a);point.y=y;
-                            AddRibbon(point,up,t,.16f,first);
-                        }
-                    }
-                }
-            }
             arrowMesh.Clear(); arrowMesh.SetVertices(ribbon); arrowMesh.SetColors(blush); arrowMesh.SetTriangles(triangles,0);
-        }
-        static Vector3 Ring(Transform crate,float angle)
-        {
-            float x=Mathf.Cos(angle),z=Mathf.Sin(angle);
-            float k=.5f/Mathf.Max(Mathf.Abs(x),Mathf.Abs(z));
-            return crate.TransformPoint(new Vector3(x*(k+.055f),0,z*(k+.055f)));
         }
         void Curve(Vector3 start,Vector3 bend,Vector3 end,float width)
         {

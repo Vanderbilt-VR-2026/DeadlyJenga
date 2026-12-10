@@ -13,7 +13,13 @@ namespace DeadlyJenga.Presentation
         {
             var root=canvas.GetComponent<RectTransform>();
             var scaler=canvas.GetComponent<CanvasScaler>();
-            if(scaler){scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=ReferenceSize;scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;}
+            if (scaler)
+            {
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                scaler.referenceResolution = ReferenceSize;
+                scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+                scaler.dynamicPixelsPerUnit = vr ? 2f : 1f;
+            }
             if(vr&&view)
             {
                 root.SetParent(view.transform,false);canvas.renderMode=RenderMode.WorldSpace;canvas.worldCamera=view;

@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using DeadlyJenga.Core;
 using DeadlyJenga.CandyAudio;
 using DeadlyJenga.Destruction;
+using DeadlyJenga.Presentation;
 
 namespace DeadlyJenga.CastlePrototype
 {
@@ -15,6 +16,10 @@ namespace DeadlyJenga.CastlePrototype
     public sealed class EliminationEffects : MonoBehaviour
     {
         static EliminationEffects instance;
+        GameObject localBanner;
+        ISessionInfo bannerSession;
+        internal static bool LocalBannerVisible => instance && instance.localBanner &&
+            ReferenceEquals(instance.bannerSession, Services.Session);
         static readonly ProfilerMarker BurstMarker=new ProfilerMarker("DJ.Death.BodyBurst");
         static readonly ProfilerMarker PiecesMarker=new ProfilerMarker("DJ.Death.CandyPieces");
 
@@ -222,20 +227,35 @@ namespace DeadlyJenga.CastlePrototype
 
         void Banner()
         {
+            if (localBanner)
+            {
+                localBanner.SetActive(false);
+                Destroy(localBanner);
+            }
             var go = new GameObject("Eliminated banner", typeof(RectTransform));
-            var canvas = go.AddComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
+            localBanner = go;
+            bannerSession = Services.Session;
+            var canvas = go.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 530;
             ((RectTransform)go.transform).sizeDelta = new Vector2(900, 260);
             var bg = go.AddComponent<Image>(); bg.sprite = CandyHudVisuals.Pill; bg.type = Image.Type.Sliced; bg.color = new Color(.35f, .03f, .12f, .9f);
+            bg.raycastTarget = false;
             var group = go.AddComponent<CanvasGroup>();
+            group.interactable = group.blocksRaycasts = false;
             var big = Text(go.transform, "ELIMINATED", 96, Color.white); big.rectTransform.anchoredPosition = new Vector2(0, 35); big.rectTransform.sizeDelta = new Vector2(900, 130);
+            MenuAim.PresentInForeground(go.transform);
             Add(go, 3.2f, (f, k) =>
             {
                 var cam = Services.Session?.ActiveCamera; if (!cam) cam = Camera.main;
+                canvas.enabled = cam;
                 if (!cam) return;
-                var forward = cam.transform.forward;
-                var target = cam.transform.position + forward * 1.6f;
-                f.go.transform.position = k < .01f ? target : Vector3.Lerp(f.go.transform.position, target, .15f);
-                f.go.transform.rotation = Quaternion.LookRotation(f.go.transform.position - cam.transform.position, Vector3.up);
+                if (canvas.worldCamera != cam)
+                {
+                    canvas.worldCamera = cam;
+                    CandyScreenPlane.Attach(canvas, cam, transform, true);
+                    f.go.transform.SetLocalPositionAndRotation(new Vector3(0, -.08f, 1.6f), Quaternion.identity);
+                }
                 float pop = k < .06f ? Mathf.SmoothStep(0, 1.1f, k / .06f) : Mathf.Lerp(1.1f, 1, Mathf.Clamp01((k - .06f) / .05f));
                 f.go.transform.localScale = Vector3.one * .0011f * pop;
                 group.alpha = Mathf.Clamp01((1 - k) / .2f);
@@ -260,7 +280,18 @@ namespace DeadlyJenga.CastlePrototype
             {
                 var fx = effects[i];
                 float t = (Time.time - fx.born) / fx.life;
-                if (!fx.go || t >= 1) { if (fx.go) Destroy(fx.go); effects.RemoveAt(i); continue; }
+                if (!fx.go || t >= 1)
+                {
+                    if (fx.go == localBanner)
+                    {
+                        if (localBanner) localBanner.SetActive(false);
+                        localBanner = null;
+                        bannerSession = null;
+                    }
+                    if (fx.go) Destroy(fx.go);
+                    effects.RemoveAt(i);
+                    continue;
+                }
                 fx.tick?.Invoke(fx, t);
             }
         }

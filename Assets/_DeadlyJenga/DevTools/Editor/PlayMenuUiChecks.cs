@@ -998,10 +998,10 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator MainEntryReview()
         {
-            Require(Shown("play-auto") && Shown("play-custom"), "The main terminal offers random Play and Custom Play");
+            Require(Shown("play-auto") && Shown("play-custom"), "The main terminal offers the default opener and Custom Play");
             var labels = Face("play-auto").parent.GetComponentsInChildren<UnityEngine.UI.Text>()
                 .Select(text => text.text).ToArray();
-            Check(labels.Contains("PLAY") && labels.Contains("Random Mode and Map"),
+            Check(labels.Contains("PLAY") && labels.Contains("Team Deathmatch · Obstacle Circuit"),
                 "The actual lobby terminal has the new Play title and subtitle");
             Shot("main-terminal-play");
 
@@ -1618,15 +1618,28 @@ namespace DeadlyJenga.DevTools.Editor
                     "The real travel card includes the mode description");
                 var eye = lobby.ActiveCamera;
                 Vector3 before = eye.transform.forward;
+                Vector3 anchor = card.transform.position;
+                Quaternion anchorRotation = card.transform.rotation;
+                Check(card.GetComponent<Canvas>().renderMode == RenderMode.WorldSpace &&
+                    Vector3.Angle(card.transform.up, Vector3.up) < 1 &&
+                    Mathf.Abs(Vector3.Distance(anchor, eye.transform.position) - 3) < .25f,
+                    "The loading screen is upright and anchored at Home menu distance");
+                foreach (var shaderPath in new[] { "CandyHomeBackdrop", "CandyScenery/CandyHeadsetOverlay" })
+                {
+                    var shader = Resources.Load<Shader>(shaderPath);
+                    Check(shader && ShaderUtil.GetShaderMessages(shader).All(m =>
+                        m.severity != UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error),
+                        shaderPath + " compiles with the shared Home backdrop look");
+                }
                 Quaternion trackedBefore = SimRig.seenHead.rotation;
                 SimRig.head.rotation = Quaternion.Euler(0, 90, 0);
                 yield return Wait(.45f);
                 Render(eye, Path.Combine(Folder, Stage + "-ragnarok-turned.png"));
                 float inputAngle = Quaternion.Angle(trackedBefore, SimRig.seenHead.rotation);
                 float cameraAngle = Vector3.Angle(before, eye.transform.forward);
-                float cardAngle = Vector3.Angle(eye.transform.forward, card.transform.position - eye.transform.position);
-                Check(inputAngle >= 60 && cameraAngle >= 60 && cardAngle <= 5,
-                    $"The preview stays centered through a simulated head turn (input {inputAngle:F1}°, camera {cameraAngle:F1}°, card offset {cardAngle:F1}°)");
+                Check(inputAngle >= 60 && cameraAngle >= 60 &&
+                    Vector3.Distance(anchor, card.transform.position) < .01f && Quaternion.Angle(anchorRotation, card.transform.rotation) < 1,
+                    "The loading screen stays anchored in the world while the player turns");
                 while (Time.realtimeSinceStartup < departed + 7.8f) yield return null;
                 Check(IslandRoomConnection.Instance.SceneTravel == previous,
                     "Travel does not start loading before the eight-second preview");
@@ -1708,11 +1721,11 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator Screens()
         {
             yield return ExpectPage("Start", "The Play lobby opens on the start screen");
-            Check(Shown("play-auto") && Shown("play-custom"), "Start screen shows random Play and Custom Play");
+            Check(Shown("play-auto") && Shown("play-custom"), "Start screen shows the default opener and Custom Play");
             var entry = Face("play-auto");
             var labels = entry.parent.GetComponentsInChildren<UnityEngine.UI.Text>().Select(text => text.text).ToArray();
-            Check(labels.Contains("PLAY") && labels.Contains("Random Mode and Map"),
-                "The large random Play button shows its title and subtitle");
+            Check(labels.Contains("PLAY") && labels.Contains("Team Deathmatch · Obstacle Circuit"),
+                "The large Play button shows its title and subtitle");
             Check(!Shown("marina-play") && !Shown("marina-modes") && !Shown("marina-maps"), "The old GO button, mode and map cards are hidden");
             CheckLargest("play-auto");
             CheckReachable(new[] { "play-auto", "play-custom" });
@@ -1852,29 +1865,31 @@ namespace DeadlyJenga.DevTools.Editor
             var frame = runtime.Frame;
             var counts = frame.players.Where(player => player.role == "survivor").GroupBy(player => player.team)
                 .Select(team => team.Count()).ToArray();
-            Check(counts.Length == 4 && counts.All(count => count == 6),
-                "Cargo starts with four teams of six players including bots: " + string.Join(", ", counts));
-            Check(frame.rules.teamCount == 4 && frame.rules.tickets == 30 &&
-                  frame.teams.Length == 4 && frame.teams.All(team => team.tickets == 30),
-                "All four teams start with 30 lives");
+            Check(counts.Length == 2 && counts.All(count => count == 6),
+                "Cargo starts with two teams of six players including bots: " + string.Join(", ", counts));
+            Check(frame.rules.teamCount == 2 && frame.rules.tickets == 30 &&
+                  frame.teams.Length == 2 && frame.teams.All(team => team.tickets == 30),
+                "Both teams start with 30 lives");
             yield return EndMatchToLobby("Team Elimination roster", true);
         }
 
         static IEnumerator PvpDisasters()
         {
-            const string mapId = "castle";
             foreach (string mode in new[] { "vip", "teamtickets" })
             {
+                bool opener = mode == PlayMenuRules.OpenerMode;
+                string mapId = opener ? PlayMenuRules.OpenerMap : "castle";
                 yield return Press("play-custom", "Open Custom Play");
                 yield return Press("play-pvp", "Open PvP");
                 int modeIndex = Enumerable.Range(0, Play.PlayPvpModes.Count).Single(i => Play.PlayPvpModes[i].id == mode);
                 yield return Press("play-pvp-mode-" + modeIndex, "Open " + mode);
                 int mapIndex = Enumerable.Range(0, Play.PlayMaps(mode).Count).Single(i => Play.PlayMaps(mode)[i].id == mapId);
-                yield return Press("play-pvp-map-" + mapIndex, "Start Cargo");
+                yield return Press("play-pvp-map-" + mapIndex, "Start " + mapId);
                 yield return PlayMatch("play:" + mode + "/" + mapId, mode);
 
                 var runtime = MatchRuntime.Current as MatchModeRuntime;
-                float cadence = mode == "vip" ? 60 : 30;
+                const float cadence = 60;
+                float duration = opener ? 20 : 30;
                 Require(runtime != null && runtime.Rules.automaticDisasters &&
                         runtime.Rules.disasterMinInterval == cadence && runtime.Rules.disasterMaxInterval == cadence &&
                         runtime.Rules.disasterLateInterval == cadence && runtime.Rules.maxConcurrentDisasters == 1,
@@ -1894,11 +1909,20 @@ namespace DeadlyJenga.DevTools.Editor
                         yield return null;
 
                     Require(starts.Count >= 2, mode + " launches two real map disasters");
+                    if (opener)
+                    {
+                        var schedule = typeof(MatchModeRuntime).GetMethod("CaptureAutomaticDisasterSchedule",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                        Check(!((string)schedule.Invoke(runtime, null)).Contains("Tornado") &&
+                            starts.All(start => start.type.name != "Tornado"),
+                            "The Obstacle Circuit Play rotation excludes Tornado");
+                    }
                     Check(Mathf.Abs(starts[0].at - cadence) <= 1f && Mathf.Abs(starts[1].at - cadence * 2) <= 1f,
                         $"{mode} launches at {starts[0].at:F2}s and {starts[1].at:F2}s");
                     var firstEnd = ends.Find(item => item.type == starts[0].type);
-                    Check(firstEnd.type && Mathf.Abs(firstEnd.at - starts[0].at - 30) <= 1f,
-                        $"{mode} first disaster ends at {firstEnd.at:F2}s");
+                    Check(firstEnd.type && firstEnd.at >= starts[0].at &&
+                        firstEnd.at - starts[0].at <= duration + 1f,
+                        $"{mode} first disaster ends by its {duration}-second cap ({firstEnd.at:F2}s)");
                 }
                 finally
                 {
@@ -2009,24 +2033,17 @@ namespace DeadlyJenga.DevTools.Editor
                 float heat = runtime.EquipmentFor(actor).charge;
                 Check(Mathf.Abs(heat - .1f) < .001f, mode + " each Alien Blaster shot consumes one tenth of its charge");
                 var loadout = (IPvpLoadoutRuntime)runtime;
-                Require(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor) is
-                    { kind: EquipmentKind.BarbedBat, builtIn: true, drawn: true }, mode + " selects the issued bat");
-                var replicated = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(runtime.Frame));
-                var stored = replicated.pvpStoredPrimaries.SingleOrDefault(item => item.actor == actor);
-                Check(stored != null && stored.kind == pistol && Mathf.Approximately(stored.charge, heat) && !stored.drawn &&
-                    ModeFrameValidation.Frame(replicated, Services.World.Blocks.Count),
-                    mode + " preserves the inactive blaster and its heat through the validated match snapshot");
-                Require(loadout.RequestPvpWeapon(false) && runtime.EquipmentFor(actor).kind == pistol,
-                    mode + " switches back to the same pistol");
-                Check(Mathf.Approximately(runtime.EquipmentFor(actor).charge, heat), mode + " swapping slots cannot bypass blaster heat");
+                Check(!loadout.RequestPvpWeapon(true) &&
+                    !runtime.Frame.pvpStoredPrimaries.Any(item => item.actor == actor),
+                    mode + " starts human players with an empty melee slot");
+                Check(!runtime.Frame.equipmentActions.Any(action => action.actor == actor &&
+                    action.kind == pistol && action.action == EquipmentAction.Pickup),
+                    mode + " gives the starter pistol without a pickup receipt");
                 Check(!runtime.RequestDropEquipment() && runtime.EquipmentFor(actor).kind == pistol,
                     mode + " cannot drop its issued pistol");
                 Check(runtime.Frame.pickups.All(item => !reserved.Contains(item.kind)),
                     mode + " has no starter pistol or dagger pickup");
 
-                Check(loadout.RequestPvpWeapon(true) && !runtime.RequestDropEquipment(),
-                    mode + " will not drop the issued bat");
-                Require(loadout.RequestPvpWeapon(false), mode + " switches to the gun slot before taking melee");
                 if (mode == "vip")
                 {
                     Check(!runtime.RequestEquipmentAttack(aim), "Alien Blaster still rejects a shot during cooldown");
@@ -2042,8 +2059,14 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(runtime.EquipmentFor(actor).reloadRemaining > 0 && Time.time - burstStart < 4,
                         "Alien Blaster vents after ten shots at roughly twice the old cadence");
                 }
+                float heatBeforePickup = runtime.EquipmentFor(actor).charge;
                 Take(EquipmentKind.SawStaff);
-                Check(Active(EquipmentKind.SawStaff, pistol), mode + " replaces only the melee slot");
+                Check(Active(EquipmentKind.SawStaff, pistol), mode + " fills the melee slot and retains the ray gun");
+                var replicated = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(runtime.Frame));
+                var stored = replicated.pvpStoredPrimaries.SingleOrDefault(item => item.actor == actor);
+                Check(stored != null && stored.kind == pistol && Mathf.Approximately(stored.charge, heatBeforePickup) &&
+                    !stored.drawn && ModeFrameValidation.Frame(replicated, Services.World.Blocks.Count),
+                    mode + " preserves the inactive ray gun and its heat through the validated match snapshot");
                 Take(EquipmentKind.DualRifle);
                 Check(Active(EquipmentKind.DualRifle, EquipmentKind.SawStaff), mode + " replaces only the gun");
                 Require(loadout.RequestPvpWeapon(true), mode + " draws the looted melee weapon");
@@ -2107,10 +2130,9 @@ namespace DeadlyJenga.DevTools.Editor
                          runtime.EquipmentFor(actor).kind != pistol)) yield return null;
                     var life = runtime.Frame.players.Single(p => p.id == actor);
                     Check(life.deaths > deaths && life.alive && !life.dying && runtime.EquipmentFor(actor).kind == pistol &&
-                        Active(pistol, EquipmentKind.BarbedBat),
-                        "Team Elimination respawns with the pistol and barbed baseball bat");
-                    Check(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor).kind == EquipmentKind.BarbedBat,
-                        "Team Elimination respawn also receives the barbed baseball bat");
+                        !runtime.Frame.pvpStoredPrimaries.Any(item => item.actor == actor),
+                        "Team Elimination respawns with just the ray gun");
+                    Check(!loadout.RequestPvpWeapon(true), "Respawn leaves the melee slot empty");
                 }
 
                 yield return EndMatchToLobby(mode, true);
@@ -2570,6 +2592,9 @@ namespace DeadlyJenga.DevTools.Editor
                 string profile = ProfileId;
                 Require(Phase is RoomGamePhase.LoadingGame or RoomGamePhase.Playing, $"Cycle {cycle}: Auto Play launches a game ({profile})");
                 launched.Add(profile);
+                if (scope == PlayScope.Everything)
+                    Check((cycle == 1) == (profile == PlayMenuRules.OpenerProfile),
+                        $"Cycle {cycle}: main Play opens on Obstacle Circuit, then rotates ({profile})");
                 CheckApprovedPair(profile, $"Cycle {cycle}");
                 string family = PlayMenuRules.Family(profile.Substring(5).Split('/')[0]);
                 Check(scope == PlayScope.Everything || family == (scope == PlayScope.Pvp ? PlayMenuRules.Pvp : PlayMenuRules.Survival),
@@ -2587,6 +2612,7 @@ namespace DeadlyJenga.DevTools.Editor
                 while (Phase != RoomGamePhase.Selected && Time.realtimeSinceStartup < deadline) yield return null;
                 Check(Phase == RoomGamePhase.Selected && Play.PlayCountdown > 0, $"Cycle {cycle}: the next game waits the lobby interval ({Play.PlayCountdown:F1} s left, next {Play.PlayNextTitle})");
                 Check(Shown("play-stop") && Play.CanStopPlay, $"Cycle {cycle}: STOP AUTO PLAY is available during the interval");
+                Check(Shown("play-restart"), $"Cycle {cycle}: RESTART OPENER is on the main screen");
                 if (cycle == 1) { yield return Wait(.3f); Shot("08-interval-" + scope.ToString().ToLowerInvariant()); }
                 if (cycle == 2)
                 {

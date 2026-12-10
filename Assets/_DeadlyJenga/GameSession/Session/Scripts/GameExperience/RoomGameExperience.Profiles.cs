@@ -14,7 +14,7 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class RoomGameExperience
     {
-        const int TeamEliminationTeams = 4;
+        const int TeamEliminationTeams = 2;
         const int VipTeams = 4;
         const int TeamEliminationPlayersPerTeam = 6;
 
@@ -74,10 +74,11 @@ namespace DeadlyJenga.CastlePrototype
         static bool IsPlayProfile(CuratedGameProfile profile)=>profile!=null&&profile.id.StartsWith("play:",StringComparison.Ordinal);
         internal bool CanChoosePlayMode(string id)=>PlayPairs().Any(pair=>pair.modeId==id);
         internal bool CanChoosePlayPair(string map,string mode)=>FindProfile("play:"+mode+"/"+map)!=null;
-        void EnsureFirstRoundSelection()
+        void EnsureFirstRoundSelection(bool preferOpener = false)
         {
-            if(CanChoosePlayPair(room.Catalog.maps[room.MapIndex].id,room.Catalog.modes[room.ModeIndex].id))return;
-            var first=PlayPairs().FirstOrDefault();
+            string map = room.Catalog.maps[room.MapIndex].id, mode = room.Catalog.modes[room.ModeIndex].id;
+            if (CanChoosePlayPair(map, mode) && (!preferOpener || PlayMenuRules.IsOpener(map, mode))) return;
+            var first = FindProfile(PlayMenuRules.OpenerProfile) ?? PlayPairs().FirstOrDefault();
             if(first!=null)room.ExperienceSelect(first,ProfileRules(first));
         }
         internal bool StartQuickPlay(string profileId)
@@ -120,7 +121,8 @@ namespace DeadlyJenga.CastlePrototype
                 if (PlayMenuRules.Family(p.modeId)==PlayMenuRules.Pvp)
                 {
                     rules.automaticDisasters=true;
-                    float cadence = p.modeId == "vip" ? 60 : 30;
+                    float cadence = PlayMenuRules.IsOpener(p.mapId, p.modeId) ? PlayMenuRules.OpenerDisasterCadence :
+                        p.modeId == "vip" ? 60 : 30;
                     rules.disasterMinInterval = rules.disasterMaxInterval = rules.disasterLateInterval = cadence;
                     rules.maxConcurrentDisasters=1;
                 }
@@ -134,11 +136,21 @@ namespace DeadlyJenga.CastlePrototype
         CuratedGameProfile NextProfile()
         {
             EnsureProfiles();var s=State;
-            if(s.playerPlaylist)return PickPlayProfile(s.playChoice.Length>0?s.playChoice:PlayMenuRules.Auto,s);
+            if (s.playerPlaylist)
+            {
+                if (s.playChoice == PlayMenuRules.Restart) return AvailableOpener(s);
+                string choice = s.playChoice.Length > 0 ? s.playChoice : PlayMenuRules.Auto;
+                return (s.round == 0 && choice == PlayMenuRules.Auto ? AvailableOpener(s) : null) ??
+                    PickPlayProfile(choice, s);
+            }
             var candidates=profiles.Where(p=>p!=null&&IsPlayProfile(p)==s.playerPlaylist&&ProfileAvailable(p.id,s.humanIds.Length)).ToArray();
             // The random room identity seeds a choice that stays stable after replay or migration.
             return candidates.Length==0?null:candidates[ProfileIndex(s.roomId,s.round,candidates.Length)];
         }
+        CuratedGameProfile AvailableOpener(GameFlowState state) =>
+            ProfileAvailable(PlayMenuRules.OpenerProfile, state.humanIds.Length)
+                ? FindProfile(PlayMenuRules.OpenerProfile) : null;
+
         // Manual plays the map + mode on the terminal; Auto choices draw from the available Play pairs.
         CuratedGameProfile PickPlayProfile(string choice,GameFlowState s)
         {
@@ -149,6 +161,8 @@ namespace DeadlyJenga.CastlePrototype
                 return picked!=null&&ProfileAvailable(picked.id,humans)?picked:null;
             }
             var pairs=PlayPairs().Where(p=>ProfileAvailable(p.id,humans)).ToArray();
+            if (choice == PlayMenuRules.Auto && pairs.Length > 1)
+                pairs = pairs.Where(p => p.id != PlayMenuRules.OpenerProfile).ToArray();
             return PlayMenuRules.Pick(pairs,p=>p.mapId,p=>p.modeId,choice,s.roomId+"/"+s.round+"/"+s.selectionVersion);
         }
         void SelectNext()

@@ -66,7 +66,7 @@ namespace DeadlyJenga.Presentation
             seen.Clear();
             var projectiles=match.Frame.weaponProjectiles;
             if(!ReferenceEquals(projectiles,lastProjectiles)){lastProjectiles=projectiles;receivedProjectiles=Time.time;}
-            float elapsed=Mathf.Min(.08f,Time.time-receivedProjectiles);
+            float elapsed=match.Authority?0:Mathf.Min(.14f,Time.time-receivedProjectiles);
             foreach(var shot in projectiles)
             {
                 seen.Add(shot.id);if(!shots.TryGetValue(shot.id,out var model))
@@ -82,9 +82,11 @@ namespace DeadlyJenga.Presentation
                     if (shot.kind == EquipmentKind.DualUzi)
                         TintSpikerProjectile(model, SpikerShotTint(shot.owner, shot.spikerCrystal));
                 }
-                Vector3 forward=shot.velocity.sqrMagnitude>.001f?shot.velocity:Vector3.forward;
-                // Bound cosmetic prediction to half a meter; no extra collision queries.
-                var prediction=Vector3.ClampMagnitude(shot.velocity*elapsed,.5f);
+                float age=Mathf.Min(shot.remaining,elapsed);
+                float gravity=EquipmentSpecifications.Get(shot.kind).gravity;
+                var velocity=shot.velocity+Vector3.down*(gravity*age);
+                Vector3 forward=velocity.sqrMagnitude>.001f?velocity:Vector3.forward;
+                var prediction=shot.velocity*age+Vector3.down*(.5f*gravity*age*age);
                 model.SetPositionAndRotation(shot.position+prediction,Quaternion.LookRotation(forward));
                 if(shot.kind==EquipmentKind.Chainsaw)model.Rotate(0,Time.time*1500,0,Space.Self);
                 else if(shot.kind==EquipmentKind.GrenadeLauncher)model.Rotate(0,0,Time.time*370,Space.Self);

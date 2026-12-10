@@ -47,7 +47,15 @@ namespace DeadlyJenga.Modes
             RetainDroppedCapacity(drop,state);
             StopArsenalTrigger(id);
             if (PublicPvpLoadout && PvpSlotWeapon(state.kind))
-                equipment[id] = PvpStarter(id, PvpMelee(state.kind), state.leftHanded, state.drawn);
+            {
+                if (PvpMelee(state.kind) && !actor.IsBot)
+                {
+                    if (!pvpOtherSlot.Remove(id, out var gun)) gun = PvpStarter(id, false, state.leftHanded, false);
+                    gun.drawn = state.drawn;
+                    equipment[id] = gun;
+                }
+                else equipment[id] = PvpStarter(id, PvpMelee(state.kind), state.leftHanded, state.drawn);
+            }
             else
                 equipment.Remove(id);
             weaponCooldown.Remove(id);thrustSeen.Remove(id);

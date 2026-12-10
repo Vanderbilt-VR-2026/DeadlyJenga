@@ -42,6 +42,10 @@ namespace DeadlyJenga.CastlePrototype.Editor
             Setup();
             int gripFrames=Mathf.CeilToInt(motor.climbGripSeconds/(Mathf.Max(.01f,motor.climbDrainPerSecond)*.85f*dt))+24;
             Tick(Vector2.zero,true,gripFrames);
+            Assert(motor.Climbing && motor.GripRemaining == 1, "Default climbing holds at full grip beyond the former stamina limit.");
+            motor.ClimbStaminaEnabled = true;
+            Setup();
+            Tick(Vector2.zero,true,gripFrames);
             Assert(!motor.Climbing&&motor.GripRemaining<.01f,"Idle clinging exhausts grip and drops the survivor.");
             Tick(Vector2.zero,true,90);Assert(!motor.Climbing&&motor.GripRemaining<.01f,"Holding through exhaustion cannot relatch or recharge in air.");
             var floor=GameObject.CreatePrimitive(PrimitiveType.Cube);floor.transform.position=new Vector3(120,motor.transform.position.y-1,0);floor.transform.localScale=new Vector3(20,.5f,20);

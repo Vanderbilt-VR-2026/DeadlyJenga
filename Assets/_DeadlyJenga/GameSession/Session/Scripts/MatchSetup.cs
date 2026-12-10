@@ -73,7 +73,7 @@ namespace DeadlyJenga.CastlePrototype
         public static MatchRules Rules => MatchChoices.Rules;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        static void SetDefaultStamina() => MatchChoices.Rules.gripSeconds = 8f;
+        static void SetDefaultStamina() => MatchChoices.Rules.gripSeconds = 12f;
 
         public static string ModeId { get => MatchChoices.ModeId; set => MatchChoices.ModeId = value; }
         public static string MapId { get => MatchChoices.MapId; set => MatchChoices.MapId = value; }

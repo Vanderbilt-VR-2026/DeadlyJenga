@@ -69,14 +69,16 @@ namespace DeadlyJenga.CastlePrototype
                 return string.Empty;
             }
         }
-        public static GameObject[] Prefabs
+        public static GameObject[] Prefabs => MapDisasterProfile.Filter(CatalogPrefabs);
+
+        internal static GameObject[] CatalogPrefabs
         {
             get
             {
                 if(!catalog)
                     catalog=catalogRequest?.isDone==true?catalogRequest.asset as HazardCatalog:
                         Resources.Load<HazardCatalog>("DisasterCatalog");
-                return MapDisasterProfile.Filter(catalog && catalog.prefabs != null ? catalog.prefabs : Array.Empty<GameObject>());
+                return catalog && catalog.prefabs != null ? catalog.prefabs : Array.Empty<GameObject>();
             }
         }
 

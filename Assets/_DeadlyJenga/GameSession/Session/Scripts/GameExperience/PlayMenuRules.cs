@@ -14,11 +14,16 @@ namespace DeadlyJenga.CastlePrototype
     {
         // What START does. Auto Play draws a pair; Manual plays the map + mode the player picked.
         public const string Auto = "auto", AutoPvp = "auto:pvp", AutoSurvival = "auto:survival", Manual = "manual";
+        internal const string Restart = "auto:restart";
+        public const string OpenerMap = "tidal-circuit", OpenerMode = "teamtickets";
+        public const string OpenerProfile = "play:" + OpenerMode + "/" + OpenerMap;
+        internal const float OpenerDisasterCadence = 60, OpenerDisasterDuration = 20;
+
         public const string Pvp = "pvp", Survival = "survival";
         public const double ManualStartSeconds = 3, AutoRepeatSeconds = 30;
 
         // These maps stay available from the developer browser while public Play is paused.
-        static readonly string[] paused = { "mode-shrine-city", "mode-walled-castle" };
+        static readonly string[] paused = { "block-spires", "mode-shrine-city", "mode-walled-castle" };
 
         static readonly string[] survivalMaps =
         {
@@ -72,6 +77,8 @@ namespace DeadlyJenga.CastlePrototype
             var onMode = inFamily.Where(p => mode(p) == modeId).OrderBy(map, StringComparer.Ordinal).ToList();
             return onMode[Roll(seed + "/map", onMode.Count)];
         }
+
+        public static bool IsOpener(string map, string mode) => map == OpenerMap && mode == OpenerMode;
 
         public static bool IsAuto(string choice) => choice == Auto || choice == AutoPvp || choice == AutoSurvival;
 

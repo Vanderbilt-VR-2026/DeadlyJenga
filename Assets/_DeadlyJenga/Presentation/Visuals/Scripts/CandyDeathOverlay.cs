@@ -1,4 +1,5 @@
 using DeadlyJenga.Core;
+using DeadlyJenga.CastlePrototype;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -13,6 +14,9 @@ namespace DeadlyJenga.Presentation
         const float DecideSeconds = .12f;
         const float GameOverSeconds = 1.35f;
         static CandyDeathOverlay active;
+        internal static bool GameplayHudHidden => EliminationEffects.LocalBannerVisible ||
+            active && active.gameOverAt < 0 && ReferenceEquals(active.deathSession, Services.Session);
+
         public static bool GameOverActive => active && active.gameOverAt >= 0 && !active.lobbyArrival;
 
         ISessionInfo deathSession;

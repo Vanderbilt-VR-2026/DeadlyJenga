@@ -28,6 +28,8 @@ namespace DeadlyJenga.CastlePrototype
         public sealed class Snapshot
         {
             public int revision;
+            internal int motionSequence;
+            internal bool streamsMotion;
             public string settings;
             public Pose origin;
             public Vector3 originScale;
@@ -95,6 +97,7 @@ namespace DeadlyJenga.CastlePrototype
             w.Write(s.blocks.Length);
             for (int i = 0; i < s.blocks.Length; i++) { w.Write(s.active[i]); Write(w, s.blocks[i]); }
             w.Write(s.actors.Length); foreach (var a in s.actors) Write(w, a);
+            if (s.motionSequence != 0) { w.Write(s.motionSequence); w.Write(s.streamsMotion); }
         });
         public static Snapshot DecodeWorld(byte[] data)
         {
@@ -104,6 +107,11 @@ namespace DeadlyJenga.CastlePrototype
             for (int i = 0; i < count; i++) { s.active[i] = r.ReadBoolean(); s.blocks[i] = ReadPose(r); }
             s.actors = new Actor[Count(r, data.Length / 16)];
             for (int i = 0; i < s.actors.Length; i++) s.actors[i] = ReadActor(r);
+            if (r.BaseStream.Length - r.BaseStream.Position == sizeof(int) + sizeof(byte))
+            {
+                s.motionSequence = r.ReadInt32(); s.streamsMotion = r.ReadBoolean();
+                if (s.motionSequence == 0) throw new InvalidDataException("Invalid world motion sequence");
+            }
             if (r.BaseStream.Position != r.BaseStream.Length) throw new InvalidDataException("Trailing LAN state data");
             return s;
         }
