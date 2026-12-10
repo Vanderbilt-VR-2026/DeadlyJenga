@@ -1,4 +1,7 @@
 using System;
+using Fusion;
+using Fusion.Statistics;
+using System.Collections.Generic;
 using DeadlyJenga.Core;
 using DeadlyJenga.Presentation;
 using UnityEngine;
@@ -21,6 +24,7 @@ namespace DeadlyJenga.CastlePrototype
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
         {
+            NetworkDiagnosticsHud.FusionRateControls = RateControls;
             NetworkDiagnosticsHud.CreateReader = () => new NetworkHudReader().Read;
             NetworkDiagnosticsHud.ReadConnectionNotice = () =>
             {
@@ -36,16 +40,54 @@ namespace DeadlyJenga.CastlePrototype
                 fusion.CanToggleBlockStreaming ? (fusion.BlockStreaming, fusion.ToggleBlockStreaming) : null;
         }
 
+        static (string label, string hint, Action change)[] RateControls(ISessionInfo session)
+        {
+            if (session is not IslandLobby lobby || !lobby.Room || !lobby.Room.CanStageFusionRates) return null;
+            var room = lobby.Room;
+            return new[]
+            {
+                (room.Connected ? room.ActiveFusionRates : "Applies when you create a room",
+                    "Keep this build. Leave, create a new room, and have guests rejoin with the new code.", (Action)null),
+                Rate(IslandRoomConnection.FusionRateOption.TickRate, "Simulation tick", "Changing tick rate resets the two send choices."),
+                Rate(IslandRoomConnection.FusionRateOption.HostSend, "Host send", "Updates from host to guests."),
+                Rate(IslandRoomConnection.FusionRateOption.GuestSend, "Guest send", "Inputs from guests to host."),
+                Rate(IslandRoomConnection.FusionRateOption.StatePackets, "State packets per send", "Host packet cap for live replication."),
+                Rate(IslandRoomConnection.FusionRateOption.ReliablePackets, "Reliable packets per send", "Host packet cap for reliable traffic."),
+                ("Reset next room to defaults", "", (Action)room.ResetFusionRates)
+            };
+
+            (string, string, Action) Rate(IslandRoomConnection.FusionRateOption option, string label, string hint) =>
+                (label + " · " + room.StagedFusionRate(option), hint, () => room.CycleFusionRate(option));
+        }
+
         string Read(ISessionInfo session)
         {
             if (session is IslandLobby lobby && lobby.Room && lobby.Room.Connected)
-                return ReadLobby(lobby);
+                return ReadLobby(lobby) + FusionTransport(lobby.Room);
             if (session is CastlePlaySession match &&
                 match.TryGetComponent<CastleFusionSession>(out var connection) && connection.DiagnosticsConnected)
-                return ReadMatch(session, connection);
+                return ReadMatch(session, connection) + FusionTransport(IslandRoomConnection.Instance);
 
             previousConnection = null;
             return "Network HUD\nNo multiplayer connection";
+        }
+
+        static string FusionTransport(IslandRoomConnection room)
+        {
+            if (!room || !room.Connected || !room.Runner) return "";
+            string rates = room.IsHost ? "\n" + room.ActiveFusionRates : "";
+            if (!room.Runner.TryGetFusionStatistics(out var statistics)) return rates;
+            var stats = statistics.SimulationSnapshot.Stats;
+            if (stats == null || stats.Count == 0) return rates;
+            if (room.IsHost)
+            {
+                float state = stats.GetValueOrDefault(FusionStatType.GameQueueDepth, 0f);
+                float reliable = stats.GetValueOrDefault(FusionStatType.ReliableQueueDepth, 0f);
+                return rates + $"\nFusion queue · state {state:0} / reliable {reliable:0}";
+            }
+            float gap = stats.GetValueOrDefault(FusionStatType.StateReceiveDelta, 0f);
+            float lost = stats.GetValueOrDefault(FusionStatType.StateFragmentGroupsLost, 0f);
+            return $"\nFusion state gap {Milliseconds(gap)} · lost groups {lost:0} (latest sample)";
         }
 
         string ReadLobby(IslandLobby lobby)

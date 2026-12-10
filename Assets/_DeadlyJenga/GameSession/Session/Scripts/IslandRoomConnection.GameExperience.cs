@@ -13,6 +13,117 @@ namespace DeadlyJenga.CastlePrototype
     {
         bool IDevelopmentExperienceSource.DevelopmentExperience => RoomGameExperience.Ensure(this).DevelopmentAllowed;
         void OnEnable(){RoomGameExperience.Ensure(this);}
+        public enum FusionRateOption { TickRate, HostSend, GuestSend, StatePackets, ReliablePackets }
+        readonly int[] nextFusionRates = new int[5];
+        static readonly int[] testTickRates = { 0, 30, 60, 90, 120 };
+        static readonly int[] testPacketCounts = { 0, 2, 3, 4 };
+
+        public bool CanStageFusionRates => IslandLobby.Current && !Busy && !Migrating &&
+            (!Connected || IsHost) && RoomGameExperience.Ensure(this).DevelopmentAllowed;
+
+        const int MaxSendInterval = 8;
+
+        static TickRate.Selection HostTickSelection(NetworkProjectConfig config)
+        {
+            var rates = config.Simulation.TickRateSelection;
+            if (rates.Validate() == TickRate.ValidateResult.Ok) return rates;
+            // All-zero selection uses the installed Fusion Host/Server defaults.
+            return new TickRate.Selection
+            {
+                Client = 64, ServerTickInterval = 1, ServerSendInterval = 2, ClientSendInterval = 2
+            };
+        }
+
+        static TickRate.Selection SelectTestRates(NetworkProjectConfig config, int tickRate, int hostSend, int guestSend)
+        {
+            var rates = HostTickSelection(config);
+            if (tickRate != 0)
+            {
+                rates.Client = tickRate;
+                rates.ServerTickInterval = 1;
+                rates.ServerSendInterval = 2;
+                rates.ClientSendInterval = 2;
+            }
+            if (hostSend != 0) rates.ServerSendInterval = hostSend;
+            if (guestSend != 0) rates.ClientSendInterval = guestSend;
+            return rates.Validate() == TickRate.ValidateResult.Ok ? rates : HostTickSelection(config);
+        }
+
+        public string StagedFusionRate(FusionRateOption option)
+        {
+            var config = NetworkProjectConfig.Global;
+            var rates = TickRate.Resolve(SelectTestRates(config, nextFusionRates[0], nextFusionRates[1], nextFusionRates[2]));
+            int value = nextFusionRates[(int)option];
+            int displayed = option switch
+            {
+                FusionRateOption.TickRate => rates.Client,
+                FusionRateOption.HostSend => rates.ServerSend,
+                FusionRateOption.GuestSend => rates.ClientSend,
+                FusionRateOption.StatePackets => value == 0 ? config.Network.GameChannelSendCount : value,
+                _ => value == 0 ? config.Network.GameReliableChannelSendCount : value
+            };
+            return (value == 0 ? "Default (" + displayed + ")" : displayed.ToString()) +
+                ((int)option < (int)FusionRateOption.StatePackets ? " Hz" : "");
+        }
+
+        public void CycleFusionRate(FusionRateOption option)
+        {
+            if (!CanStageFusionRates) return;
+            int index = (int)option;
+            if (option == FusionRateOption.TickRate)
+            {
+                nextFusionRates[index] = NextTestValue(testTickRates, nextFusionRates[index]);
+                nextFusionRates[1] = nextFusionRates[2] = 0;
+                return;
+            }
+            if (option == FusionRateOption.StatePackets || option == FusionRateOption.ReliablePackets)
+            {
+                nextFusionRates[index] = NextTestValue(testPacketCounts, nextFusionRates[index]);
+                return;
+            }
+            var rates = SelectTestRates(NetworkProjectConfig.Global, nextFusionRates[0], 0, 0);
+            for (int interval = nextFusionRates[index] + 1; interval <= MaxSendInterval; interval++)
+            {
+                var candidate = rates;
+                if (option == FusionRateOption.HostSend) candidate.ServerSendInterval = interval;
+                else candidate.ClientSendInterval = interval;
+                if (candidate.Validate() != TickRate.ValidateResult.Ok) continue;
+                nextFusionRates[index] = interval;
+                return;
+            }
+            nextFusionRates[index] = 0;
+        }
+
+        static int NextTestValue(int[] values, int current) => values[(Array.IndexOf(values, current) + 1) % values.Length];
+
+        public void ResetFusionRates()
+        {
+            if (CanStageFusionRates) Array.Clear(nextFusionRates, 0, nextFusionRates.Length);
+        }
+
+        void ApplyStagedFusionRates(NetworkProjectConfig config)
+        {
+            if (!RoomGameExperience.Ensure(this).DevelopmentAllowed) return;
+            if (nextFusionRates[0] != 0 || nextFusionRates[1] != 0 || nextFusionRates[2] != 0)
+                config.Simulation.TickRateSelection = SelectTestRates(config, nextFusionRates[0], nextFusionRates[1], nextFusionRates[2]);
+            if (nextFusionRates[3] != 0)
+                config.Network.GameChannelSendCount = Math.Max(config.Network.GameChannelSendCount, nextFusionRates[3]);
+            if (nextFusionRates[4] != 0)
+                config.Network.GameReliableChannelSendCount = Math.Max(config.Network.GameReliableChannelSendCount, nextFusionRates[4]);
+        }
+
+        public string ActiveFusionRates
+        {
+            get
+            {
+                if (!IsHost) return "";
+                var config = Runner.Config;
+                var rates = TickRate.Resolve(HostTickSelection(config));
+                return $"Live: {rates.Server} Hz tick · host {rates.ServerSend} / guest {rates.ClientSend} Hz send" +
+                    $" · packets {config.Network.GameChannelSendCount} state / {config.Network.GameReliableChannelSendCount} reliable";
+            }
+        }
+
         string experienceDispatchedOperation="";
         int experienceDispatchedAttempt;
         NetworkRunner experienceDispatchRunner;

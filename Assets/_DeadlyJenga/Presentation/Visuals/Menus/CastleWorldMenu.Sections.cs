@@ -134,6 +134,12 @@ namespace DeadlyJenga.CastlePrototype
                     var review=MatchRuntime.Current as IMatchReviewControls;
                     Add("End round",()=>review.EndGame(),review?.CanEndGame==true,CandyHudIcon.Play);
                 });
+                var fusionRates = DeadlyJenga.Presentation.NetworkDiagnosticsHud.FusionRateControls?.Invoke(session);
+                if (fusionRates != null)
+                    Fold("fusion-rates","Fusion rates for next room",()=>{
+                        foreach (var row in fusionRates)
+                            Add(row.label,row.change ?? (()=>{}),row.change!=null,caption:row.hint);
+                    });
                 Fold("diagnostics","Diagnostics",()=>{
                     if (DeadlyJenga.Presentation.NetworkDiagnosticsHud.CreateReader != null)
                         Add(DeadlyJenga.Presentation.NetworkDiagnosticsHud.Shown ? "Hide network HUD" : "Show network HUD",

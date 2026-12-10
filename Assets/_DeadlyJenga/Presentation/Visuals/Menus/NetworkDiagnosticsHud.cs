@@ -9,6 +9,7 @@ namespace DeadlyJenga.Presentation
     {
         // DevTools supplies the reader. Presentation only owns the toggle and display.
         public static Func<Func<ISessionInfo, string>> CreateReader { get; set; }
+        public static Func<ISessionInfo, (string label, string hint, Action change)[]> FusionRateControls { get; set; }
         public static Func<ISessionInfo, (bool enabled, Action toggle)?> LobbyBotTest { get; set; }
         public static Func<ISessionInfo, (bool enabled, Action toggle)?> BlockStreamTest { get; set; }
         public static Func<(string message, string detail, float at)> ReadConnectionNotice { get; set; }
