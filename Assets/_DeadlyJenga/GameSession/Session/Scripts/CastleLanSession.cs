@@ -165,6 +165,7 @@ namespace DeadlyJenga.CastlePrototype
         Vector3[] migrationVelocity,migrationAngular;
         public void FusionFreeze()
         {
+            ClearBlockForecasts();
             var blocks=World.Blocks;if(migrationVelocity==null||migrationVelocity.Length!=blocks.Count)migrationVelocity=new Vector3[blocks.Count];if(migrationAngular==null||migrationAngular.Length!=blocks.Count)migrationAngular=new Vector3[blocks.Count];
             for(int i=0;i<blocks.Count;i++)if(blocks[i]&&!blocks[i].isKinematic){migrationVelocity[i]=blocks[i].linearVelocity;migrationAngular[i]=blocks[i].angularVelocity;}
             Synced?.SetReplica(true);
@@ -706,6 +707,8 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 else if (s.streamsMotion)
                 {
+                    if (!CastleFusionSession.LivePoseWindow.Newer(blockSequences[i], s.motionSequence, s.motionSequence != 0))
+                        EndBlockForecast(i, b, Time.unscaledTime);
                     if (targetWorld == null || targetWorld.blocks[i].position != target.position ||
                         targetWorld.blocks[i].rotation != target.rotation || targetWorld.active[i] != s.active[i])
                         QueueBlockMotion(i, b, target, s.active[i], Time.unscaledTime);
@@ -808,6 +811,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         void OnDestroy()
         {
+            ClearBlockForecasts();
             connectAttempt++; transport?.Dispose();
             while (completions.TryDequeue(out var completion)) completion();
             foreach (var view in views.Values) if (view is Component c && c) Destroy(c.gameObject);

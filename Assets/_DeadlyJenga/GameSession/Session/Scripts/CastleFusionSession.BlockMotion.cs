@@ -17,14 +17,20 @@ namespace DeadlyJenga.CastlePrototype
         const float RotationThresholdDot = .9999965f;
 
         readonly Dictionary<int, CastleBlockMotionPage> motionPages = new();
-        readonly List<(int page, float score, float age)> dirtyMotionPages = new();
+        readonly List<(int page, int mask, float score, float age)> dirtyMotionPages = new();
         readonly List<Vector3> motionObservers = new();
         readonly HashSet<(NetworkId page, PlayerRef player)> deprioritized = new();
         readonly int[] packedMotion = new int[BlocksPerPage * CastleBlockMotionPage.PoseWords];
-        Vector3[] sentBlockPositions;
-        Quaternion[] sentBlockRotations;
-        bool[] sentBlockActive;
-        bool[] sentBlockAsleep;
+        struct BlockSample
+        {
+            internal CastleLanProtocol.Pose pose;
+            internal BlockMotionForecast forecast;
+            internal bool active, settled;
+        }
+
+        readonly BlockMotionForecast[] packedForecasts = new BlockMotionForecast[BlocksPerPage];
+        BlockSample[] sentBlocks, sampledBlocks;
+        float[] forecastRadius;
         float[] lastMotionPageAt, motionDirtySince;
         Transform motionRoot;
         int motionRevision, motionSequence;
@@ -33,7 +39,12 @@ namespace DeadlyJenga.CastlePrototype
         bool MotionStreamOn => latestProvider && castle && castle.MatchWorld is ISyncedWorld &&
             motionOverride != false;
 
-        NetworkUpdateCounter motionPageTraffic, motionBlockTraffic;
+        public bool BlockForecastMap => MotionMapId is "city-tower-exhibition" or "tower-lab-island";
+        public int ForecastingBlocks => castle ? castle.ForecastingBlocks : 0;
+        public float OldestBlockForecastSeconds => castle ? castle.OldestBlockForecastSeconds : 0;
+
+        NetworkUpdateCounter motionPageTraffic, motionBlockTraffic, blockForecastTraffic;
+        public NetworkUpdateCounter BlockForecastSamples => blockForecastTraffic;
         public NetworkUpdateCounter MotionPages => motionPageTraffic;
         public NetworkUpdateCounter MotionBlocks => motionBlockTraffic;
         public int PendingMotionPages { get; private set; }
@@ -53,12 +64,14 @@ namespace DeadlyJenga.CastlePrototype
         internal bool AcceptBlockMotionPage(NetworkRunner source, int scene, int revision) =>
             AcceptLatestPage(source, scene) && castle.CanApplyBlockPage(revision);
 
-        internal bool ApplyBlockMotion(int index, int sequence, CastleLanProtocol.Pose pose, bool active, bool settled) =>
-            castle.ApplyLiveBlock(index, sequence, pose, active, settled);
+        internal bool ApplyBlockMotion(int index, int sequence, CastleLanProtocol.Pose pose, bool active, bool settled, BlockMotionForecast forecast) =>
+            castle.ApplyLiveBlock(index, sequence, pose, active, settled, forecast, runner);
 
-        internal void RecordBlockPage(int slots, int changed)
+        internal void RecordBlockPage(int slots, int changed, int forecasts)
         {
-            motionPageTraffic.Record(slots * CastleBlockMotionPage.PoseBytes);
+            int forecastBytes = forecasts * BlockMotionForecast.Words * sizeof(int);
+            motionPageTraffic.Record(slots * CastleBlockMotionPage.PoseBytes + forecastBytes);
+            if (forecasts > 0) blockForecastTraffic.Record(forecastBytes, forecasts);
             if (changed > 0) motionBlockTraffic.Record(0, changed);
         }
 
@@ -85,7 +98,7 @@ namespace DeadlyJenga.CastlePrototype
             var world = castle.MatchWorld;
             var synced = (ISyncedWorld)world;
             var blocks = world.Blocks;
-            if (motionRoot != synced.Root || motionRevision != synced.Revision || sentBlockPositions?.Length != blocks.Count)
+            if (motionRoot != synced.Root || motionRevision != synced.Revision || sentBlocks?.Length != blocks.Count)
             {
                 ClearMotionPages(true);
                 motionRoot = synced.Root;
@@ -103,41 +116,67 @@ namespace DeadlyJenga.CastlePrototype
             dirtyMotionPages.Clear();
             int deferred = 0;
             float oldestDeferred = 0;
+            float sampleTime = runner.SimulationTime;
+            float nearRange = BlockForecastMap ? BlockMotionForecast.NearDistance : 18;
             for (int page = 0; page < lastMotionPageAt.Length; page++)
             {
                 int start = page * BlocksPerPage;
                 int end = Mathf.Min(start + BlocksPerPage, blocks.Count);
                 float closest = float.PositiveInfinity;
-                bool dirty = false, finalPose = false;
+                int changedMask = 0;
+                bool bypassFarDelay = false, finalPosePending = false;
                 for (int index = start; index < end; index++)
                 {
+                    var last = sentBlocks[index];
                     var block = blocks[index];
-                    bool active = block && block.gameObject.activeSelf;
-                    Vector3 position = block ? block.position : sentBlockPositions[index];
-                    if (active == sentBlockActive[index] && (!active ||
-                        (IsAsleep(block) == sentBlockAsleep[index] &&
-                         (position - sentBlockPositions[index]).sqrMagnitude <= PositionThresholdSquared &&
-                         Mathf.Abs(Quaternion.Dot(block.rotation, sentBlockRotations[index])) >= RotationThresholdDot))) continue;
-                    dirty = true;
-                    finalPose |= !active || IsAsleep(block);
-                    foreach (var observer in motionObservers) closest = Mathf.Min(closest, (observer - position).sqrMagnitude);
+                    var sample = ReadBlock(block, last.pose);
+                    bool stateChanged = sample.active != last.active || sample.settled != last.settled;
+                    if (!stateChanged && !sample.active) continue;
+                    bool poseChanged = (sample.pose.position - last.pose.position).sqrMagnitude > PositionThresholdSquared ||
+                        Mathf.Abs(Quaternion.Dot(sample.pose.rotation, last.pose.rotation)) < RotationThresholdDot;
+
+                    float distance = float.PositiveInfinity;
+                    if (forecastRadius[index] > 0 && sample.active && !sample.settled && !block.isKinematic)
+                    {
+                        sample.forecast = BlockMotionForecast.Capture(block, sampleTime);
+                        if (sample.forecast.Valid)
+                        {
+                            var endPosition = sample.forecast.Predict(sample.pose, BlockMotionForecast.MaxPrediction).position;
+                            distance = MotionObserverDistance(sample.pose.position, endPosition) - forecastRadius[index];
+                            float nearDistance = BlockMotionForecast.NearDistance + (last.forecast.Valid ? 0 : 3);
+                            if (distance < nearDistance) sample.forecast = default;
+                        }
+                    }
+
+                    bool forecastChanged = sample.forecast.Valid != last.forecast.Valid;
+                    if (!stateChanged && !poseChanged && !forecastChanged && !sample.forecast.Valid) continue;
+                    bool finalPose = !sample.active || sample.settled;
+                    if (sample.forecast.Valid && last.forecast.Valid && !stateChanged &&
+                        !ForecastNeedsUpdate(last, sample, sampleTime)) continue;
+
+                    sampledBlocks[index] = sample;
+                    changedMask |= 1 << (index - start);
+                    finalPosePending |= finalPose;
+                    bypassFarDelay |= finalPose || forecastChanged || sample.forecast.Valid;
+                    if (float.IsPositiveInfinity(distance))
+                        distance = MotionObserverDistance(sample.pose.position, sample.pose.position);
+                    closest = Mathf.Min(closest, Mathf.Max(0, distance));
                 }
-                if (!dirty)
+                if (changedMask == 0)
                 {
                     motionDirtySince[page] = -1;
                     continue;
                 }
                 if (motionDirtySince[page] < 0) motionDirtySince[page] = (float)now;
                 float age = (float)now - motionDirtySince[page];
-                float sinceSent = (float)now - lastMotionPageAt[page];
-                if (!finalPose && closest > 18 * 18 && sinceSent < .2f)
+                if (!bypassFarDelay && closest > nearRange && (float)now - lastMotionPageAt[page] < .2f)
                 {
                     deferred++;
                     oldestDeferred = Mathf.Max(oldestDeferred, age);
                     continue;
                 }
-                float score = Mathf.Min(80, Mathf.Sqrt(closest)) - (finalPose ? 20 : 0);
-                dirtyMotionPages.Add((page, score, age));
+                float score = Mathf.Min(80, closest) - (finalPosePending ? 20 : 0);
+                dirtyMotionPages.Add((page, changedMask, score, age));
             }
 
             dirtyMotionPages.Sort((a, b) =>
@@ -150,7 +189,7 @@ namespace DeadlyJenga.CastlePrototype
             for (int i = 0; i < dirtyMotionPages.Count; i++)
             {
                 var item = dirtyMotionPages[i];
-                if (i < limit && PublishBlockMotionPage(blocks, item.page, sequence, (float)now))
+                if (i < limit && PublishBlockMotionPage(item.page, item.mask, sequence, (float)now))
                 {
                     motionDirtySince[item.page] = -1;
                     continue;
@@ -170,25 +209,54 @@ namespace DeadlyJenga.CastlePrototype
 
         void SeedBlockMotion(IReadOnlyList<Rigidbody> blocks)
         {
-            sentBlockPositions = new Vector3[blocks.Count];
-            sentBlockRotations = new Quaternion[blocks.Count];
-            sentBlockActive = new bool[blocks.Count];
-            sentBlockAsleep = new bool[blocks.Count];
+            sentBlocks = new BlockSample[blocks.Count];
+            sampledBlocks = new BlockSample[blocks.Count];
+            forecastRadius = new float[blocks.Count];
             lastMotionPageAt = new float[(blocks.Count + BlocksPerPage - 1) / BlocksPerPage];
             motionDirtySince = new float[lastMotionPageAt.Length];
             Array.Fill(motionDirtySince, -1f);
+            bool forecastMap = BlockForecastMap;
             for (int i = 0; i < blocks.Count; i++)
             {
                 var block = blocks[i];
-                if (!block) continue;
-                sentBlockPositions[i] = block.position;
-                sentBlockRotations[i] = block.rotation;
-                sentBlockActive[i] = block.gameObject.activeSelf;
-                sentBlockAsleep[i] = sentBlockActive[i] && IsAsleep(block);
+                sentBlocks[i] = ReadBlock(block, new CastleLanProtocol.Pose(Vector3.zero, Quaternion.identity));
+                if (forecastMap && block) BlockMotionForecast.FindVisual(block, out forecastRadius[i]);
             }
         }
 
-        bool PublishBlockMotionPage(IReadOnlyList<Rigidbody> blocks, int pageIndex, int sequence, float now)
+        static BlockSample ReadBlock(Rigidbody body, CastleLanProtocol.Pose fallback)
+        {
+            bool active = body && body.gameObject.activeSelf;
+            return new BlockSample
+            {
+                pose = body ? new CastleLanProtocol.Pose(body.position, body.rotation) : fallback,
+                active = active,
+                settled = active && IsAsleep(body)
+            };
+        }
+
+        float MotionObserverDistance(Vector3 start, Vector3 end)
+        {
+            float closest = float.PositiveInfinity;
+            foreach (var observer in motionObservers)
+                closest = Mathf.Min(closest, BlockMotionForecast.SquaredDistanceToPath(observer, start, end));
+            return Mathf.Sqrt(closest);
+        }
+
+        static bool ForecastNeedsUpdate(BlockSample last, BlockSample current, float sampleTime)
+        {
+            float elapsed = sampleTime - last.forecast.SampleTime;
+            if (elapsed >= BlockMotionForecast.RefreshInterval) return true;
+            // Limit repeated corrections when debris hits something or a disaster changes its velocity.
+            if (elapsed < .3f) return false;
+            var predicted = last.forecast.Predict(last.pose, elapsed);
+            var expectedVelocity = last.forecast.Velocity + last.forecast.Acceleration * elapsed;
+            return (current.pose.position - predicted.position).sqrMagnitude > .6f * .6f ||
+                Quaternion.Angle(current.pose.rotation, predicted.rotation) > 20f ||
+                (current.forecast.Velocity - expectedVelocity).sqrMagnitude > 3f * 3f;
+        }
+
+        bool PublishBlockMotionPage(int pageIndex, int changedMask, int sequence, float now)
         {
             if (!motionPages.TryGetValue(pageIndex, out var page) || !page)
             {
@@ -197,46 +265,38 @@ namespace DeadlyJenga.CastlePrototype
                 page = motionPages[pageIndex] = instance.GetComponent<CastleBlockMotionPage>();
             }
             int start = pageIndex * BlocksPerPage;
-            int count = Mathf.Min(BlocksPerPage, blocks.Count - start);
-            int mask = 0, settledMask = 0, changed = 0, changedMask = 0;
+            int count = Mathf.Min(BlocksPerPage, sentBlocks.Length - start);
+            int mask = 0, settledMask = 0, changed = 0, forecasts = 0;
             Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
             for (int i = 0; i < count; i++)
             {
                 int index = start + i;
-                var block = blocks[index];
-                bool active = block && block.gameObject.activeSelf;
-                bool settled = active && IsAsleep(block);
-                Vector3 position = block ? block.position : Vector3.zero;
-                Quaternion rotation = block ? block.rotation : Quaternion.identity;
-                if (sentBlockActive[index] != active || active &&
-                    (sentBlockAsleep[index] != settled || (sentBlockPositions[index] - position).sqrMagnitude > PositionThresholdSquared ||
-                    Mathf.Abs(Quaternion.Dot(sentBlockRotations[index], rotation)) < RotationThresholdDot))
+                if ((changedMask & (1 << i)) != 0)
                 {
+                    var sample = sampledBlocks[index];
+                    sentBlocks[index] = sample;
                     changed++;
-                    changedMask |= 1 << i;
-                    sentBlockPositions[index] = position;
-                    sentBlockRotations[index] = rotation;
-                    sentBlockActive[index] = active;
-                    sentBlockAsleep[index] = settled;
+                    if (sample.forecast.Valid) forecasts++;
+                    packedForecasts[i] = sample.forecast;
                     int at = i * CastleBlockMotionPage.PoseWords;
-                    packedMotion[at] = BitConverter.SingleToInt32Bits(position.x);
-                    packedMotion[at + 1] = BitConverter.SingleToInt32Bits(position.y);
-                    packedMotion[at + 2] = BitConverter.SingleToInt32Bits(position.z);
-                    packedMotion[at + 3] = CastleBlockMotionPage.PackRotation(rotation);
+                    packedMotion[at] = BitConverter.SingleToInt32Bits(sample.pose.position.x);
+                    packedMotion[at + 1] = BitConverter.SingleToInt32Bits(sample.pose.position.y);
+                    packedMotion[at + 2] = BitConverter.SingleToInt32Bits(sample.pose.position.z);
+                    packedMotion[at + 3] = CastleBlockMotionPage.PackRotation(sample.pose.rotation);
                 }
-                if (active)
-                {
-                    mask |= 1 << i;
-                    if (settled) settledMask |= 1 << i;
-                    min = Vector3.Min(min, position);
-                    max = Vector3.Max(max, position);
-                }
+
+                var last = sentBlocks[index];
+                if (!last.active) continue;
+                mask |= 1 << i;
+                if (last.settled) settledMask |= 1 << i;
+                min = Vector3.Min(min, last.pose.position);
+                max = Vector3.Max(max, last.pose.position);
             }
-            if (changedMask == 0) return true;
-            page.Publish(sceneTag, motionRevision, start, count, mask, settledMask, sequence, changedMask, packedMotion);
-            if (mask != 0) UpdateRecipientPriority(page.Object, (min + max) * .5f, 18 + (max - min).magnitude * .5f);
+            page.Publish(sceneTag, motionRevision, start, count, mask, settledMask, sequence, changedMask, packedMotion, packedForecasts);
+            float nearRange = BlockForecastMap ? BlockMotionForecast.NearDistance : 18;
+            if (mask != 0) UpdateRecipientPriority(page.Object, (min + max) * .5f, nearRange + (max - min).magnitude * .5f);
             lastMotionPageAt[pageIndex] = now;
-            RecordBlockPage(changed, changed);
+            RecordBlockPage(changed, changed, forecasts);
             return true;
         }
 

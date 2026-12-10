@@ -15,7 +15,7 @@ namespace DeadlyJenga.CastlePrototype
         bool previousHost;
         double previousTime;
         NetworkUpdateCounter previousHuman, previousBot, previousCaptured, previousPublished, previousBotSent;
-        NetworkUpdateCounter previousRoom, previousPages, previousBlocks;
+        NetworkUpdateCounter previousRoom, previousPages, previousBlocks, previousForecasts;
         long previousWorldCount, previousWorldBytes;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -88,6 +88,9 @@ namespace DeadlyJenga.CastlePrototype
             string motionHealth = host
                 ? $"Deferred pages  {connection.PendingMotionPages}  |  Oldest  {Milliseconds(connection.OldestDeferredMotionPageSeconds)}"
                 : $"Last checkpoint corrections to settled blocks  {connection.SettledCheckpointCorrections}";
+            if (connection.BlockForecastMap)
+                motionHealth += host ? $"  |  Forecasts {CountRate(connection.BlockForecastSamples, ref previousForecasts, elapsed)}/s" :
+                    $"\nForecasting {connection.ForecastingBlocks} blocks  |  Oldest {Milliseconds(connection.OldestBlockForecastSeconds)}";
             var hazards = connection.DisasterUpdates;
             string disasterAge = hazards.Count == 0 ? "–" : Milliseconds(Time.unscaledTimeAsDouble - hazards.LastAt);
             return $"{connection.MotionMapId}  •  {(host ? "Host" : "Guest")}  •  {(connection.BlockStreaming ? "Live blocks" : "Legacy blocks")}\n" +
