@@ -92,6 +92,23 @@ namespace DeadlyJenga.CastlePrototype
         }
     }
 
+    public static class PileupForecastColumn
+    {
+        // First authored column (Core 01), in bottom-to-top layout order.
+        public const int Count = 23;
+
+        public static NetworkObject Attach(Rigidbody body, NetworkObjectBaker baker)
+        {
+            var instance = body.gameObject.AddComponent<NetworkObject>();
+            var motion = body.gameObject.AddComponent<NetworkTransform>();
+            motion.SyncParent = false;
+            motion.PhysicsSettings.ForecastEnabled = true;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+            baker.Bake(body.gameObject);
+            return instance;
+        }
+    }
+
     internal sealed class CastleLatestPoseProvider : NetworkObjectProviderDefault
     {
         internal CastleFusionSession Session;
@@ -100,6 +117,16 @@ namespace DeadlyJenga.CastlePrototype
         public override NetworkObjectAcquireResult AcquireInstance(NetworkRunner runner,
             in NetworkObjectAcquireContext context, out NetworkObject instance)
         {
+            if (NativeIndex(context.TypeId, out int index))
+            {
+                instance = null;
+                var body = Session ? Session.NativeBody(index) : null;
+                if (!body || body.GetComponent<NetworkObject>()) return NetworkObjectAcquireResult.Retry;
+                if (!body.gameObject.activeSelf) body.gameObject.SetActive(true);
+                instance = PileupForecastColumn.Attach(body, baker);
+                Session.BindNativeBlock(index, instance);
+                return NetworkObjectAcquireResult.Success;
+            }
             if (!context.TypeId.IsPrefab || context.TypeId.AsPrefabId.RawValue is not
                 (CastleLatestPosePage.PrefabNumber or CastleBlockMotionPage.PrefabNumber))
                 return base.AcquireInstance(runner, context, out instance);
@@ -114,8 +141,25 @@ namespace DeadlyJenga.CastlePrototype
             return NetworkObjectAcquireResult.Success;
         }
 
+        static bool NativeIndex(NetworkObjectTypeId type, out int index)
+        {
+            index = type.IsPrefab ? (int)(type.AsPrefabId.RawValue - CastleFusionSession.NativeColumnPrefab) : -1;
+            return (uint)index < CastleFusionSession.NativeColumnCount;
+        }
+
         public override void ReleaseInstance(NetworkRunner runner, in NetworkObjectReleaseContext context)
         {
+            if (NativeIndex(context.TypeId, out _))
+            {
+                // The map owns this object and its lifetime, including layout rebuilds.
+                if (!context.IsBeingDestroyed && context.Object)
+                {
+                    if (!runner.IsServer) context.Object.GetComponent<Rigidbody>().isKinematic = true;
+                    Destroy(context.Object.GetComponent<NetworkTransform>());
+                    Destroy(context.Object);
+                }
+                return;
+            }
             if (!context.TypeId.IsPrefab || context.TypeId.AsPrefabId.RawValue is not
                 (CastleLatestPosePage.PrefabNumber or CastleBlockMotionPage.PrefabNumber))
                 base.ReleaseInstance(runner, context);

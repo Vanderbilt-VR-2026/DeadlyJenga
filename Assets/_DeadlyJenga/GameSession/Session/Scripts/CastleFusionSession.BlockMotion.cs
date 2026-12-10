@@ -8,6 +8,52 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class CastleFusionSession
     {
+        internal const int NativeColumnCount = PileupForecastColumn.Count;
+        internal const uint NativeColumnPrefab = 100100;
+        readonly NetworkObject[] nativeColumn = new NetworkObject[NativeColumnCount];
+        internal bool IsNativeBlock(int index) => (uint)index < NativeColumnCount &&
+            nativeColumn[index] && nativeColumn[index].IsValid;
+
+        public int NativeForecastBlockCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < nativeColumn.Length; i++) if (IsNativeBlock(i)) count++;
+                return count;
+            }
+        }
+
+        internal Rigidbody NativeBody(int index)
+        {
+            if (!runner || !castle || !IsCurrentScene || MotionMapId != "block-spires" ||
+                (!runner.IsServer && (!welcomed || castle.WaitingForWorld))) return null;
+            var blocks = castle.MatchWorld?.Blocks;
+            return blocks != null && index < blocks.Count ? blocks[index] : null;
+        }
+
+        internal void BindNativeBlock(int index, NetworkObject obj)
+        {
+            nativeColumn[index] = obj;
+            if (!runner.IsServer) castle.StopStreamedBlock(index);
+        }
+
+        void PumpNativeColumn(IReadOnlyList<Rigidbody> blocks)
+        {
+            if (MotionMapId != "block-spires") return;
+            for (int i = 0; i < Mathf.Min(NativeColumnCount, blocks.Count); i++)
+            {
+                var body = blocks[i];
+                if (!body || !body.gameObject.activeSelf)
+                {
+                    if (IsNativeBlock(i)) runner.Despawn(nativeColumn[i]);
+                    continue;
+                }
+                if (!IsNativeBlock(i) && !body.GetComponent<NetworkObject>())
+                    runner.Spawn(NetworkPrefabId.FromRaw(NativeColumnPrefab + (uint)i), body.position, body.rotation);
+            }
+        }
+
         const int MotionPagesPerSample = 12;
         const float MotionPageMaxWait = .4f;
         const double MotionInterval = 1d / 15;
@@ -84,6 +130,10 @@ namespace DeadlyJenga.CastlePrototype
                         ForgetRecipientPriorities(page.Object);
                         runner.Despawn(page.Object);
                     }
+            if (despawn && runner && runner.IsRunning && runner.IsServer)
+                foreach (var obj in nativeColumn)
+                    if (obj && obj.IsValid) runner.Despawn(obj);
+            Array.Clear(nativeColumn, 0, nativeColumn.Length);
             motionPages.Clear();
             dirtyMotionPages.Clear();
             motionRoot = null;
@@ -116,6 +166,7 @@ namespace DeadlyJenga.CastlePrototype
             dirtyMotionPages.Clear();
             int deferred = 0;
             float oldestDeferred = 0;
+            PumpNativeColumn(blocks);
             float sampleTime = runner.SimulationTime;
             float nearRange = BlockForecastMap ? BlockMotionForecast.NearDistance : 18;
             for (int page = 0; page < lastMotionPageAt.Length; page++)
@@ -127,6 +178,7 @@ namespace DeadlyJenga.CastlePrototype
                 bool bypassFarDelay = false, finalPosePending = false;
                 for (int index = start; index < end; index++)
                 {
+                    if (IsNativeBlock(index) && blocks[index] && blocks[index].gameObject.activeSelf) continue;
                     var last = sentBlocks[index];
                     var block = blocks[index];
                     var sample = ReadBlock(block, last.pose);

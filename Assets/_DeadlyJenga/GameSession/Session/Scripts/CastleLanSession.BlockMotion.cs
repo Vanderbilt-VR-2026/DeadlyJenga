@@ -108,6 +108,12 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
 
+        internal void StopStreamedBlock(int index)
+        {
+            blendingBlocks.Remove(index);
+            if (forecastBlocks.Remove(index)) RestoreBlockVisual(ref visualPlayback[index]);
+        }
+
         internal bool CanApplyBlockPage(int revision) => !WaitingForWorld && targetWorld != null &&
             targetWorld.streamsMotion && targetWorld.revision == revision && blockSequences != null;
 
@@ -118,7 +124,7 @@ namespace DeadlyJenga.CastlePrototype
                 !CastleFusionSession.LivePoseWindow.Newer(sequence, targetWorld.motionSequence, targetWorld.motionSequence != 0) ||
                 !CastleFusionSession.LivePoseWindow.Newer(sequence, blockSequences[index], blockSequences[index] != 0)) return false;
             var body = World.Blocks[index];
-            if (!body) return false;
+            if (!body || active && index < CastleFusionSession.NativeColumnCount && body.TryGetComponent<NetworkTransform>(out _)) return false;
             blockSequences[index] = sequence;
             lastBlockSettled[index] = settled;
             var previous = targetWorld.blocks[index];

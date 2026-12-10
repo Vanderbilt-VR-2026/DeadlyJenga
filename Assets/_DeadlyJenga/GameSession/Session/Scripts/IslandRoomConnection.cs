@@ -361,6 +361,7 @@ namespace DeadlyJenga.CastlePrototype
         public static NetworkProjectConfig MigrationConfig()
         {
             var config=NetworkProjectConfig.Deserialize(NetworkProjectConfig.Serialize(NetworkProjectConfig.Global));
+            config.PhysicsForecast = true;
             config.Network.ReliableDataTransferModes=NetworkConfiguration.ReliableDataTransfers.ClientToServer;
             // Unity can block network updates while integrating a cold room scene.
             config.Network.ConnectionTimeout = Math.Max(config.Network.ConnectionTimeout, LobbyAdmissionTimeout);

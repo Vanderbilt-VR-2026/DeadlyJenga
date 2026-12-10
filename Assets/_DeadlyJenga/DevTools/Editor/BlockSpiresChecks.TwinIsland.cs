@@ -16,6 +16,43 @@ namespace DeadlyJenga.DevTools.Editor
         const string StandardMapTitle = "Pileup";
         const string ClassicMapId = "block-spires-classic";
 
+        public static string VerifyForecastColumn()
+        {
+            if (Application.isPlaying) throw new InvalidOperationException("Run from Edit Mode.");
+            var catalog = Resources.Load<IslandLobbyCatalog>("IslandLobby/Catalog");
+            var previousWorld = Services.World;
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var prefab = catalog.maps.Single(map => map.id == StandardMapId).mapPrefab;
+                var root = (GameObject)UnityEditor.PrefabUtility.InstantiatePrefab(prefab, scene);
+                root.GetComponent<IRebuildable>().Rebuild();
+                var blocks = root.GetComponent<IWorldQuery>().Blocks;
+                var baker = new Fusion.NetworkObjectBaker();
+                var first = blocks[0].position;
+                if (!IslandRoomConnection.MigrationConfig().PhysicsForecast) throw new Exception("Room forecast disabled.");
+                int count = 0;
+                foreach (var block in blocks)
+                {
+                    var position = block.position;
+                    if (new Vector2(position.x - first.x, position.z - first.z).sqrMagnitude > .0001f) break;
+                    var instance = PileupForecastColumn.Attach(block, baker);
+                    if (instance.NetworkedBehaviours.Length != 1 ||
+                        instance.NetworkedBehaviours[0] is not Fusion.NetworkTransform motion ||
+                        !motion.PhysicsSettings.ForecastEnabled || motion.SyncParent)
+                        throw new Exception("Invalid native forecast crate.");
+                    count++;
+                }
+                if (count != PileupForecastColumn.Count) throw new Exception("Pileup column layout changed.");
+                return $"Verified native forecast configuration on {count} contiguous crates out of {blocks.Count}.";
+            }
+            finally
+            {
+                UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+                Services.World = previousWorld;
+            }
+        }
+
         static IEnumerator Flatten(IEnumerator scenario)
         {
             var stack = new Stack<IEnumerator>();

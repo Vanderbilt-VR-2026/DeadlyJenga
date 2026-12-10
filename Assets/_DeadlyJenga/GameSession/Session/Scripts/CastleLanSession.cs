@@ -168,6 +168,18 @@ namespace DeadlyJenga.CastlePrototype
             ClearBlockForecasts();
             var blocks=World.Blocks;if(migrationVelocity==null||migrationVelocity.Length!=blocks.Count)migrationVelocity=new Vector3[blocks.Count];if(migrationAngular==null||migrationAngular.Length!=blocks.Count)migrationAngular=new Vector3[blocks.Count];
             for(int i=0;i<blocks.Count;i++)if(blocks[i]&&!blocks[i].isKinematic){migrationVelocity[i]=blocks[i].linearVelocity;migrationAngular[i]=blocks[i].angularVelocity;}
+            if (targetWorld?.blocks.Length == blocks.Count && lastBlockSamples?.Length == blocks.Count)
+            {
+                for (int i = 0; i < Mathf.Min(blocks.Count, CastleFusionSession.NativeColumnCount); i++)
+                {
+                    var body = blocks[i];
+                    if (!body || !body.TryGetComponent<Fusion.NetworkTransform>(out _)) continue;
+                    targetWorld.blocks[i] = new P.Pose(body.position, body.rotation);
+                    targetWorld.active[i] = body.gameObject.activeSelf;
+                    lastBlockSamples[i] = Time.unscaledTime;
+                    if (body.isKinematic) migrationVelocity[i] = migrationAngular[i] = Vector3.zero;
+                }
+            }
             Synced?.SetReplica(true);
         }
         public void FusionRebind(string newId,bool client,int survivors,int hands,int survivorPreset,int handPreset)
@@ -700,6 +712,8 @@ namespace DeadlyJenga.CastlePrototype
                 var b = blocks[i];
                 if (!b) continue;
                 var target = s.blocks[i];
+                if (!rebuild && s.active[i] && i < CastleFusionSession.NativeColumnCount &&
+                    b.TryGetComponent<Fusion.NetworkTransform>(out _)) continue;
                 if (rebuild)
                 {
                     b.position = target.position;

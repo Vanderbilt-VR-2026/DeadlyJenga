@@ -91,6 +91,8 @@ namespace DeadlyJenga.CastlePrototype
             if (connection.BlockForecastMap)
                 motionHealth += host ? $"  |  Forecasts {CountRate(connection.BlockForecastSamples, ref previousForecasts, elapsed)}/s" :
                     $"\nForecasting {connection.ForecastingBlocks} blocks  |  Oldest {Milliseconds(connection.OldestBlockForecastSeconds)}";
+            if (connection.MotionMapId == "block-spires")
+                motionHealth += $"  |  Fusion crates {connection.NativeForecastBlockCount}";
             var hazards = connection.DisasterUpdates;
             string disasterAge = hazards.Count == 0 ? "–" : Milliseconds(Time.unscaledTimeAsDouble - hazards.LastAt);
             return $"{connection.MotionMapId}  •  {(host ? "Host" : "Guest")}  •  {(connection.BlockStreaming ? "Live blocks" : "Legacy blocks")}\n" +
