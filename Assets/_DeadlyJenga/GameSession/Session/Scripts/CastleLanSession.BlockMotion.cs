@@ -187,8 +187,8 @@ namespace DeadlyJenga.CastlePrototype
             float previous = blockBlends[index].cadence;
             if (moving)
             {
-                cadence = previous > 0 && gap > 0 && gap <= .4f
-                    ? Mathf.Clamp(Mathf.Lerp(previous, gap, .6f), .055f, .25f)
+                cadence = lastBlockSamples[index] > 0 && gap > 0 && gap <= .4f
+                    ? Mathf.Clamp(previous > 0 ? Mathf.Lerp(previous, gap, .6f) : gap, 1f / 60f, .25f)
                     : duration;
                 duration = cadence;
             }

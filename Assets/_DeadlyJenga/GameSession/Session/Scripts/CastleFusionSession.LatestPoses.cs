@@ -10,7 +10,7 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class CastleFusionSession
     {
-        internal const string LatestPoseProtocol = "/fire-input-1/latest-game-pose-4/pileup-fusion-column-1/block-motion-3/compact-avatar-1/disaster-pages-2";
+        internal const string LatestPoseProtocol = "/fire-input-1/latest-game-pose-4/pileup-fusion-column-1/block-motion-3/compact-avatar-1/disaster-pages-3";
         readonly Dictionary<string, CastleLatestPosePage> latestPages = new Dictionary<string, CastleLatestPosePage>();
         readonly Dictionary<string, int> latestActorSequences = new Dictionary<string, int>();
         readonly Dictionary<string, CastleLatestPosePage> receivedBotPages = new();

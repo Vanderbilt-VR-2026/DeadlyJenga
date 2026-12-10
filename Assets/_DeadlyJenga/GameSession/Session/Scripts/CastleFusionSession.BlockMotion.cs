@@ -40,7 +40,7 @@ namespace DeadlyJenga.CastlePrototype
 
         void PumpNativeColumn(IReadOnlyList<Rigidbody> blocks)
         {
-            if (MotionMapId != "block-spires") return;
+            if (PoseOnlyBlockMotion || MotionMapId != "block-spires") return;
             for (int i = 0; i < Mathf.Min(NativeColumnCount, blocks.Count); i++)
             {
                 var body = blocks[i];
@@ -56,7 +56,6 @@ namespace DeadlyJenga.CastlePrototype
 
         const int MotionPagesPerSample = 12;
         const float MotionPageMaxWait = .4f;
-        const double MotionInterval = 1d / 15;
         const float CheckpointInterval = 3;
         const int BlocksPerPage = CastleBlockMotionPage.BlockCount;
         const float PositionThresholdSquared = .002f * .002f;
@@ -82,6 +81,24 @@ namespace DeadlyJenga.CastlePrototype
         int motionRevision, motionSequence;
         double nextMotionSample;
         bool? motionOverride;
+        bool forecastBlockMotion;
+        public bool PoseOnlyBlockMotion => BlockForecastMap && !forecastBlockMotion;
+        public bool CanToggleBlockForecast => CanToggleBlockStreaming && MotionStreamOn && BlockForecastMap;
+        public void ToggleBlockForecast()
+        {
+            if (!CanToggleBlockForecast) return;
+            forecastBlockMotion = !forecastBlockMotion;
+            ClearMotionPages(true);
+        }
+
+        public int BlockSampleHz { get; private set; } = 15;
+        public void CycleBlockSampleHz()
+        {
+            if (!CanToggleBlockStreaming || !MotionStreamOn) return;
+            BlockSampleHz = BlockSampleHz == 15 ? 30 : BlockSampleHz == 30 ? 60 : 15;
+            nextMotionSample = 0;
+        }
+        float lastLiveBlockAt = float.NegativeInfinity;
         bool MotionStreamOn => latestProvider && castle && castle.MatchWorld is ISyncedWorld &&
             motionOverride != false;
 
@@ -116,6 +133,7 @@ namespace DeadlyJenga.CastlePrototype
         internal void RecordBlockPage(int slots, int changed, int forecasts)
         {
             int forecastBytes = forecasts * BlockMotionForecast.Words * sizeof(int);
+            if (!IsHost && slots > 0) lastLiveBlockAt = Time.unscaledTime;
             motionPageTraffic.Record(slots * CastleBlockMotionPage.PoseBytes + forecastBytes);
             if (forecasts > 0) blockForecastTraffic.Record(forecastBytes, forecasts);
             if (changed > 0) motionBlockTraffic.Record(0, changed);
@@ -136,6 +154,7 @@ namespace DeadlyJenga.CastlePrototype
             Array.Clear(nativeColumn, 0, nativeColumn.Length);
             motionPages.Clear();
             dirtyMotionPages.Clear();
+            lastLiveBlockAt = float.NegativeInfinity;
             motionRoot = null;
             nextMotionSample = 0;
             PendingMotionPages = 0;
@@ -158,7 +177,7 @@ namespace DeadlyJenga.CastlePrototype
             if (!HasAdmittedPeer()) return;
             double now = Time.unscaledTimeAsDouble;
             if (now < nextMotionSample) return;
-            nextMotionSample = AdvanceNetworkDeadline(nextMotionSample, now, MotionInterval);
+            nextMotionSample = AdvanceNetworkDeadline(nextMotionSample, now, 1d / BlockSampleHz);
 
             motionObservers.Clear();
             foreach (var actor in castle.HumanPositions()) motionObservers.Add(actor.Value);
@@ -175,7 +194,7 @@ namespace DeadlyJenga.CastlePrototype
                 int end = Mathf.Min(start + BlocksPerPage, blocks.Count);
                 float closest = float.PositiveInfinity;
                 int changedMask = 0;
-                bool bypassFarDelay = false, finalPosePending = false;
+                bool bypassFarDelay = PoseOnlyBlockMotion, finalPosePending = false;
                 for (int index = start; index < end; index++)
                 {
                     if (IsNativeBlock(index) && blocks[index] && blocks[index].gameObject.activeSelf) continue;
@@ -267,7 +286,7 @@ namespace DeadlyJenga.CastlePrototype
             lastMotionPageAt = new float[(blocks.Count + BlocksPerPage - 1) / BlocksPerPage];
             motionDirtySince = new float[lastMotionPageAt.Length];
             Array.Fill(motionDirtySince, -1f);
-            bool forecastMap = BlockForecastMap;
+            bool forecastMap = BlockForecastMap && !PoseOnlyBlockMotion;
             for (int i = 0; i < blocks.Count; i++)
             {
                 var block = blocks[i];

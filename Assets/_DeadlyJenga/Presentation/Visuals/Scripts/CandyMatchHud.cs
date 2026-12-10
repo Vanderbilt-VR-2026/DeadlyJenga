@@ -349,6 +349,8 @@ namespace DeadlyJenga.Presentation
             {
                 if(f.rules.mode==GameModeKind.KingOfHill){float distance=Vector3.Distance(own.position,f.hill);status.text+="\n"+(own.alive&&distance<=f.rules.hillRadius?"HILL SCORING":"REACH THE HILL  ·  "+Mathf.RoundToInt(distance)+"m");}
 
+                if (own.role == "spectator" && string.IsNullOrEmpty(own.spectating))
+                    status.text = "SPECTATING · WAITING FOR THE NEXT ROUND";
                 if(!string.IsNullOrEmpty(own.spectating)){MatchPlayerFrame watched=null;foreach(var p in f.players)if(p.id==own.spectating){watched=p;break;}status.text="WATCHING "+(watched?.name??"the build")+"  ·  ← / → switch";}
 
                 bool show=f.rules.mode==GameModeKind.BlockControl;claim.enabled=show;claimFill.enabled=show;

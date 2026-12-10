@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using Fusion;
 using UnityEngine;
 using DeadlyJenga.Core;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    public sealed partial class CastleFusionSession : IDisasterState
+    public sealed partial class CastleFusionSession
     {
         const int DisasterImpact = 10;
         const int DisasterVisuals = 11;
@@ -27,7 +29,8 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<RemoteDisaster> remoteDisasters=new List<RemoteDisaster>();
         readonly List<CastleLatestPosePage> disasterPages = new();
         readonly LiveFramePages receivedDisasterPages = new();
-        int disasterSequence;
+        int disasterSequence, disasterBackupSequence, lastLiveDisasterSequence;
+        float lastLiveDisasterAt = float.NegativeInfinity;
         bool disasterHadActive;
         NetworkUpdateCounter disasterTraffic;
         public NetworkUpdateCounter DisasterUpdates => disasterTraffic;
@@ -66,11 +69,6 @@ namespace DeadlyJenga.CastlePrototype
             byte[] live = full;
             if (full.Length > capacity)
             {
-                if (full.Length < 256 * 1024 && Time.unscaledTime >= nextDisasterDetails)
-                {
-                    disasterVisualPacket = full;
-                    nextDisasterDetails = Time.unscaledTime + 2;
-                }
                 var light = frames.ConvertAll(frame => new DisasterFrame {kind=frame.kind, label=frame.label,
                     center=frame.center, size=frame.size, age=frame.age, warning=frame.warning, remaining=frame.remaining,
                     values=frame.values, points=frame.points, residualOnly=frame.residualOnly});
@@ -82,11 +80,79 @@ namespace DeadlyJenga.CastlePrototype
                     live = EncodeDisasters(light.ToArray());
                 }
             }
-            if (live.Length <= capacity && PublishDisasterPages(live)) disasterHadActive = frames.Count != 0;
+            if (live.Length <= capacity && PublishDisasterPages(live))
+            {
+                disasterHadActive = frames.Count != 0;
+                // A second transport can recover long gaps in the latest-state pages.
+                if (full.Length < 256 * 1024 && Time.unscaledTime >= nextDisasterDetails &&
+                    (full.Length > capacity || frames.Exists(frame => frame.kind == "MeteorShower" && frame.points?.Length > 0)))
+                {
+                    disasterVisualPacket = full;
+                    disasterBackupSequence = disasterSequence;
+                    nextDisasterDetails = Time.unscaledTime + 1;
+                }
+            }
+            else if (full.Length < 256 * 1024 && Time.unscaledTime >= nextDisasterDetails)
+            {
+                disasterVisualPacket = full;
+                disasterBackupSequence = LivePoseWindow.NextSequence(ref disasterSequence);
+                disasterHadActive = frames.Count != 0;
+                nextDisasterDetails = Time.unscaledTime + 1;
+            }
         }
 
-        static byte[] EncodeDisasters(DisasterFrame[] frames) =>
-            CastleFusionWire.Compress(System.Text.Encoding.UTF8.GetBytes(JsonUtility.ToJson(new DisasterPacket { frames=frames })));
+        static byte[] EncodeDisasters(DisasterFrame[] frames)
+        {
+            var metadata = Array.ConvertAll(frames, frame => new DisasterFrame
+            {
+                kind=frame.kind, label=frame.label, center=frame.center, size=frame.size, age=frame.age,
+                warning=frame.warning, remaining=frame.remaining, values=frame.values, blocks=frame.blocks,
+                burns=frame.burns, residualOnly=frame.residualOnly
+            });
+            using var buffer = new MemoryStream();
+            using var writer = new BinaryWriter(buffer, Encoding.UTF8, true);
+            writer.Write(JsonUtility.ToJson(new DisasterPacket { frames=metadata }));
+            foreach (var frame in frames)
+            {
+                int count = Math.Min(frame.points?.Length ?? 0, 128);
+                writer.Write((byte)count);
+                for (int i = 0; i < count; i++)
+                {
+                    var point = frame.points[i];
+                    writer.Write(point.id);
+                    CastleLanProtocol.Write(writer, point.position);
+                    CastleLanProtocol.Write(writer, point.velocity);
+                    writer.Write(point.size);
+                    writer.Write(point.life);
+                }
+            }
+            writer.Flush();
+            return CastleFusionWire.Compress(buffer.ToArray());
+        }
+
+        static DisasterPacket DecodeDisasters(byte[] data)
+        {
+            using var buffer = new MemoryStream(CastleFusionWire.Decompress(data));
+            using var reader = new BinaryReader(buffer, Encoding.UTF8);
+            var packet = JsonUtility.FromJson<DisasterPacket>(reader.ReadString());
+            if (packet?.frames == null || packet.frames.Length > 32)
+                throw new InvalidDataException("Invalid disaster frame list");
+            foreach (var frame in packet.frames)
+            {
+                int count = reader.ReadByte();
+                if (count > 128 || frame == null) throw new InvalidDataException("Invalid disaster points");
+                if (count == 0) continue;
+                frame.points = new DisasterPoint[count];
+                for (int i = 0; i < count; i++)
+                    frame.points[i] = new DisasterPoint
+                    {
+                        id = reader.ReadInt32(), position = CastleLanProtocol.Vector(reader),
+                        velocity = CastleLanProtocol.Vector(reader), size = reader.ReadSingle(), life = reader.ReadSingle()
+                    };
+            }
+            if (buffer.Position != buffer.Length) throw new InvalidDataException("Trailing disaster data");
+            return packet;
+        }
 
         bool PublishDisasterPages(byte[] data)
         {
@@ -166,7 +232,14 @@ namespace DeadlyJenga.CastlePrototype
         {
             var packet = receivedDisasterPages.Receive(fragment, serial, header);
             if (packet == null) return;
-            try { ReceiveDisasters(packet); disasterTraffic.Record(packet.Length); }
+            try
+            {
+                if (!LivePoseWindow.Newer(serial, lastLiveDisasterSequence, lastLiveDisasterSequence != 0)) return;
+                ReceiveDisasters(packet);
+                lastLiveDisasterSequence = serial;
+                lastLiveDisasterAt = Time.unscaledTime;
+                disasterTraffic.Record(packet.Length);
+            }
             catch (System.IO.InvalidDataException error) { Debug.LogWarning("Invalid live disaster update: " + error.Message, this); }
             catch (System.IO.IOException error) { Debug.LogWarning("Incomplete live disaster update: " + error.Message, this); }
             catch (ArgumentException error) { Debug.LogWarning("Invalid live disaster update: " + error.Message, this); }
@@ -174,9 +247,23 @@ namespace DeadlyJenga.CastlePrototype
 
         void ReceiveDisasters(byte[] data) => ApplyDisasterPacket(data, detailsOnly:false);
 
+        void ReceiveDisasterBackup(byte[] data, int serial)
+        {
+            if (!latestProvider) { ReceiveDisasters(data); return; }
+            // Delayed reliable packets must never resurrect an ended hazard.
+            if (!LivePoseWindow.Newer(serial, lastLiveDisasterSequence, lastLiveDisasterSequence != 0)) return;
+            bool stale = Time.unscaledTime - lastLiveDisasterAt > .45f;
+            ApplyDisasterPacket(data, detailsOnly: !stale);
+            if (stale)
+            {
+                lastLiveDisasterSequence = serial;
+                disasterTraffic.Record(data.Length);
+            }
+        }
+
         void ApplyDisasterPacket(byte[] data, bool detailsOnly)
         {
-            var packet=JsonUtility.FromJson<DisasterPacket>(System.Text.Encoding.UTF8.GetString(CastleFusionWire.Decompress(data)));
+            var packet=DecodeDisasters(data);
             if(packet?.frames==null||packet.frames.Length>32)throw new System.IO.InvalidDataException("Invalid disaster frame list");
             foreach (var frame in packet.frames)
             {
@@ -273,75 +360,15 @@ namespace DeadlyJenga.CastlePrototype
             if (push.sqrMagnitude > .000001f) session.Player.gameObject.GetComponent<IPushable>()?.Push(Vector3.ClampMagnitude(push, 20), gameObject);
             if (impact.damage > 0) session.Player.gameObject.GetComponent<IDamageable>()?.Damage(Mathf.Min(impact.damage, 10000), gameObject);
         }
-        // Supplies the disaster source used by the survivor's continuous wind response.
-        DisasterFrame IDisasterState.Capture() => predictedTornado;
-        DisasterFrame predictedTornado;
-
-        void FixedUpdate()
-        {
-            predictedTornado = null;
-            if (!runner || !runner.IsRunning || runner.IsServer || !welcomed || closing ||
-                !IsCurrentScene || !castle || castle.WaitingForWorld || !session) return;
-
-            foreach (var source in remoteDisasters)
-            {
-                var frame = source.frame;
-                if (frame.kind != "Tornado" || source.warning > 0 || frame.values == null || frame.values.Length < 4 || frame.points?.Length != 1) continue;
-                float sinceReceipt = Time.unscaledTime - source.received;
-                if (sinceReceipt > .5f || frame.remaining >= 0 && sinceReceipt >= frame.remaining) continue;
-                var point = frame.points[0];
-                float height = frame.values[0], reach = frame.values[3];
-                if (!float.IsFinite(point.life) || point.life <= 0 ||
-                    !float.IsFinite(height) || height <= 0 || !float.IsFinite(reach) || reach <= 0 ||
-                    !float.IsFinite(point.position.sqrMagnitude) || !float.IsFinite(point.velocity.sqrMagnitude)) continue;
-
-                float rtt = (float)runner.GetPlayerRtt(runner.LocalPlayer);
-                float transit = float.IsFinite(rtt) ? Mathf.Clamp(rtt * .5f, 0, .2f) : 0;
-                var center = point.position + point.velocity * Mathf.Min(.35f, sinceReceipt + transit);
-                float step = Time.fixedDeltaTime * point.life * (1 - Mathf.InverseLerp(.25f, .5f, sinceReceipt));
-                predictedTornado = frame;
-                if (!session.VisitingLobby && !session.PlayingHand && NetworkActors.Alive(session.Player) &&
-                    session.Player.gameObject.TryGetComponent<IPushable>(out var player))
-                {
-                    var position = session.Player.transform.position + Vector3.up * .8f;
-                    var impulse = TornadoWind(center, position, reach, height) * step;
-                    if (impulse.sqrMagnitude > 0) player.Push(Vector3.ClampMagnitude(impulse, 30), gameObject);
-                }
-                var blocks = castle.MatchWorld?.Blocks;
-                if (blocks == null) continue;
-                for (int i = 0; i < Mathf.Min(nativeColumn.Length, blocks.Count); i++)
-                {
-                    if (!IsNativeBlock(i)) continue;
-                    var body = blocks[i];
-                    if (!body || !body.gameObject.activeInHierarchy || body.isKinematic) continue;
-                    var impulse = TornadoWind(center, body.worldCenterOfMass, reach, height) * step;
-                    if (impulse.sqrMagnitude > 0) body.AddForce(Vector3.ClampMagnitude(impulse, 30), ForceMode.VelocityChange);
-                }
-            }
-        }
-
-        // Matches the falloff and swirl of the authoritative World tornado.
-        static Vector3 TornadoWind(Vector3 center, Vector3 position, float radius, float height)
-        {
-            if (position.y < center.y - 2 || position.y > center.y + height) return Vector3.zero;
-            var delta = center - position;
-            delta.y = 0;
-            float distance = delta.magnitude;
-            if (distance >= radius) return Vector3.zero;
-            float falloff = 1 - distance / radius;
-            var inward = distance > .01f ? delta / distance : Vector3.right;
-            return (inward * .6f + Vector3.Cross(Vector3.up, inward) + Vector3.up * (.45f + falloff)) * falloff;
-        }
-
         void ResetDisasters()
         {
-            predictedTornado = null;
             Tracked.Waves.Remove(remoteWave); remoteWave.frame = default; disasterImpacts.Clear();
             foreach(var source in remoteDisasters)DisasterStates.Active.Remove(source);remoteDisasters.Clear();disasterVisualPacket=null;nextDisasterVisuals=0;
             ClearNativePages(disasterPages);
             disasterPages.Clear();
             receivedDisasterPages.Reset();
-            disasterSequence = 0;
+            disasterSequence = disasterBackupSequence = lastLiveDisasterSequence = 0;
+            lastLiveDisasterAt = float.NegativeInfinity;
             nextDisasterDetails = 0;
             disasterHadActive = false;
             if (session) DemoDisasters.StopAll(session);

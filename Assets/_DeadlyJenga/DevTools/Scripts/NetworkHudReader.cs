@@ -35,9 +35,25 @@ namespace DeadlyJenga.CastlePrototype
                 session is IslandLobby lobby && lobby.CanToggleNetworkTestBots
                     ? (lobby.NetworkTestBotsEnabled, lobby.ToggleNetworkTestBots)
                     : null;
+            NetworkDiagnosticsHud.BlockMotionControls = BlockMotionControls;
             NetworkDiagnosticsHud.BlockStreamTest = session =>
                 session is CastlePlaySession match && match.TryGetComponent<CastleFusionSession>(out var fusion) &&
                 fusion.CanToggleBlockStreaming ? (fusion.BlockStreaming, fusion.ToggleBlockStreaming) : null;
+        }
+
+        static (string label, string hint, Action change)[] BlockMotionControls(ISessionInfo session)
+        {
+            if (session is not CastlePlaySession match || !match.TryGetComponent<CastleFusionSession>(out var fusion) ||
+                !fusion.CanToggleBlockStreaming || !fusion.BlockStreaming) return null;
+            var cadence=($"Block samples · {fusion.BlockSampleHz} Hz","Host sampling limit for block pages.",(Action)fusion.CycleBlockSampleHz);
+            if (!fusion.CanToggleBlockForecast) return new[] { cadence };
+            return new[]
+            {
+                (fusion.PoseOnlyBlockMotion ? "Blocks · pose only" : "Blocks · velocity forecast",
+                    "Pose only sends host positions and rotations for every crate. Guests blend between samples.",
+                    (Action)fusion.ToggleBlockForecast),
+                cadence
+            };
         }
 
         static (string label, string hint, Action change)[] RateControls(ISessionInfo session)

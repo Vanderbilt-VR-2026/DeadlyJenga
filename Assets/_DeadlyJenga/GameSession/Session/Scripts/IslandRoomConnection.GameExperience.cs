@@ -15,7 +15,7 @@ namespace DeadlyJenga.CastlePrototype
         void OnEnable(){RoomGameExperience.Ensure(this);}
         public enum FusionRateOption { TickRate, HostSend, GuestSend, StatePackets, ReliablePackets }
         readonly int[] nextFusionRates = new int[5];
-        static readonly int[] testTickRates = { 0, 30, 60, 90, 120 };
+        static readonly int[] testTickRates = { 0, 30, 60, 90, 120, 144, 180, 240, 256 };
         static readonly int[] testPacketCounts = { 0, 2, 3, 4 };
 
         public bool CanStageFusionRates => IslandLobby.Current && !Busy && !Migrating &&

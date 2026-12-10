@@ -148,6 +148,9 @@ namespace DeadlyJenga.CastlePrototype
                     if (botTest.HasValue)
                         Add(botTest.Value.enabled ? "Remove lobby test bots" : "Fill lobby with test bots",
                             botTest.Value.toggle, DeveloperTabAvailable);
+                    var blockRates = DeadlyJenga.Presentation.NetworkDiagnosticsHud.BlockMotionControls?.Invoke(session);
+                    if (blockRates != null)
+                        foreach (var row in blockRates) Add(row.label,row.change,caption:row.hint);
                     var blockStream = DeadlyJenga.Presentation.NetworkDiagnosticsHud.BlockStreamTest?.Invoke(session);
                     if (blockStream.HasValue)
                         Add(blockStream.Value.enabled ? "Switch to legacy block snapshots" : "Enable live block streaming",

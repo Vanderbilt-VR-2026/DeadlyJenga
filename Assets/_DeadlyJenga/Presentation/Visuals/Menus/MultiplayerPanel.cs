@@ -103,7 +103,7 @@ namespace DeadlyJenga.CastlePrototype
             var camera=session?.ActiveCamera;
             bool visible=camera&&Time.unscaledTime<expires;
             label.gameObject.SetActive(visible);
-            if(visible)label.transform.SetPositionAndRotation(camera.ViewportToWorldPoint(new Vector3(.5f,.84f,1.6f)),camera.transform.rotation);
+            if(visible)label.transform.SetPositionAndRotation(camera.ViewportToWorldPoint(new Vector3(.5f,session.IsVR?.66f:.84f,1.6f)),camera.transform.rotation);
         }
         bool CanShowCode(ISessionInfo session)
         {

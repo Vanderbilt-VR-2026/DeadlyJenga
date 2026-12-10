@@ -225,6 +225,18 @@ namespace DeadlyJenga.CastlePrototype
         public byte[] FusionWelcome(string playerID)
         {
             bool survivor = TrySpawn(out var pose);
+            // A collapsed map can run out of upright crate tops. Use the mode's normal
+            // survivor spawn search before falling back to a flying hand.
+            if (!survivor && !session.PlayingHand && session.Modes &&
+                RoomGameExperience.ForManagedMatch(session)?.ShouldSuspendActor(playerID) != true)
+            {
+                var feet = session.Modes.SpawnPoint(-1, 0, "survivor", playerID);
+                if (float.IsFinite(feet.sqrMagnitude))
+                {
+                    pose = new P.Pose(feet, Quaternion.identity);
+                    survivor = true;
+                }
+            }
             fusionActors[playerID] = InitialActor(playerID, survivor, pose);
             return P.Encode(P.Welcome, w => { w.Write(!survivor); P.Write(w, pose); w.Write((session.Player as ISurvivorSettings)?.SaveStaminaRules() ?? "{}"); });
         }

@@ -19,7 +19,7 @@ namespace DeadlyJenga.CastlePrototype
         readonly CastleSocialChannel socialServer=new CastleSocialChannel();
         const int Ready = 1, Welcome = 2, World = 3, Ack = 5, WelcomeAck = 6, Rules=7, Command=8, Admin=9;
         const int LivePose = 20, LivePoses = 21, PoseReceiptGroup = 23, WorldResync=24, HotpathBundle=25, WorldReceiptProbe=26, WorldReceiptReplay=27, WorldRecoveryProbe=28, WorldRecoveryReplay=29;
-        const int MatchHeartbeat = 30;
+        const int MatchHeartbeat = 30, WorldRefreshRequest = 34;
         static readonly byte[] MatchHeartbeatPayload = { 1 };
         const int WorldChunkBase = 128, WorldChunkPayload = 960, WorldChunkHeader = 4, WorldChunksPerFrame = 3, WorldChunkAttempts = 3;
         const int WorldChunkCount = (WorldDeltaCodec.MaxBytes + WorldChunkPayload - 1) / WorldChunkPayload;
@@ -276,7 +276,7 @@ namespace DeadlyJenga.CastlePrototype
             worldRoom&&ReferenceEquals(worldRoom,IslandRoomConnection.Instance)&&worldRoom.Owns(runner)&&worldRoom.ConnectionGeneration==worldConnection:
             !IslandRoomConnection.Instance||!IslandRoomConnection.Instance.Owns(runner);
         void ResetWorldTransfers()
-        {worldReceiver.Reset();ClearWorldChunks();worldScope=null;nextWorldResync=0;pendingWorldResync=null;pendingWorldResyncSerial=0;sendWorldResync=false;foreach(var peer in peers.Values){peer.world.Reset();peer.waiting=0;ClearChunkTransfer(peer);peer.worldAcknowledged=false;peer.probedWorldReceipt=false;peer.probedWorldRecovery=false;peer.replacedWorld=false;peer.replacedArrivalWorld=false;peer.pendingWorldBytes=0;peer.worldResyncs=0;peer.nextWorldResync=0;peer.pendingWorldResync=null;}}
+        {worldReceiver.Reset();ClearWorldChunks();worldScope=null;nextWorldResync=nextWorldRefresh=0;pendingWorldResync=null;pendingWorldResyncSerial=0;sendWorldResync=false;foreach(var peer in peers.Values){peer.world.Reset();peer.waiting=0;ClearChunkTransfer(peer);peer.worldAcknowledged=false;peer.probedWorldReceipt=false;peer.probedWorldRecovery=false;peer.replacedWorld=false;peer.replacedArrivalWorld=false;peer.pendingWorldBytes=0;peer.worldResyncs=0;peer.nextWorldResync=0;peer.pendingWorldResync=null;}}
         void PumpWorldResync(float now)
         {
             if(runner.IsServer)
@@ -353,7 +353,7 @@ namespace DeadlyJenga.CastlePrototype
                 var peer = pair.Value;
                 if (peer.initialChunkPacket == null && peer.retryChunkPacket != null &&
                     peer.chunkAttempt + 1 < WorldChunkAttempts && now >= peer.chunkRetryAt &&
-                    now - peer.lastPose <= LivePoseGrace)
+                    now - Mathf.Max(peer.lastPose, peer.lastHeartbeat) <= LivePoseGrace)
                 {
                     peer.chunkAttempt++;
                     peer.initialChunkPacket = peer.retryChunkPacket;
@@ -435,7 +435,7 @@ namespace DeadlyJenga.CastlePrototype
                     if (!peer.worldAcknowledged) TraceAdmission($"initial World submitted to Fusion peer={player} serial={serial} bytes={packet.Length}");
                     if(packet[5]==1)WorldDeltaTransfersSubmitted++;else WorldFullTransfersSubmitted++;
                 }
-                if (!peer.worldAcknowledged && packet.Length > WorldChunkPayload)
+                if (packet.Length > WorldChunkPayload && (!peer.worldAcknowledged || peer.replacedWorld))
                 {
                     ClearChunkTransfer(peer);
                     peer.initialChunkPacket = peer.retryChunkPacket = packet;
@@ -611,7 +611,7 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
         bool welcomed, closing, leavingIntentionally,poseSendFailed;
-        float nextSend, lastWorld, lastHostPose, nextHeartbeat;
+        float nextSend, lastWorld, lastHostPose, nextHeartbeat, nextWorldRefresh;
 
         [Serializable] public sealed class DemoState
         {public DeadlyJenga.Core.WaveFrame wave;public bool shared,autoFill;public int survivors,hands,capacity,target,survivorPreset,handPreset,handLimit;public string survivorName,handName,leader,roomNotice;}
@@ -702,8 +702,8 @@ namespace DeadlyJenga.CastlePrototype
             };
             // Keep large checkpoints separate from timely match controls and impacts.
             if(collectingHotpath&&kind!=World&&kind!=ModeMatchSound&&kind!=ModeOutcome&&kind!=DisasterImpact&&
-                kind!=MatchHeartbeat&&kind!=PowerTouch&&kind!=PowerReceipt&&kind!=FireCommand&&
-                kind!=WorldReceiptProbe&&kind!=WorldReceiptReplay&&kind!=WorldRecoveryProbe&&kind!=WorldRecoveryReplay)
+                kind!=MatchHeartbeat&&kind!=DisasterVisuals&&kind!=PowerTouch&&kind!=PowerReceipt&&kind!=FireCommand&&
+                kind!=WorldReceiptProbe&&kind!=WorldReceiptReplay&&kind!=WorldRecoveryProbe&&kind!=WorldRecoveryReplay&&kind!=WorldRefreshRequest)
             {
                 try{GetHotpathFrame(player).outbox.Add(kind,serial,sceneTag,bytes,submitted,onCanceled);}
                 catch{onCanceled?.Invoke();throw;}
@@ -762,7 +762,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             if(channel==SocialChannel){if(DeadlyJenga.CastleSocial.SocialWorld.RuntimeEnabled)ReceiveSocial(player,kind,serial,payload);return;}
             if(channel!=Channel)return;
-            if((kind==World||kind==Ack||kind==WorldResync||kind==WorldReceiptProbe||kind==WorldReceiptReplay||kind==WorldRecoveryProbe||kind==WorldRecoveryReplay)&&receivedTag!=sceneTag)return;
+            if((kind==World||kind==Ack||kind==WorldResync||kind==WorldReceiptProbe||kind==WorldReceiptReplay||kind==WorldRecoveryProbe||kind==WorldRecoveryReplay||kind==WorldRefreshRequest)&&receivedTag!=sceneTag)return;
             if (runner.IsServer && !source.ActivePlayers.Contains(player)) return;
             // Castle snapshots are bounded by the protocol; reject oversized messages before copying.
             if (payload.Length > (kind==HotpathBundle?HotpathBundleCodec.MaxBytes:2*1024*1024)) return;
@@ -846,6 +846,25 @@ namespace DeadlyJenga.CastlePrototype
                             peer.waiting=0;ClearChunkTransfer(peer);peer.worldAcknowledged=true;peer.probedWorldReceipt=false;peer.probedWorldRecovery=false;peer.replacedWorld=false;
                             peer.pendingWorldBytes=0;peer.worldResyncs=0;peer.pendingWorldResync=null;
                         }
+                        else if (kind == WorldRefreshRequest && serial != 0 && payload.Length == 0 &&
+                            peer.ready && peer.worldAcknowledged)
+                        {
+                            float now = Time.unscaledTime;
+                            if (now >= peer.nextWorldResync && peer.initialChunkPacket == null &&
+                                (peer.waiting == 0 || now - peer.sentAt >= WorldReceiptProbeAfter))
+                            {
+                                peer.world.Reset();
+                                peer.waiting = 0;
+                                peer.pendingWorldBytes = 0;
+                                peer.pendingWorldResync = null;
+                                peer.probedWorldReceipt = peer.probedWorldRecovery = false;
+                                ClearChunkTransfer(peer);
+                                peer.replacedWorld = true;
+                                peer.nextCheckpoint = 0;
+                                peer.nextWorldResync = now + WorldReceiptProbeAfter;
+                                TraceAdmission($"guest requested fresh world peer={player} serial={serial}");
+                            }
+                        }
                         else if(kind==WorldResync&&peer.ready&&peer.waiting!=0&&peer.waiting==serial&&payload.Length==WorldDeltaCodec.TokenBytes)
                         {
                             var token=payload.ToArray();if(peer.world.MatchesPending(serial,token))peer.pendingWorldResync=token;
@@ -895,7 +914,7 @@ namespace DeadlyJenga.CastlePrototype
                     else if(kind==Admin&&welcomed&&payload.Length<2048)
                     {Demo=JsonUtility.FromJson<DemoState>(System.Text.Encoding.UTF8.GetString(payload.ToArray()));ReceiveWave(Demo.wave);IslandRoomConnection.Instance?.ReceiveSharedControls(Demo.shared);castle.FusionRoomNotice(Demo.roomNotice);}
                     else if(kind==DisasterImpact&&welcomed&&payload.Length<512)ReceiveDisasterImpact(payload.ToArray());
-                    else if(kind==DisasterVisuals&&welcomed&&payload.Length<256*1024)ApplyDisasterPacket(payload.ToArray(), detailsOnly:latestProvider);
+                    else if(kind==DisasterVisuals&&welcomed&&payload.Length<256*1024)ReceiveDisasterBackup(payload.ToArray(),serial);
                     else if(kind==Rules&&welcomed&&payload.Length<4096){authoritativeRules=System.Text.Encoding.UTF8.GetString(payload.ToArray());MatchSetup.ApplyRules(session.Player,authoritativeRules);}
                 }
             }
@@ -989,7 +1008,7 @@ namespace DeadlyJenga.CastlePrototype
                     if (peer.worldAcknowledged)
                     {
                         if(matchPacket!=null&&!ReferenceEquals(pair.Value.match,matchPacket)){var packet=matchPacket;Send(pair.Key,MatchState,packet,0,()=>pair.Value.match=packet);}
-                        if(disasterVisualPacket!=null&&!ReferenceEquals(pair.Value.disasters,disasterVisualPacket)){var packet=disasterVisualPacket;Send(pair.Key,DisasterVisuals,packet,0,()=>pair.Value.disasters=packet);}
+                        if(disasterVisualPacket!=null&&!ReferenceEquals(pair.Value.disasters,disasterVisualPacket)){var packet=disasterVisualPacket;Send(pair.Key,DisasterVisuals,packet,disasterBackupSequence,()=>pair.Value.disasters=packet);}
                         if(pair.Value.admin!=admin){Send(pair.Key,Admin,System.Text.Encoding.UTF8.GetBytes(admin),0,()=>pair.Value.admin=admin);}
                         string rules=MatchSetup.CaptureRules(session.Player);if(pair.Value.rules!=rules){Send(pair.Key,Rules,System.Text.Encoding.UTF8.GetBytes(rules),0,()=>pair.Value.rules=rules);}
                     }
@@ -1032,7 +1051,15 @@ namespace DeadlyJenga.CastlePrototype
                 if(posesInFlight.Expired(now)){Fail("Live pose acknowledgements timed out. Rejoin the room.");return;}
                 bool hostPosesRecent = now - lastHostPose <= LivePoseGrace;
                 float worldTimeout = awaitingWorld ? InitialWorldTimeout : hostPosesRecent ? ActiveGuestWorldTimeout : PeerIdleTimeout;
-                if (now - lastWorld > worldTimeout)
+                if (!awaitingWorld && hostPosesRecent && now - lastWorld >= 12 && now >= nextWorldRefresh)
+                {
+                    nextWorldRefresh = now + 8;
+                    Send(default, WorldRefreshRequest, Array.Empty<byte>(), LivePoseWindow.NextSequence(ref sequence));
+                    TraceAdmission("requested a fresh checkpoint while host poses are still arriving");
+                }
+                float lastUsableWorld = !awaitingWorld && hostPosesRecent && castle.BlockMotionActive
+                    ? Mathf.Max(lastWorld, lastLiveBlockAt) : lastWorld;
+                if (now - lastUsableWorld > worldTimeout)
                     Fail(awaitingWorld ? "The host did not finish game setup. Rejoin the room."
                         : hostPosesRecent ? "The host is connected, but the game world stopped updating. Rejoin the room."
                         : "The host stopped responding. Check your connection and rejoin the room.");
@@ -1079,7 +1106,7 @@ namespace DeadlyJenga.CastlePrototype
             var island = IslandRoomConnection.Instance;
             if (island && island.Owns(runner))
             {
-                string diagnostics = $"RTT {PeerRttSeconds * 1000:F0} ms. Last world {Time.unscaledTime - lastWorld:F1}s ago. Last host pose {Time.unscaledTime - lastHostPose:F1}s ago.";
+                string diagnostics = $"RTT {PeerRttSeconds * 1000:F0} ms. Last world {Time.unscaledTime - lastWorld:F1}s ago. Last host pose {Time.unscaledTime - lastHostPose:F1}s ago. Last live blocks {(float.IsFinite(lastLiveBlockAt) ? (Time.unscaledTime - lastLiveBlockAt).ToString("F1") + "s ago" : "unavailable")}.";
                 _ = island.LeaveWithNetworkIssue(message, string.IsNullOrEmpty(detail) ? diagnostics : detail + " " + diagnostics);
                 return;
             }
