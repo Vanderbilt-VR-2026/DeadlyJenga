@@ -242,7 +242,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(keyboardRig) keyboardRig.enabled=false;
                 lobby.SetMenu(false);
                 lobby.SetExperience(GameExperience.Game);
-                ((CastleSurvivor)lobby.Player).SetUseArClimb(true);
+                ((CastleSurvivor)lobby.Player).SetUseArClimb(false);
                 var view=lobby.ActiveCamera;
                 void Frame(string name) => CaptureEye(view, Card(), name);
                 IEnumerator Live(string name) => LiveCard(probe, view, Card, name);
@@ -271,9 +271,9 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(Showing("Try the crate course?"), "Explicit replay opens the invitation within one second");
                 yield return null;
                 SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
-                Check(Showing("Begin Tutorial?") && !Showing("Move"),"First trigger requests start confirmation");
-                SimRig.rightTrigger=true; yield return Wait(.12f); SimRig.rightTrigger=false; yield return Wait(.12f);
-                Check(Showing("Move"),"Second trigger accepts optional course");
+                Check(Showing("Try the crate course?"),"Tapping the trigger leaves the invitation open");
+                SimRig.rightPrimary=true; yield return Wait(.12f); SimRig.rightPrimary=false; yield return Wait(.12f);
+                Check(Showing("Move"),"Pressing A starts the optional course");
                 Check(TutorialSounds(0)>=1,"Accepting the course plays the tutorial start cue");
                 var handed=Services.Session.Player.gameObject.GetComponent<IBlasterControls>();
                 var originalLeft=handed.LeftHanded;
@@ -418,14 +418,8 @@ namespace DeadlyJenga.DevTools.Editor
                         if(!Showing(titles[step])) throw new InvalidOperationException("Did not reach "+titles[step]+" prompt. Feet "+motor.FootPosition);
                         if (step == 2)
                         {
-                            motor.SetUseArClimb(false);
-                            yield return null;
-                            yield return null;
-                            Check((Showing("Hold A") || Showing("Hold X") || Showing("A") || Showing("X")) && !Showing("Grip + pull"), "Climb switches live to Simple Jump");
-                            motor.SetUseArClimb(true);
-                            yield return null;
-                            yield return null;
-                            Check(Showing("Grip + pull"), "Climb switches live back to the tracked grip instruction");
+                            Check(!motor.UseArClimb && Showing("Grip + pull"),
+                                "Climb teaches tracked grip even with Simple Jump saved");
                         }
                         var clip=Card().GetComponentsInChildren<RawImage>().Single(r=>r.name=="Player and training crate");
                         Check(clip.uvRect.width==.125f && clip.uvRect.height==.125f,titles[step]+" first visible frame uses one atlas cell");
@@ -439,10 +433,14 @@ namespace DeadlyJenga.DevTools.Editor
                             "Local 3D pin marks the "+titles[step]+" crate");
                         Vector3 toward=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).normalized;
                         motor.transform.rotation=Quaternion.LookRotation(toward);
-                        if(step==2)
+                        if(step>0)
                         {
                             var tracker=motor.GetComponent<CandyTrackingSource>();
                             Check(tracker&&tracker.trackingOrigin,"Tracked-grip lesson has a live tracking origin");
+                            var inside = Physics.OverlapSphere(goal.position, .01f, 1 << Layers.Surface,
+                                QueryTriggerInteraction.Ignore);
+                            Check(inside.Any(c => c is BoxCollider && Climbables.TryGet(c, out _)),
+                                "The " + titles[step] + " crate can be found for gripping from the inside");
                             Vector3 firstPalm=CratePalm(goal,motor.FootPosition);
                             Vector3 face=goal.InverseTransformPoint(firstPalm);
                             bool faceX=Mathf.Abs(face.x)>.495f;
@@ -485,23 +483,19 @@ namespace DeadlyJenga.DevTools.Editor
                             SetSimGrip(true,false);
                             SetSimGrip(false,false);
                             Log($"Tracked climb reached face {reachedFace}; handoffs {pulls}.");
-                            Check(!Showing(titles[step]),"Climb completed through tracked grips at "+motor.FootPosition);
+                            Check(!Showing(titles[step]),titles[step]+" completed through tracked grips at "+motor.FootPosition);
                             yield return Wait(.82f);
                             continue;
                         }
-                        float airborne=0;
-                        bool jumped=false, secondPress=false;
+                        bool jumped=false;
                         for(int i=0;i<550 && Showing(titles[step]);i++)
                         {
                             var local=goal.InverseTransformPoint(motor.FootPosition);
                             float distance=Vector3.ProjectOnPlane(goal.position-motor.FootPosition,Vector3.up).magnitude;
-                            bool launch=step<2 && !jumped && motor.Grounded && distance<2.1f;
+                            bool launch=!jumped && motor.Grounded && distance<2.1f;
                             if(launch) jumped=true;
-                            if(jumped && !motor.Grounded) airborne+=.02f;
-                            bool vault=step==1 && !secondPress && airborne>.06f && motor.TryFindLedge(out _,out _);
-                            if(vault) secondPress=true;
                             bool atTop=local.y>=.48f && Mathf.Abs(local.x)<.46f && Mathf.Abs(local.z)<.46f;
-                            Drive(atTop?Vector2.zero:Vector2.up,launch || vault);
+                            Drive(atTop?Vector2.zero:Vector2.up,launch);
                             yield return null;
                         }
                         Drive(Vector2.zero,false);

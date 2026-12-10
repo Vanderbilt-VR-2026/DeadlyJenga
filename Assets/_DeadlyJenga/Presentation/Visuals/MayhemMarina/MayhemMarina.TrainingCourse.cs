@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Collections.Generic;
+using DeadlyJenga.Core;
 using UnityEngine;
 
 namespace DeadlyJenga.CandyArt.Marina
@@ -11,6 +13,8 @@ namespace DeadlyJenga.CandyArt.Marina
         [Serializable] sealed class CourseLayout { public CourseBox[] boxes; public CourseBatch[] batches; }
         [Serializable] sealed class CourseBox { public string name; public float[] center, size; public float yaw; }
         [Serializable] sealed class CourseBatch { public string name, paint; public float[] color; }
+
+        readonly List<Transform> trainingCrateVolumes = new List<Transform>(3);
 
         void BuildTrainingCourse()
         {
@@ -37,13 +41,17 @@ namespace DeadlyJenga.CandyArt.Marina
             // IslandLobby owns this climbable surface. The trim and lettering need no collision.
             foreach (var box in layout.boxes)
             {
-                mesh.SolidBox(Position(box.center), Position(box.size), Quaternion.Euler(0, box.yaw, 0));
-                if (!box.name.StartsWith("Tutorial ", StringComparison.Ordinal)) continue;
+                bool trainingCrate = box.name.StartsWith("Tutorial ", StringComparison.Ordinal);
+                if (controls == null || !trainingCrate)
+                    mesh.SolidBox(Position(box.center), Position(box.size), Quaternion.Euler(0, box.yaw, 0));
+                if (!trainingCrate) continue;
                 var target = new GameObject(box.name).transform;
                 target.SetParent(root, false);
                 target.localPosition = Position(box.center);
                 target.localRotation = Quaternion.Euler(0, box.yaw, 0);
                 target.localScale = Position(box.size);
+                target.gameObject.layer = Layers.Surface;
+                trainingCrateVolumes.Add(target);
                 if (box.name == "Tutorial Red - Jump")
                 {
                     var start = new GameObject("Marina course entrance").transform;

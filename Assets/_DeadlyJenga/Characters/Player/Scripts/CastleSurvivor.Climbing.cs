@@ -52,11 +52,9 @@ namespace DeadlyJenga.CastlePrototype
             useArClimb = ArClimbSaved;
         }
 
-        // VR climb & vault mode (Q09). "AR Climb" = grab walls with the grip.
-        // "Simple Jump" = the historic route: hold Jump to climb, jump at a ledge to vault (first-run default).
-        // Menus read UseArClimb / ArClimbPreference and call SetUseArClimb (e.g. via SendMessage).
+        // Keep the preference key so existing Simple Jump choices survive the menu rename.
         public const string ArClimbPreference = ClimbPreferencePrefix + "UseArClimb";
-        public static bool ArClimbSaved => PlayerPrefs.GetInt(ArClimbPreference, 0) != 0;
+        public static bool ArClimbSaved => PlayerPrefs.GetInt(ArClimbPreference, 1) != 0;
         public static bool UsesGripClimb(bool arClimb, bool vr, bool externallyDriven) => arClimb && vr && !externallyDriven;
         bool useArClimb;
         public bool UseArClimb => useArClimb;
@@ -72,7 +70,7 @@ namespace DeadlyJenga.CastlePrototype
             for (int side = 0; side < 2; side++)
             {
                 gripPressUntil[side] = float.NegativeInfinity;
-                gripWasHeld[side] = HybridXRInput.GripHeld(side == 0);
+                gripWasHeld[side] = VrClimbGripHeld(side == 0);
             }
             useArClimb = value;
         }
@@ -83,7 +81,7 @@ namespace DeadlyJenga.CastlePrototype
 
         int drivingGrip = -1;
         readonly float[] gripPressUntil = new float[2];
-        bool ManualVRClimb => UsesGripClimb(useArClimb, IsVR, externallyDriven);
+        bool ManualVRClimb => UsesGripClimb(useArClimb || InLesson, IsVR, externallyDriven);
         readonly Collider[] gripContacts = new Collider[32];
         readonly Collider[] heldFaces = new Collider[2];
         readonly Vector3[] localGrip = new Vector3[2];
@@ -139,6 +137,12 @@ namespace DeadlyJenga.CastlePrototype
             return false;
         }
 
+        bool VrClimbGripHeld(bool left)
+        {
+            if (HybridXRInput.ControllerTracked(left)) return HybridXRInput.GripHeld(left);
+            return candyTracking && (left ? candyTracking.LeftPinching : candyTracking.RightPinching);
+        }
+
         bool UpdateGripClimb(float dt)
         {
             if (PowerupUnlimitedStamina) GripRemaining = 1;
@@ -154,7 +158,7 @@ namespace DeadlyJenga.CastlePrototype
             for (int side = 0; side < 2; side++)
             {
                 bool left = side == 0;
-                bool held = HybridXRInput.GripHeld(left);
+                bool held = VrClimbGripHeld(left);
                 bool pressed = held && !gripWasHeld[side];
                 gripWasHeld[side] = held;
                 var hand = candyTracking ? candyTracking.WorldHand(left) : default;
@@ -231,7 +235,7 @@ namespace DeadlyJenga.CastlePrototype
                         climbCooldown = 0f;
                     }
                 }
-                if (tryAssist && vrGripVaultAssist && modeRules?.canVault != false && TryGripVaultAssist())
+                if (tryAssist && LessonVault && vrGripVaultAssist && modeRules?.canVault != false && TryGripVaultAssist())
                     return true;
                 RecoverGrip(dt);
                 return false;
@@ -257,7 +261,7 @@ namespace DeadlyJenga.CastlePrototype
             ActionStatus = "Climbing";
             if (GripRemaining > 0)
             {
-                if (stepVelocity.y > .03f * playerScale && modeRules?.canVault != false)
+                if (LessonVault && stepVelocity.y > .03f * playerScale && modeRules?.canVault != false)
                 {
                     Vector3 anchor = climbCollider.transform.TransformPoint(localGrip[drivingGrip]);
                     Vector3 intoWall = anchor - Feet;

@@ -35,9 +35,9 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 string source = File.ReadAllText(ProjectPath.Find("CastleWorldMenu.PlayerTablet.cs"));
-                Check(source.Contains("\"Climb & Vault Simple Jump\"") && source.Contains("\"Climb & Vault AR Climb\"") &&
+                Check(source.Contains("\"Climb & Vault Simple Jump\"") && source.Contains("\"Climb & Vault VR Climb\"") &&
                       source.Contains("SendMessage(\"SetUseArClimb\"") && source.Contains("\"SurvivorVR.Climb.UseArClimb\""),
-                    "Movement Settings has the Climb & Vault row (Simple Jump / AR Climb) driving SetUseArClimb and reading its saved value");
+                    "Movement Settings has the Climb & Vault row (Simple Jump / VR Climb) driving SetUseArClimb and reading its saved value");
                 Check(source.Contains("MovementToggle(\"Vertical look\"") && source.Contains("\"SurvivorVR.SeatedDualPitch\""),
                     "Movement Settings has the Vertical look row toggling SeatedDualPitch");
             }

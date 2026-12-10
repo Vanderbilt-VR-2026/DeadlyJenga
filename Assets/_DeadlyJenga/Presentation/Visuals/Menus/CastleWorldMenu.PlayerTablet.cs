@@ -310,9 +310,9 @@ namespace DeadlyJenga.CastlePrototype
             tabletRefreshAt = 0;
         }
 
-        // VR climb & vault: Simple Jump by default, or AR Climb with a grip.
+        // VR Climb is the default. Simple Jump is available as an alternative.
         // The survivor owns the rule; the menu only passes on the choice.
-        bool ArClimb => PlayerPrefs.GetInt("SurvivorVR.Climb.UseArClimb", 0) != 0;
+        bool ArClimb => PlayerPrefs.GetInt("SurvivorVR.Climb.UseArClimb", 1) != 0;
         void SetTabletArClimb(bool arClimb)
         {
             if (session.Player != null)
@@ -508,15 +508,15 @@ namespace DeadlyJenga.CastlePrototype
             MovementToggle("Head bob", 8, -52, () => HeadBobEnabled, SetTabletHeadBob);
             MovementToggle("Vertical look", 5, -122, () => VerticalLook, SetTabletVerticalLook);
 
-            // Row 5: Climb & Vault mode (VR): Simple Jump or AR Climb
+            // Row 5: Climb & Vault mode (VR)
             const float climbRowY = -192;
             TabletRule(comfortMainGroup, new Vector2(0, climbRowY), new Vector2(990, 60), new Color(.27f, .10f, .30f), true);
             MovementIcon(3, new Vector2(-453, climbRowY), 68);
             TabletText(comfortMainGroup, "Climb & Vault", new Vector2(-326, climbRowY), new Vector2(180, 50), 21, TextAnchor.MiddleLeft);
             TabletControl(tabletActions, comfortMainGroup, () => "Simple Jump", new Vector2(-128, climbRowY), new Vector2(190, 48),
                 () => SetTabletArClimb(false), () => !ArClimb, () => true, TabletCoral, font: 22).Button.name = "Climb & Vault Simple Jump";
-            TabletControl(tabletActions, comfortMainGroup, () => "AR Climb", new Vector2(72, climbRowY), new Vector2(190, 48),
-                () => SetTabletArClimb(true), () => ArClimb, () => true, TabletCoral, font: 22).Button.name = "Climb & Vault AR Climb";
+            TabletControl(tabletActions, comfortMainGroup, () => "VR Climb", new Vector2(72, climbRowY), new Vector2(190, 48),
+                () => SetTabletArClimb(true), () => ArClimb, () => true, TabletCoral, font: 22).Button.name = "Climb & Vault VR Climb";
 
             // Bottom Row (y = -277):
             // Left: Speed / Snap Angle Traversal with stacked ▲ / ▼ buttons to the right

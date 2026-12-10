@@ -385,7 +385,12 @@ namespace DeadlyJenga.CandyArt.Marina
             mesh.Disk(new Vector3(0, OceanLevel - SeabedDepth - .12f, 3), 38, .12f, MarinaFinish.Sand, false, 80);
             mesh.Flush(visual,transform.TransformPoint(Vector3.up*OceanLevel).y);
             BuildShoreHeights();
-            if(controls!=null)controls.SetFloor(mesh.CollisionMesh,visual);
+            if (controls != null)
+            {
+                controls.SetFloor(mesh.CollisionMesh, visual);
+                foreach (var crate in trainingCrateVolumes)
+                    controls.AddBlocker(crate, Vector3.zero, Vector3.one);
+            }
             BlenderArtPass();
             Environment(environment);PaintedHorizon();Water(environment);CruiseShips();Signs();
             Shader.SetGlobalVector(FrondBreezeId,FrondBreeze);

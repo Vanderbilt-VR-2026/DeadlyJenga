@@ -294,6 +294,7 @@ namespace DeadlyJenga.Presentation
                 eliminationFeed.Update(match, false);
                 podium?.Hide();
                 board.text=teams.text=claim.text="";claimFill.enabled=false;
+                if (vr) CandyHudCards.Place(status, new Vector2(0,325), new Vector2(465,62));
                 status.text=vr?"WATCHING "+spectator.WatchedName(0)+"\nRight stick switches players":"";
                 CandyHudCards.Visible(status, vr);
                 foreach(var plate in plates.Values)if(plate)plate.gameObject.SetActive(false);
@@ -305,6 +306,7 @@ namespace DeadlyJenga.Presentation
             UpdateRoundIntro(match,canvas.enabled&&!Expanded);
             eliminationFeed.Update(match, canvas.enabled && !Expanded && !introCard.Visible);
             if(Time.unscaledTime<sampleAt)return;sampleAt=Time.unscaledTime+.2f;
+            if (vr) CandyHudCards.Place(status, new Vector2(0,334), new Vector2(465,44));
             var f=match.Frame;MatchPlayerFrame own=null;foreach(var p in f.players)if(p.id==match.LocalActorId){own=p;break;}
             if(Expanded)UpdateBoard(f,own);else if(board.text.Length>0)board.text="";
             bool teamSlayer = f.rules.mode == GameModeKind.TeamTickets;
@@ -562,6 +564,11 @@ namespace DeadlyJenga.Presentation
         void Configure()
         {
             CandyHudLayout.Configure(canvas,transform,camera,vr);
+            status.fontSize = teams.fontSize = vr ? 21 : 17;
+            menuHint.fontSize = vr ? 21 : 18;
+            CandyHudCards.Place(status, new Vector2(0,334), vr ? new Vector2(465,44) : new Vector2(295,40));
+            CandyHudCards.Place(teams, new Vector2(0,289), vr ? new Vector2(480,42) : new Vector2(384,36));
+            CandyHudCards.Place(menuHint, new Vector2(425,-258), vr ? new Vector2(310,44) : new Vector2(258,37));
         }
         void Nameplates(MatchFrame f,string local)
         {

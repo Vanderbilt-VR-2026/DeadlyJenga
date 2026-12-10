@@ -50,6 +50,8 @@ namespace DeadlyJenga.CastlePrototype
             var box = owner.AddComponent<BoxCollider>();
             box.center = center;
             box.size = size;
+            if (!statueSurface && owner.layer == Layers.Surface)
+                owner.AddComponent<MarinaLobbySurface>();
         }
         GameObject Collider(string name,Transform pose)
         {

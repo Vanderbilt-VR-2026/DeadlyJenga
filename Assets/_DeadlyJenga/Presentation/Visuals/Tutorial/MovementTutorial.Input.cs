@@ -12,7 +12,7 @@ namespace DeadlyJenga.CastlePrototype
         enum Cue { None, Keys, Key, Stick, Face, Grip, Gesture }
         Cue cue;
         bool left, right, hands, standing, dominantLeft, ar, assist, fist, physical, toggle;
-        bool illustratedLeft, navArmed, pinchNavigation, pointedAtSkip;
+        bool illustratedLeft, navArmed, pinchNavigation, pinchNavigationAtPress;
         float confirmationUntil;
         int pressingDevice;
         bool gamepad;
@@ -51,7 +51,7 @@ namespace DeadlyJenga.CastlePrototype
             hands = vr && Session.Player.HasHandTracking;
             standing = Standing;
             dominantLeft = DominantLeft;
-            ar = vr && PlayerPrefs.GetInt("SurvivorVR.Climb.UseArClimb", 0) != 0;
+            ar = vr;
             assist = (Session.Player as IVrClimbTuning)?.GripVaultAssist == true;
             fist = Settings?.JumpGestureLabel == "Fist";
             physical = Settings?.TurnLabel == "PhysicalOnly";
@@ -65,13 +65,14 @@ namespace DeadlyJenga.CastlePrototype
 
         void ResetNavigation()
         {
-            confirmationUntil=0; skipHeld=0; navArmed=false; pinchNavigation=false; pointedAtSkip=false;
+            confirmationUntil=0; skipHeld=0; navArmed=false; pinchNavigation=pinchNavigationAtPress=false;
             if (skipFill) skipFill.sizeDelta=new Vector2(0,3);
         }
         void UpdateNavigationLabel()
         {
             string select=left || right ? "trigger" : "high pinch";
-            footerText.text=vr ? (inviting ? "Tap "+select+" to start" : index>0 ? "Tap "+select+" to go back" : "Movement tutorial") :
+            string start = right ? "Press A to start" : left ? "Press X to start" : "Tap high pinch to start";
+            footerText.text=vr ? (inviting ? start : index>0 ? "Tap "+select+" to go back" : "Movement tutorial") :
                 inviting ? "Enter to start" : index>0 ? "Left arrow to go back" : "Movement tutorial";
             if(gamepad) footerText.text=inviting?"Tap View to start":index>0?"Tap View to go back":"Movement tutorial";
             if(combat && !inviting) footerText.text="Combat practice";
@@ -93,7 +94,7 @@ namespace DeadlyJenga.CastlePrototype
             if(confirmationUntil>0 && Time.unscaledTime>=confirmationUntil)
             { confirmationUntil=0; UpdateNavigationLabel(); }
             bool wasHolding=skipHeld>0;
-            bool back=false, accept=false;
+            bool back=false, accept=false, controllerStart=false;
             bool held;
             if (vr && combat && !inviting)
             {
@@ -117,17 +118,16 @@ namespace DeadlyJenga.CastlePrototype
                 held=((left || right) && vrNext.IsPressed()) || pinchNavigation;
                 if(held && navArmed && skipHeld==0) pressingDevice=vrNext.activeControl?.device.deviceId ?? 0;
                 if (inviting && held && navArmed && skipHeld==0)
+                    pinchNavigationAtPress = pinchNavigation && !vrNext.IsPressed();
+                var start = right ? vrStartRight : vrStartLeft;
+                if (inviting && (left || right) && start.WasPressedThisFrame())
                 {
-                    Ray ray;
-                    bool aimed=MenuAim.TryActionPointer(Session.ActiveCamera,vrNext,out ray,out _);
-                    if (!aimed && pinchNavigation)
-                        aimed=MenuAim.TryHandPointer(Session.ActiveCamera,player,!left && (right || dominantLeft),out ray);
-                    pointedAtSkip=aimed && MenuAim.TryPoint(ray,skipTrack.parent as RectTransform,2,out _,out _);
+                    accept = controllerStart = true;
+                    pressingDevice = start.activeControl?.device.deviceId ?? 0;
                 }
-                if (!held && navArmed && skipHeld>0 && inviting && pointedAtSkip) { Stop(true); return false; }
-                if (!held && navArmed && skipHeld>0)
+                if (!held && navArmed && skipHeld>0 && !controllerStart)
                 {
-                    accept=inviting;
+                    accept=inviting && pinchNavigationAtPress;
                     back=!inviting;
                 }
             }
@@ -164,9 +164,9 @@ namespace DeadlyJenga.CastlePrototype
             {
                 actionPulse=Time.unscaledTime;
                 if(vr) MenuAim.PulsePress(pressingDevice);
-                if(confirmationUntil==0) { confirmationUntil=Time.unscaledTime+4; UpdateNavigationLabel(); }
+                if(confirmationUntil==0 && !controllerStart) { confirmationUntil=Time.unscaledTime+4; UpdateNavigationLabel(); }
                 else if(accept) { inviting=false; TutorialSound(CandyTutorialSounds.Cue.Start); if(combat) StartCombat(); else Show(0); }
-                else Show(index == (int)Motion.Settings && vr && !ar ? (int)Motion.Climb : index - 1);
+                else Show(index - 1);
             }
             return true;
         }
@@ -200,7 +200,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             bool obstacle=m!=Motion.Walk;
             if (!vr) cue=obstacle?Cue.Key:Cue.Keys;
-            else if (m==Motion.Climb && ar) cue=left || right ? Cue.Grip : Cue.None;
+            else if (ar && m is (Motion.Climb or Motion.Vault)) cue=left || right ? Cue.Grip : hands ? Cue.Gesture : Cue.None;
             else if (obstacle) cue=Gesture?Cue.Gesture:left || right?Cue.Face:Cue.None;
             else cue=left || right?Cue.Stick:Cue.None;
             illustratedLeft=obstacle?JumpLeft:MoveLeft;
@@ -227,7 +227,8 @@ namespace DeadlyJenga.CastlePrototype
             hand.gameObject.SetActive(cue==Cue.Gesture || hybridHand);
             titleText.text=obstacle?Titles[(int)m]:dualLook || !vr?"Look":"";
             string button=gamepad?"A":cue==Cue.Face?(JumpLeft?"X":"A"):cue==Cue.Gesture?(fist?"fist":"pinch"):"Space";
-            caption.text=cue==Cue.None?"Connect controller":!obstacle?"Move":cue==Cue.Grip?"Grip + pull":
+            bool gripLesson = ar && m is (Motion.Climb or Motion.Vault);
+            caption.text=gripLesson && cue==Cue.Gesture?"Pinch + pull":cue==Cue.None?"Connect controller":!obstacle?"Move":cue==Cue.Grip?"Grip + pull":
                 m==Motion.Vault?button+" twice":m==Motion.Climb && !toggle?"Hold "+button:button;
             if(m==Motion.Walk && sprintCue)
             {
@@ -265,7 +266,7 @@ namespace DeadlyJenga.CastlePrototype
                 look.rectTransform.localRotation=Quaternion.Euler(0,0,vr?0:sway*9);
                 lookDot.anchoredPosition=new Vector2((dominantLeft?-1:1)*.063f*146+sway*5,.302f*146);
             }
-            bool pressed=m==Motion.Vault && cue!=Cue.Grip ? (phase>.2f && phase<.31f || phase>.43f && phase<.58f):
+            bool pressed=m==Motion.Vault && !ar ? (phase>.2f && phase<.31f || phase>.43f && phase<.58f):
                 m==Motion.Climb && !toggle || cue==Cue.Grip ? phase>.17f && phase<.81f : phase>.22f && phase<.46f;
             float wave=Mathf.Sin(age*4.5f);
             picture.anchoredPosition=new Vector2(0,14+(cue==Cue.Grip?Mathf.Cos(phase*2*Mathf.PI)*24:0));
@@ -324,7 +325,7 @@ namespace DeadlyJenga.CastlePrototype
             float blend=Mathf.MoveTowards(fingerBlend,close?1:0,Time.unscaledDeltaTime*7);
             fingerBlend=blend;
             const int pinch=1;
-            bool curl=cue==Cue.Gesture && fist && !combat;
+            bool curl=cue==Cue.Gesture && fist && !combat && (!ar || index==(int)Motion.Jump);
             for(int i=0;i<5;i++)
             {
                 var root=i==0?new Vector2(-27,0):new Vector2(-25+(i-1)*16,23);
