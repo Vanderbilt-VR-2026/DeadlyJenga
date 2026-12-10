@@ -796,7 +796,7 @@ namespace DeadlyJenga.CastlePrototype
                 var room=session.Multiplayer;
                 if(room!=null&&room.CanLeave&&roomLeave.Select(room,MultiplayerPanel.JoinCode(room),room.IsClient,Time.unscaledTime))
                     room.LeaveSession();
-            },allowed:()=>!InLobbyVisit&&(session is ILobbyControls lobby?lobby.CanLeave:session.Multiplayer?.CanLeave==true),accent:TabletCoral);
+            },allowed:()=>session is ILobbyControls lobby?lobby.CanLeave:session.Multiplayer?.CanLeave==true,accent:TabletCoral);
         }
 
         string TabletJoinCode => session is ILobbyControls lobby

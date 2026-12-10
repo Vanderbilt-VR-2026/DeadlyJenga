@@ -14,9 +14,11 @@ namespace DeadlyJenga.CastlePrototype
                 {scenes.AddSceneRef(SceneRef.FromIndex(i),LoadSceneMode.Additive);break;}
             return scenes;
         }
-        internal void ResumeLobbyConnection()
+        bool preserveMarinaSpawnOnReady;
+        internal void ResumeLobbyConnection(bool keepCurrentPlayerPose)
         {
             CompleteDeparture();ResetLobbyPoses(true);peers.Clear();socialPeers.Clear();socialServer.Clear();welcomed=false;
+            preserveMarinaSpawnOnReady=keepCurrentPlayerPose&&Connected;
             nextHello=nextSend=0;lastServer=Time.unscaledTime;
         }
         static bool IsLobbyScene(SceneRef scene)=>scene.IsIndex&&

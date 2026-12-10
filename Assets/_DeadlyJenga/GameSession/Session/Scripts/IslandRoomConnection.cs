@@ -213,7 +213,7 @@ namespace DeadlyJenga.CastlePrototype
         int marinaRecoveryOperation=int.MinValue;
         readonly HashSet<PlayerRef> marinaRecoverySpawns=new HashSet<PlayerRef>();
         void ResetMarinaCallbacks()
-        {marinaLocalSpawnPending=marinaFreshReadyPending=marinaDeferredTrusted=false;marinaAppliedReservation=null;marinaAppliedRunner=marinaDeferredRunner=null;marinaAppliedLobby=marinaDeferredLobby=null;nextMarinaCallback=0;marinaRecoveryRunner=null;marinaRecoveryOperation=int.MinValue;marinaRecoverySpawns.Clear();}
+        {preserveMarinaSpawnOnReady=false;marinaLocalSpawnPending=marinaFreshReadyPending=marinaDeferredTrusted=false;marinaAppliedReservation=null;marinaAppliedRunner=marinaDeferredRunner=null;marinaAppliedLobby=marinaDeferredLobby=null;nextMarinaCallback=0;marinaRecoveryRunner=null;marinaRecoveryOperation=int.MinValue;marinaRecoverySpawns.Clear();}
         byte[] MarinaReservationIdentity(IslandLobby lobby,P.Pose pose)
         {
             var local=new P.Pose(lobby.transform.InverseTransformPoint(pose.position),Quaternion.Inverse(lobby.transform.rotation)*pose.rotation);
@@ -226,8 +226,11 @@ namespace DeadlyJenga.CastlePrototype
             var lobby=IslandLobby.Current;
             if(!lobby||Busy||RoomSceneBusy||Departing||SwitchingMap||!CurrentOperation(generation,owner))return;
             var reservation=MarinaReservationIdentity(lobby,pose);
+            bool keepPosition=preserveMarinaSpawnOnReady;
+            preserveMarinaSpawnOnReady=false;
             if(MarinaSpawnAlreadyApplied(owner,lobby,reservation))return;
-            lobby.SpawnAt(pose);marinaAppliedRunner=owner;marinaAppliedGeneration=generation;marinaAppliedLobby=lobby;marinaAppliedFloor=lobby.MarinaFloorRevision;marinaAppliedReservation=reservation;
+            if(!keepPosition)lobby.SpawnAt(pose);
+            marinaAppliedRunner=owner;marinaAppliedGeneration=generation;marinaAppliedLobby=lobby;marinaAppliedFloor=lobby.MarinaFloorRevision;marinaAppliedReservation=reservation;
         }
         bool SendReservedMarinaSpawn(NetworkRunner owner,int operation,PlayerRef participant,P.Pose pose)
         {
@@ -620,7 +623,8 @@ namespace DeadlyJenga.CastlePrototype
                 GetComponent<NearbyRoomService>()?.NearbyEnabled == true;
             try{Discovery?.Tick(Time.unscaledTime,Connected?Code:"",HumanCount,IsHost&&NearbyRoomOpen&&!usesBluetoothDiscovery);}catch(Exception e){DiscoveryStatus="Wi-Fi discovery: "+e.Message;Discovery?.Dispose();Discovery=null;}
             if(Connected&&Discovery?.Invitation!=null&&Discovery.Invitation.message.code==Code)Discovery.Dismiss();
-            if(IsHost&&!Busy&&migrationSnapshot?.IsCompleted!=false&&Time.unscaledTime>=nextMigrationSnapshot)
+            if(IsHost&&!Busy&&IslandLobby.Current&&!RoomSceneBusy&&!Departing&&
+                migrationSnapshot?.IsCompleted!=false&&Time.unscaledTime>=nextMigrationSnapshot)
             {
                 nextMigrationSnapshot=Time.unscaledTime+2;
                 migrationSnapshot=PushMigration(Runner);
@@ -698,7 +702,8 @@ namespace DeadlyJenga.CastlePrototype
         {
             try
             {
-                if(!runner||!runner.IsRunning)return false;
+                // Live match pose pages can exceed Fusion's fixed migration transfer buffer.
+                if(!runner||!runner.IsRunning||!IslandLobby.Current||RoomSceneBusy||Departing)return false;
                 var scenes=runner.SceneInfo;
                 if(!await runner.PushHostMigrationSnapshot())return false;
                 if(this&&ReferenceEquals(Runner,runner))
@@ -930,8 +935,14 @@ namespace DeadlyJenga.CastlePrototype
         {
             if(leaving||transferringLobbyHost)return;
             var retiring=Runner;
-            if(IsHost&&IslandLobby.Current&&!Busy&&!Departing&&!transitioning&&HumanCount>1&&
-                !await PrepareLobbyHandoff(retiring))return;
+            if(IsHost&&IslandLobby.Current&&!Busy&&!Departing&&!transitioning&&HumanCount>1)
+            {
+                if(!await PrepareLobbyHandoff(retiring))
+                {
+                    if(reason!="Left room"||RoomSceneBusy||Departing)return;
+                    Debug.LogWarning("Leaving without a fresh lobby host transfer snapshot.",this);
+                }
+            }
             if(!ReferenceEquals(Runner,retiring)||leaving)return;
             leaveReason=reason;leaving=true;int attempt=++generation;connecting?.Cancel();Busy=true;
             if(retiring)

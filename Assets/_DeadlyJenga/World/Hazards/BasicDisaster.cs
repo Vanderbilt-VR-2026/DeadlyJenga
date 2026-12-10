@@ -320,6 +320,8 @@ namespace DeadlyJenga.World.Hazards
                 var impulse=TornadoImpulse(center,collider.bounds.center,radius,height,force)*dt;
                 if(impulse.sqrMagnitude<=0)continue;
                 var push=HitAbilities.Get<IPushable>(collider);
+                // Remote humans apply tornado wind from its streamed center on their own machine.
+                if(push is INetworkActorView)continue;
                 if(push!=null&&receivers.Add(push))push.Push(Vector3.ClampMagnitude(impulse,30),gameObject);
                 else if(push==null&&collider.attachedRigidbody is Rigidbody body&&body&&!body.isKinematic&&receivers.Add(body))
                     body.AddForce(Vector3.ClampMagnitude(impulse,30),ForceMode.VelocityChange);
@@ -487,7 +489,7 @@ namespace DeadlyJenga.World.Hazards
             if(!Active)return null;
             if(capturedAt==Time.frameCount&&cached!=null)return cached;
             capturedAt=Time.frameCount;
-            return cached=new DisasterFrame{sampledAt=Time.time,kind=FrameKind,label=Kind=="AntiGravity"?"Low Gravity":Type?Type.name:Kind,center=Kind=="Tornado"?TornadoCenter:area.center,size=area.size,age=age,warning=Mathf.Max(0,V("warning")-age),remaining=Kind=="Fire"?FireRemaining():roundLongMeteor||Toggle||Kind=="PlanetKillerMeteor"?-1:Mathf.Max(0,V("duration")+V("warning")-age),values=values,points=Kind=="Tornado"?new[]{new DisasterPoint{position=TornadoCenter,velocity=tornadoVelocity}}:meteors.ToArray(),blocks=burning.ToArray(),burns=Kind=="Fire"?CaptureBurns():null};
+            return cached=new DisasterFrame{sampledAt=Time.time,kind=FrameKind,label=Kind=="AntiGravity"?"Low Gravity":Type?Type.name:Kind,center=Kind=="Tornado"?TornadoCenter:area.center,size=area.size,age=age,warning=Mathf.Max(0,V("warning")-age),remaining=Kind=="Fire"?FireRemaining():roundLongMeteor||Toggle||Kind=="PlanetKillerMeteor"?-1:Mathf.Max(0,V("duration")+V("warning")-age),values=values,points=Kind=="Tornado"?new[]{new DisasterPoint{position=TornadoCenter,velocity=tornadoVelocity,life=V("force")*strength*tornadoPower}}:meteors.ToArray(),blocks=burning.ToArray(),burns=Kind=="Fire"?CaptureBurns():null};
         }
         protected override void EndHazard()
         {

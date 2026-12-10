@@ -166,7 +166,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             else if(Player.transform.position.y<-.9f||(Player.transform.position-Center).sqrMagnitude>900)PlaceLocalLobbyArrival();
             SetupHint="The match is still running. Return whenever you are ready.";
-            HostHint=JoinHint="Match in progress - room changes are locked during this visit.";
+            HostHint=JoinHint="Match in progress.";
             GameEvents.RaiseEmoted(gameObject,"LobbyVisitOpened");
             SetMenu(false);return true;
         }
@@ -175,7 +175,7 @@ namespace DeadlyJenga.CastlePrototype
             if(VisitOwner!=owner)return;
             preserveVisitOnReturn=returningWithRoom&&PlayerAlreadyInMarina;
             VisitOwner=null;
-            ClearPeers();
+            if(!preserveVisitOnReturn)ClearPeers();
             if(!roundBotsReturned)ClearVisitingBots();
             if(!preserveVisitOnReturn)
             {
@@ -189,7 +189,14 @@ namespace DeadlyJenga.CastlePrototype
             preserveVisitOnReturn=false;
             MatchResident=false;VisitOwner=null;roundBotsReturned=false;ClearVisitingBots();departing=false;
             Current=this;Services.Session=this;Services.World=this;
-            Room.CompleteDeparture();Room.ResumeLobbyConnection();
+            Room.ResumeLobbyConnection(retainPlayer);
+            if (Room.Connected)
+            {
+                var remaining=new HashSet<string>();
+                foreach(var peer in Room.Runner.ActivePlayers)remaining.Add(peer.ToString());
+                foreach(var id in new List<string>(peers.Keys))
+                    if(!remaining.Contains(id))RemovePeer(id);
+            }
             SetPlayerPresent(true);
             if(lobbyBots==null)CreateLobbyPopulation();
             if(Voice)Voice.enabled=true;

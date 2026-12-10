@@ -154,7 +154,7 @@ namespace DeadlyJenga.CandyArt.Marina
             joinTitle=CabinetAction(joinFace,"marina-join","Room code",17,Lilac,()=>detail?.Invoke("join-code"));
             CabinetAction(joinFace,"marina-nearby","Find nearby",-27,new Color(.34f,.17f,.45f),()=>detail?.Invoke("join-nearby"),()=>lobby.JoinEnabled);
             hostTitle=CabinetAction(hostFace,"marina-host","Create room",17,Mint,()=>detail?.Invoke("host"));
-            CabinetAction(hostFace,"marina-invite","Invite nearby",-27,new Color(.29f,.18f,.41f),()=>detail?.Invoke("host-invite"),()=>lobby.CanInvite);
+            CabinetAction(hostFace,"marina-leave","Leave room",-27,new Color(.29f,.18f,.41f),()=>detail?.Invoke("room-leave"),()=>lobby.CanLeave);
 
             joinStatus=Text("",new Vector2(0,-62),new Vector2(165,23),14,joinFace);
             hostStatus=Text("",new Vector2(0,-62),new Vector2(165,23),14,hostFace);

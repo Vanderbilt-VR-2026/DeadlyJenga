@@ -6,7 +6,7 @@ using DeadlyJenga.Core;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    public sealed partial class CastleFusionSession
+    public sealed partial class CastleFusionSession : IDisasterState
     {
         const int DisasterImpact = 10;
         const int DisasterVisuals = 11;
@@ -273,8 +273,69 @@ namespace DeadlyJenga.CastlePrototype
             if (push.sqrMagnitude > .000001f) session.Player.gameObject.GetComponent<IPushable>()?.Push(Vector3.ClampMagnitude(push, 20), gameObject);
             if (impact.damage > 0) session.Player.gameObject.GetComponent<IDamageable>()?.Damage(Mathf.Min(impact.damage, 10000), gameObject);
         }
+        // Supplies the disaster source used by the survivor's continuous wind response.
+        DisasterFrame IDisasterState.Capture() => predictedTornado;
+        DisasterFrame predictedTornado;
+
+        void FixedUpdate()
+        {
+            predictedTornado = null;
+            if (!runner || !runner.IsRunning || runner.IsServer || !welcomed || closing ||
+                !IsCurrentScene || !castle || castle.WaitingForWorld || !session) return;
+
+            foreach (var source in remoteDisasters)
+            {
+                var frame = source.frame;
+                if (frame.kind != "Tornado" || source.warning > 0 || frame.values == null || frame.values.Length < 4 || frame.points?.Length != 1) continue;
+                float sinceReceipt = Time.unscaledTime - source.received;
+                if (sinceReceipt > .5f || frame.remaining >= 0 && sinceReceipt >= frame.remaining) continue;
+                var point = frame.points[0];
+                float height = frame.values[0], reach = frame.values[3];
+                if (!float.IsFinite(point.life) || point.life <= 0 ||
+                    !float.IsFinite(height) || height <= 0 || !float.IsFinite(reach) || reach <= 0 ||
+                    !float.IsFinite(point.position.sqrMagnitude) || !float.IsFinite(point.velocity.sqrMagnitude)) continue;
+
+                float rtt = (float)runner.GetPlayerRtt(runner.LocalPlayer);
+                float transit = float.IsFinite(rtt) ? Mathf.Clamp(rtt * .5f, 0, .2f) : 0;
+                var center = point.position + point.velocity * Mathf.Min(.35f, sinceReceipt + transit);
+                float step = Time.fixedDeltaTime * point.life * (1 - Mathf.InverseLerp(.25f, .5f, sinceReceipt));
+                predictedTornado = frame;
+                if (!session.VisitingLobby && !session.PlayingHand && NetworkActors.Alive(session.Player) &&
+                    session.Player.gameObject.TryGetComponent<IPushable>(out var player))
+                {
+                    var position = session.Player.transform.position + Vector3.up * .8f;
+                    var impulse = TornadoWind(center, position, reach, height) * step;
+                    if (impulse.sqrMagnitude > 0) player.Push(Vector3.ClampMagnitude(impulse, 30), gameObject);
+                }
+                var blocks = castle.MatchWorld?.Blocks;
+                if (blocks == null) continue;
+                for (int i = 0; i < Mathf.Min(nativeColumn.Length, blocks.Count); i++)
+                {
+                    if (!IsNativeBlock(i)) continue;
+                    var body = blocks[i];
+                    if (!body || !body.gameObject.activeInHierarchy || body.isKinematic) continue;
+                    var impulse = TornadoWind(center, body.worldCenterOfMass, reach, height) * step;
+                    if (impulse.sqrMagnitude > 0) body.AddForce(Vector3.ClampMagnitude(impulse, 30), ForceMode.VelocityChange);
+                }
+            }
+        }
+
+        // Matches the falloff and swirl of the authoritative World tornado.
+        static Vector3 TornadoWind(Vector3 center, Vector3 position, float radius, float height)
+        {
+            if (position.y < center.y - 2 || position.y > center.y + height) return Vector3.zero;
+            var delta = center - position;
+            delta.y = 0;
+            float distance = delta.magnitude;
+            if (distance >= radius) return Vector3.zero;
+            float falloff = 1 - distance / radius;
+            var inward = distance > .01f ? delta / distance : Vector3.right;
+            return (inward * .6f + Vector3.Cross(Vector3.up, inward) + Vector3.up * (.45f + falloff)) * falloff;
+        }
+
         void ResetDisasters()
         {
+            predictedTornado = null;
             Tracked.Waves.Remove(remoteWave); remoteWave.frame = default; disasterImpacts.Clear();
             foreach(var source in remoteDisasters)DisasterStates.Active.Remove(source);remoteDisasters.Clear();disasterVisualPacket=null;nextDisasterVisuals=0;
             ClearNativePages(disasterPages);

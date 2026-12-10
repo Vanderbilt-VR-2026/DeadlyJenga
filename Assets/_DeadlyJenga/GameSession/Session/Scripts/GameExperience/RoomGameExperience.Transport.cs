@@ -224,13 +224,12 @@ namespace DeadlyJenga.CastlePrototype
                 $"revision={state.revision} modeStartRound={state.modeStartRound}");
         }
 
-        static bool WaitingForModeStartReceipt(GameFlowState state) =>
-            state.phase == GameFlowPhase.LoadingGame && state.pending == GameFlowEffect.LoadGame &&
-            state.modeStartOperation == state.operationId && state.modeStartRound == state.round;
+        static bool WaitingForLaunchReceipt(GameFlowState state) =>
+            state.phase == GameFlowPhase.LoadingGame && state.pending == GameFlowEffect.LoadGame;
 
         static string ReceiptProbeKind(GameFlowState state) =>
             ReturningToMarina(state) ? "return-receipt" :
-            WaitingForModeStartReceipt(state) ? "launch-receipt" : null;
+            WaitingForLaunchReceipt(state) ? "launch-receipt" : null;
 
         void RepairOperationReceipts()
         {

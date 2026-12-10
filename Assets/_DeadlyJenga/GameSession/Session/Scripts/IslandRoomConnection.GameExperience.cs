@@ -17,7 +17,7 @@ namespace DeadlyJenga.CastlePrototype
         int experienceDispatchedAttempt;
         NetworkRunner experienceDispatchRunner;
 
-        internal static bool TraceLaunchEnabled { get; } =
+        internal static bool TraceLaunchEnabled =>
             Debug.isDebugBuild && Array.IndexOf(Environment.GetCommandLineArgs(), "--dj-room-launch-trace") >= 0;
 
         [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]

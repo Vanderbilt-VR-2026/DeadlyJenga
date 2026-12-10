@@ -34,7 +34,8 @@ namespace DeadlyJenga.CastlePrototype
             public WardrobeItem(string name,AvatarAccessory accessory=0,AvatarClothing clothing=0,int style=0,bool armor=false)
             {this.name=name;this.accessory=accessory;this.clothing=clothing;this.style=style;this.armor=armor;}
         }
-        static readonly WardrobeItem[][] wardrobeItems=BuildWardrobeItems();
+        static WardrobeItem[][] cachedWardrobeItems;
+        static WardrobeItem[][] wardrobeItems=>cachedWardrobeItems??=BuildWardrobeItems();
         int wardrobeCategory,wardrobePage;
         int WardrobePages=>(wardrobeItems[wardrobeCategory].Length+WardrobePageSize-1)/WardrobePageSize;
 

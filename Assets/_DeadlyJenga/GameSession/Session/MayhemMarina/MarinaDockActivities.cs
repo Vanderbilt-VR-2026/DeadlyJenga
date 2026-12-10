@@ -211,7 +211,7 @@ namespace DeadlyJenga.CastlePrototype
             spin -= spin * Mathf.Min(1, 4.8f * dt);
             position += velocity * dt;
             if (spin.sqrMagnitude > 1e-8f)
-                rotation = Quaternion.AngleAxis(spin.magnitude * Mathf.Rad2Deg * dt, spin.normalized) * rotation;
+                rotation = (Quaternion.AngleAxis(spin.magnitude * Mathf.Rad2Deg * dt, spin.normalized) * rotation).normalized;
             body.MovePosition(position);
             body.MoveRotation(rotation);
         }

@@ -17,6 +17,8 @@ namespace DeadlyJenga.CastlePrototype
         int remoteDepartureConnection=int.MinValue,remoteDepartureGeneration,remoteDepartureSequence;
         bool remoteDepartureKnown,remoteDepartureActive;
         public bool Departing {get;private set;}
+        internal bool ReturningToLobby => loadingRoomScene != SceneRef.None && IsLobbyScene(loadingRoomScene) && transitioning ||
+            RoomGameExperience.Current?.GamePhase == RoomGamePhase.LoadingLobby;
         void BeginDeparture(int scene,bool networked)
         {
             if(!IslandLobby.Current)return;

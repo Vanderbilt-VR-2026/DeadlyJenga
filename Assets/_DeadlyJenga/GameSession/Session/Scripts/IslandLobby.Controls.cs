@@ -100,7 +100,7 @@ namespace DeadlyJenga.CastlePrototype
         public void NextNearbyPage()=>nearbyPage++;
         public string InvitationFrom=>Room.Discovery?.Invitation?.message.name;
         public void AcceptInvitation(){if(!VisitingLobby)Room.AcceptInvite();}
-        public bool CanLeave=>!VisitingLobby&&(Room.Connected||Room.Busy);
+        public bool CanLeave=>Room&&(Room.Connected||Room.Busy);
         public bool Busy=>Room.Busy;
         public void Leave(){if(CanLeave)_=Room.Leave();}
         public string JoinHint{get;private set;}=""; 

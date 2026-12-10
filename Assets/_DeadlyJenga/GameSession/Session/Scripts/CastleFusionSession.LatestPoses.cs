@@ -10,7 +10,7 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class CastleFusionSession
     {
-        internal const string LatestPoseProtocol = "/fire-input-1/latest-game-pose-4/pileup-fusion-column-1/block-motion-3/compact-avatar-1/disaster-pages-1";
+        internal const string LatestPoseProtocol = "/fire-input-1/latest-game-pose-4/pileup-fusion-column-1/block-motion-3/compact-avatar-1/disaster-pages-2";
         readonly Dictionary<string, CastleLatestPosePage> latestPages = new Dictionary<string, CastleLatestPosePage>();
         readonly Dictionary<string, int> latestActorSequences = new Dictionary<string, int>();
         readonly Dictionary<string, CastleLatestPosePage> receivedBotPages = new();
@@ -49,7 +49,8 @@ namespace DeadlyJenga.CastlePrototype
                     if (page && page.Object && page.Object.IsValid) runner.Despawn(page.Object);
                 ClearNativePages(visitorPages.Values);
             }
-            if (LocalLobbyVisit) IslandLobby.Persistent.ClearPeers();
+            if (LocalLobbyVisit && IslandRoomConnection.Instance?.ReturningToLobby != true)
+                IslandLobby.Persistent.ClearPeers();
             visitorPages.Clear();
             receivedVisitorPages.Clear();
             latestPages.Clear();
@@ -227,7 +228,8 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (visitorPages.Remove(id, out var page) && page && page.Object && page.Object.IsValid &&
                 runner && runner.IsRunning && runner.IsServer) runner.Despawn(page.Object);
-            if (LocalLobbyVisit) IslandLobby.Persistent.RemovePeer(id);
+            if (LocalLobbyVisit && IslandRoomConnection.Instance?.ReturningToLobby != true)
+                IslandLobby.Persistent.RemovePeer(id);
         }
 
         internal void ReadVisitorPage(CastleLatestPosePage page, byte[] payload)
@@ -250,7 +252,8 @@ namespace DeadlyJenga.CastlePrototype
             string id = page.MatchVisitor;
             if (source != runner || !receivedVisitorPages.TryGetValue(id, out var current) || current != page) return;
             receivedVisitorPages.Remove(id);
-            if (LocalLobbyVisit) IslandLobby.Persistent.RemovePeer(id);
+            if (LocalLobbyVisit && IslandRoomConnection.Instance?.ReturningToLobby != true)
+                IslandLobby.Persistent.RemovePeer(id);
         }
 
         bool PublishLatestPose(P.Actor actor, bool bot = false)

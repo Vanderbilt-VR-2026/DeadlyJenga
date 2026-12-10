@@ -319,7 +319,7 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
         {
             var survival = "play:" + pairs.First(p => p.mode == "survival");
             var state = new GameFlowState { roomId = "room", authorityTerm = 1, playerPlaylist = true,
-                humanIds = new[] { "a" }, playlistIds = new[] { "a" }, timings = new GameFlowTimings { selection = 30, sceneTimeout = 75 } };
+                humanIds = new[] { "a", "b" }, playlistIds = new[] { "a" }, timings = new GameFlowTimings { selection = 30, sceneTimeout = 75 } };
             var flow = new RoomGameFlow(state);
             GameFlowState S() => flow.State;
             void Tick(double seconds) { while (seconds > 0) { double step = Math.Min(1, seconds); seconds -= step; flow.Tick(1, step, true, true); } }
@@ -334,7 +334,9 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
             flow.QueuePlay(1, PlayMenuRules.Manual, survival, true, PlayMenuRules.ManualStartSeconds);
             Tick(4);
-            Check(S().phase == GameFlowPhase.LoadingGame && S().round == 1 && S().profileId == survival, "manual pair loads after 3 s");
+            Check(S().phase == GameFlowPhase.LoadingGame && S().round == 1 && S().profileId == survival &&
+                  S().launchIds.SequenceEqual(new[] { "a", "b" }),
+                "manual first round loads both room members after the countdown, including the guest without a separate GO");
             RunRound(flow);
             Check(S().phase == GameFlowPhase.Idle && !S().automatic && S().playChoice == PlayMenuRules.Manual,
                 "after a manual round the lobby waits for Play Again or another choice");
