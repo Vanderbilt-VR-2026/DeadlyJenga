@@ -28,14 +28,25 @@ namespace DeadlyJenga.Modes
         bool TryLayoutSpawn(int team,int ordinal,string role,string actorId,out Vector3 point)
         {
             point=default;var layout=AuthoredLayout(openingSpawns:true);if(!layout)return false;
-            var spawns=layout.freeSpawns;
-            if(Rules.spawn==SpawnRule.TeamPoles||role=="infected")
+            if (Rules.spawn != SpawnRule.TeamPoles && role != "infected")
+                return TryLayoutSlots(layout, layout.freeSpawns, ordinal, actorId, out point);
+
+            var areas = layout.teams;
+            if (areas == null || areas.Length == 0 || Rules.teamCount > areas.Length) return false;
+            int group = team < 0 ? Mathf.Abs(ordinal) % areas.Length : team;
+            if (group >= areas.Length) return false;
+            int options = Rules.spawn == SpawnRule.TeamPoles && role != "infected" ? areas.Length : 1;
+            for (int offset = 0; offset < options; offset++)
             {
-                if(layout.teams==null||layout.teams.Length==0||Rules.teamCount>layout.teams.Length)return false;
-                int group=team<0?Mathf.Abs(ordinal)%layout.teams.Length:team;
-                if(group>=layout.teams.Length||layout.teams[group]==null)return false;
-                spawns=layout.teams[group].spawns;
+                int index = (group + offset) % areas.Length;
+                if (TryLayoutSlots(layout, areas[index]?.spawns, ordinal, actorId, out point)) return true;
             }
+            return false;
+        }
+
+        bool TryLayoutSlots(MapMatchLayout layout, Vector3[] spawns, int ordinal, string actorId, out Vector3 point)
+        {
+            point = default;
             if(spawns==null||spawns.Length==0)return false;
             // Starts lifted onto block tops can land close together; first keep them well apart.
             for(int pass=layout.topSpawns?0:1;pass<2;pass++)
@@ -44,9 +55,11 @@ namespace DeadlyJenga.Modes
                 int index=(Mathf.Max(0,ordinal)+attempt)%spawns.Length;
                 if(!layout.TrySpawnPosition(Services.World,spawns[index],out var candidate))continue;
                 if(pass==0&&NearRecentSpawn(candidate,LayoutTopSpacing))continue;
-                if(layout.playOpeningOnly&&candidate.y<=Services.World.WaterHeight(candidate)+.02f)continue;
-                if(!Physics.Raycast(candidate+Vector3.up*.25f,Vector3.down,.5f,SpawnSupportMask,QueryTriggerInteraction.Ignore)||
-                    !SpawnClear(candidate,actorId))continue;
+                bool onFloor = Rules.spawn == SpawnRule.TeamPoles
+                    ? HasSpawnFloor(candidate)
+                    : (!layout.playOpeningOnly || candidate.y > Services.World.WaterHeight(candidate) + .02f) &&
+                      Physics.Raycast(candidate + Vector3.up * .25f, Vector3.down, .5f, SpawnSupportMask, QueryTriggerInteraction.Ignore);
+                if (!onFloor || !SpawnClear(candidate, actorId)) continue;
                 point=candidate;
                 return true;
             }

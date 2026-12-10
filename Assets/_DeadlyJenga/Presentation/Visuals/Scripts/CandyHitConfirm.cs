@@ -113,7 +113,7 @@ namespace DeadlyJenga.Presentation
             }
             var session = Services.Session;
             var camera = session?.ActiveCamera;
-            canvas.enabled = camera && camera.isActiveAndEnabled && !session.MenuOpen;
+            canvas.enabled = camera && camera.isActiveAndEnabled && !session.MenuOpen && !CandyDeathOverlay.GameplayHudHidden;
             if (!canvas.enabled) return;
             if (eye != camera || vr != session.IsVR)
             {

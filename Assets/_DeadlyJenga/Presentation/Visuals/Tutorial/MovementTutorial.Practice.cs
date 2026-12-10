@@ -13,88 +13,15 @@ namespace DeadlyJenga.CastlePrototype
         IPlayableCharacter lessonPlayer;
         ILobbyCombatPractice practice;
         BoxCollider practiceTarget;
-        bool combat, gripping, fullLap, practiceGripDrain;
+        bool combat;
         int lastHits;
-        int edges;
-        float previousAngle, arc, outsideSince, stageSince;
-        Texture2D orbitArt, dismountArt, carouselArt, batArt;
+        float outsideSince, stageSince;
+        Texture2D carouselArt, batArt;
         RawImage weaponPreview;
         float previewStart;
-        bool showDismount;
-        int orbitFrame;
-        RectTransform burnoutGripBar, burnoutGripFill;
         const int SelectBatStep = 3, SelectGunStep = 4, PracticeCompleteStep = 5;
         const string SlotTip = "In PvP, carry one melee weapon and one gun. Pick up different weapons on each map.";
-        const string OrbitTitle = "1 / Circle the crate 360°";
-        const string BurnoutTitle = "2 / Hold until grip runs out";
 
-        void BuildBurnoutGripBar()
-        {
-            burnoutGripBar = Box(stage,new Vector2(178,16),new Vector2(0,-87),new Color(.06f,.11f,.19f,.96f),true);
-            burnoutGripFill = Box(burnoutGripBar,new Vector2(168,8),new Vector2(-84,0),Amber,true);
-            burnoutGripFill.pivot = new Vector2(0,.5f);
-            burnoutGripBar.gameObject.SetActive(false);
-        }
-        void ResetLap() { gripping=fullLap=false; arc=0; edges=0; }
-        void AnimateOrbit(IMovementState motor)
-        {
-            float age = Time.unscaledTime - shownAt;
-            AnimateInput(Motion.Climb,fullLap ? .8f : age);
-            clip.texture = showDismount ? (dismountArt ??= Resources.Load<Texture2D>("MarinaControlArt/Dismount")) :
-                (orbitArt ??= Resources.Load<Texture2D>("MarinaControlArt/CornerOrbit"));
-            // The atlas shows movement around the corners. Once the lap counts, hold the same pose.
-            if (!fullLap) orbitFrame = (int)(age*16)%64;
-            clip.uvRect = new Rect(orbitFrame%8*.125f,(7-orbitFrame/8)*.125f,.125f,.125f);
-            titleText.text = fullLap ? BurnoutTitle : practiceGripDrain ? OrbitTitle : "Circle the crate 360°";
-            titleText.rectTransform.sizeDelta = new Vector2(268,24);
-            titleText.rectTransform.anchoredPosition = new Vector2(0,-16);
-            caption.enabled = false;
-            clip.rectTransform.localScale = Vector3.one * .9f;
-
-            burnoutGripBar.gameObject.SetActive(fullLap);
-            if (fullLap)
-                burnoutGripFill.sizeDelta = new Vector2(168*Mathf.Clamp01(motor.Stamina),8);
-        }
-        bool CheckLap(IMovementState motor,Vector3 feet)
-        {
-            var crate=crates[2];
-            var local=crate.InverseTransformPoint(feet);
-            float x=Mathf.Abs(local.x), z=Mathf.Abs(local.z);
-            bool dismount = !motor.Climbing && local.y>=.49f && x<=.61f && z<=.61f;
-            if(dismount!=showDismount) { showDismount=dismount; shownAt=Time.unscaledTime; }
-            bool alongside=local.y<.51f && local.y>-.72f && x<.5f+.95f/crate.lossyScale.x &&
-                z<.5f+.95f/crate.lossyScale.z && Mathf.Max(x,z)>.43f;
-            if(!motor.Climbing || !alongside)
-            {
-                bool exhausted=gripping && fullLap && motor.Stamina<=0;
-                ResetLap();
-                bodyText.text=local.y>=.49f?"Hop off, face the side, and grip":"Grab the side of the purple crate";
-                routeReadout.text="KEEP ONE HAND ON THE CRATE";
-                return exhausted;
-            }
-            float angle=Mathf.Atan2(local.z,local.x)*Mathf.Rad2Deg;
-            if(gripping)
-            {
-                float delta=Mathf.DeltaAngle(previousAngle,angle);
-                if(Mathf.Abs(delta)>55) ResetLap();
-                else arc+=delta;
-            }
-            previousAngle=angle; gripping=true;
-            int side=x>z?(local.x>0?0:2):(local.z>0?1:3);
-            edges|=1<<side;
-            if (!fullLap && edges == 15 && Mathf.Abs(arc) >= 359)
-            {
-                if (!practiceGripDrain) return true;
-                fullLap = true;
-                Reward(false);
-                TutorialSound(CandyTutorialSounds.Cue.StepComplete);
-            }
-            int sides = (edges & 1) + ((edges >> 1) & 1) + ((edges >> 2) & 1) + ((edges >> 3) & 1);
-            bodyText.text = fullLap ? "Stop moving. Hold until you drop." : "Stay gripped around all four corners.";
-            routeReadout.text = fullLap ? $"LAP COMPLETE  •  GRIP {Mathf.CeilToInt(motor.Stamina*100)}%" :
-                $"{sides}/4 SIDES  •  {Mathf.Min(99,(int)(Mathf.Abs(arc)/3.6f))}% OF LAP";
-            return fullLap && motor.Stamina<=0;
-        }
         void Reward(bool genericSound = true)
         {
             var engine=CandyAudioEngine.Instance;
@@ -108,7 +35,7 @@ namespace DeadlyJenga.CastlePrototype
             traversal?.Dispose(); traversal=null; lessonPlayer=null;
             practice?.End(); practice=null;
             if(practiceTarget) Destroy(practiceTarget.gameObject); practiceTarget=null; combat=false; outsideSince=0;
-            HideArrows(); ResetLap();
+            HideArrows();
         }
         void OfferCombat()
         {

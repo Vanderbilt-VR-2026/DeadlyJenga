@@ -261,9 +261,10 @@ namespace DeadlyJenga.Presentation
             var spectator=session.Demo as ISpectatorControls;
             bool watching=spectator?.Spectating==true;
             bool results=match.Frame.phase==RoundPhase.Results;
+            bool deathHud = CandyDeathOverlay.GameplayHudHidden;
             bool wasExpanded=Expanded;
             bool heldBoard=vr?VrStandingsHeld(out standingsControl):Keyboard.current?.f2Key.isPressed==true;
-            Expanded=!watching&&!results&&!session.MenuOpen&&!EmoteWheel.IsOpen&&(ScoreboardPinned||heldBoard);
+            Expanded=!deathHud&&!watching&&!results&&!session.MenuOpen&&!EmoteWheel.IsOpen&&(ScoreboardPinned||heldBoard);
             if(Expanded&&!wasExpanded)
             {
                 boardPage=0;sampleAt=0;nextBoardPageAt=Time.unscaledTime+5;
@@ -287,7 +288,7 @@ namespace DeadlyJenga.Presentation
                 nextBoardPageAt=Time.unscaledTime+5;
             }
             if(!session.MenuOpen&&!Expanded&&!vr&&match.Rules.mode==GameModeKind.CaptureFlag&&Keyboard.current?.gKey.wasPressedThisFrame==true)FlagFocusIndex++;
-            canvas.enabled=camera&&!session.MenuOpen&&!EmoteWheel.IsOpen&&!results&&(!watching||vr);
+            canvas.enabled=camera&&!deathHud&&!session.MenuOpen&&!EmoteWheel.IsOpen&&!results&&(!watching||vr);
             bool showMenuHint=vr&&canvas.enabled&&!watching&&!Expanded&&
                 PlayerPrefs.GetInt(CastleWorldMenu.TabletOpenedPreference,0)==0;
             CandyHudCards.Visible(menuHint,showMenuHint);
@@ -302,6 +303,16 @@ namespace DeadlyJenga.Presentation
             UpdateDisasterNotices(audioFrame, camera && audioFrame.phase == RoundPhase.Playing &&
                 !session.MenuOpen && !EmoteWheel.IsOpen && (respawning || !watching && !Expanded));
             UpdateSinkFeedback(match, audioPlayer, session, watching);
+            if (deathHud)
+            {
+                UpdateRoundIntro(match, false);
+                eliminationFeed.Update(match, false);
+                podium?.Hide();
+                foreach (var plate in plates.Values)
+                    if (plate && plate.gameObject.activeSelf) plate.gameObject.SetActive(false);
+                sampleAt = 0;
+                return;
+            }
             if(watching)
             {
                 UpdateRoundIntro(match,false);

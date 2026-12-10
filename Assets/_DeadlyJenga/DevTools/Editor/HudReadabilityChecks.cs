@@ -248,8 +248,28 @@ namespace DeadlyJenga.DevTools.Editor
             Check(!disasterCanvas.enabled, "The respawn notice exception does not apply to an eliminated spectator");
             own.dying = false;
             own.pendingOutcome = null;
-            fixture.Frame.disasterWarning = "";
             CandyMatchHud.ScoreboardPinned = false;
+            var effects = Object.FindFirstObjectByType<EliminationEffects>();
+            if (effects)
+            {
+                Call(effects, "Banner");
+                var banner = (GameObject)typeof(EliminationEffects)
+                    .GetField("localBanner", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(effects);
+                try
+                {
+                    Refresh(session);
+                    var matchCanvas = (Canvas)typeof(CandyMatchHud)
+                        .GetField("canvas", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(hud);
+                    Check(banner && !matchCanvas.enabled && disasterCanvas.enabled,
+                        "After respawn, the elimination banner hides the normal HUD while disaster alerts remain visible");
+                    Object.DestroyImmediate(banner);
+                    Refresh(session);
+                    Check(matchCanvas.enabled, "The main HUD returns when the elimination banner is gone");
+                }
+                finally { if (banner) Object.DestroyImmediate(banner); }
+            }
+            else Check(false, "Local elimination effects are available for the death HUD check");
+            fixture.Frame.disasterWarning = "";
             Refresh(session);
             Check(!TextOf(hud,"board").transform.parent.gameObject.activeSelf,"Full standings stay out of the default view");
             CandyMatchHud.ScoreboardPinned=true;Refresh(session);

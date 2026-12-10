@@ -722,7 +722,7 @@ namespace DeadlyJenga.CastlePrototype
         bool viewVR;Camera hintCamera;
         void PresentHints()
         {
-            if(hintMode!=HintMode.Always || DeadlyJenga.Presentation.CandyMatchHud.Expanded ||
+            if(hintMode!=HintMode.Always || DeadlyJenga.Presentation.CandyDeathOverlay.GameplayHudHidden || DeadlyJenga.Presentation.CandyMatchHud.Expanded ||
                 session.Demo is ISpectatorControls observer&&observer.Spectating)
             {
                 if(hintCanvas)hintCanvas.enabled=false;

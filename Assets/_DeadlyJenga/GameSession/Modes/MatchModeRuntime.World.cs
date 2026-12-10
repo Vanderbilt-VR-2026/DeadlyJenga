@@ -59,7 +59,10 @@ namespace DeadlyJenga.Modes
             if(TryLayoutSpawn(team,ordinal,role,actorId,out var authored))return authored;
 
             var preferred=PreferredSpawn(world,team,ordinal,role);
-            if((!UsesSinkingSand||role=="infected"||!OnExposedIsland(preferred))&&SpawnClear(preferred,actorId))return preferred;
+            bool teamSpawn = Rules.spawn == SpawnRule.TeamPoles && role != "infected";
+            if ((!teamSpawn || HasSpawnFloor(preferred)) &&
+                (!UsesSinkingSand || role == "infected" || !OnExposedIsland(preferred)) &&
+                SpawnClear(preferred, actorId)) return preferred;
             bool requireBlock=AuthoredLayout() is { sinkingGround:true } || Rules.spawn==SpawnRule.Top&&Rules.island!=IslandRule.Walkable&&role!="infected";
             int supportMask=requireBlock?1<<Layers.Block:SpawnSupportMask;
             // Sample nearby supports closest to the intended height first. This preserves
@@ -82,6 +85,16 @@ namespace DeadlyJenga.Modes
                 var probe=preferred+new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*(ring*.65f);
                 if(TrySpawnSupport(probe,supportMask,actorId,out var point))return point;
             }
+            if (teamSpawn)
+            {
+                int groups = Mathf.Max(1, Rules.teamCount);
+                for (int offset = 1; offset < groups; offset++)
+                {
+                    var alternative = RimPoint((Mathf.Max(0, team) + offset) % groups, groups, ordinal);
+                    if (TrySpawnSupport(alternative, supportMask, actorId, out var supported)) return supported;
+                }
+            }
+
             var safe=world.SafeSpawnPoint();
             if(TrySpawnSupport(safe,supportMask,actorId,out var fallback))return fallback;
             for(int i=0;i<24;i++)
@@ -91,6 +104,8 @@ namespace DeadlyJenga.Modes
                 if(TrySpawnSupport(probe,supportMask,actorId,out fallback))return fallback;
             }
 
+            if (teamSpawn && TryStructureFooting(world, safe, out fallback, actorId)) return fallback;
+
             // A heavily destroyed map may have no standable surface. Use separated
             // air spawns above the safe point instead of placing bodies inside one another.
             var above=new Vector3(safe.x,Mathf.Max(safe.y,world.PlayableBounds.max.y)+2f,safe.z);
@@ -98,6 +113,19 @@ namespace DeadlyJenga.Modes
                 if(SpawnClear(above,actorId))return above;
             return above;
         }
+        bool HasSpawnFloor(Vector3 point) =>
+            Physics.Raycast(point + Vector3.up * .25f, Vector3.down, out var floor, .6f, SpawnSupportMask,
+                QueryTriggerInteraction.Ignore) && StandableSpawnFloor(floor, point);
+
+        bool StandableSpawnFloor(RaycastHit floor, Vector3 point)
+        {
+            if (floor.normal.y < .65f || point.y <= Services.World.WaterHeight(point) + .02f ||
+                UsesSinkingSand && IsExposedIsland(floor.collider)) return false;
+            var body = floor.rigidbody;
+            return Rules.spawn != SpawnRule.TeamPoles || !body || body.isKinematic ||
+                body.linearVelocity.sqrMagnitude <= 1 && body.angularVelocity.sqrMagnitude <= 1;
+        }
+
         bool TrySpawnSupport(Vector3 probe,int mask,string actorId,out Vector3 point)
         {
             int count=Physics.RaycastNonAlloc(probe+Vector3.up*2.5f,Vector3.down,supportHits,8,mask,QueryTriggerInteraction.Ignore);
@@ -108,8 +136,7 @@ namespace DeadlyJenga.Modes
                 var hit=supportHits[i];
                 var candidate=hit.point+Vector3.up*.045f;
                 float distance=Mathf.Abs(probe.y-candidate.y);
-                if(hit.normal.y<.65f||distance>=closest||candidate.y<=Services.World.WaterHeight(candidate)+.02f||
-                    (UsesSinkingSand&&IsExposedIsland(hit.collider))||!SpawnClear(candidate,actorId))continue;
+                if (distance >= closest || !StandableSpawnFloor(hit, candidate) || !SpawnClear(candidate, actorId)) continue;
                 point=candidate;closest=distance;
             }
             return closest<float.PositiveInfinity;
@@ -212,7 +239,7 @@ namespace DeadlyJenga.Modes
             return any&&spread.size.x>=arena.x*.5f&&spread.size.z>=arena.z*.5f;
         }
         readonly List<(float distance,Vector3 position)> structureCandidates=new();
-        bool TryStructureFooting(IWorldQuery world,Vector3 target,out Vector3 point)
+        bool TryStructureFooting(IWorldQuery world,Vector3 target,out Vector3 point,string actorId=null)
         {
             point=default;
             structureCandidates.Clear();
@@ -233,9 +260,9 @@ namespace DeadlyJenga.Modes
                     SpawnSupportMask,QueryTriggerInteraction.Ignore))continue;
                 var owner=hit.collider.attachedRigidbody;
                 if(hit.collider.gameObject.layer!=Layers.Block&&!(owner&&owner.gameObject.layer==Layers.Block))continue;
-                if(hit.normal.y<.65f||hit.point.y<=world.WaterHeight(hit.point)+.2f)continue;
+                if(hit.point.y<=world.WaterHeight(hit.point)+.2f)continue;
                 var feet=hit.point+Vector3.up*.045f;
-                if(!SpawnClear(feet,null))continue;
+                if(!StandableSpawnFloor(hit,feet)||!SpawnClear(feet,actorId))continue;
                 point=feet;return true;
             }
             return false;

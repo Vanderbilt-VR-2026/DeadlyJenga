@@ -37,12 +37,13 @@ namespace DeadlyJenga.Modes
         static bool FeaturedDisaster(string id) =>
             id is "MeteorShower" or "Tornado" or "Tsunami" or "Kraken";
 
-        bool ExcludedFromPublicSurvival(string id) =>
-            PublicDisasterSurvival && id is ("PowerOutage" or "AcidRain" or "AntiGravity");
+        bool ExcludedFromPlayRotation(string id) =>
+            (PublicDisasterSurvival && id is ("PowerOutage" or "AcidRain" or "AntiGravity")) ||
+            (InPlayPlaylist && MatchChoices.MapId == PlayMenuRules.OpenerMap && id == "Tornado");
 
         bool EligibleAt(string id, float elapsed)
         {
-            if (PausedRotationDisaster(id) || ExcludedFromPublicSurvival(id)) return false;
+            if (PausedRotationDisaster(id) || ExcludedFromPlayRotation(id)) return false;
             if (!InPlayPlaylist) return true;
             string key = id.ToLowerInvariant();
             if (PublicPvpDisasters)
@@ -82,7 +83,7 @@ namespace DeadlyJenga.Modes
             debrisQuietSeconds = float.IsFinite(quiet) ? Mathf.Clamp(quiet, 3, 15) : 3;
             foreach (var prefab in DemoDisasters.Prefabs)
             {
-                if (!prefab || PausedRotationDisaster(prefab.name) || ExcludedFromPublicSurvival(prefab.name) ||
+                if (!prefab || PausedRotationDisaster(prefab.name) || ExcludedFromPlayRotation(prefab.name) ||
                     prefab.GetComponent<IHazard>() is not IMapHazard hazard || !hazard.TryValidate(world, out _))
                     continue;
                 automaticCatalog.Add(prefab.name, prefab);

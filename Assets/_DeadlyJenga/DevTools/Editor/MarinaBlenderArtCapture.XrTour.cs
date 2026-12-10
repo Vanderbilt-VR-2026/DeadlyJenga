@@ -83,22 +83,6 @@ namespace DeadlyJenga.DevTools.Editor
             yield return null;
         }
 
-        static Vector3[] CrateLapRoute(Transform crate,Vector3 feet,float margin)
-        {
-            float x=crate.lossyScale.x*.5f;
-            float z=crate.lossyScale.z*.5f;
-            float diagonal=margin*.707107f;
-            var offsets=new Vector2[] {
-                new Vector2(x,-z-margin),new Vector2(x+diagonal,-z-diagonal),new Vector2(x+margin,-z),
-                new Vector2(x+margin,z),new Vector2(x+diagonal,z+diagonal),new Vector2(x,z+margin),
-                new Vector2(-x,z+margin),new Vector2(-x-diagonal,z+diagonal),new Vector2(-x-margin,z),
-                new Vector2(-x-margin,-z),new Vector2(-x-diagonal,-z-diagonal),new Vector2(-x,-z-margin),
-                new Vector2(.4f,-z-margin)
-            };
-            Vector3 center=new Vector3(crate.position.x,feet.y,crate.position.z);
-            return offsets.Select(point=>center+crate.right*point.x+crate.forward*point.y).ToArray();
-        }
-
         // How many times MovementTutorial asked for each CandyTutorialSounds cue (Start, StepComplete, SkipHold, Complete).
         static int TutorialSounds(int cue)=>((int[])typeof(MovementTutorial).GetField("TutorialSoundCalls",
             System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null))[cue];
@@ -502,38 +486,9 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(!Showing(titles[step]),titles[step]+" completed through the production motor at "+motor.FootPosition);
                         yield return Wait(.82f);
                     }
-                    bool OrbitShown() => Showing("Circle the crate 360°");
-                    Check(OrbitShown() && PlayerPrefs.GetInt(Seen) != 1, "Climb leads to the crate lap");
+                    Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen) != 1,
+                        "Completing the climb leads directly to the tablet lesson");
                     Check(TutorialSounds(1) >= 4, "The movement steps play their completion cues");
-                    Frame("05-crate-lap");
-                    yield return Live("05-crate-lap");
-                    var purple = targets[2];
-                    Vector3 entry = purple.TransformPoint(new Vector3(0,.16f,-.5f))
-                        - purple.forward * (motor.Capsule.radius + .055f);
-                    motor.Teleport(entry, Quaternion.LookRotation(purple.forward));
-                    Drive(Vector2.zero, false);
-                    yield return null;
-                    var tracking = motor.GetComponent<CandyTrackingSource>();
-                    Check(tracking && tracking.trackingOrigin, "The crate lap uses the active tracked hands");
-                    yield return GripPull(motor, tracking, NextGripIsLeft(motor,0), CratePalm(purple,motor.FootPosition), Vector3.zero);
-                    Check(motor.Climbing, "The lap starts with a grip on the purple crate");
-                    var route = CrateLapRoute(purple, motor.FootPosition, motor.Capsule.radius + .09f);
-                    float lowestGrip = motor.Stamina, until = Time.realtimeSinceStartup + 35;
-                    int grip = 0, waypoint = 0;
-                    while (OrbitShown() && Time.realtimeSinceStartup < until)
-                    {
-                        lowestGrip = Mathf.Min(lowestGrip, motor.Stamina);
-                        var feet = motor.FootPosition;
-                        while (waypoint < route.Length - 1 && Vector3.Distance(feet, route[waypoint]) < .12f) waypoint++;
-                        Vector3 pull = Vector3.ClampMagnitude(route[waypoint] - feet, .34f);
-                        yield return GripPull(motor, tracking, NextGripIsLeft(motor, grip++), CratePalm(purple, feet), pull);
-                    }
-                    Check(lowestGrip == 1 && !Showing("2 / Hold until grip runs out"), "Grip stays full and the course skips burnout");
-                    SetSimGrip(true, false);
-                    SetSimGrip(false, false);
-                    Drive(Vector2.zero, false);
-                    yield return Wait(.85f);
-                    Check(Showing("Open your tablet") && PlayerPrefs.GetInt(Seen) != 1, "The crate lap leads directly to the tablet lesson");
                     lobby.SetMenu(true);
                     yield return null;
                     yield return null;

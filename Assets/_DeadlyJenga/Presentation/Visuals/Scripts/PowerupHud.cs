@@ -93,6 +93,7 @@ namespace DeadlyJenga.CastlePrototype
         string Blocked(ISessionInfo session, Camera camera)
         {
             if (session == null) return null;
+            if (CandyDeathOverlay.GameplayHudHidden) return "death presentation";
             if (session.MenuOpen) return "menu open";
             if (session.PlayingHand) return "playing the hand";
             if (session.Player?.gameObject != gameObject) return "not the session player";

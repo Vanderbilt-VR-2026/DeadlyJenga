@@ -53,7 +53,7 @@ namespace DeadlyJenga.CastlePrototype
             var session = Services.Session; var match = MatchRuntime.Current;
             if (view == null || !body || !body.isActiveAndEnabled || !view.ControlledHere ||
                 !view.ViewCamera || !view.ViewCamera.isActiveAndEnabled || motor.InputPaused ||
-                session?.MenuOpen == true || session?.PlayingHand == true ||
+                CandyDeathOverlay.GameplayHudHidden || session?.MenuOpen == true || session?.PlayingHand == true ||
                 (session != null && (session.Player?.gameObject != body.gameObject || session.ActiveCamera != view.ViewCamera)) ||
                 (session as ILobbyMatchVisitControls)?.VisitingLobby == true ||
                 body.GetComponent<IDamageable>()?.Health <= 0)

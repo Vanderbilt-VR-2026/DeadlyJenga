@@ -16,6 +16,10 @@ namespace DeadlyJenga.CastlePrototype
     public sealed class EliminationEffects : MonoBehaviour
     {
         static EliminationEffects instance;
+        GameObject localBanner;
+        ISessionInfo bannerSession;
+        internal static bool LocalBannerVisible => instance && instance.localBanner &&
+            ReferenceEquals(instance.bannerSession, Services.Session);
         static readonly ProfilerMarker BurstMarker=new ProfilerMarker("DJ.Death.BodyBurst");
         static readonly ProfilerMarker PiecesMarker=new ProfilerMarker("DJ.Death.CandyPieces");
 
@@ -223,7 +227,14 @@ namespace DeadlyJenga.CastlePrototype
 
         void Banner()
         {
+            if (localBanner)
+            {
+                localBanner.SetActive(false);
+                Destroy(localBanner);
+            }
             var go = new GameObject("Eliminated banner", typeof(RectTransform));
+            localBanner = go;
+            bannerSession = Services.Session;
             var canvas = go.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.sortingOrder = 530;
@@ -269,7 +280,18 @@ namespace DeadlyJenga.CastlePrototype
             {
                 var fx = effects[i];
                 float t = (Time.time - fx.born) / fx.life;
-                if (!fx.go || t >= 1) { if (fx.go) Destroy(fx.go); effects.RemoveAt(i); continue; }
+                if (!fx.go || t >= 1)
+                {
+                    if (fx.go == localBanner)
+                    {
+                        if (localBanner) localBanner.SetActive(false);
+                        localBanner = null;
+                        bannerSession = null;
+                    }
+                    if (fx.go) Destroy(fx.go);
+                    effects.RemoveAt(i);
+                    continue;
+                }
                 fx.tick?.Invoke(fx, t);
             }
         }

@@ -1909,6 +1909,14 @@ namespace DeadlyJenga.DevTools.Editor
                         yield return null;
 
                     Require(starts.Count >= 2, mode + " launches two real map disasters");
+                    if (opener)
+                    {
+                        var schedule = typeof(MatchModeRuntime).GetMethod("CaptureAutomaticDisasterSchedule",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                        Check(!((string)schedule.Invoke(runtime, null)).Contains("Tornado") &&
+                            starts.All(start => start.type.name != "Tornado"),
+                            "The Obstacle Circuit Play rotation excludes Tornado");
+                    }
                     Check(Mathf.Abs(starts[0].at - cadence) <= 1f && Mathf.Abs(starts[1].at - cadence * 2) <= 1f,
                         $"{mode} launches at {starts[0].at:F2}s and {starts[1].at:F2}s");
                     var firstEnd = ends.Find(item => item.type == starts[0].type);
@@ -2025,24 +2033,17 @@ namespace DeadlyJenga.DevTools.Editor
                 float heat = runtime.EquipmentFor(actor).charge;
                 Check(Mathf.Abs(heat - .1f) < .001f, mode + " each Alien Blaster shot consumes one tenth of its charge");
                 var loadout = (IPvpLoadoutRuntime)runtime;
-                Require(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor) is
-                    { kind: EquipmentKind.BarbedBat, builtIn: true, drawn: true }, mode + " selects the issued bat");
-                var replicated = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(runtime.Frame));
-                var stored = replicated.pvpStoredPrimaries.SingleOrDefault(item => item.actor == actor);
-                Check(stored != null && stored.kind == pistol && Mathf.Approximately(stored.charge, heat) && !stored.drawn &&
-                    ModeFrameValidation.Frame(replicated, Services.World.Blocks.Count),
-                    mode + " preserves the inactive blaster and its heat through the validated match snapshot");
-                Require(loadout.RequestPvpWeapon(false) && runtime.EquipmentFor(actor).kind == pistol,
-                    mode + " switches back to the same pistol");
-                Check(Mathf.Approximately(runtime.EquipmentFor(actor).charge, heat), mode + " swapping slots cannot bypass blaster heat");
+                Check(!loadout.RequestPvpWeapon(true) &&
+                    !runtime.Frame.pvpStoredPrimaries.Any(item => item.actor == actor),
+                    mode + " starts human players with an empty melee slot");
+                Check(!runtime.Frame.equipmentActions.Any(action => action.actor == actor &&
+                    action.kind == pistol && action.action == EquipmentAction.Pickup),
+                    mode + " gives the starter pistol without a pickup receipt");
                 Check(!runtime.RequestDropEquipment() && runtime.EquipmentFor(actor).kind == pistol,
                     mode + " cannot drop its issued pistol");
                 Check(runtime.Frame.pickups.All(item => !reserved.Contains(item.kind)),
                     mode + " has no starter pistol or dagger pickup");
 
-                Check(loadout.RequestPvpWeapon(true) && !runtime.RequestDropEquipment(),
-                    mode + " will not drop the issued bat");
-                Require(loadout.RequestPvpWeapon(false), mode + " switches to the gun slot before taking melee");
                 if (mode == "vip")
                 {
                     Check(!runtime.RequestEquipmentAttack(aim), "Alien Blaster still rejects a shot during cooldown");
@@ -2058,8 +2059,14 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(runtime.EquipmentFor(actor).reloadRemaining > 0 && Time.time - burstStart < 4,
                         "Alien Blaster vents after ten shots at roughly twice the old cadence");
                 }
+                float heatBeforePickup = runtime.EquipmentFor(actor).charge;
                 Take(EquipmentKind.SawStaff);
-                Check(Active(EquipmentKind.SawStaff, pistol), mode + " replaces only the melee slot");
+                Check(Active(EquipmentKind.SawStaff, pistol), mode + " fills the melee slot and retains the ray gun");
+                var replicated = JsonUtility.FromJson<MatchFrame>(JsonUtility.ToJson(runtime.Frame));
+                var stored = replicated.pvpStoredPrimaries.SingleOrDefault(item => item.actor == actor);
+                Check(stored != null && stored.kind == pistol && Mathf.Approximately(stored.charge, heatBeforePickup) &&
+                    !stored.drawn && ModeFrameValidation.Frame(replicated, Services.World.Blocks.Count),
+                    mode + " preserves the inactive ray gun and its heat through the validated match snapshot");
                 Take(EquipmentKind.DualRifle);
                 Check(Active(EquipmentKind.DualRifle, EquipmentKind.SawStaff), mode + " replaces only the gun");
                 Require(loadout.RequestPvpWeapon(true), mode + " draws the looted melee weapon");
@@ -2123,10 +2130,9 @@ namespace DeadlyJenga.DevTools.Editor
                          runtime.EquipmentFor(actor).kind != pistol)) yield return null;
                     var life = runtime.Frame.players.Single(p => p.id == actor);
                     Check(life.deaths > deaths && life.alive && !life.dying && runtime.EquipmentFor(actor).kind == pistol &&
-                        Active(pistol, EquipmentKind.BarbedBat),
-                        "Team Elimination respawns with the pistol and barbed baseball bat");
-                    Check(loadout.RequestPvpWeapon(true) && runtime.EquipmentFor(actor).kind == EquipmentKind.BarbedBat,
-                        "Team Elimination respawn also receives the barbed baseball bat");
+                        !runtime.Frame.pvpStoredPrimaries.Any(item => item.actor == actor),
+                        "Team Elimination respawns with just the ray gun");
+                    Check(!loadout.RequestPvpWeapon(true), "Respawn leaves the melee slot empty");
                 }
 
                 yield return EndMatchToLobby(mode, true);

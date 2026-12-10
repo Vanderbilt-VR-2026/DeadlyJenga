@@ -417,7 +417,7 @@ namespace DeadlyJenga.Modes
             if(actor==null||participant==null||!participant.frame.alive||participant.frame.dying)return false;
             return GiveEquipmentTo(id,kind,true,true);
         }
-        bool GiveEquipmentTo(string id,EquipmentKind kind,bool dropPrevious,bool publish)
+        bool GiveEquipmentTo(string id,EquipmentKind kind,bool dropPrevious,bool publish,bool announce=true)
         {
             var actor=FindActor(id);if(actor==null||!AllowsSurvivalPickup(kind))return false;
             if(kind==EquipmentKind.FlyingHand){if(actor.IsBot)return false;DropEquipment(id,actor.transform.position);AnnounceEquipment(id,new EquipmentState{kind=kind},EquipmentAction.Pickup,actor.transform.position);simulation.HandPower(id,30);return true;}
@@ -449,7 +449,7 @@ namespace DeadlyJenga.Modes
             StopArsenalTrigger(id);
             if (replaceOther) StorePvpWeapon(id, heldItem);
             equipment[id]=state;weaponCooldown.Remove(id);thrustSeen.Remove(id);sheriffDrops.Remove(id);
-            AnnounceEquipment(id,state,previous.kind==EquipmentKind.None?EquipmentAction.Pickup:EquipmentAction.Swap,actor.ViewPose.position);
+            if (announce) AnnounceEquipment(id,state,previous.kind==EquipmentKind.None?EquipmentAction.Pickup:EquipmentAction.Swap,actor.ViewPose.position);
             if(publish)PublishEquipment();return true;
         }
         void TickEquipment(float dt)
@@ -586,7 +586,11 @@ namespace DeadlyJenga.Modes
                 {
                     bool activeMelee = PvpMelee(active.kind);
                     if (!pvpOtherSlot.TryGetValue(player.id, out var other) || PvpMelee(other.kind) == activeMelee)
-                        pvpOtherSlot[player.id] = PvpStarter(player.id, !activeMelee, active.leftHanded, false);
+                    {
+                        if (player.bot || activeMelee)
+                            pvpOtherSlot[player.id] = PvpStarter(player.id, !activeMelee, active.leftHanded, false);
+                        else pvpOtherSlot.Remove(player.id);
+                    }
                     pvpIssuedLife[player.id] = player.deaths;
                 }
             foreach (var pickup in saved.pickups ?? Array.Empty<EquipmentPickup>())
