@@ -5,6 +5,8 @@ Shader "Candy Tropical/Headset Overlay"
         _BaseColor("Color", Color) = (1,1,1,1)
         [HideInInspector] _Fullscreen("Fullscreen", Float) = 0
         [HideInInspector] _PreviewTex("Travel preview", 2D) = "black" {}
+        [HideInInspector] _PreviewForward("Preview forward", Vector) = (0,0,1,0)
+        [HideInInspector] _PreviewRight("Preview right", Vector) = (1,0,0,0)
         [HideInInspector] _PreviewMix("Travel preview blend", Float) = 0
     }
     SubShader
@@ -23,11 +25,13 @@ Shader "Candy Tropical/Headset Overlay"
             #pragma fragment Frag
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "../CandyHomeBackdropLook.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
             half4 _BaseColor;
             float _Fullscreen;
             float _PreviewMix;
+            float4 _PreviewForward, _PreviewRight;
             CBUFFER_END
             TEXTURE2D(_PreviewTex);
             SAMPLER(sampler_PreviewTex);
@@ -48,8 +52,10 @@ Shader "Candy Tropical/Headset Overlay"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 if (_PreviewMix <= 0) return _BaseColor;
-                half3 art = SAMPLE_TEXTURE2D(_PreviewTex, sampler_PreviewTex, input.uv).rgb;
-                half3 backdrop = lerp(half3(0.08, 0.10, 0.18), art, 0.42);
+                float3 viewRay = mul(UNITY_MATRIX_I_P, float4(input.uv * 2 - 1, UNITY_NEAR_CLIP_VALUE, 1)).xyz;
+                float3 direction = normalize(mul((float3x3)UNITY_MATRIX_I_V, viewRay));
+                float2 uv = CandyHomeBackdropUv(direction, _PreviewForward.xyz, _PreviewRight.xyz);
+                half3 backdrop = CandyHomeBackdropTint(SAMPLE_TEXTURE2D(_PreviewTex, sampler_PreviewTex, uv).rgb, direction);
                 return half4(lerp(_BaseColor.rgb, backdrop, _PreviewMix), _BaseColor.a);
             }
             ENDHLSL

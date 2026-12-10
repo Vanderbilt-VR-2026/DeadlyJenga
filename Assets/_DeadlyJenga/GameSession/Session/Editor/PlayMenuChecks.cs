@@ -202,12 +202,12 @@ namespace DeadlyJenga.CastlePrototype.EditorTools
 
         static void CheckRandomPickupDefaults()
         {
-            var excluded = new[] { EquipmentKind.LaserAxe, EquipmentKind.StockPistol, EquipmentKind.Chainsaw };
+            var excluded = new[] { EquipmentKind.LaserAxe, EquipmentKind.StockPistol, EquipmentKind.Chainsaw, EquipmentKind.FlyingHand };
             foreach (GameModeKind mode in Enum.GetValues(typeof(GameModeKind)))
             {
                 var settings = MatchModeRuntime.DefaultPowerupSpawns(mode);
                 Check(excluded.All(kind => settings.types.Single(item => item.kind == kind).weight == 0),
-                    mode + " omits Titan Axe, Stock Pistol and Saw Wheel Shooter from default random weights");
+                    mode + " omits Titan Axe, Stock Pistol, Saw Wheel Shooter and Flying Hand from default random weights");
                 Check(settings.types.Any(item => item.kind == EquipmentKind.Speed && item.weight > 0) &&
                       settings.types.Any(item => item.kind == EquipmentKind.Jump && item.weight > 0),
                     mode + " keeps random speed and jump pickups");

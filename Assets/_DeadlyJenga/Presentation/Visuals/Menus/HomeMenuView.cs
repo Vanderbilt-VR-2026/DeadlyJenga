@@ -15,6 +15,9 @@ namespace DeadlyJenga.Presentation
     public sealed partial class HomeMenuView : MonoBehaviour
     {
         IHomeMenuControls controls;
+        static Texture2D lastSlide;
+        internal static Texture2D TravelBackdropSlide =>
+            lastSlide ? lastSlide : Resources.Load<Texture2D>("HomeSlides/01-Tsunami");
         Texture2D[] slides;
         RawImage background;
         Image white;
@@ -276,15 +279,7 @@ namespace DeadlyJenga.Presentation
         {
             var shader=Resources.Load<Shader>("CandyHomeBackdrop");
             if(!shader || slides.Length==0)return;
-            blurredSlide=new RenderTexture(512,288,0,RenderTextureFormat.ARGB32)
-            {
-                name="Home slideshow blur",
-                useMipMap=false,
-                autoGenerateMips=false,
-                filterMode=FilterMode.Bilinear,
-                wrapMode=TextureWrapMode.Clamp
-            };
-            blurredSlide.Create();
+            blurredSlide = CreateBackdropTexture();
             var blurShader=Resources.Load<Shader>("CandyHomeBlur");
             if(blurShader)blur=new Material(blurShader);
             backdrop=new Material(shader);
@@ -423,35 +418,59 @@ namespace DeadlyJenga.Presentation
 
         void SetSlide()
         {
-            if(slides.Length==0)return;
-            background.texture=slides[slide];
+            if (slides.Length == 0) return;
+            background.texture = lastSlide = slides[slide];
             Crop();
-            if(!blurredSlide)return;
-            var uv=background.uvRect;
-            Graphics.Blit(slides[slide],blurredSlide,uv.size,uv.position);
-            if(blur)
-            {
-                var temporary=RenderTexture.GetTemporary(blurredSlide.width,blurredSlide.height,0,blurredSlide.format);
-                temporary.filterMode=FilterMode.Bilinear;temporary.wrapMode=TextureWrapMode.Clamp;
-                try
-                {
-                    for(int step=0;step<3;step++)
-                    {
-                        float radius=2<<step;
-                        blur.SetVector("_BlurDirection",new Vector4(radius/blurredSlide.width,0,0,0));
-                        Graphics.Blit(blurredSlide,temporary,blur);
-                        blur.SetVector("_BlurDirection",new Vector4(0,radius/blurredSlide.height,0,0));
-                        Graphics.Blit(temporary,blurredSlide,blur);
-                    }
-                }
-                finally{RenderTexture.ReleaseTemporary(temporary);}
-            }
+            if (blurredSlide) BlurBackdrop(lastSlide, blurredSlide, background.uvRect, blur);
         }
+
+        internal static RenderTexture CreateBackdropTexture()
+        {
+            var texture = new RenderTexture(512, 288, 0, RenderTextureFormat.ARGB32)
+            {
+                name = "Home slideshow blur",
+                useMipMap = false,
+                autoGenerateMips = false,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            texture.Create();
+            return texture;
+        }
+
+        internal static void BlurBackdrop(Texture image, RenderTexture target, Rect crop, Material blur)
+        {
+            Graphics.Blit(image, target, crop.size, crop.position);
+            if (!blur) return;
+            var temporary = RenderTexture.GetTemporary(target.width, target.height, 0, target.format);
+            temporary.filterMode = FilterMode.Bilinear;
+            temporary.wrapMode = TextureWrapMode.Clamp;
+            try
+            {
+                for (int step = 0; step < 3; step++)
+                {
+                    float radius = 2 << step;
+                    blur.SetVector("_BlurDirection", new Vector4(radius / target.width, 0, 0, 0));
+                    Graphics.Blit(target, temporary, blur);
+                    blur.SetVector("_BlurDirection", new Vector4(0, radius / target.height, 0, 0));
+                    Graphics.Blit(temporary, target, blur);
+                }
+            }
+            finally { RenderTexture.ReleaseTemporary(temporary); }
+        }
+
+        internal static Rect BackdropCrop(Texture image, float viewAspect)
+        {
+            float imageAspect = (float)image.width / image.height;
+            return viewAspect > imageAspect ? new Rect(0, (1 - imageAspect / viewAspect) * .5f, 1, imageAspect / viewAspect) :
+                new Rect((1 - viewAspect / imageAspect) * .5f, 0, viewAspect / imageAspect, 1);
+        }
+
         void Crop()
         {
-            if(!background.texture)return;
-            float view=background.rectTransform.rect.width/Mathf.Max(1,background.rectTransform.rect.height),image=(float)background.texture.width/background.texture.height;
-            background.uvRect=view>image?new Rect(0,(1-image/view)*.5f,1,image/view):new Rect((1-view/image)*.5f,0,view/image,1);
+            if (!background.texture) return;
+            var rect = background.rectTransform.rect;
+            background.uvRect = BackdropCrop(background.texture, rect.width / Mathf.Max(1, rect.height));
         }
         RectTransform Node(string name,Transform parent,Vector2 position,Vector2 size)
         {

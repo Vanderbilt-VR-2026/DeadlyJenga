@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using DeadlyJenga.Core;
+using DeadlyJenga.CharacterNetwork;
 using DeadlyJenga.Modes;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Presentation;
@@ -83,6 +84,24 @@ namespace DeadlyJenga.DevTools.Editor
             yield return new WaitForSeconds(1);
             var session=Object.FindFirstObjectByType<CastlePlaySession>();Check(session&&session.Modes,"Actual Game scene starts");
             var rules=session.Modes.Rules.Copy();rules.healthEnabled=true;rules.automaticDisasters=false;session.Modes.Configure(rules);
+
+            session.Modes.StartRound();
+            var remote = new GameObject("Destroyed remote recovery fixture");
+            remote.AddComponent<SurvivorNetworkView>();
+            session.Modes.RegisterRemote("destroyed-recovery-fixture", remote);
+            try
+            {
+                Check(session.Modes.FindActor("destroyed-recovery-fixture") != null &&
+                    session.Modes.Frame.phase == RoundPhase.Playing, "Recovery fixture is registered in a live round");
+                Object.DestroyImmediate(remote);
+                Call(session.Modes, "TickRemoteRecovery", .1f);
+                Check(true, "Host recovery skips a destroyed remote view");
+            }
+            finally
+            {
+                if (remote) Object.DestroyImmediate(remote);
+                session.Modes.UnregisterRemote("destroyed-recovery-fixture");
+            }
             var player=session.Player.gameObject.GetComponent<CastleSurvivor>();player.Revive();session.SetMenu(true);
             Check(player.healthRecoveryDelay==10&&player.healthRecoveryPerSecond==5,"Default recovery waits ten seconds then restores five HP per second");
             player.Damage(40,null);Call(player,"RecoverHealth",1f);Check(Mathf.Approximately(player.Health,60),"Recent damage prevents recovery");

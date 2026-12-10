@@ -7,7 +7,6 @@ using DeadlyJenga.Presentation;
 using DeadlyJenga.CandyArt.Marina;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
-using UnityEngine.UI;
 using Object = UnityEngine.Object;
 using Rig = DeadlyJenga.DevTools.Editor.TrailerStudio.StudioAcceptance.XrDevices;
 
@@ -158,26 +157,23 @@ namespace DeadlyJenga.DevTools.Editor
                 Check(beacons.Length > 0 && beaconTint.GetColor("_BaseColor").a is > .1f and < .7f &&
                     beacons.All(b => b.transform.localScale.y > b.transform.localScale.x * 3 &&
                         b.sharedMaterial.renderQueue >= 3000), "Live players have translucent, upward team-color beacons");
-                var hint = plinth.Find("Live map zoom hint");
-                string Binding() => hint && hint.gameObject.activeInHierarchy ? hint.Find("Binding").GetComponent<Text>().text : "";
                 float baseScale = mini.localScale.x;
-                Check(lobby.IsVR && hand != null && Binding() == "Hold left grip to zoom",
-                    $"Tracked simulated XR offers the correct grip (visible binding '{Binding()}')");
+                Check(lobby.IsVR && hand != null && !plinth.Find("Live map zoom hint"),
+                    "The live map is clear of zoom prompts in tracked XR");
                 Rig.rightGrip = true;
                 yield return Look(.4f);
                 Check(Mathf.Approximately(mini.localScale.x, baseScale), "Dominant grip does not zoom");
                 Rig.rightGrip = false;
                 Rig.leftGrip = true;
                 yield return Look(.65f);
-                Check(mini.localScale.x >= baseScale * 1.25f && Binding() == "Release to reset",
-                    "Non-dominant grip eases model into zoom and updates the hint");
+                Check(mini.localScale.x >= baseScale * 1.25f && !plinth.Find("Live map zoom hint"),
+                    "Non-dominant grip zooms without drawing a prompt over the map");
                 CaptureTable(lobby.ActiveCamera, mapId + "-grip-zoom");
 
                 player.Place(feet, lobby.transform.rotation * Quaternion.Euler(0, 180, 0));
                 Rig.head = new Pose(Rig.head.position, Quaternion.identity);
                 yield return Wait(.75f);
-                Check(Mathf.Approximately(mini.localScale.x, baseScale) && Binding() == "",
-                    $"Looking away resets scale and hides the prompt (ratio {mini.localScale.x / baseScale:F2}, binding {Binding()})");
+                Check(Mathf.Approximately(mini.localScale.x, baseScale), "Looking away resets the scale");
                 player.Place(feet, lobby.transform.rotation);
                 yield return Look(.75f);
                 Check(Mathf.Approximately(mini.localScale.x, baseScale),
@@ -185,7 +181,6 @@ namespace DeadlyJenga.DevTools.Editor
                 Rig.leftGrip = false;
                 hand?.SetLeftHanded(true);
                 yield return Look(.3f);
-                Check(Binding() == "Hold right grip to zoom", "Changing dominance mirrors the controller hint");
                 Rig.rightGrip = true;
                 yield return Look(.55f);
                 Check(mini.localScale.x > baseScale * 1.25f, "The right grip zooms with left-hand dominance");

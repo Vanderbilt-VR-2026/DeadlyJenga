@@ -16,7 +16,7 @@ namespace DeadlyJenga.Modes
             foreach(var pair in actors)
             {
                 var actor=pair.Value;var p=simulation.Find(pair.Key);
-                if(actor==null||actor.IsLocal||actor.IsBot||p==null||!p.frame.alive||p.frame.dying||RulesFor(actor.gameObject).downed)continue;
+                if(!NetworkActors.Alive(actor)||actor.IsLocal||actor.IsBot||p==null||!p.frame.alive||p.frame.dying||RulesFor(actor.gameObject).downed)continue;
                 remoteHealth.Recover(pair.Key,seconds);
             }
         }

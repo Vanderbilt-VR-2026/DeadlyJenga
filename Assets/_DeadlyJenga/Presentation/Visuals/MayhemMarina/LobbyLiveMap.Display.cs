@@ -6,7 +6,6 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.XR;
 using UnityEngine.Rendering;
-using UnityEngine.UI;
 
 namespace DeadlyJenga.Presentation
 {
@@ -20,10 +19,6 @@ namespace DeadlyJenga.Presentation
         Mesh surfaceMesh, beaconMesh, islandMesh;
         MeshRenderer mapSurfaceSource;
         SurfaceKind surfaceKind;
-        RectTransform zoomHint;
-        Text zoomBinding, zoomTitle, zoomKey;
-        RawImage gripDiagram;
-        Image zoomProgress;
         bool zoomArmed, zoomHeld, zoomInputFocused;
         float zoom;
 
@@ -243,20 +238,6 @@ namespace DeadlyJenga.Presentation
             zoomHeld = zoomArmed && held;
             zoom = Mathf.MoveTowards(zoom, zoomHeld ? 1 : 0, Time.unscaledDeltaTime * 3.5f);
             miniature.localScale = Vector3.one * (scale * Mathf.Lerp(1, ZoomFactor, Mathf.SmoothStep(0, 1, zoom)));
-            if (zoomHint) zoomHint.gameObject.SetActive(canZoom);
-            if (!canZoom) return;
-
-            if (!zoomHint) BuildZoomHint();
-            zoomTitle.text = zoomHeld ? "LIVE MAP · ZOOMED" : "LIVE MAP";
-            zoomBinding.text = zoomHeld ? "Release to reset" : (vr ? left ? "Hold left grip to zoom" : "Hold right grip to zoom" : "Hold Z to zoom");
-            gripDiagram.texture = CandyHudVisuals.ControllerDiagram(4, left);
-            gripDiagram.gameObject.SetActive(vr);
-            zoomKey.gameObject.SetActive(!vr);
-            zoomProgress.fillAmount = zoom;
-            Vector3 horizontal = Vector3.ProjectOnPlane(delta, Vector3.up).normalized;
-            if (horizontal.sqrMagnitude < .1f) horizontal = transform.forward;
-            zoomHint.position = transform.position - horizontal * 1.04f + Vector3.up * .18f;
-            zoomHint.rotation = Quaternion.LookRotation(zoomHint.position - eye.transform.position, Vector3.up);
         }
 
         static bool ReadKeyboard(out bool held)
@@ -277,62 +258,7 @@ namespace DeadlyJenga.Presentation
         {
             zoomHeld = zoomArmed = false;
             zoom = 0;
-            if (zoomHint) zoomHint.gameObject.SetActive(false);
             if (miniature && scale > 0) miniature.localScale = Vector3.one * scale;
-        }
-
-        void BuildZoomHint()
-        {
-            var node = new GameObject("Live map zoom hint", typeof(RectTransform), typeof(Canvas));
-            zoomHint = (RectTransform)node.transform;
-            zoomHint.SetParent(transform, false);
-            zoomHint.sizeDelta = new Vector2(340, 98);
-            zoomHint.localScale = Vector3.one * .00165f;
-            node.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
-            Image Plate(string name, Vector2 position, Vector2 size, Color tint)
-            {
-                var child = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-                child.transform.SetParent(zoomHint, false);
-                child.rectTransform.anchoredPosition = position;
-                child.rectTransform.sizeDelta = size;
-                child.sprite = CandyHudVisuals.Pill;
-                child.type = Image.Type.Sliced;
-                child.color = tint;
-                child.raycastTarget = false;
-                return child;
-            }
-            Plate("Mint border", Vector2.zero, new Vector2(340, 98), CandyHudVisuals.Mint);
-            Plate("Ink panel", Vector2.zero, new Vector2(335, 93), new Color(.045f, .09f, .145f, .98f));
-            Plate("Control keycap", new Vector2(-126, 0), new Vector2(58, 58), new Color(.13f, .23f, .29f));
-            gripDiagram = new GameObject("Grip diagram", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
-            gripDiagram.transform.SetParent(zoomHint, false);
-            gripDiagram.rectTransform.anchoredPosition = new Vector2(-126, 0);
-            gripDiagram.rectTransform.sizeDelta = new Vector2(54, 54);
-            gripDiagram.raycastTarget = false;
-
-            Text Label(string name, int size, float y, Color tint)
-            {
-                var label = new GameObject(name, typeof(RectTransform), typeof(Text)).GetComponent<Text>();
-                label.transform.SetParent(zoomHint, false);
-                label.rectTransform.anchoredPosition = new Vector2(28, y);
-                label.rectTransform.sizeDelta = new Vector2(244, 33);
-                label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-                label.fontSize = size;
-                label.fontStyle = FontStyle.Bold;
-                label.alignment = TextAnchor.MiddleLeft;
-                label.color = tint;
-                label.raycastTarget = false;
-                return label;
-            }
-            zoomKey = Label("Keyboard key", 28, 0, CandyHudVisuals.Mint);
-            zoomKey.rectTransform.anchoredPosition = new Vector2(-126, 0);
-            zoomKey.alignment = TextAnchor.MiddleCenter;
-            zoomKey.text = "Z";
-            zoomTitle = Label("Title", 22, 15, CandyHudVisuals.Mint);
-            zoomBinding = Label("Binding", 20, -15, Color.white);
-            zoomProgress = Plate("Zoom progress", new Vector2(28, -36), new Vector2(240, 4), CandyHudVisuals.Mint);
-            zoomProgress.type = Image.Type.Filled;
-            zoomProgress.fillMethod = Image.FillMethod.Horizontal;
         }
 
         void DestroyDisplayDetails()

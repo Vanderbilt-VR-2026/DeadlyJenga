@@ -1618,15 +1618,28 @@ namespace DeadlyJenga.DevTools.Editor
                     "The real travel card includes the mode description");
                 var eye = lobby.ActiveCamera;
                 Vector3 before = eye.transform.forward;
+                Vector3 anchor = card.transform.position;
+                Quaternion anchorRotation = card.transform.rotation;
+                Check(card.GetComponent<Canvas>().renderMode == RenderMode.WorldSpace &&
+                    Vector3.Angle(card.transform.up, Vector3.up) < 1 &&
+                    Mathf.Abs(Vector3.Distance(anchor, eye.transform.position) - 3) < .25f,
+                    "The loading screen is upright and anchored at Home menu distance");
+                foreach (var shaderPath in new[] { "CandyHomeBackdrop", "CandyScenery/CandyHeadsetOverlay" })
+                {
+                    var shader = Resources.Load<Shader>(shaderPath);
+                    Check(shader && ShaderUtil.GetShaderMessages(shader).All(m =>
+                        m.severity != UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error),
+                        shaderPath + " compiles with the shared Home backdrop look");
+                }
                 Quaternion trackedBefore = SimRig.seenHead.rotation;
                 SimRig.head.rotation = Quaternion.Euler(0, 90, 0);
                 yield return Wait(.45f);
                 Render(eye, Path.Combine(Folder, Stage + "-ragnarok-turned.png"));
                 float inputAngle = Quaternion.Angle(trackedBefore, SimRig.seenHead.rotation);
                 float cameraAngle = Vector3.Angle(before, eye.transform.forward);
-                float cardAngle = Vector3.Angle(eye.transform.forward, card.transform.position - eye.transform.position);
-                Check(inputAngle >= 60 && cameraAngle >= 60 && cardAngle <= 5,
-                    $"The preview stays centered through a simulated head turn (input {inputAngle:F1}°, camera {cameraAngle:F1}°, card offset {cardAngle:F1}°)");
+                Check(inputAngle >= 60 && cameraAngle >= 60 &&
+                    Vector3.Distance(anchor, card.transform.position) < .01f && Quaternion.Angle(anchorRotation, card.transform.rotation) < 1,
+                    "The loading screen stays anchored in the world while the player turns");
                 while (Time.realtimeSinceStartup < departed + 7.8f) yield return null;
                 Check(IslandRoomConnection.Instance.SceneTravel == previous,
                     "Travel does not start loading before the eight-second preview");

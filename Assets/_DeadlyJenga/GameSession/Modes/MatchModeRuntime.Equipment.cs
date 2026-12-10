@@ -29,6 +29,9 @@ namespace DeadlyJenga.Modes
         bool AllowsSurvivalPickup(EquipmentKind kind)=>Rules.mode!=GameModeKind.Survival||
             kind is EquipmentKind.Speed or EquipmentKind.Jump or EquipmentKind.FlyingHand;
 
+        static bool AllowsEquipmentPickup(EquipmentKind kind) =>
+            kind != EquipmentKind.FlyingHand && !ReservedLoadoutWeapon(kind);
+
         static readonly EquipmentState emptyEquipment = new EquipmentState();
 
         public EquipmentState EquipmentFor(string id)
@@ -265,7 +268,7 @@ namespace DeadlyJenga.Modes
         }
         EquipmentPickup AddPickup(EquipmentKind kind,Vector3 point,float remaining=20,bool station=false)
         {
-            if(pickups.Count>=128||!Finite(point)||!AllowsSurvivalPickup(kind)||ReservedLoadoutWeapon(kind))return null;
+            if(pickups.Count>=128||!Finite(point)||!AllowsSurvivalPickup(kind)||!AllowsEquipmentPickup(kind))return null;
             var pickup=new EquipmentPickup{id=++nextPickup,kind=kind,position=point,remaining=remaining,station=station};pickups.Add(pickup);return pickup;
         }
         static bool PickupPathClear(Vector3 origin, Vector3 point)
@@ -283,7 +286,7 @@ namespace DeadlyJenga.Modes
         bool TakeEquipment(string id,int pickupId,bool swap)
         {
             var actor=FindActor(id);var pickup=pickups.Find(x=>x.id==pickupId);
-            if(actor==null||pickup==null||ReservedLoadoutWeapon(pickup.kind)||!AllowsSurvivalPickup(pickup.kind)||pickup.kind==EquipmentKind.FlyingHand&&actor.IsBot||pickup.availableIn>0||Vector3.Distance(actor.transform.position,pickup.position)>1.65f)return false;
+            if(actor==null||pickup==null||!AllowsEquipmentPickup(pickup.kind)||!AllowsSurvivalPickup(pickup.kind)||pickup.availableIn>0||Vector3.Distance(actor.transform.position,pickup.position)>1.65f)return false;
             var eye = actor.ViewPose.position;
             if (!PickupPathClear(eye, pickup.position) && (actor.IsBot ||
                 !PickupWithinReach(actor.HandPose(true).position, eye, pickup.position) &&
@@ -333,12 +336,6 @@ namespace DeadlyJenga.Modes
             AnnounceEquipment(id,equipment[id],previous.kind==EquipmentKind.None?EquipmentAction.Pickup:EquipmentAction.Swap,pickup.position);
             if(pickup.station)pickup.availableIn=15;else pickups.Remove(pickup);
             randomPickups.Remove(pickup.id);
-            if (pickup.kind == EquipmentKind.FlyingHand)
-            {
-                equipment.Remove(id);
-                if (pvpOtherSlot.Remove(id, out var other)) DropFallenWeapon(id, actor.transform.position, other);
-                simulation.HandPower(id, 30);
-            }
             if(MysteryActive)mystery.SetSpecial(id,false);
             if (actor.IsBot)
             {
@@ -595,7 +592,7 @@ namespace DeadlyJenga.Modes
             foreach (var pickup in saved.pickups ?? Array.Empty<EquipmentPickup>())
             {
                 nextPickup = Mathf.Max(nextPickup, pickup.id);
-                if (!ReservedLoadoutWeapon(pickup.kind) && (!pickup.randomSpawn || AllowsRandomPickup(pickup.kind)))
+                if (AllowsEquipmentPickup(pickup.kind) && (!pickup.randomSpawn || AllowsRandomPickup(pickup.kind)))
                     pickups.Add(pickup);
             }
             RestoreArsenal(saved);RestoreRandomPickups();stationsSeeded=pickups.Exists(x=>x.station);
