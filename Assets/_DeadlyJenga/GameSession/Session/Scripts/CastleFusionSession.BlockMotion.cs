@@ -39,7 +39,7 @@ namespace DeadlyJenga.CastlePrototype
         bool MotionStreamOn => latestProvider && castle && castle.MatchWorld is ISyncedWorld &&
             motionOverride != false;
 
-        public bool BlockForecastMap => MotionMapId is "city-tower-exhibition" or "tower-lab-island";
+        public bool BlockForecastMap => MotionMapId is "block-spires" or "city-tower-exhibition" or "tower-lab-island";
         public int ForecastingBlocks => castle ? castle.ForecastingBlocks : 0;
         public float OldestBlockForecastSeconds => castle ? castle.OldestBlockForecastSeconds : 0;
 

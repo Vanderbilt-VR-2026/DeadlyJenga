@@ -79,13 +79,21 @@ namespace DeadlyJenga.CastlePrototype
         internal static Transform FindVisual(Rigidbody body, out float radius)
         {
             radius = 0;
-            if (!body.TryGetComponent<IClimbable>(out var climbable) || !climbable.Visual ||
-                climbable.Visual.parent != body.transform || !climbable.Visual.TryGetComponent<Renderer>(out var model) ||
-                climbable.Visual.GetComponentInChildren<Collider>(true)) return null;
-            var bounds = model.bounds;
-            radius = (bounds.center - body.position).magnitude + bounds.extents.magnitude;
-            return climbable.Visual;
+            if (!body.TryGetComponent<IClimbable>(out var climbable)) return null;
+            var visual = climbable.Visual;
+            if (!visual || visual.parent != body.transform || visual.GetComponentInChildren<Collider>(true)) return null;
+
+            // Pileup puts its crate mesh under the visual root at generation time.
+            if (visual.TryGetComponent<Renderer>(out var model))
+                radius = VisualRadius(body.position, model.bounds);
+            else
+                foreach (var childModel in visual.GetComponentsInChildren<Renderer>(true))
+                    radius = Mathf.Max(radius, VisualRadius(body.position, childModel.bounds));
+            return radius > 0 ? visual : null;
         }
+
+        static float VisualRadius(Vector3 origin, Bounds bounds) =>
+            (bounds.center - origin).magnitude + bounds.extents.magnitude;
     }
 
     public sealed class CastleBlockMotionPage : NetworkBehaviour
