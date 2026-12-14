@@ -64,10 +64,19 @@ namespace DeadlyJenga.DevTools.Editor
             const string pref = "DeadlyJenga.PreferredControlMode";
             bool saved = PlayerPrefs.HasKey(pref);
             int old = PlayerPrefs.GetInt(pref);
-            var pad = InputSystem.AddDevice<Gamepad>();
-            var keys = InputSystem.AddDevice<Keyboard>();
+            var original = InputSystem.settings;
+            var flags = original.hideFlags;
+            var settings = Object.Instantiate(original);
+            settings.hideFlags = HideFlags.HideAndDontSave;
+            settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            Gamepad pad = null;
+            Keyboard keys = null;
             try
             {
+                InputSystem.settings = settings;
+                pad = InputSystem.AddDevice<Gamepad>();
+                keys = InputSystem.AddDevice<Keyboard>();
                 PlayerPrefs.SetInt(pref, 4);
                 for (int i = 0; i < 90; i++) yield return null;
                 var session = Services.Session;
@@ -137,8 +146,11 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
-                InputSystem.RemoveDevice(keys);
-                InputSystem.RemoveDevice(pad);
+                if (keys != null) InputSystem.RemoveDevice(keys);
+                if (pad != null) InputSystem.RemoveDevice(pad);
+                InputSystem.settings = original;
+                original.hideFlags = flags;
+                Object.Destroy(settings);
                 if (saved) PlayerPrefs.SetInt(pref, old); else PlayerPrefs.DeleteKey(pref);
             }
         }
