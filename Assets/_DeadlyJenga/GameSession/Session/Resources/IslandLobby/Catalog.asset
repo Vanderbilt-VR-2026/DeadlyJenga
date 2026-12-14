@@ -37,6 +37,84 @@ MonoBehaviour:
   - id: MapDrafterKaleb2
     title: MapDrafterKaleb2
     scenePath: Assets/_DeadlyJenga/World/Maps/Drafts/MapDrafterKaleb2.unity
+  - id: sparse-crown-study
+    title: "Crown of Giants \xB7 Study"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 1694206165412008191, guid: 65d79b78611368d46875a7c082940a3c, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-terrace-study
+    title: "Terrace City \xB7 Study"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 5578079619699136061, guid: 98cf3b0784ebb3d48bad504757b15397, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-viaduct-study
+    title: "Falling Viaduct \xB7 Study"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 106665713016331850, guid: ec3820589648fcd41a1f7bf9a5d0e277, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-keep-study
+    title: "Hollow Megakeeps \xB7 Study"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 5701418169245210365, guid: 0fe01e0dd75237741b8f06feffcfa46a, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-crown-grand
+    title: "Crown Archipelago \xB7 Grand"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 7440637198516240330, guid: 630167b4988997148bcdbd29f81236b2, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-terrace-grand
+    title: "Terrace Mountain \xB7 Grand"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 5189844043991489532, guid: a7001f97488df0441a1a639235ed5504, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-viaduct-grand
+    title: "Ribbon Skyways \xB7 Grand"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 6866104629886438231, guid: 09f945da882a2d54b923dceb9ff997f0, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-keep-grand
+    title: "Megakeep District \xB7 Grand"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 5011436254661414352, guid: 2bb17271d4dae00429eda0527b0007cd, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-festival-megastructure
+    title: "Festival of Giants \xB7 Hybrid"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 6508001226587757727, guid: 1eec088618ec8a14cb767374272fcecd, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-festival-city
+    title: "Festival of Giants - City"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 2574160833396344647, guid: f7979289df94be5429a83b75119d99b9, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-festival-city-packed
+    title: "Festival City - Packed Shapes"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 5652079004361676377, guid: 6ff67943067cb5b4cb8019e7c379a35e, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-festival-city-surface-mesh
+    title: "Festival City - Surface Mesh"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 9115669351549638685, guid: a4ee929222eaa6140912037128ba7517, type: 3}
+    supportedModes:
+    - demo
+  - id: sparse-festival-city-optimized
+    title: "Festival City - Optimized"
+    scenePath: Assets/_DeadlyJenga/GameSession/Session/Scenes/Game.unity
+    mapPrefab: {fileID: 2385758432452391204, guid: 44cf75ce5c6164141a42d65acc6fc8c5, type: 3}
+    supportedModes:
+    - demo
   modes:
   - id: demo
     title: Demo

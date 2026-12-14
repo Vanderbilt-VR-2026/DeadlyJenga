@@ -16,6 +16,7 @@ namespace DeadlyJenga.World.Hazards
         protected Collider[] hits = new Collider[2048];
         readonly HashSet<object> receivers = new HashSet<object>();
         readonly Dictionary<Collider, PhysicsMaterial> originals = new Dictionary<Collider, PhysicsMaterial>();
+        readonly Dictionary<Rigidbody, Collider[]> blockShapes = new Dictionary<Rigidbody, Collider[]>();
         PhysicsMaterial ice;
         public bool Toggle => Kind=="Icey";
         public IReadOnlyList<DisasterParameter> Parameters => parameters ?? (parameters=MakeParameters());
@@ -148,11 +149,28 @@ namespace DeadlyJenga.World.Hazards
         void ApplyIce()
         {
             if(!ice)ice=new PhysicsMaterial("Disaster ice (temporary)"){staticFriction=Mathf.Lerp(.04f,.005f,V("slip")),dynamicFriction=Mathf.Lerp(.02f,.002f,V("slip")),frictionCombine=PhysicsMaterialCombine.Minimum};
-            foreach(var body in world.Blocks)if(body)MakeSlippery(body.GetComponent<Collider>());
+            foreach(var body in world.Blocks)
+            {
+                if(!body||!body.gameObject.activeInHierarchy)continue;
+                foreach(var shape in BlockShapes(body))
+                    if(IsSolidBlockShape(shape,body))MakeSlippery(shape);
+            }
             int n;
             do {n=Physics.OverlapBoxNonAlloc(area.center,area.extents+Vector3.one*5,hits,Quaternion.identity,1<<Layers.Surface,QueryTriggerInteraction.Ignore);if(n<hits.Length||hits.Length>=32768)break;Array.Resize(ref hits,hits.Length*2);}while(true);
             for(int i=0;i<n;i++)MakeSlippery(hits[i]);
         }
+        Collider[] BlockShapes(Rigidbody body)
+        {
+            if(!blockShapes.TryGetValue(body,out var shapes))
+            {
+                shapes=body.GetComponentsInChildren<Collider>(true);
+                blockShapes.Add(body,shapes);
+            }
+            return shapes;
+        }
+        static bool IsSolidBlockShape(Collider shape,Rigidbody body)=>
+            shape&&shape.enabled&&!shape.isTrigger&&shape.gameObject.activeInHierarchy&&shape.attachedRigidbody==body;
+
         void MakeSlippery(Collider collider){if(collider&&!originals.ContainsKey(collider)){originals.Add(collider,collider.sharedMaterial);collider.sharedMaterial=ice;}}
         DisasterFrame cached;int capturedAt=-1;
         public DisasterFrame Capture()
@@ -166,7 +184,7 @@ namespace DeadlyJenga.World.Hazards
         {
             DisasterStates.Active.Remove(this);
             foreach(var pair in originals)if(pair.Key&&pair.Key.sharedMaterial==ice)pair.Key.sharedMaterial=pair.Value;
-            originals.Clear();if(ice)Destroy(ice);ice=null;meteors.Clear();burning.Clear();heat.Clear();lastContact.Clear();lastFireDamage.Clear();blockIds.Clear();ignited.Clear();meteorClock=0;launched=false;
+            originals.Clear();blockShapes.Clear();if(ice)Destroy(ice);ice=null;meteors.Clear();burning.Clear();heat.Clear();lastContact.Clear();lastFireDamage.Clear();blockIds.Clear();ignited.Clear();meteorClock=0;launched=false;
         }
     }
 }

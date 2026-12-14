@@ -45,6 +45,7 @@ namespace DeadlyJenga.CastlePrototype
         void Start()
         {
             Services.Session = this;
+            MatchSetup.ApplyMap(gameObject.scene);
             GameEvents.Eliminated += OnEliminated;
             if (overviewCamera) overviewCamera.gameObject.SetActive(false);
             Player = Instantiate(survivorPrefab).GetComponent<IPlayableCharacter>(); Player.gameObject.name = "Survivor (local)";

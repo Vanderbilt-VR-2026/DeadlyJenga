@@ -1,5 +1,6 @@
 using DeadlyJenga.Core;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace DeadlyJenga.CastlePrototype
 {
@@ -57,6 +58,46 @@ namespace DeadlyJenga.CastlePrototype
         // The host's stamina rules for joining players, through Core's ISurvivorSettings.
         public static string CaptureRules(object player) => (player as ISurvivorSettings)?.SaveStaminaRules();
         public static void ApplyRules(object player, string json) => (player as ISurvivorSettings)?.LoadStaminaRules(json);
+
+        internal static void ApplyMap(Scene scene)
+        {
+            if (!FromLobby) return;
+            var room = IslandRoomConnection.Instance;
+            var catalog = room && room.Catalog ? room.Catalog : Resources.Load<IslandLobbyCatalog>("IslandLobby/Catalog");
+            var map = catalog ? System.Array.Find(catalog.maps, entry => entry != null && entry.id == MapId) : null;
+            if (map == null || !map.mapPrefab) return;
+
+            var oldWorld = Services.World as Component;
+            if (!oldWorld || oldWorld.gameObject.scene != scene)
+            {
+                Debug.LogError("Cannot replace a map outside its match scene.");
+                return;
+            }
+
+            GameObject instance = null;
+            oldWorld.gameObject.SetActive(false);
+            try
+            {
+                instance = Object.Instantiate(map.mapPrefab);
+                if (instance.scene != scene) SceneManager.MoveGameObjectToScene(instance, scene);
+                if (!(Services.World is Component newWorld) || !newWorld ||
+                    !newWorld.transform.IsChildOf(instance.transform) || !(newWorld is IRebuildable rebuildable))
+                    throw new System.InvalidOperationException("Selected map did not register a rebuildable world.");
+                rebuildable.Rebuild();
+            }
+            catch (System.Exception error)
+            {
+                if (instance)
+                {
+                    instance.SetActive(false);
+                    Object.Destroy(instance);
+                }
+                oldWorld.gameObject.SetActive(true);
+                Debug.LogError($"Map '{MapId}' could not load. Restored the scene map: {error}");
+                return;
+            }
+            Object.Destroy(oldWorld.gameObject);
+        }
 
         public static void Apply(CastlePlaySession session)
         {

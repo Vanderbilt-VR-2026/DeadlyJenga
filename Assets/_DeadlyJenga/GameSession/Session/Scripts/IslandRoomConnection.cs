@@ -69,7 +69,8 @@ namespace DeadlyJenga.CastlePrototype
         readonly Dictionary<PlayerRef,CastleSocialChannel> socialPeers=new Dictionary<PlayerRef,CastleSocialChannel>();
         readonly CastleSocialChannel socialServer=new CastleSocialChannel();
         const int SocialChannel=0x49534C56;
-        public bool CanLaunch=>IsHost&&!Busy&&!LaunchPending&&Catalog&&ModeIndex>=0&&ModeIndex<Catalog.modes.Length&&MapIndex>=0&&MapIndex<Catalog.maps.Length&&Catalog.modes[ModeIndex].available;
+        public bool SelectedMapSupportsMode=>Catalog&&ModeIndex>=0&&ModeIndex<Catalog.modes.Length&&MapIndex>=0&&MapIndex<Catalog.maps.Length&&Catalog.maps[MapIndex].SupportsMode(Catalog.modes[ModeIndex].id);
+        public bool CanLaunch=>IsHost&&!Busy&&!LaunchPending&&SelectedMapSupportsMode&&Catalog.modes[ModeIndex].available;
         NetworkDelegates callbacks;float nextSend,nextHello,lastServer;int serial,waitingPose,generation;bool leaving,transitioning,welcomed;
         NetworkRunner ownedRunner;
         CancellationTokenSource connecting;

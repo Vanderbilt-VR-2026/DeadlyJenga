@@ -52,7 +52,11 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
         void OnEnable(){authoredBounds=LayoutBounds;Services.World=this;if(Application.isPlaying&&UsesOriginalColliders&&bodies.Count>0)ConfigureOriginalCollision();}
-        void OnDisable(){if(collisionOwned){Physics.IgnoreLayerCollision(Layers.Survivor,Layers.Block,oldCollisionIgnored);collisionOwned=false;}if(ReferenceEquals(Services.World,this))Services.World=null;}
+        void OnDisable()
+        {
+            RestoreOriginalCollision();
+            if(ReferenceEquals(Services.World,this))Services.World=null;
+        }
         void Start(){if(generateOnStart&&bodies.Count==0)Rebuild();}
         public float WaterHeight(Vector3 position)=>waterHeight;
         public bool IsSheltered(Vector3 position)=>Physics.Raycast(position+Vector3.up*.1f,Vector3.up,500,1<<Layers.Block,QueryTriggerInteraction.Ignore);
@@ -64,7 +68,9 @@ namespace DeadlyJenga.CastlePrototype
         public void Rebuild()
         {
             if(!blockPrefab||!blockPrefab.GetComponent<CastleBlock>()||!blockPrefab.GetComponent<Rigidbody>())throw new InvalidOperationException("Sparse map needs the ordinary physical block prefab.");
+            if(!UsesOriginalColliders)RestoreOriginalCollision();
             if(generated){generated.gameObject.SetActive(false);if(Application.isPlaying)Destroy(generated.gameObject);else DestroyImmediate(generated.gameObject);}
+            debris=null;
             bodies.Clear();submerged.Clear();
             var layout=SparseStructureLayout.Build(kind);authoredBounds=SparseStructureLayout.Bounds(layout);
             generated=new GameObject("Loose structural members").transform;generated.SetParent(transform,false);
@@ -99,7 +105,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             if(Application.isPlaying&&UsesOriginalColliders)
             {
-                ConfigureOriginalCollision();debris=generated.gameObject.AddComponent<CityDebrisCleanup>();debris.Initialize(bodies);debris.SetReplica(replica);
+                ConfigureOriginalCollision();debris=generated.gameObject.AddComponent<CityDebrisCleanup>();debris.Initialize(bodies,this);debris.SetReplica(replica);
             }
             Physics.SyncTransforms();Revision++;
         }
@@ -109,27 +115,50 @@ namespace DeadlyJenga.CastlePrototype
             foreach(var body in bodies)body.GetComponent<CastleBlock>()?.UseOriginalTraversal();
             Physics.IgnoreLayerCollision(Layers.Survivor,Layers.Block,false);
         }
+        void RestoreOriginalCollision()
+        {
+            if(!collisionOwned)return;
+            Physics.IgnoreLayerCollision(Layers.Survivor,Layers.Block,oldCollisionIgnored);
+            collisionOwned=false;
+        }
         public Vector3 SafeSpawnPoint()
         {
-            Physics.SyncTransforms();var physics=gameObject.scene.GetPhysicsScene();Vector3 best=transform.position+Vector3.up;
+            Physics.SyncTransforms();
+            var physics=gameObject.scene.GetPhysicsScene();
+            Vector3 best=transform.position+Vector3.up;
             float bestHeight=float.NegativeInfinity;
             foreach(var body in bodies)
             {
                 if(!body||!body.gameObject.activeInHierarchy||Vector3.Dot(body.transform.up,Vector3.up)<.95f)continue;
+                if(debris&&debris.IsRetiring(body))continue;
                 var city=body.GetComponent<CityStructuralMember>();
-                foreach(var shape in city!=null?city.Shapes:new Collider[]{body.GetComponent<BoxCollider>()})
+                if(city)
                 {
-                var bounds=shape.bounds;
-                foreach(var offset in SpawnOffsets)
-                {
-                    Vector3 p=new Vector3(bounds.center.x,bounds.max.y+.04f,bounds.center.z)+offset;
-                    if(p.y<=bestHeight)continue;
-                    if(physics.OverlapCapsule(p+Vector3.up*.2f,p+Vector3.up*.74f,.18f,clearance,(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore)>0)continue;
-                    best=p;bestHeight=p.y;
+                    foreach(var shape in city.Shapes)ConsiderSpawn(shape,physics,ref best,ref bestHeight);
                 }
+                else ConsiderSpawn(body.GetComponent<BoxCollider>(),physics,ref best,ref bestHeight);
             }
-            }
+            if(float.IsNegativeInfinity(bestHeight)&&foundation)
+                ConsiderSpawn(foundation.GetComponent<Collider>(),physics,ref best,ref bestHeight);
             return best;
+        }
+        void ConsiderSpawn(Collider shape,PhysicsScene physics,ref Vector3 best,ref float bestHeight)
+        {
+            if(!shape||!shape.enabled||shape.isTrigger)return;
+            var bounds=shape.bounds;
+            if(bounds.max.y+.04f<=bestHeight)return;
+            foreach(var offset in SpawnOffsets)
+            {
+                var origin=new Vector3(bounds.center.x,bounds.max.y+.1f,bounds.center.z)+offset;
+                if(!shape.Raycast(new Ray(origin,Vector3.down),out var support,bounds.size.y+.2f)||support.normal.y<.7f)
+                    continue;
+                var feet=support.point+Vector3.up*.04f;
+                if(feet.y<=bestHeight||feet.y<=oceanKillHeight)continue;
+                if(physics.OverlapCapsule(feet+Vector3.up*.2f,feet+Vector3.up*.74f,.18f,clearance,(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore)>0)
+                    continue;
+                best=feet;
+                bestHeight=feet.y;
+            }
         }
         Material[] CityMaterials()
         {

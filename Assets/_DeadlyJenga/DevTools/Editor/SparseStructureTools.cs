@@ -55,7 +55,19 @@ namespace DeadlyJenga.DevTools.Editor
                 if(state==PlayModeStateChange.EnteredEditMode)
                 {
                     EditorApplication.update-=Tick;Application.logMessageReceived-=Log;runtime=null;SessionState.SetBool(Key,false);
-                    EditorSceneManager.RestoreSceneManagerSetup(JsonUtility.FromJson<SavedScenes>(SessionState.GetString(Key+"Scenes","")).scenes);
+                    bool checkedRun=SessionState.GetBool(Key+"Checked",false);
+                    int result=SessionState.GetInt(Key+"ExitCode",2);
+                    SessionState.SetBool(Key+"Checked",false);
+                    try
+                    {
+                        EditorSceneManager.RestoreSceneManagerSetup(JsonUtility.FromJson<SavedScenes>(SessionState.GetString(Key+"Scenes","")).scenes);
+                    }
+                    catch(Exception e)
+                    {
+                        result=2;
+                        Debug.LogException(e);
+                    }
+                    if(checkedRun&&Application.isBatchMode)EditorApplication.Exit(result);
                 }
             };
         }
@@ -67,7 +79,7 @@ namespace DeadlyJenga.DevTools.Editor
             try{if(!runtime.MoveNext()){runtime=null;EditorApplication.update-=Tick;EditorApplication.ExitPlaymode();}}
             catch(Exception e){File.AppendAllText(ProjectPath.Report("SparseStructures-"+SessionState.GetString(Key+"Phase","")+".txt"),"RUNTIME FAIL "+e+"\n");runtime=null;EditorApplication.update-=Tick;EditorApplication.ExitPlaymode();}
         }
-        static IEnumerable<SparseStructureKind> Kinds(string phase)=>Enumerable.Range(0,13).Select(i=>(SparseStructureKind)i).Where(k=>phase=="all"||phase=="moderate"&&(int)k<4||phase=="grand"&&(int)k>=4&&(int)k<8||phase=="hybrid"&&k==SparseStructureKind.Festival||phase=="city"&&k==SparseStructureKind.FestivalCity||phase=="city-shapes"&&(k==SparseStructureKind.FestivalCityPacked||k==SparseStructureKind.FestivalCitySurfaceMesh)||(phase.StartsWith("city-profile")||phase=="city-final-bench")&&k==SparseStructureKind.FestivalCityOptimized||phase=="city-runtime"&&k==SparseStructureKind.FestivalCityOptimized);
+        static IEnumerable<SparseStructureKind> Kinds(string phase)=>Enumerable.Range(0,13).Select(i=>(SparseStructureKind)i).Where(k=>phase=="all"||phase=="city-installed"&&SparseStructureLayout.IsCity(k)||phase=="moderate"&&(int)k<4||phase=="grand"&&(int)k>=4&&(int)k<8||phase=="hybrid"&&k==SparseStructureKind.Festival||phase=="city"&&k==SparseStructureKind.FestivalCity||phase=="city-shapes"&&(k==SparseStructureKind.FestivalCityPacked||k==SparseStructureKind.FestivalCitySurfaceMesh)||(phase.StartsWith("city-profile")||phase=="city-final-bench")&&k==SparseStructureKind.FestivalCityOptimized||phase=="city-runtime"&&k==SparseStructureKind.FestivalCityOptimized);
         static void Poll()
         {
             string integration=ProjectPath.Report("SparseMapIntegration.request");
@@ -84,7 +96,9 @@ namespace DeadlyJenga.DevTools.Editor
         [MenuItem("Tools/Deadly Jenga/Maps/Build and Check Sparse Structure Studies")]
         public static void BuildStudies()=>BuildAndCheck("moderate");
         [MenuItem("Tools/Deadly Jenga/Maps/Verify Installed Structure Maps")]
-        public static void CheckInstalledMaps()
+        public static void CheckInstalledMaps()=>CheckInstalledMapCatalog();
+
+        static bool CheckInstalledMapCatalog()
         {
             var report=new StringBuilder("Installed structure map integration: actual Unity asset/catalog loading.\n");
             int failures=0;
@@ -109,6 +123,7 @@ namespace DeadlyJenga.DevTools.Editor
             catch(Exception e){failures++;report.AppendLine("FAIL "+e);}
             report.AppendLine("COMPLETE failures="+failures+". No scenes or prefabs modified.");
             File.WriteAllText(ProjectPath.Report("SparseMapIntegration.txt"),report.ToString());Debug.Log(report.ToString());
+            return failures==0;
         }
         [MenuItem("Tools/Deadly Jenga/Maps/Build and Check Grand Sparse Structures")]
         public static void BuildGrand()=>BuildAndCheck("grand");
@@ -120,6 +135,45 @@ namespace DeadlyJenga.DevTools.Editor
         public static void BuildCityShapes()=>BuildAndCheck("city-shapes");
         [MenuItem("Tools/Deadly Jenga/Maps/Build and Validate Optimized City")]
         public static void BuildOptimizedCity()=>BuildAndCheck("city-runtime");
+
+        public static void CheckInstalledCityPhysics()=>CheckInstalledPhysics("city-installed");
+
+        public static void CheckInstalledStructurePhysics()=>CheckInstalledPhysics("all");
+
+        static void CheckInstalledPhysics(string phase)
+        {
+            string reportPath=ProjectPath.Report("SparseStructures-"+phase+".txt");
+            File.WriteAllText(reportPath,"Checking committed map prefabs in Unity Play Mode. No assets will be regenerated.\n");
+            try
+            {
+                if(!CheckInstalledMapCatalog())throw new InvalidOperationException("See SparseMapIntegration.txt for catalog failures.");
+                EnterPhysicsCheck(phase,true);
+            }
+            catch(Exception e)
+            {
+                SessionState.SetBool(Key,false);
+                SessionState.SetBool(Key+"Checked",false);
+                File.AppendAllText(reportPath,"FAIL could not enter Play Mode: "+e+"\n");
+                Debug.LogException(e);
+                if(Application.isBatchMode)EditorApplication.Exit(2);
+            }
+        }
+
+        static void EnterPhysicsCheck(string phase,bool checkedRun)
+        {
+            if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Exit Play Mode before starting map validation.");
+            var setup=EditorSceneManager.GetSceneManagerSetup();
+            if(setup.Any(s=>string.IsNullOrEmpty(s.path)||s.isLoaded&&SceneManager.GetSceneByPath(s.path).isDirty))
+                throw new InvalidOperationException("Save edited scenes before runtime validation.");
+            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+            SessionState.SetString(Key+"Scenes",JsonUtility.ToJson(new SavedScenes{scenes=setup}));
+            SessionState.SetString(Key+"Phase",phase);
+            SessionState.SetInt(Key+"ExitCode",2);
+            SessionState.SetBool(Key+"Checked",checkedRun);
+            SessionState.SetBool(Key,true);
+            EditorApplication.EnterPlaymode();
+        }
+
         public static void BuildAndCheck(string phase)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Exit Play Mode before authoring maps.");
@@ -173,23 +227,24 @@ namespace DeadlyJenga.DevTools.Editor
                 finally {Object.DestroyImmediate(root);Services.World=previous;}
                 File.WriteAllText(ProjectPath.Report("SparseStructures-"+phase+".txt"),report.ToString());
             }
-            if(failures==0)RegisterMaps(kinds,output,report);
             if((phase=="hybrid"||phase=="city"||phase=="city-shapes"||phase=="city-runtime")&&failures==0)EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup");
             AssetDatabase.SaveAssets();Services.World=previous;
             report.AppendLine("AUTHORING COMPLETE failures="+failures+". Runtime validation pending. No team scene was saved.");
             File.WriteAllText(ProjectPath.Report("SparseStructures-"+phase+".txt"),report.ToString());Debug.Log(report.ToString());
-            if(failures==0)
-            {
-                var setup=EditorSceneManager.GetSceneManagerSetup();
-                if(setup.Any(s=>string.IsNullOrEmpty(s.path)||s.isLoaded&&SceneManager.GetSceneByPath(s.path).isDirty))throw new InvalidOperationException("Save edited scenes before runtime validation; map prefabs have been authored.");
-                SessionState.SetString(Key+"Scenes",JsonUtility.ToJson(new SavedScenes{scenes=setup}));SessionState.SetString(Key+"Phase",phase);SessionState.SetBool(Key,true);
-                EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));EditorApplication.EnterPlaymode();
-            }
+            if(failures==0)EnterPhysicsCheck(phase,false);
         }
         static IEnumerator RunPhysics()
         {
             yield return null;yield return null;
             string phase=SessionState.GetString(Key+"Phase","");string reportPath=ProjectPath.Report("SparseStructures-"+phase+".txt");var report=new StringBuilder(File.ReadAllText(reportPath));int failures=0;
+            bool checkedRun=SessionState.GetBool(Key+"Checked",false);
+            bool[,] initialCollision=checkedRun?ReadCollisionMatrix():null;
+            if(checkedRun)
+            {
+                using(var selection=CheckGameMapSelection(report,pass=>{if(!pass)failures++;}))
+                    while(selection.MoveNext())yield return selection.Current;
+                File.WriteAllText(reportPath,report.ToString());
+            }
             if(phase.StartsWith("city-profile")||phase=="city-final-bench")
             {
                 var variants=phase=="city-final-bench"?new[]{"packed","final"}:new[]{"packed","direct","batch","cleanup","no-recovery"};
@@ -220,7 +275,7 @@ namespace DeadlyJenga.DevTools.Editor
                 try{while(baseline.MoveNext()){File.WriteAllText(reportPath,report.ToString());yield return baseline.Current;}}
                 finally{(baseline as IDisposable)?.Dispose();}
             }
-            if(failures==0)
+            if(failures==0||checkedRun)
                 foreach(var kind in Kinds(phase))
                 {
                     var actual=ActualGame(kind,report,pass=>{if(!pass)failures++;});
@@ -232,7 +287,78 @@ namespace DeadlyJenga.DevTools.Editor
                 bool restored=!TraversalCollision.Unified&&Physics.GetIgnoreLayerCollision(Layers.Survivor,Layers.Block);
                 report.AppendLine((restored?"PASS ":"FAIL ")+"CITY CONTRACT returning to original map restores collision policy and matrix");if(!restored)failures++;
             }
+            if(checkedRun)
+            {
+                var currentCollision=ReadCollisionMatrix();
+                bool restored=!TraversalCollision.Unified;
+                for(int first=0;first<32;first++)
+                    for(int second=first;second<32;second++)
+                        restored&=currentCollision[first,second]==initialCollision[first,second];
+                report.AppendLine((restored?"PASS ":"FAIL ")+"map teardown restores every layer collision pair and the original traversal policy");
+                if(!restored)failures++;
+            }
             report.AppendLine("RUNTIME COMPLETE failures="+failures+"; Unity runtime errors="+runtimeErrors+". Actual Game.unity entered Play Mode; no live headset/network peers tested.");File.WriteAllText(reportPath,report.ToString());
+            SessionState.SetInt(Key+"ExitCode",failures==0&&runtimeErrors==0?0:2);
+        }
+
+        static bool[,] ReadCollisionMatrix()
+        {
+            var matrix=new bool[32,32];
+            for(int first=0;first<32;first++)
+                for(int second=first;second<32;second++)
+                    matrix[first,second]=Physics.GetIgnoreLayerCollision(first,second);
+            return matrix;
+        }
+
+        static IEnumerator<object> CheckGameMapSelection(StringBuilder report,Action<bool> outcome)
+        {
+            void Check(bool pass,string message)
+            {
+                report.AppendLine((pass?"PASS ":"FAIL ")+"GAME SELECTION "+message);
+                outcome(pass);
+            }
+
+            string scene=SceneManager.GetActiveScene().path;
+            var old=(MatchSetup.FromLobby,MatchSetup.StartLocalSession,MatchSetup.MapId,MatchSetup.ModeId,MatchSetup.BotTarget,MatchSetup.HandCount);
+            try
+            {
+                MatchSetup.FromLobby=true;
+                MatchSetup.StartLocalSession=false;
+                MatchSetup.MapId="sparse-"+SparseStructureLayout.Id(SparseStructureKind.FestivalCityOptimized);
+                MatchSetup.ModeId="demo";
+                MatchSetup.BotTarget=0;
+                MatchSetup.HandCount=0;
+                var load=SceneManager.LoadSceneAsync(scene,LoadSceneMode.Single);
+                while(!load.isDone)yield return null;
+                yield return null;
+
+                var session=Services.Session as CastlePlaySession;
+                var map=Services.World as SparseStructureMap;
+                bool selected=session&&session.Player!=null&&map&&map.kind==SparseStructureKind.FestivalCityOptimized&&map.Blocks.Count==633;
+                Check(selected,"lobby choices reach the real Game session and build the selected 633-body map before spawn");
+                if(selected)
+                {
+                    Vector3 firstSpawn=session.LastSpawnFeet;
+                    Check(Vector3.Distance(session.Player.transform.position,firstSpawn)<1f&&
+                        HasStandingSpawn(map,map.gameObject.scene.GetPhysicsScene()),"local survivor arrives at a clear, supported spawn");
+                    var below=new Vector3(map.Center.x,map.oceanKillHeight-2f,map.Center.z);
+                    session.Player.Place(below,Quaternion.identity);
+                    float deadline=Time.realtimeSinceStartup+12f;
+                    while(session&&session.Player.transform.position.y<map.WaterHeight(below)&&Time.realtimeSinceStartup<deadline)yield return null;
+                    Check(session&&session.Player.transform.position.y>map.WaterHeight(below)&&
+                        Vector3.Distance(session.Player.transform.position,session.LastSpawnFeet)<1f,"falling below the kill depth triggers the normal dry respawn");
+                }
+            }
+            finally
+            {
+                (MatchSetup.FromLobby,MatchSetup.StartLocalSession,MatchSetup.MapId,MatchSetup.ModeId,MatchSetup.BotTarget,MatchSetup.HandCount)=old;
+            }
+
+            var reload=SceneManager.LoadSceneAsync(scene,LoadSceneMode.Single);
+            while(!reload.isDone)yield return null;
+            yield return null;
+            Check(Services.Session!=null&&Services.World!=null&&!(Services.World is SparseStructureMap)&&!TraversalCollision.Unified,
+                "leaving the selected map restores the original Game world and traversal policy");
         }
         static IEnumerator ActualGame(SparseStructureKind kind,StringBuilder report,Action<bool> outcome)
         {
@@ -281,10 +407,33 @@ namespace DeadlyJenga.DevTools.Editor
                     var beforeWave=map.Blocks.Select(b=>b.position).ToArray();
                     UnityEngine.Random.InitState(71293);waveObject=Object.Instantiate(prefab);var hazard=waveObject.GetComponent<IHazard>();var component=hazard as Component;
                     Set(component,"randomDirection",false);Set(component,"approachHeading",0f);Set(component,"warningTime",0f);Set(component,"offshoreDistance",0f);Set(component,"riseTime",.1f);
-                    hazard.Begin();until=Time.realtimeSinceStartup+2;while(Time.realtimeSinceStartup<until)yield return null;
-                    BeginCounters();frames.Clear();until=Time.realtimeSinceStartup+(SessionState.GetString(Key+"Phase","").StartsWith("city")?25:5);while(Time.realtimeSinceStartup<until){yield return null;frames.Add(Time.unscaledDeltaTime*1000);}
-                    Frames(report,kind,"bots + actual tsunami",frames,map,session.SurvivorBots.Count);EndCounters(report);hazard.End();
-                    report.AppendLine($"WAVE DISPLACEMENT {SparseStructureLayout.Id(kind)}: {map.Blocks.Where((b,i)=>b&&Vector3.Distance(b.position,beforeWave[i])>.5f).Count()}/{map.Blocks.Count} members moved >.5m during the early wave sample. Default wave force/height retained; route coverage differs by footprint.");
+                    hazard.Begin();
+                    bool checkedWave=SessionState.GetBool(Key+"Checked",false);
+                    bool started=hazard.Active;
+                    float simulationStart=Time.time;
+                    float wallStart=Time.realtimeSinceStartup;
+                    var movedByWave=new bool[beforeWave.Length];
+                    BeginCounters();frames.Clear();
+                    until=wallStart+(checkedWave?150:SessionState.GetString(Key+"Phase","").StartsWith("city")?27:7);
+                    while(hazard.Active&&Time.realtimeSinceStartup<until)
+                    {
+                        yield return null;
+                        frames.Add(Time.unscaledDeltaTime*1000);
+                        for(int i=0;i<movedByWave.Length;i++)
+                            if(!movedByWave[i]&&map.Blocks[i]&&(map.Blocks[i].position-beforeWave[i]).sqrMagnitude>.25f)movedByWave[i]=true;
+                    }
+                    bool completed=started&&!hazard.Active;
+                    int waveMoved=movedByWave.Count(movedMember=>movedMember);
+                    Frames(report,kind,"bots + actual tsunami",frames,map,session.SurvivorBots.Count);EndCounters(report);
+                    if(checkedWave)
+                    {
+                        outcome(completed);
+                        outcome(waveMoved>0);
+                        report.AppendLine((completed?"PASS ":"FAIL ")+$"{SparseStructureLayout.Id(kind)} production wave runs through natural recession ({Time.time-simulationStart:F1} simulation seconds, {Time.realtimeSinceStartup-wallStart:F1} wall seconds)");
+                        report.AppendLine((waveMoved>0?"PASS ":"FAIL ")+$"{SparseStructureLayout.Id(kind)} production wave displaced {waveMoved}/{map.Blocks.Count} members >.5m. This measures response, not total collapse.");
+                    }
+                    else report.AppendLine($"WAVE DISPLACEMENT {SparseStructureLayout.Id(kind)}: {waveMoved}/{map.Blocks.Count} members moved >.5m during the sampled wave.");
+                    if(hazard.Active)hazard.End();
                 }
                 else{outcome(false);report.AppendLine("FAIL actual tsunami prefab unavailable");}
                 if(map.Debris)report.AppendLine($"CITY CLEANUP converted={map.Debris.ConvertedCount}; restored={map.Debris.RestoredCount}; shattered={map.Debris.ShatteredCount}; sunk={map.Debris.SunkCount}; structural draws={DeadlyJenga.CandyArt.StructuralMeshBatches.DrawCalls}.");
@@ -329,8 +478,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if(SparseStructureLayout.IsCity(kind))
                     foreach(int i in Enumerable.Range(0,bodies.Length).OrderByDescending(i=>Vector3.Distance(bodies[i].position,positions[i])).Take(8))report.AppendLine("CITY DRIFT "+bodies[i].name+": "+Vector3.Distance(bodies[i].position,positions[i]).ToString("F4")+" velocity="+bodies[i].linearVelocity);
                 check(drift<.5f&&tilt<5,"unforced structure stays within .5m / 5deg during settling");
-                var spawn=map.SafeSpawnPoint();var hits=new Collider[16];
-                check(physics.OverlapCapsule(spawn+Vector3.up*.2f,spawn+Vector3.up*.74f,.18f,hits,(1<<Layers.Block)|(1<<Layers.Surface)|1,QueryTriggerInteraction.Ignore)==0,"safe spawn has standing capsule clearance");
+                check(HasStandingSpawn(map,physics),"untouched map spawn is clear and has a walkable support collider");
                 var watch=Stopwatch.StartNew();for(int step=0;step<150;step++)physics.Simulate(.02f);watch.Stop();double settled=watch.Elapsed.TotalMilliseconds/150;
                 // A deliberate support removal tests gravity response independently of hazard tuning.
                 int removed=layout.FindIndex(p=>p.Bounds.min.y<.01f&&(p.Role=="pier"||p.Role=="keep pier"||p.Role=="terrace mass"));
@@ -351,6 +499,7 @@ namespace DeadlyJenga.DevTools.Editor
                     }
                 }
                 check(displaced>0,"real bearing loss produces gravity-driven displacement without scripted failure");
+                check(HasStandingSpawn(map,physics),"partially collapsed map respawn is clear and has a walkable support collider");
                 if(SparseStructureLayout.IsCity(kind))
                 {
                     var hallBase=Enumerable.Range(512,bodies.Length-512).Where(i=>layout[i].Role=="Lantern Hall room"&&layout[i].Position.y<.01f).ToArray();
@@ -371,6 +520,7 @@ namespace DeadlyJenga.DevTools.Editor
                 check(!map.LoadLayout(saved,bodies.Length,new Pose(Vector3.zero,Quaternion.identity),new Vector3(float.NaN,1,1)),"invalid network scale rejected");
                 map.SetReplica(true);check(map.Blocks.All(b=>b.isKinematic),"replica suspends independent simulation");map.SetReplica(false);check(map.Blocks.All(b=>!b.isKinematic),"authority recovery restores dynamic bodies");
                 check(map.LoadLayout(saved,bodies.Length,new Pose(Vector3.zero,Quaternion.identity),Vector3.one)&&map.Blocks.Count==layout.Count,"serialized layout rebuild retains stable member count");
+                check(HasStandingSpawn(map,physics),"rebuilt map spawn is clear and has a walkable support collider");
                 Capture(map,scene,oldWorld as Component);
                 if(SparseStructureLayout.IsCity(kind))
                     report.AppendLine("NOTE final city review images are captured after the normal Game frame warm-up; isolated preview can contain queued batch draws.");
@@ -379,6 +529,17 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if(root)Object.DestroyImmediate(root);if(oldScene.IsValid())SceneManager.SetActiveScene(oldScene);if(scene.IsValid())SceneManager.UnloadSceneAsync(scene);Services.World=oldWorld;
             }
+        }
+
+        static bool HasStandingSpawn(SparseStructureMap map,PhysicsScene physics)
+        {
+            const int DefaultMask=1;
+            int mask=DefaultMask|(1<<Layers.Block)|(1<<Layers.Surface);
+            var spawn=map.SafeSpawnPoint();
+            return spawn.y>map.WaterHeight(spawn)&&
+                physics.OverlapCapsule(spawn+Vector3.up*.2f,spawn+Vector3.up*.74f,.18f,new Collider[1],mask,QueryTriggerInteraction.Ignore)==0&&
+                physics.Raycast(spawn+Vector3.up*.08f,Vector3.down,out var support,.25f,mask,QueryTriggerInteraction.Ignore)&&
+                support.normal.y>=.7f;
         }
         sealed class CityWalkDriver : DeadlyJenga.CastleBots.ICastleSurvivorDriver
         {
@@ -526,29 +687,6 @@ namespace DeadlyJenga.DevTools.Editor
                 camera.targetTexture=null;RenderTexture.active=previous;Object.DestroyImmediate(image);targetTexture.Release();Object.DestroyImmediate(targetTexture);Object.DestroyImmediate(cameraObject);Object.DestroyImmediate(lightObject);
                 if(oldMap)oldMap.gameObject.SetActive(wasActive);Services.World=oldMap as IWorldQuery;
                 foreach(var environment in Object.FindObjectsByType<DeadlyJenga.CandyArt.CandyEnvironment>(FindObjectsSortMode.None))environment.Refresh();
-            }
-        }
-        static void RegisterMaps(SparseStructureKind[] kinds,string folder,StringBuilder report)
-        {
-            var catalogs=AssetDatabase.FindAssets("Catalog t:ScriptableObject").Select(AssetDatabase.GUIDToAssetPath).Select(AssetDatabase.LoadAssetAtPath<ScriptableObject>).Where(a=>a&&a.GetType().Name=="IslandLobbyCatalog");
-            foreach(var catalog in catalogs)
-            {
-                var serialized=new SerializedObject(catalog);var maps=serialized.FindProperty("maps");if(maps==null||!maps.isArray)continue;
-                if(maps.arraySize>0&&maps.GetArrayElementAtIndex(0).FindPropertyRelative("mapPrefab")==null){report.AppendLine("NOTE: prefab-map lobby integration from the existing project is required to register these maps; no legacy catalog entries changed.");continue;}
-                string scene=ProjectPath.Find("Game.unity");
-                foreach(var kind in kinds)
-                {
-                    string id="sparse-"+SparseStructureLayout.Id(kind);SerializedProperty entry=null;
-                    for(int i=0;i<maps.arraySize;i++)if(maps.GetArrayElementAtIndex(i).FindPropertyRelative("id").stringValue==id){entry=maps.GetArrayElementAtIndex(i);break;}
-                    if(entry==null){int i=maps.arraySize;maps.InsertArrayElementAtIndex(i);entry=maps.GetArrayElementAtIndex(i);}
-                    entry.FindPropertyRelative("id").stringValue=id;entry.FindPropertyRelative("title").stringValue=SparseStructureLayout.Title(kind);entry.FindPropertyRelative("scenePath").stringValue=scene;
-                    var prefab=entry.FindPropertyRelative("mapPrefab");
-                    if(prefab==null){report.AppendLine("NOTE: catalog does not yet expose prefab maps; use these prefabs through Core IWorldQuery in a scratch scene.");continue;}
-                    prefab.objectReferenceValue=AssetDatabase.LoadAssetAtPath<GameObject>(folder+"/Mode_sparse-"+SparseStructureLayout.Id(kind)+".prefab");
-                    entry.FindPropertyRelative("recommendedPlayers").intValue=(int)kind<4?16:32;entry.FindPropertyRelative("recommendedMode").stringValue="demo";entry.FindPropertyRelative("walkableIsland").boolValue=false;
-                    var modes=entry.FindPropertyRelative("supportedModes");if(modes!=null)modes.arraySize=0;
-                }
-                serialized.ApplyModifiedPropertiesWithoutUndo();EditorUtility.SetDirty(catalog);report.AppendLine("REGISTERED map choices in "+AssetDatabase.GetAssetPath(catalog));
             }
         }
         static Material Material(string name){try{return AssetDatabase.LoadAssetAtPath<Material>(ProjectPath.Find(name));}catch(FileNotFoundException){return null;}}

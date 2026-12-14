@@ -35,7 +35,6 @@ namespace DeadlyJenga.World.Hazards
         [Range(0, 1)] public float heightIntensity = .5f;
         [Range(0, 1)] public float forceIntensity = 1;
 
-        readonly HashSet<object> touched = new HashSet<object>();
         sealed class Target
         {
             public IPushable push;
@@ -45,6 +44,8 @@ namespace DeadlyJenga.World.Hazards
             public Rigidbody body;
         }
         readonly Dictionary<Collider, Target> targets = new Dictionary<Collider, Target>();
+        readonly Dictionary<object, (Target target, float submerged)> contacts =
+            new Dictionary<object, (Target target, float submerged)>();
         Collider[] hits = new Collider[2048];
         IWorldQuery world;
         Vector3 start, direction;
@@ -145,7 +146,7 @@ namespace DeadlyJenga.World.Hazards
                 if (count < hits.Length || hits.Length >= 32768) break;
                 System.Array.Resize(ref hits, hits.Length * 2);
             } while (true);
-            touched.Clear(); LastTargetCount = 0;
+            contacts.Clear();
             for (int i = 0; i < count; i++)
             {
                 var collider = hits[i];
@@ -155,14 +156,20 @@ namespace DeadlyJenga.World.Hazards
                         motion = collider.GetComponentInParent<IHazardMotion>(), resistance = collider.GetComponentInParent<IWaterResistance>(), body = collider.attachedRigidbody };
                     targets.Add(collider, target);
                 }
-                var pushable = target.push;
-                object receiver = (object)pushable ?? target.damage;
-                if (receiver == null || touched.Contains(receiver)) continue;
-                Vector3 point = collider.bounds.center;
-                float surface = SurfaceHeight(Wave, point);
-                float submerged = Mathf.Clamp01((surface - collider.bounds.min.y) / Mathf.Max(.1f, collider.bounds.size.y));
-                if (submerged <= 0 || respectShelter && world.IsSheltered(point)) continue;
-                touched.Add(receiver); LastTargetCount++;
+                object receiver = (object)target.push ?? target.damage;
+                if (receiver == null) continue;
+                var bounds = collider.bounds;
+                float surface = SurfaceHeight(Wave, bounds.center);
+                float submerged = Mathf.Clamp01((surface - bounds.min.y) / Mathf.Max(.1f, bounds.size.y));
+                if (submerged <= 0 || contacts.TryGetValue(receiver, out var prior) && submerged <= prior.submerged ||
+                    respectShelter && world.IsSheltered(bounds.center)) continue;
+                contacts[receiver] = (target, submerged);
+            }
+
+            LastTargetCount = contacts.Count;
+            foreach (var contact in contacts.Values)
+            {
+                var (target, submerged) = contact;
                 var body = target.body;
                 if (body && body.isKinematic) continue;
                 float resistance = target.resistance?.WaterResistance ??
@@ -173,7 +180,7 @@ namespace DeadlyJenga.World.Hazards
                 float carried = new Vector2(Mathf.Max(0, Vector3.Dot(velocity, direction)), Mathf.Max(0, velocity.y)).magnitude;
                 var push = Vector3.ClampMagnitude((direction * pushAcceleration + Vector3.up * liftAcceleration) * force,
                     Mathf.Max(0, maximumCarriedSpeed - carried));
-                if (push.sqrMagnitude > .000001f) pushable?.Push(push, gameObject);
+                if (push.sqrMagnitude > .000001f) target.push?.Push(push, gameObject);
                 if (damagePerSecond > 0) target.damage?.Damage(damagePerSecond * forceScale * submerged * Time.fixedDeltaTime, gameObject);
             }
         }
@@ -191,7 +198,7 @@ namespace DeadlyJenga.World.Hazards
 
         protected override void EndHazard()
         {
-            Tracked.Waves.Remove(this); Wave = default; touched.Clear(); targets.Clear();
+            Tracked.Waves.Remove(this); Wave = default; contacts.Clear(); targets.Clear(); LastTargetCount = 0;
         }
     }
 }

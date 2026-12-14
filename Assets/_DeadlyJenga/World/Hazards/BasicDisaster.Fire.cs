@@ -31,13 +31,13 @@ namespace DeadlyJenga.World.Hazards
             {
                 int index=burning[fireCursor++%burning.Count];if(index>=world.Blocks.Count)continue;
                 var body=world.Blocks[index];if(!body||!body.gameObject.activeInHierarchy)continue;
-                var box=body.GetComponent<Collider>();if(!box)continue;
-                int n=Query(box.bounds.center,box.bounds.extents.magnitude+.3f);
+                var shapes=BlockShapes(body);
+                if(!TryFireBounds(shapes,body,out var bounds))continue;
+                int n=Query(bounds.center,bounds.extents.magnitude+.3f);
                 for(int i=0;i<n;i++)
                 {
-                    var other=hits[i];if(!other||other==box)continue;
-                    Vector3 a=box.ClosestPoint(other.bounds.center),b=other.ClosestPoint(a);
-                    if((a-b).sqrMagnitude>.09f)continue;
+                    var other=hits[i];
+                    if(!other||other.attachedRigidbody==body||!TouchesFire(shapes,body,other))continue;
                     var health=other.GetComponentInParent<IDamageable>();
                     if(health!=null&&!receivers.Contains(health))
                     {
@@ -51,6 +51,38 @@ namespace DeadlyJenga.World.Hazards
                     if(heat[id]>=V("contact"))Ignite(id);
                 }
             }
+        }
+
+        static bool TryFireBounds(Collider[] shapes,Rigidbody body,out Bounds bounds)
+        {
+            bounds=default;
+            bool found=false;
+            foreach(var shape in shapes)
+            {
+                if(!IsSolidBlockShape(shape,body))continue;
+                if(found)bounds.Encapsulate(shape.bounds);
+                else
+                {
+                    bounds=shape.bounds;
+                    found=true;
+                }
+            }
+            return found;
+        }
+
+        static bool TouchesFire(Collider[] shapes,Rigidbody body,Collider other)
+        {
+            var otherBounds=other.bounds;
+            foreach(var shape in shapes)
+            {
+                if(!IsSolidBlockShape(shape,body))continue;
+                var reach=shape.bounds;
+                reach.Expand(.6f);
+                if(!reach.Intersects(otherBounds))continue;
+                Vector3 onFire=shape.ClosestPoint(otherBounds.center);
+                if((onFire-other.ClosestPoint(onFire)).sqrMagnitude<=.09f)return true;
+            }
+            return false;
         }
     }
 }

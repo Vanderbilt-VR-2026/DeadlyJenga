@@ -7,7 +7,14 @@ namespace DeadlyJenga.CastlePrototype
     public sealed class IslandLobbyCatalog : ScriptableObject
     {
         [Serializable] public sealed class Map
-        { public string id="castle", title="Candy Castle", scenePath; }
+        {
+            public string id="castle", title="Candy Castle", scenePath;
+            public GameObject mapPrefab;
+            public string[] supportedModes=Array.Empty<string>();
+
+            public bool SupportsMode(string modeId) =>
+                supportedModes==null || supportedModes.Length==0 || Array.IndexOf(supportedModes,modeId)>=0;
+        }
         [Serializable] public sealed class Mode
         { public string id="demo", title="Demo", description="Full sandbox controls, AI survivors and giant hands."; public bool available=true; }
         [Tooltip("The survivor prefab (any component on it that implements IPlayableCharacter).")] public MonoBehaviour survivorPrefab;
@@ -21,7 +28,12 @@ namespace DeadlyJenga.CastlePrototype
             get
             {
                 var content=new System.Text.StringBuilder(protocolVersion+"|disasters-1");
-                foreach(var map in maps)content.Append("|map:").Append(map.id);
+                foreach(var map in maps)
+                {
+                    content.Append("|map:").Append(map.id);
+                    if(map.supportedModes!=null&&map.supportedModes.Length>0)
+                        content.Append(':').Append(string.Join(",",map.supportedModes));
+                }
                 foreach(var mode in modes)content.Append("|mode:").Append(mode.id).Append(':').Append(mode.available);
                 using(var hash=System.Security.Cryptography.SHA256.Create())
                 {

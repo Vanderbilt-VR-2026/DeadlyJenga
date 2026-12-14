@@ -41,13 +41,12 @@ namespace DeadlyJenga.CastlePrototype
         {
             packed=packed||meshSurface;
             body=GetComponent<Rigidbody>();gameObject.layer=Layers.Block;
-            Physics.IgnoreLayerCollision(Layers.Survivor,Layers.Block,true);
-            for(int layer=0;layer<32;layer++)Physics.IgnoreLayerCollision(Layers.Surface,layer,layer!=Layers.Survivor);
             float volume=0;
             foreach(var part in parts)
             {
                 if(!part.Solid)continue;
-                var child=packed&&!part.Ramp||shapes.Count==0?gameObject:new GameObject("Solid member surface");child.layer=Layers.Block;
+                bool useRoot=part.Ramp?part.Position==Vector3.zero:packed||shapes.Count==0;
+                var child=useRoot?gameObject:new GameObject("Solid member surface");child.layer=Layers.Block;
                 if(child!=gameObject){child.transform.SetParent(transform,false);child.transform.localPosition=part.Position;}
                 Collider source;
                 if(part.Ramp){var mesh=child.AddComponent<MeshCollider>();mesh.sharedMesh=RampMesh(part.Size);mesh.convex=true;source=mesh;}
@@ -72,14 +71,33 @@ namespace DeadlyJenga.CastlePrototype
                 }
                 else foreach(var source in shapes)
                 {
-                    var go=packed?packedSurface.gameObject:new GameObject(gameObject.name+" surface "+copies.Count);go.layer=Layers.Surface;if(!packed)go.transform.SetParent(group.root,false);
+                    var go=SurvivorSurface(source,packed);
                     Collider copy;
-                    if(source is BoxCollider box){var target=go.AddComponent<BoxCollider>();target.size=box.size;target.center=box.center;copy=target;}
+                    if(source is BoxCollider box)
+                    {
+                        var target=go.AddComponent<BoxCollider>();target.size=box.size;
+                        target.center=packed?transform.InverseTransformPoint(box.transform.TransformPoint(box.center)):box.center;
+                        copy=target;
+                    }
                     else{var target=go.AddComponent<MeshCollider>();target.sharedMesh=((MeshCollider)source).sharedMesh;target.convex=true;copy=target;}
                     copy.excludeLayers=~(1<<Layers.Survivor);copy.layerOverridePriority=10;Climbables.Register(copy,this);copies.Add(copy);
                 }
                 SyncSurfaces();
             }
+        }
+        GameObject SurvivorSurface(Collider source,bool packed)
+        {
+            if(packed&&(source is BoxCollider||source.transform==transform))return packedSurface.gameObject;
+            var surface=new GameObject(gameObject.name+" surface "+copies.Count);
+            surface.layer=Layers.Surface;
+            surface.transform.SetParent(packed?packedSurface:group.root,false);
+            if(packed)
+            {
+                surface.transform.localPosition=source.transform.localPosition;
+                surface.transform.localRotation=source.transform.localRotation;
+                surface.transform.localScale=source.transform.localScale;
+            }
+            return surface;
         }
         static Group Acquire(Scene scene)
         {
