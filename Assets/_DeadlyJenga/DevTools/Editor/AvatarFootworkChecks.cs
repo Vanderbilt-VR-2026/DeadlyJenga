@@ -3,6 +3,10 @@ using System.Collections;
 using System.IO;
 using System.Reflection;
 using DeadlyJenga.CandyPlayers;
+using DeadlyJenga.CastlePrototype;
+using DeadlyJenga.Core;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -35,9 +39,82 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.EnterPlaymode();
         }
 
+        public static void RunGameBatch()
+        {
+            if (!Application.isBatchMode) throw new InvalidOperationException("Batch only");
+            EditorSceneManager.OpenScene(ProjectPath.Find("Game.unity"));
+            SessionState.SetBool(Key + ".Game", true);
+            SessionState.SetBool(Key, true);
+            EditorApplication.EnterPlaymode();
+        }
+
+        static System.Collections.Generic.IEnumerator<object> GameTrial()
+        {
+            const string preference = "DeadlyJenga.PreferredControlMode";
+            bool saved = PlayerPrefs.HasKey(preference);
+            int old = PlayerPrefs.GetInt(preference);
+            var pad = InputSystem.AddDevice<Gamepad>();
+            try
+            {
+                PlayerPrefs.SetInt(preference, 4);
+                float deadline = Time.realtimeSinceStartup + 60;
+                CastlePlaySession session;
+                while (!(session = Services.Session as CastlePlaySession) || !session.Survivor() ||
+                       !session.ActiveCamera)
+                {
+                    if (Time.realtimeSinceStartup > deadline) throw new TimeoutException("Missing Game survivor");
+                    yield return null;
+                }
+                session.SetRole(false);
+                session.SetMenu(false);
+                var player = session.Survivor();
+                var avatar = player.GetComponent<CandyPlayerAvatar>();
+                if (!avatar || !avatar.Rig || player.IsVR) throw new InvalidOperationException("Missing desktop rig");
+                var rig = avatar.Rig;
+                Debug.Log($"Game survivor map={MatchChoices.MapId} skin={avatar.EquippedAppearance.skin} rig={rig.name}");
+                if (avatar.EquippedAppearance.skin != AvatarSkin.Default)
+                {
+                    // Preview the base on the live rig without writing the test profile.
+                    rig.SetAppearance(default);
+                    Debug.Log("Default appearance preview on previously customized survivor");
+                }
+                for (int i = 0; i < 20; i++) yield return null;
+                AvatarGlazeChecks.RequireGlaze(rig);
+                var active = typeof(CandyPlayerRig).GetField("adaptive", Private);
+                var start = player.transform.position;
+                float distance = 0, lift = 0;
+                int samples = 0;
+                for (int i = 0; i < 72; i++)
+                {
+                    var move = i < 24 ? Vector2.up : i < 40 ? Vector2.left : i < 60 ? Vector2.down : Vector2.zero;
+                    InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = move,
+                        rightStick = i >= 24 && i < 52 ? Vector2.right : Vector2.zero });
+                    yield return null;
+                    distance = Mathf.Max(distance, Vector3.ProjectOnPlane(player.transform.position - start, Vector3.up).magnitude);
+                    if (!(bool)active.GetValue(rig)) continue;
+                    samples++;
+                    var left = rig.transform.InverseTransformPoint(rig.AppearanceBone(10).position);
+                    var right = rig.transform.InverseTransformPoint(rig.AppearanceBone(13).position);
+                    lift = Mathf.Max(lift, Mathf.Abs(left.y - right.y));
+                }
+                AvatarGlazeChecks.RequireGlaze(rig);
+                Debug.Log($"Game avatar distance={distance:F3} active={samples}/72 foot separation Y={lift:F3}");
+                if (distance < .05f || samples < 12 || lift < .03f)
+                    throw new InvalidOperationException("Gamepad did not drive the spawned survivor gait");
+                Debug.Log("PASS Game.unity survivor uses default glaze and adaptive gamepad locomotion");
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(pad);
+                if (saved) PlayerPrefs.SetInt(preference, old); else PlayerPrefs.DeleteKey(preference);
+            }
+        }
+
         static IEnumerator Run()
         {
-            using var trial = Trial();
+            bool game = SessionState.GetBool(Key + ".Game", false);
+            SessionState.SetBool(Key + ".Game", false);
+            using var trial = game ? GameTrial() : Trial();
             while (true)
             {
                 try { if (!trial.MoveNext()) break; }

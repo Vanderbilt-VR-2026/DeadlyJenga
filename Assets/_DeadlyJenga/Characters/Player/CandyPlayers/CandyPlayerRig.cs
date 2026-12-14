@@ -117,11 +117,40 @@ namespace DeadlyJenga.CandyPlayers
             wardrobeHeadScale = scale;
             HeadAnchor.localScale = scale * (calibration?.headSize ?? 1f);
         }
+        static Material fruitGlaze;
+        static bool glazeLoaded;
+
+        Material DefaultSurface()
+        {
+            if (!glazeLoaded)
+            {
+                var shader = Resources.Load<Shader>("AvatarFruitGlaze");
+                if (shader && shader.isSupported)
+                    fruitGlaze = new Material(shader) { name = "Fruit glaze", hideFlags = HideFlags.HideAndDontSave };
+                glazeLoaded = true;
+            }
+            return fruitGlaze ? fruitGlaze : style.material;
+        }
+
+        bool GlazedBody => !attachments || (attachments.Appearance.skin == AvatarSkin.Default &&
+            !attachments.Appearance.poweredArmor &&
+            (attachments.Appearance.accessories & AvatarAccessory.PantherHead) == 0);
+
         public void SetAppearance(AvatarAppearance appearance)
         {
             if(!attachments)attachments=GetComponent<CandyAvatarAttachments>();
             if(!attachments)attachments=gameObject.AddComponent<CandyAvatarAttachments>();
+            // Outfit builders take their material template from the current body.
+            if (style && fruitGlaze && bodyRenderer.sharedMaterial == fruitGlaze)
+            {
+                bodyRenderer.sharedMaterial = style.material;
+                if (headRenderer.sharedMaterial == fruitGlaze) headRenderer.sharedMaterial = style.material;
+            }
             attachments.Apply(this,appearance);
+            if (style && GlazedBody && !attachments.UsesApprovedSkin)
+            {
+                bodyRenderer.sharedMaterial = headRenderer.sharedMaterial = DefaultSurface();
+            }
         }
         public void SetTint(Color color)
         {
@@ -159,6 +188,8 @@ namespace DeadlyJenga.CandyPlayers
                 bodyRenderer.sharedMesh=BlendWristMesh(mesh);
                 EnsureSpine();
             }
+            if (style && bodyRenderer.sharedMaterial == style.material && headRenderer.sharedMaterial == style.material && GlazedBody)
+                bodyRenderer.sharedMaterial = headRenderer.sharedMaterial = DefaultSurface();
             if(Application.isPlaying&&!GetComponent<CandyAvatarDetail>())gameObject.AddComponent<CandyAvatarDetail>();
         }
         void OnEnable(){RenderPipelineManager.beginCameraRendering+=BeforeCamera;RenderPipelineManager.endCameraRendering+=AfterCamera;}
@@ -194,8 +225,9 @@ namespace DeadlyJenga.CandyPlayers
             colorProperties.SetColor("_BaseColor",color);colorProperties.SetFloat("_Smoothness",style.smoothness);
             if (attachments?.UsesApprovedSkin != true)
             {
-                bodyRenderer.sharedMaterial = style.material;
-                headRenderer.sharedMaterial = style.material;
+                var surface = GlazedBody ? DefaultSurface() : style.material;
+                bodyRenderer.sharedMaterial = surface;
+                headRenderer.sharedMaterial = surface;
                 bodyRenderer.SetPropertyBlock(colorProperties);
                 headRenderer.SetPropertyBlock(colorProperties);
             }
@@ -319,7 +351,9 @@ namespace DeadlyJenga.CandyPlayers
                 // Keep the base of the spherical head inside the collar even at extreme look angles.
                 float reach = .183f * Mathf.Min(1, wardrobeHeadScale.y);
                 var center = seat + Vector3.ClampMagnitude(desired, reach);
-                var visible = rigToWorld.MultiplyPoint3x4(chestPosition + chestRotation * center);
+                // Include the landing squash applied to the rendered chest.
+                var visible = chest ? chest.TransformPoint(new Vector3(center.x, center.y / crouch, center.z))
+                    : rigToWorld.MultiplyPoint3x4(chestPosition + chestRotation * center);
                 headOffset = (visible - frame.head) / scale;
             }
             bones[1].SetPositionAndRotation(frame.head+headOffset*scale,frame.headRotation);
@@ -371,7 +405,8 @@ namespace DeadlyJenga.CandyPlayers
                     socket.x = sign * .173f * width;
                     socket.y = 1.218f * crouch + (socket.y - CandyArmEstimate.ShoulderHeight * crouch) * .48f;
                     socket.z *= .36f;
-                    shoulder = rigToWorld.MultiplyPoint3x4(chestPosition + torsoRotation * socket);
+                    shoulder = chest ? chest.TransformPoint(new Vector3(socket.x / width, socket.y / crouch, socket.z))
+                        : rigToWorld.MultiplyPoint3x4(chestPosition + torsoRotation * socket);
                     Vector3 hint=worldTorsoRotation*CandyArmEstimate.ElbowHint(handLocal,sign,width,crouch);
                     elbowPole=CandyArmEstimate.Pole(hint,wrist-shoulder,elbowOut*sign,elbowDown);
                 }

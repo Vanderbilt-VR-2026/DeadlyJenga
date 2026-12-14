@@ -1,3 +1,4 @@
+using DeadlyJenga.Core;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -194,6 +195,23 @@ namespace DeadlyJenga.CandyPlayers
             Quaternion spineStep = Quaternion.Euler(pitch * .35f + breath * .4f, -twist * .7f + chestYaw * .4f, roll * .35f);
             Quaternion chestStep = Quaternion.Euler(pitch * .4f + breath * .8f, -twist * .9f + chestYaw * .6f - hipTurn, roll * .45f);
             PoseSpine(offset, pelvis, spineStep, chestStep, crouch, width);
+            if (spine && chest && GlazedBody && (!attachments || attachments.Appearance.clothing == AvatarClothing.None))
+                ShapeCandyTorso(landing);
+        }
+
+        // Scale around the middle of the molded body. The IK anchors above stay in tracking space.
+        void ShapeCandyTorso(float landing)
+        {
+            float squash = .048f * landing;
+            float stretch = .018f * Mathf.Sin(landing * Mathf.PI) * (1f - landing);
+            float height = 1f - squash + stretch;
+            float radius = 1f / Mathf.Sqrt(height);
+            var waist = spine.localScale;
+            var ribs = chest.localScale;
+            spine.localScale = new Vector3(waist.x * 1.045f * radius, waist.y * height, waist.z * 1.055f * radius);
+            chest.localScale = new Vector3(ribs.x * 1.015f * radius, ribs.y * height, ribs.z * 1.035f * radius);
+            spine.localPosition += spine.localRotation * Vector3.up * (.83f * waist.y * (1f - height));
+            chest.localPosition += chest.localRotation * Vector3.up * (.83f * ribs.y * (1f - height));
         }
 
         // The three torso bones as one block (a downed body is stiff).
