@@ -150,6 +150,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void CheckSustainedDisasterMotion()=>CheckInstalledPhysics("sustained-motion");
 
+        public static void CheckViaductWaveCalibration()=>CheckInstalledPhysics("viaduct-wave-calibration");
+
         static void CheckInstalledPhysics(string phase)
         {
             string reportPath=ProjectPath.Report("SparseStructures-"+phase+".txt");
@@ -268,6 +270,15 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                     }
                 }
+                if(phase=="viaduct-wave-calibration")
+                {
+                    foreach(float force in new[]{1.5f,2f})
+                    {
+                        using(var motion=CheckSustainedMotion(SparseStructureKind.ViaductGrand,"Tsunami",report,pass=>{if(!pass)failures++;},force))
+                            while(motion.MoveNext())yield return motion.Current;
+                        File.WriteAllText(reportPath,report.ToString());
+                    }
+                }
                 File.WriteAllText(reportPath,report.ToString());
             }
             if(phase.StartsWith("city-profile")||phase=="city-final-bench")
@@ -335,9 +346,10 @@ namespace DeadlyJenga.DevTools.Editor
             return matrix;
         }
 
-        static IEnumerator<object> CheckSustainedMotion(SparseStructureKind kind,string hazardName,StringBuilder report,Action<bool> outcome)
+        static IEnumerator<object> CheckSustainedMotion(SparseStructureKind kind,string hazardName,StringBuilder report,Action<bool> outcome,float? waveForce=null)
         {
             string mapId=SparseStructureLayout.Id(kind);
+            string shotId=hazardName.ToLowerInvariant()+(waveForce.HasValue?waveForce==1.5f?"-force-150":"-force-200":"");
             void Check(bool pass,string message)
             {
                 report.AppendLine((pass?"PASS ":"FAIL ")+$"MOTION {mapId} {hazardName}: {message}");
@@ -370,10 +382,16 @@ namespace DeadlyJenga.DevTools.Editor
                 map.Rebuild();
                 session.SetRole(true);
                 session.SetMenu(true);
-                var values=DemoDisasters.Values(session,definition);
+                var values=DemoDisasters.Values(session,definition).ToArray();
+                if(waveForce.HasValue)
+                {
+                    int forceIndex=Array.FindIndex(DemoDisasters.Parameters(definition).ToArray(),parameter=>parameter.id=="force");
+                    if(forceIndex<0)throw new InvalidOperationException("The calibration target does not expose a wave force setting.");
+                    values[forceIndex]=waveForce.Value;
+                }
                 string settings=string.Join(", ",DemoDisasters.Parameters(definition).Select((parameter,i)=>
                     parameter.id+"="+values[i]));
-                report.AppendLine($"CASE {mapId} {hazardName} authored Demo settings: {settings}; no bots; seed 71293.");
+                report.AppendLine($"CASE {mapId} {hazardName} {(waveForce.HasValue?"calibration":"authored Demo")} settings: {settings}; no bots; seed 71293.");
 
                 var bodies=map.Blocks.ToArray();
                 var authored=bodies.Select(body=>body.position).ToArray();
@@ -428,7 +446,7 @@ namespace DeadlyJenga.DevTools.Editor
                         hazard is IDisasterState state&&state.Capture() is { warning: <=0f };
                     if(!captured&&underway&&peak.Count(distance=>distance>=2f)>=3)
                     {
-                        Capture(map,instance.scene,original,"motion-"+hazardName.ToLowerInvariant()+"-active");
+                        Capture(map,instance.scene,original,"motion-"+shotId+"-active");
                         Services.World=map;
                         captured=true;
                     }
@@ -442,6 +460,7 @@ namespace DeadlyJenga.DevTools.Editor
                 while(Time.time<until&&Time.realtimeSinceStartup<deadline){yield return null;Sample();}
                 Check(Time.time>=until,"completed two simulation seconds of post-hazard recovery");
                 int retired=0,nativeBeforeRetirement=0,droppedOrTumbled=0,rearranged=0,nativeRearranged=0;
+                var relocated=new List<string>();
                 for(int i=0;i<bodies.Length;i++)
                 {
                     var body=bodies[i];
@@ -457,11 +476,13 @@ namespace DeadlyJenga.DevTools.Editor
                     if(lateral<2f&&delta.y> -1f)continue;
                     if(travel[i]<1f)continue;
                     rearranged++;
-                    if(sampledNative[i])nativeRearranged++;
+                    if(sampledNative[i]){nativeRearranged++;relocated.Add(body.name);}
                 }
                 report.AppendLine($"DISPLACEMENT {mapId} {hazardName}: peak travel from start >=2 m {peak.Count(distance=>distance>=2f)}/{bodies.Length}; persistent >=2 m sideways or >=1 m down {rearranged}; native movement in persistent group {nativeRearranged}; dropped or tumbled {droppedOrTumbled}; retired {retired}, including {nativeBeforeRetirement} observed moving natively at least 2 m beforehand; peak sampled native speed {peakSpeed.Max():F2} m/s.");
                 Check(nativeRearranged>=3,"at least three retained pieces moved under the native solver and remained substantially displaced after the event");
-                Capture(map,instance.scene,original,"motion-"+hazardName.ToLowerInvariant()+"-after");
+                Check(HasStandingSpawn(map,instance.scene.GetPhysicsScene()),"after the hazard a player spawn still has ground support and clearance");
+                report.AppendLine($"MOVED MEMBERS {mapId} {shotId}: {string.Join(", ",relocated.Take(12))}");
+                Capture(map,instance.scene,original,"motion-"+shotId+"-after");
                 Services.World=map;
             }
             finally
