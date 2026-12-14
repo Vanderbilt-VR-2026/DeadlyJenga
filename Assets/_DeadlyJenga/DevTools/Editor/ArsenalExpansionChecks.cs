@@ -1592,6 +1592,35 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static IEnumerator CheckConfectioneryFive(MatchModeRuntime runtime, CastleSurvivor player)
+        {
+            for (int i=(int)EquipmentKind.MidnightMintLMG; i<=(int)EquipmentKind.PretzelPinwheel; i++)
+            {
+                var kind=(EquipmentKind)i;
+                var spec=EquipmentSpecifications.Get(kind);
+                Check(runtime.GiveEquipment(kind),kind+" equips");
+                yield return null;
+                Check(EquipmentModelData.Parts.TryGetValue(kind,out var parts) && parts.Length>0,kind+" has pickup meshes");
+                foreach (string cue in new[]{"fire","flight","impact"})
+                    Check(Resources.Load<AudioClip>("CandyAudio/WeaponSuite/"+kind+"_"+cue+"_01")!=null,kind+" "+cue);
+                var origin=player.ViewPose.position+Vector3.up*.1f;
+                var pose=new Pose(origin,Quaternion.LookRotation(Vector3.up));
+                int sequence=runtime.Frame.equipmentSequence;
+                Check(runtime.RequestEquipmentAttack(pose),kind+" shoots");
+                var shot=runtime.Frame.equipmentActions.LastOrDefault(a=>a.id>sequence && a.kind==kind && a.action==EquipmentAction.Shot);
+                Check(shot!=null && (kind!=EquipmentKind.WaferDouble || shot.endpoints.Length==8),kind+" shot replicated");
+                if(kind==EquipmentKind.PretzelPinwheel)
+                {
+                    Check(runtime.Frame.weaponProjectiles.Any(p=>p.kind==kind),kind+" launches disc");
+                    yield return new WaitForSeconds(2.2f);
+                    Check(!runtime.Frame.weaponProjectiles.Any(p=>p.kind==kind),kind+" returns");
+                }
+                else Check(runtime.RequestEquipmentReload(),kind+" partial reload");
+                yield return new WaitForSeconds(spec.reloadSeconds+.2f);
+                Check(runtime.EquipmentFor(runtime.LocalActorId).rounds==spec.magazine,kind+" refilled");
+            }
+        }
+
         static IEnumerator Test()
         {
             var session=Object.FindFirstObjectByType<CastlePlaySession>();float until=Time.realtimeSinceStartup+30;
@@ -1669,31 +1698,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (SessionState.GetBool(Key+"ConfectioneryOnly",false))
             {
-                for (int i=(int)EquipmentKind.MidnightMintLMG; i<=(int)EquipmentKind.PretzelPinwheel; i++)
-                {
-                    var kind=(EquipmentKind)i;
-                    var spec=EquipmentSpecifications.Get(kind);
-                    Check(runtime.GiveEquipment(kind),kind+" equips");
-                    yield return null;
-                    Check(EquipmentModelData.Parts.TryGetValue(kind,out var parts) && parts.Length>0,kind+" has pickup meshes");
-                    foreach (string cue in new[]{"fire","flight","impact"})
-                        Check(Resources.Load<AudioClip>("CandyAudio/WeaponSuite/"+kind+"_"+cue+"_01")!=null,kind+" "+cue);
-                    var origin=player.ViewPose.position+Vector3.up*.1f;
-                    var pose=new Pose(origin,Quaternion.LookRotation(Vector3.up));
-                    int sequence=runtime.Frame.equipmentSequence;
-                    Check(runtime.RequestEquipmentAttack(pose),kind+" shoots");
-                    var shot=runtime.Frame.equipmentActions.LastOrDefault(a=>a.id>sequence && a.kind==kind && a.action==EquipmentAction.Shot);
-                    Check(shot!=null && (kind!=EquipmentKind.WaferDouble || shot.endpoints.Length==8),kind+" shot replicated");
-                    if(kind==EquipmentKind.PretzelPinwheel)
-                    {
-                        Check(runtime.Frame.weaponProjectiles.Any(p=>p.kind==kind),kind+" launches disc");
-                        yield return new WaitForSeconds(2.2f);
-                        Check(!runtime.Frame.weaponProjectiles.Any(p=>p.kind==kind),kind+" returns");
-                    }
-                    else Check(runtime.RequestEquipmentReload(),kind+" partial reload");
-                    yield return new WaitForSeconds(spec.reloadSeconds+.2f);
-                    Check(runtime.EquipmentFor(runtime.LocalActorId).rounds==spec.magazine,kind+" refilled");
-                }
+                yield return CheckConfectioneryFive(runtime, player);
                 yield break;
             }
             if (SawStaffOnly)
