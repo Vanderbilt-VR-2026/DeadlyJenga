@@ -528,6 +528,19 @@ namespace DeadlyJenga.CandyPlayers
             bool reloading = kind != EquipmentKind.ChainGun && state.drawn && state.reloadRemaining > 0 &&
                 spec.reloadSeconds > 0 && (!spec.melee || state.shotgun);
             float phase = reloading ? 1 - Mathf.Clamp01(state.reloadRemaining / spec.reloadSeconds) : 0;
+            if (kind == EquipmentKind.PretzelPinwheel)
+            {
+                assembly.gameObject.SetActive(!reloading);
+                return;
+            }
+            if (kind == EquipmentKind.WaferDouble)
+            {
+                float angle = Mathf.Sin(phase * Mathf.PI) * 31;
+                var hinge = new Vector3(0,.13f,.34f);
+                assembly.localRotation = Quaternion.Euler(angle,0,0);
+                assembly.localPosition = hinge - assembly.localRotation * hinge;
+                return;
+            }
             if (kind == EquipmentKind.RocketLauncher)
             {
                 PresentRocketCandy(assembly.parent, state, reloading, phase);
@@ -543,6 +556,8 @@ namespace DeadlyJenga.CandyPlayers
                 EquipmentKind.GrenadeLauncher => new Vector3(side * .28f, -.065f, 0),
                 EquipmentKind.NeedleDrill => new Vector3(0, -.045f, -.30f),
                 EquipmentKind.DualUzi => new Vector3(side * .18f, -.27f, -.07f),
+                EquipmentKind.MidnightMintLMG => Vector3.up * .19f,
+                EquipmentKind.JawbreakerLMG => Vector3.right * side * .22f,
                 EquipmentKind.Chainsaw => Vector3.up * .23f,
                 EquipmentKind.StockPistol when LoadCompactStockPistol() => Vector3.down * .20f,
                 _ => Vector3.down * .24f
@@ -593,7 +608,7 @@ namespace DeadlyJenga.CandyPlayers
                 assembly.localPosition += grip - assembly.localRotation * grip;
             }
 
-            if (kind != EquipmentKind.NeedleDrill &&
+            if (kind < EquipmentKind.MidnightMintLMG && kind != EquipmentKind.NeedleDrill &&
                 !PresentReviewedAmmunition(assembly, state, secondary, reloading, phase))
                 PresentRounds(assembly, state, secondary, cylinder, reloading, phase);
         }

@@ -95,6 +95,7 @@ namespace DeadlyJenga.Modes
             if (chaingun) cooldown *= ChaingunIntervalScale;
             bool projectile=spec.projectileSpeed>0||state.kind==EquipmentKind.Chainsaw&&state.shotgun;
             if(projectile&&arsenalProjectiles.Count>=64)return false;
+            if (state.kind == EquipmentKind.PretzelPinwheel && arsenalProjectiles.Exists(p => p.kind == state.kind && p.owner == id)) return false;
             var direction=command.forward.normalized;
             bool spiker = state.kind == EquipmentKind.DualUzi;
             bool spikerLeft = command.handSpecific ? command.left : state.leftHanded;
@@ -149,7 +150,7 @@ namespace DeadlyJenga.Modes
             if (!checkBotContact) CommitEquipmentShot(id,state,command,cooldown,spendsRound);
             if(projectile)
             {
-                arsenalProjectiles.Add(new ArsenalProjectile{id=++nextArsenalProjectile,owner=id,kind=state.kind,rocketCandyVariant=firedCandyVariant,spikerCrystal=spikerCrystal,bornAt=Time.time,position=command.position,velocity=direction*(state.kind==EquipmentKind.Chainsaw?22:spec.projectileSpeed),life=state.kind==EquipmentKind.DualUzi?.85f:state.kind==EquipmentKind.GrenadeLauncher?3.5f:5});
+                arsenalProjectiles.Add(new ArsenalProjectile{id=++nextArsenalProjectile,owner=id,kind=state.kind,rocketCandyVariant=firedCandyVariant,spikerCrystal=spikerCrystal,bornAt=Time.time,position=command.position,velocity=direction*(state.kind==EquipmentKind.Chainsaw?22:spec.projectileSpeed),life=state.kind==EquipmentKind.PretzelPinwheel?2f:state.kind==EquipmentKind.DualUzi?.85f:state.kind==EquipmentKind.GrenadeLauncher?3.5f:5});
                 PublishArsenalState();AnnounceEquipment(id,state,EquipmentAction.Shot,command.position,rocketCandyVariant:firedCandyVariant,spikerCrystal:spikerCrystal);return true;
             }
             float range=state.kind==EquipmentKind.LaserAxe&&state.shotgun?35:spec.range;
@@ -275,6 +276,9 @@ namespace DeadlyJenga.Modes
                 }
                 PrepareRocketCandy(state);
                 if(spec.magazine>0&&!state.magazineInitialized){state.rounds=spec.magazine;state.magazineInitialized=true;}
+                if (state.kind == EquipmentKind.PretzelPinwheel && state.rounds == 0 &&
+                    arsenalProjectiles.Exists(p => p.owner == pair.Key && p.kind == state.kind))
+                    continue;
                 if(state.reloadRemaining>0){state.reloadRemaining=Mathf.Max(0,state.reloadRemaining-dt);if(state.reloadRemaining==0){state.rounds=spec.magazine;state.spikerLeftSpent=state.spikerRightSpent=0;if(heldWeapons.TryGetValue(pair.Key,out var held)){held.start=Time.time;held.nextChaingunShot=0;if(state.kind!=EquipmentKind.RocketLauncher)held.burst=0;}}}
                 if (state.kind == EquipmentKind.ChainGun && !state.triggerHeld && state.reloadRemaining <= 0)
                     state.rounds = Mathf.Min(chaingun.magazine, state.rounds + cooledShots);
@@ -316,6 +320,11 @@ namespace DeadlyJenga.Modes
             for(int i=arsenalProjectiles.Count-1;i>=0;i--)
             {
                 var shot=arsenalProjectiles[i];var spec=EquipmentSpecifications.Get(shot.kind);bool done=false;
+                if (shot.kind == EquipmentKind.PretzelPinwheel)
+                {
+                    if (TickPretzel(shot, spec, dt)) arsenalProjectiles.RemoveAt(i);
+                    continue;
+                }
                 int overlaps=Physics.OverlapSphereNonAlloc(shot.position,Mathf.Max(.08f,spec.radius),plasmaOverlaps,(1<<Layers.Block)|(1<<Layers.Surface)|(1<<Layers.Survivor)|1,QueryTriggerInteraction.Collide);
                 for(int h=0;h<overlaps;h++){var shape=plasmaOverlaps[h];var actor=shape.GetComponentInParent<IModeActor>();if(actor?.ActorId==shot.owner||shape.isTrigger&&actor==null)continue;ImpactArsenal(shot,actor,shape.ClosestPoint(shot.position),actor==null);done=true;break;}
                 if(done||overlaps==plasmaOverlaps.Length){arsenalProjectiles.RemoveAt(i);continue;}
@@ -333,6 +342,46 @@ namespace DeadlyJenga.Modes
                 }
                 if(done)arsenalProjectiles.RemoveAt(i);
             }
+        }
+        // Remaining time also encodes outbound (>1) versus returning flight for host migration.
+        bool TickPretzel(ArsenalProjectile shot, EquipmentSpecification spec, float dt)
+        {
+            var owner = FindActor(shot.owner);
+            if (owner == null || !owner.Alive) return true;
+            if (shot.life <= 1)
+            {
+                var hand = owner.HandPose(EquipmentFor(shot.owner).leftHanded).position;
+                var delta = hand - shot.position;
+                float step = 28 * dt;
+                if (delta.sqrMagnitude <= step * step || shot.life <= dt) return true;
+                shot.velocity = delta.normalized * 28;
+                shot.position += shot.velocity * dt;
+                shot.life -= dt;
+                return false;
+            }
+            var direction = shot.velocity.normalized;
+            float distance = shot.velocity.magnitude * Mathf.Min(dt, shot.life - 1);
+            int mask = (1 << Layers.Block) | (1 << Layers.Surface) | (1 << Layers.Survivor) | 1;
+            int count = Physics.SphereCastNonAlloc(shot.position,spec.radius,direction,plasmaHits,distance,mask,QueryTriggerInteraction.Collide);
+            IModeActor victim = null;
+            bool contact = false;
+            for (int i=0; i<count && count<plasmaHits.Length; i++)
+            {
+                var hit=plasmaHits[i];
+                var actor=hit.collider.GetComponentInParent<IModeActor>();
+                if (actor==owner || hit.collider.isTrigger && actor==null || hit.distance>distance) continue;
+                distance=hit.distance;
+                victim=actor;
+                contact=true;
+            }
+            shot.position += direction*distance;
+            if (contact)
+            {
+                if (victim!=null) ArsenalDamage(owner,victim,spec.damage,direction*spec.push,shot.position);
+                AnnounceEquipment(shot.owner,new EquipmentState{kind=shot.kind},EquipmentAction.Impact,shot.position);
+            }
+            shot.life = contact || count==plasmaHits.Length ? 1 : Mathf.Max(1,shot.life-dt);
+            return false;
         }
         void RestoreArsenal(MatchFrame saved)
         {

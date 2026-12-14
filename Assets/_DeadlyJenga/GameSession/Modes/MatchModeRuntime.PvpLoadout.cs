@@ -17,7 +17,7 @@ namespace DeadlyJenga.Modes
             EquipmentKind.Blaster or EquipmentKind.BarbedBat or EquipmentKind.CompactSidearm or EquipmentKind.Dagger;
 
         internal static bool PvpSlotWeapon(EquipmentKind kind) =>
-            kind >= EquipmentKind.Blaster && kind <= EquipmentKind.CompactSidearm && kind != EquipmentKind.FlyingHand;
+            kind >= EquipmentKind.Blaster && kind <= EquipmentKind.PretzelPinwheel && kind != EquipmentKind.FlyingHand;
 
         static bool PvpMelee(EquipmentKind kind) => EquipmentSpecifications.Get(kind).melee;
 

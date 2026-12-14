@@ -86,7 +86,8 @@ namespace DeadlyJenga.Presentation
                 // Bound cosmetic prediction to half a meter; no extra collision queries.
                 var prediction=Vector3.ClampMagnitude(shot.velocity*elapsed,.5f);
                 model.SetPositionAndRotation(shot.position+prediction,Quaternion.LookRotation(forward));
-                if(shot.kind==EquipmentKind.Chainsaw)model.Rotate(0,Time.time*1500,0,Space.Self);
+                if(shot.kind==EquipmentKind.PretzelPinwheel)model.Rotate(Time.time*950,0,0,Space.Self);
+                else if(shot.kind==EquipmentKind.Chainsaw)model.Rotate(0,Time.time*1500,0,Space.Self);
                 else if(shot.kind==EquipmentKind.GrenadeLauncher)model.Rotate(0,0,Time.time*370,Space.Self);
                 else if(shot.kind==EquipmentKind.RocketLauncher)
                 {
@@ -112,6 +113,11 @@ namespace DeadlyJenga.Presentation
             {
                 StormWielderAction(action);
                 if (action.action == EquipmentAction.Shot) PresentStormShot(action);
+                return;
+            }
+            if (action.kind >= EquipmentKind.MidnightMintLMG && action.kind <= EquipmentKind.PretzelPinwheel)
+            {
+                PresentConfectionery(action);
                 return;
             }
             if(action.kind!=EquipmentKind.WristLaser&&action.action==EquipmentAction.Shot&&action.remaining>=.55f)
@@ -148,6 +154,32 @@ namespace DeadlyJenga.Presentation
                 }
                 else BlastDetail(action);
                 return;
+            }
+        }
+
+        void PresentConfectionery(EquipmentActionFrame action)
+        {
+            Color tint = action.kind switch
+            {
+                EquipmentKind.MidnightMintLMG => new Color(.28f,1,.69f),
+                EquipmentKind.JawbreakerLMG => Color.Lerp(Color.cyan, Color.magenta, (action.id%4)/3f),
+                EquipmentKind.WaferDouble => new Color(1,.72f,.33f),
+                EquipmentKind.CherryColaReserve => new Color(1,.14f,.18f),
+                _ => new Color(1,.63f,.16f)
+            };
+            if (action.action == EquipmentAction.Impact) { Spike(action.position,tint); return; }
+            if (action.action != EquipmentAction.Shot || action.remaining < .55f) return;
+            var ends = action.endpoints;
+            var axis = ends != null && ends.Length > 0 ? ends[0]-action.position : Vector3.up;
+            EmitMuzzle(action.position,Quaternion.LookRotation(axis.sqrMagnitude>.0001f?axis:Vector3.up),tint,.095f,6,action.id,true);
+            if (ends == null) return;
+            foreach (var end in ends)
+            {
+                var path=end-action.position;
+                if(path.sqrMagnitude<.0001f) continue;
+                float duration=Mathf.Clamp(path.magnitude/100f,.03f,.22f);
+                burstParticles.Emit(new ParticleSystem.EmitParams {position=action.position,velocity=path/duration,
+                    startColor=tint,startSize=action.kind==EquipmentKind.WaferDouble?.031f:.057f,startLifetime=duration},1);
             }
         }
 

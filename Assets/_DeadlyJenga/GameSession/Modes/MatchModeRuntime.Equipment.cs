@@ -317,7 +317,7 @@ namespace DeadlyJenga.Modes
 
         public bool SpawnEquipment(EquipmentKind kind)
         {
-            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.CompactSidearm||session.PlayingHand||DemoSpectating)return false;
+            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.PretzelPinwheel||session.PlayingHand||DemoSpectating)return false;
             var actor=FindActor(LocalActorId);if(actor==null)return false;
             var direction=Vector3.ProjectOnPlane(actor.ViewPose.rotation*Vector3.forward,Vector3.up).normalized;
             var point=actor.transform.position+direction*1.8f+Vector3.up*.35f;
@@ -326,7 +326,7 @@ namespace DeadlyJenga.Modes
         }
         public bool GiveEquipment(EquipmentKind kind)
         {
-            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.CompactSidearm||session.PlayingHand||DemoSpectating||simulation.Phase!=RoundPhase.Playing)return false;
+            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.PretzelPinwheel||session.PlayingHand||DemoSpectating||simulation.Phase!=RoundPhase.Playing)return false;
             string id=LocalActorId;var actor=FindActor(id);var participant=simulation.Find(id);
             if(actor==null||participant==null||!participant.frame.alive||participant.frame.dying)return false;
             return GiveEquipmentTo(id,kind,true,true);
@@ -535,13 +535,14 @@ namespace DeadlyJenga.Modes
             if (!CanUseEquipmentDuringTraversal(source, state.kind, command.handSpecific || xrMelee ? command.left : state.leftHanded)) return false;
             if(Physics.Linecast(source.ViewPose.position,command.position,(1<<Layers.Surface)|(1<<Layers.Block)|1,QueryTriggerInteraction.Ignore))return false;
             if(xrMelee && !AcceptXrMeleeSample(id,source,state,command))return false;
-            if(state.kind>EquipmentKind.PoweredArmor)return AttackArsenal(id,source,participant.frame,state,command,scheduled);
+            bool wafer = state.kind == EquipmentKind.WaferDouble;
+            if(state.kind>EquipmentKind.PoweredArmor && !wafer)return AttackArsenal(id,source,participant.frame,state,command,scheduled);
             var specification=EquipmentSpecifications.Get(state.kind);
             if(specification.magazine>0){if(!state.magazineInitialized){state.magazineInitialized=true;state.rounds=specification.magazine;}if(state.reloadRemaining>0)return false;if(state.rounds==0){BeginMagazineReload(id,state);return false;}}
             if(!xrMelee && weaponCooldown.TryGetValue(id,out float ready)&&Time.time<ready)return false;
             if(state.roleIssued&&state.kind!=EquipmentKind.SheriffHammer)return Punch(id,command.position,command.forward,4);
             if(MysteryActive&&mystery.Personal(id).attackReadyIn>0)return false;
-            float cooldown=state.kind==EquipmentKind.DualRifle?(state.shotgun?.20f:specification.cooldown):state.kind==EquipmentKind.SheriffHammer?(state.shotgun?.28f:.75f):(state.kind==EquipmentKind.Blaster||state.kind==EquipmentKind.PoweredArmor)?specification.cooldown:.9f;
+            float cooldown=wafer ? specification.cooldown : state.kind==EquipmentKind.DualRifle?(state.shotgun?.20f:specification.cooldown):state.kind==EquipmentKind.SheriffHammer?(state.shotgun?.28f:.75f):(state.kind==EquipmentKind.Blaster||state.kind==EquipmentKind.PoweredArmor)?specification.cooldown:.9f;
             if (state.kind is EquipmentKind.Blaster or EquipmentKind.PoweredArmor)
             {
                 if (plasma.Count >= 64 || state.kind == EquipmentKind.Blaster && state.reloadRemaining > 0) return false;
@@ -555,9 +556,9 @@ namespace DeadlyJenga.Modes
                 AnnounceEquipment(id,state,EquipmentAction.Shot,command.position);return true;
             }
             bool revolver=state.kind==EquipmentKind.SheriffHammer;
-            bool melee=state.kind!=EquipmentKind.DualRifle&&!revolver;float range=melee?1.4f:state.shotgun?(revolver?18:14):(revolver?90:65);
+            bool melee=!wafer&&state.kind!=EquipmentKind.DualRifle&&!revolver;float range=wafer ? specification.range : melee?1.4f:state.shotgun?(revolver?18:14):(revolver?90:65);
             var direction=command.forward.normalized;
-            int pellets=!melee&&state.shotgun?7:1;
+            int pellets=wafer ? specification.pellets : !melee&&state.shotgun?7:1;
             bool checkBotSpread = pellets > 1 && source.IsBot;
             bool teamMode = checkBotSpread && ModeSimulation.TeamMode(Rules);
             var spreadRotation = pellets > 1 ? Quaternion.LookRotation(direction) : Quaternion.identity;
@@ -567,7 +568,7 @@ namespace DeadlyJenga.Modes
             for(int pellet=0;pellet<pellets;pellet++)
             {
                 var aim=direction;
-                if(pellets>1){float angle=pellet*Mathf.PI*2/6;aim=(direction+spreadRotation*(new Vector3(Mathf.Cos(angle),Mathf.Sin(angle),0)*(pellet==6?0:state.kind==EquipmentKind.DualRifle?.15f:.09f))).normalized;}
+                if(pellets>1){float angle=pellet*Mathf.PI*2/(pellets-1);aim=(direction+spreadRotation*(new Vector3(Mathf.Cos(angle),Mathf.Sin(angle),0)*(pellet==pellets-1?0:wafer?specification.spread:state.kind==EquipmentKind.DualRifle?.15f:.09f))).normalized;}
                 float shotRadius=melee?.16f:state.kind==EquipmentKind.DualRifle?(state.shotgun?.10f:.075f):.025f;
                 int count=Physics.SphereCastNonAlloc(command.position,shotRadius,aim,plasmaHits,range,(1<<Layers.Surface)|(1<<Layers.Block)|(1<<Layers.Survivor)|1,QueryTriggerInteraction.Collide);
                 if(count==plasmaHits.Length){endpoints[pellet]=command.position;continue;}
@@ -605,6 +606,8 @@ namespace DeadlyJenga.Modes
                 var push=direction*(state.kind==EquipmentKind.BoxingGlove?22:4)+Vector3.up*(state.kind==EquipmentKind.BoxingGlove?6:.6f);
                 ApplyCombatImpact(source,target,damage,push,hit.Value.point,!melee);
             }
+            if (wafer && float.IsFinite(splashDistance))
+                AnnounceEquipment(id,state,EquipmentAction.Impact,splashPoint);
             if (float.IsFinite(splashDistance))
                 ApplyContactSplash(source, specification.damage, splashPoint, !melee, directHits: hits);
             return true;

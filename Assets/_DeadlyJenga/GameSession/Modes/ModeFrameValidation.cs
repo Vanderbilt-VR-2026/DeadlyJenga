@@ -42,16 +42,17 @@ namespace DeadlyJenga.Modes
             int last=0;
             foreach(var item in frame.equipmentActions)
             {
-                if(item==null||item.id<=last||item.id>frame.equipmentSequence||!Text(item.actor,128)||item.kind<EquipmentKind.Speed||item.kind>EquipmentKind.CompactSidearm||!Enum.IsDefined(typeof(EquipmentAction),item.action)||!ValidRocketCandy(item.kind,item.rocketCandyVariant)||
+                if(item==null||item.id<=last||item.id>frame.equipmentSequence||!Text(item.actor,128)||item.kind<EquipmentKind.Speed||item.kind>EquipmentKind.PretzelPinwheel||!Enum.IsDefined(typeof(EquipmentAction),item.action)||!ValidRocketCandy(item.kind,item.rocketCandyVariant)||
                     !ValidSpikerCrystal(item.kind,item.spikerCrystal)||
                     item.spikerCrystal!=0&&item.action!=EquipmentAction.Shot&&item.action!=EquipmentAction.Impact||
-                    item.rocketCandyVariant!=0&&item.action!=EquipmentAction.Shot&&item.action!=EquipmentAction.Impact||!Position(item.position)||!Number(item.remaining)||item.remaining<=0||item.remaining>.801f||item.endpoints==null||item.endpoints.Length>7)return false;
+                    item.rocketCandyVariant!=0&&item.action!=EquipmentAction.Shot&&item.action!=EquipmentAction.Impact||!Position(item.position)||!Number(item.remaining)||item.remaining<=0||item.remaining>.801f||item.endpoints==null||item.endpoints.Length>(item.kind==EquipmentKind.WaferDouble?8:7))return false;
                 if(item.shotgun&&!EquipmentSpecifications.Get(item.kind).modeSwitch)return false;
                 if(item.action==EquipmentAction.Shot)
                 {
                     if(item.kind<EquipmentKind.Blaster)return false;
                     if((item.kind==EquipmentKind.DualRifle||item.kind==EquipmentKind.SheriffHammer)&&item.endpoints.Length!=(item.shotgun?7:1))return false;
-                    if(item.kind!=EquipmentKind.DualRifle&&item.kind!=EquipmentKind.SheriffHammer&&item.endpoints.Length>1)return false;
+                    if(item.kind==EquipmentKind.WaferDouble && item.endpoints.Length!=EquipmentSpecifications.Get(item.kind).pellets)return false;
+                    if(item.kind!=EquipmentKind.WaferDouble&&item.kind!=EquipmentKind.DualRifle&&item.kind!=EquipmentKind.SheriffHammer&&item.endpoints.Length>1)return false;
                 }
                 else if(item.action==EquipmentAction.Bash)
                 {
@@ -62,7 +63,7 @@ namespace DeadlyJenga.Modes
                 }
                 else if(item.endpoints.Length!=0)return false;
                 if((item.action==EquipmentAction.Draw||item.action==EquipmentAction.Holster)&&item.kind<EquipmentKind.Blaster)return false;
-                if(item.action==EquipmentAction.Impact&&item.kind is not (EquipmentKind.Blaster or EquipmentKind.CompactSidearm)&&
+                if(item.action==EquipmentAction.Impact&&item.kind<EquipmentKind.MidnightMintLMG&&item.kind is not (EquipmentKind.Blaster or EquipmentKind.CompactSidearm)&&
                     (item.kind<EquipmentKind.RocketLauncher||item.kind>EquipmentKind.Dagger))return false;
                 if(item.action==EquipmentAction.ModeSwitch&&!EquipmentSpecifications.Get(item.kind).modeSwitch)return false;
                 float range=item.action==EquipmentAction.Bash?1.3f:item.kind==EquipmentKind.SheriffHammer?(item.shotgun?18:90):item.kind==EquipmentKind.DualRifle?(item.shotgun?14:65):item.kind>EquipmentKind.PoweredArmor?Mathf.Max(EquipmentSpecifications.Get(item.kind).range,35):1.4f;
@@ -93,7 +94,7 @@ namespace DeadlyJenga.Modes
 
         static bool ValidEquipmentState(EquipmentState item) =>
             item != null && Text(item.actor, 128) &&
-            item.kind >= EquipmentKind.Speed && item.kind <= EquipmentKind.CompactSidearm &&
+            item.kind >= EquipmentKind.Speed && item.kind <= EquipmentKind.PretzelPinwheel &&
             Number(item.charge) && item.charge >= 0 && item.charge <= 1 &&
             ValidRocketCandy(item.kind, item.rocketCandyVariant) && ValidSpikerMagazine(item) &&
             item.rounds >= 0 && item.rounds <= 150 &&
@@ -145,9 +146,9 @@ namespace DeadlyJenga.Modes
                 }
             }
             var pickupIds=new HashSet<int>();
-            foreach(var pickup in frame.pickups)if(pickup==null||pickup.id<1||!pickupIds.Add(pickup.id)||pickup.kind<EquipmentKind.Speed||pickup.kind>EquipmentKind.CompactSidearm||!Position(pickup.position)||!ValidRocketCandy(pickup.kind,pickup.rocketCandyVariant)||pickup.rounds<-1||pickup.rounds>(pickup.kind==EquipmentKind.RocketLauncher?5:EquipmentSpecifications.Get(pickup.kind).magazine)||!Number(pickup.remaining)||pickup.remaining<=0||pickup.remaining>20||!Number(pickup.availableIn)||pickup.availableIn<0||pickup.availableIn>15||pickup.randomSpawn&&(pickup.station||pickup.supportBlock< -1||pickup.supportBlock>=blockCount||!Position(pickup.supportLocal)||!Number(pickup.expiresIn)||pickup.expiresIn<=0||pickup.expiresIn>600))return false;
+            foreach(var pickup in frame.pickups)if(pickup==null||pickup.id<1||!pickupIds.Add(pickup.id)||pickup.kind<EquipmentKind.Speed||pickup.kind>EquipmentKind.PretzelPinwheel||!Position(pickup.position)||!ValidRocketCandy(pickup.kind,pickup.rocketCandyVariant)||pickup.rounds<-1||pickup.rounds>(pickup.kind==EquipmentKind.RocketLauncher?5:EquipmentSpecifications.Get(pickup.kind).magazine)||!Number(pickup.remaining)||pickup.remaining<=0||pickup.remaining>20||!Number(pickup.availableIn)||pickup.availableIn<0||pickup.availableIn>15||pickup.randomSpawn&&(pickup.station||pickup.supportBlock< -1||pickup.supportBlock>=blockCount||!Position(pickup.supportLocal)||!Number(pickup.expiresIn)||pickup.expiresIn<=0||pickup.expiresIn>600))return false;
             if(frame.weaponProjectiles==null||frame.weaponProjectiles.Length>64)return false;
-            var projectileIds=new HashSet<int>();foreach(var shot in frame.weaponProjectiles)if(shot==null||shot.id<1||!projectileIds.Add(shot.id)||!Text(shot.owner,128)||!ValidRocketCandy(shot.kind,shot.rocketCandyVariant)||!ValidSpikerCrystal(shot.kind,shot.spikerCrystal)||shot.kind!=EquipmentKind.RocketLauncher&&shot.kind!=EquipmentKind.GrenadeLauncher&&shot.kind!=EquipmentKind.Chainsaw&&shot.kind!=EquipmentKind.DualUzi||!Position(shot.position)||!Position(shot.velocity)||shot.velocity.sqrMagnitude>10000||!Number(shot.remaining)||shot.remaining<=0||shot.remaining>5)return false;
+            var projectileIds=new HashSet<int>();foreach(var shot in frame.weaponProjectiles)if(shot==null||shot.id<1||!projectileIds.Add(shot.id)||!Text(shot.owner,128)||!ValidRocketCandy(shot.kind,shot.rocketCandyVariant)||!ValidSpikerCrystal(shot.kind,shot.spikerCrystal)||shot.kind!=EquipmentKind.RocketLauncher&&shot.kind!=EquipmentKind.GrenadeLauncher&&shot.kind!=EquipmentKind.Chainsaw&&shot.kind!=EquipmentKind.DualUzi&&shot.kind!=EquipmentKind.PretzelPinwheel||!Position(shot.position)||!Position(shot.velocity)||shot.velocity.sqrMagnitude>10000||!Number(shot.remaining)||shot.remaining<=0||shot.remaining>5)return false;
             if(frame.blaster!=null)
             {
                 if(frame.blaster.shots==null||frame.blaster.impacts==null||frame.blaster.shots.Length>64||frame.blaster.impacts.Length>64)return false;
