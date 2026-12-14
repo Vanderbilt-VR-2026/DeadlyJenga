@@ -91,6 +91,20 @@ namespace DeadlyJenga.DevTools.Editor
             var origin = Vector3.zero;
             float peakLift = 0, yawError = 180, peakLean = 0;
             int held = 0, pivotSteps = 0;
+            float worstHead = 0, worstShoulder = 0;
+            void CheckJoints()
+            {
+                var chest = after.ChestBone;
+                var head = chest.InverseTransformPoint(after.HeadAnchor.position);
+                worstHead = Mathf.Max(worstHead, Vector3.Distance(head, Vector3.up * 1.275f));
+                foreach (int bone in new[] { 2, 5 })
+                {
+                    var p = chest.InverseTransformPoint(after.AppearanceBone(bone).position);
+                    // Chest sections are ellipses, at least .196 wide over the socket band.
+                    if (p.y < 1.2f || p.y > 1.245f) throw new InvalidOperationException("Shoulder above rib cage");
+                    worstShoulder = Mathf.Max(worstShoulder, new Vector2(p.x, p.z / .72f).magnitude);
+                }
+            }
             var prior = new Vector3[2];
             var trace = new System.Text.StringBuilder("sample,rootX,rootZ,yaw,leftX,leftZ,rightX,rightZ,leftY,rightY\n");
             for (int i = 0; i < 180; i++)
@@ -157,6 +171,7 @@ namespace DeadlyJenga.DevTools.Editor
                 after.ApplyFrame(sample, jump == 0, 0);
                 if ((after.AppearanceBone(10).position - left).magnitude > .002f)
                     throw new InvalidOperationException("Duplicate camera read advanced stance");
+                CheckJoints();
                 if (i % 2 == 0)
                 {
                     camera.Render();
@@ -175,6 +190,21 @@ namespace DeadlyJenga.DevTools.Editor
             after.ApplyFrame(reset, true, Dt);
             if (Vector3.Distance(after.AppearanceBone(10).position, reset.feet) > .2f)
                 throw new InvalidOperationException("Teleport retained stale plant");
+            for (int i = 0; i < 12; i++)
+            {
+                reset.headRotation = Quaternion.Euler(i % 2 == 0 ? 85 : -85, i * 30, 0);
+                reset.left.position = reset.head + reset.headRotation * Vector3.forward * .65f;
+                reset.right.position = reset.head + Vector3.up * .35f;
+                after.ApplyFrame(reset, true, Dt);
+                CheckJoints();
+                if (Vector3.Distance(after.AppearanceBone(4).position, reset.left.position) > .001f ||
+                    Vector3.Distance(after.AppearanceBone(7).position, reset.right.position) > .001f)
+                    throw new InvalidOperationException("Visual socket moved a hand target");
+                yield return null;
+            }
+            Debug.Log($"Socket checks 192 poses head={worstHead:F4} shoulder={worstShoulder:F4}");
+            if (worstHead > .185f || worstShoulder > .19f)
+                throw new InvalidOperationException("Head or shoulder outside collar");
             reset.left.tracked = true;
             after.ApplyFrame(reset, true, Dt);
             if ((bool)typeof(CandyPlayerRig).GetField("adaptive", Private).GetValue(after))

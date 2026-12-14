@@ -314,8 +314,13 @@ namespace DeadlyJenga.CandyPlayers
             if (adaptive || traversing)
             {
                 // Follow the neck with the visible head and hats only. The camera stays on the motor.
-                var neck = Vector3.up * (1.32f * crouch);
-                headOffset += rigRotation * (chestPosition + chestRotation * neck - neck);
+                var seat = Vector3.up * (1.275f * crouch);
+                var desired = worldToRig.MultiplyPoint3x4(frame.head + headOffset * scale) - seat;
+                // Keep the base of the spherical head inside the collar even at extreme look angles.
+                float reach = .183f * Mathf.Min(1, wardrobeHeadScale.y);
+                var center = seat + Vector3.ClampMagnitude(desired, reach);
+                var visible = rigToWorld.MultiplyPoint3x4(chestPosition + chestRotation * center);
+                headOffset = (visible - frame.head) / scale;
             }
             bones[1].SetPositionAndRotation(frame.head+headOffset*scale,frame.headRotation);
             bones[1].localScale=wardrobeHeadScale*(fit?.headSize??1f);
@@ -361,7 +366,12 @@ namespace DeadlyJenga.CandyPlayers
                 else
                 {
                     // Two-bone IK with a torso-space elbow hint; the shoulder rolls and shrugs toward the hand.
-                    shoulder=rigToWorld.MultiplyPoint3x4(chestPosition+torsoRotation*CandyArmEstimate.Shoulder(handLocal,sign,width,crouch));
+                    var socket = CandyArmEstimate.Shoulder(handLocal, sign, width, crouch);
+                    // Keep the pivot within the upper ribs as the clavicle lifts and rolls.
+                    socket.x = sign * .173f * width;
+                    socket.y = 1.218f * crouch + (socket.y - CandyArmEstimate.ShoulderHeight * crouch) * .48f;
+                    socket.z *= .36f;
+                    shoulder = rigToWorld.MultiplyPoint3x4(chestPosition + torsoRotation * socket);
                     Vector3 hint=worldTorsoRotation*CandyArmEstimate.ElbowHint(handLocal,sign,width,crouch);
                     elbowPole=CandyArmEstimate.Pole(hint,wrist-shoulder,elbowOut*sign,elbowDown);
                 }

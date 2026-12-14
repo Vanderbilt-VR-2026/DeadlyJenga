@@ -89,7 +89,36 @@ namespace DeadlyJenga.CandyPlayers
                     boneIndex2 = ribs.bone, weight2 = ribs.weight
                 };
             }
+            // The baked arm tapers to a point at the shoulder. Round the first three
+            // rings back over the joint so a raised arm still overlaps the chest.
+            var normals = source.normals;
+            var bindings = source.bindposes;
+            RoundShoulder(2);
+            RoundShoulder(5);
+            void RoundShoulder(int upper)
+            {
+                var local = bindings[upper];
+                var root = local.inverse;
+                const float radius = .069f;
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    if (weights[i].boneIndex0 != upper || weights[i].weight0 < .99f) continue;
+                    var p = local.MultiplyPoint3x4(vertices[i]);
+                    if (p.y < -.001f || p.y >= .07f) continue;
+                    var radial = new Vector3(p.x, 0, p.z).normalized;
+                    // Preserve the collapsed tip and the existing UV seam.
+                    float angle = Mathf.Clamp01(p.y / .046f) * Mathf.PI * .5f;
+                    var normal = radial * Mathf.Sin(angle) - Vector3.up * Mathf.Cos(angle);
+                    var cap = normal * radius + Vector3.up * .008f;
+                    float blend = Mathf.SmoothStep(1, 0, (p.y - .046f) / .024f);
+                    vertices[i] = Vector3.Lerp(vertices[i], root.MultiplyPoint3x4(cap), blend);
+                    normals[i] = Vector3.Slerp(normals[i], root.MultiplyVector(normal), blend);
+                }
+            }
             var mesh = Object.Instantiate(source);
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.RecalculateTangents();
             mesh.name = source.name + " (spine)";
             mesh.boneWeights = weights;
             var binds = new Matrix4x4[SkinBoneCount];
