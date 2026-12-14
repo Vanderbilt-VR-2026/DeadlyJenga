@@ -14,7 +14,7 @@ namespace DeadlyJenga.CastlePrototype
 
         float zoom = 1, zoomTarget = 1, orbitYaw, orbitPitch, orbitWeight;
         float padHold;
-        bool orbitHeld, padDragged, recovering;
+        bool padDragged, recovering;
         Vector3 anchor;
 
         bool OrbitButton => Mouse.current?.middleButton.isPressed == true ||
@@ -26,7 +26,6 @@ namespace DeadlyJenga.CastlePrototype
             var pad = MenuGamepad.Current;
             bool left = canRead && pad?.dpad.left.isPressed == true;
             bool drag = canRead && mouse?.middleButton.isPressed == true;
-            orbitHeld = left || drag;
             if (canRead && mouse != null)
             {
                 float wheel = mouse.scroll.ReadValue().y;
@@ -46,6 +45,7 @@ namespace DeadlyJenga.CastlePrototype
                 padDragged = false;
             }
 
+            bool orbitHeld = drag || (left && (padDragged || padHold >= .28f));
             if (orbitHeld)
             {
                 Vector2 delta = drag ? mouse.delta.ReadValue() * .16f : Vector2.zero;
@@ -187,7 +187,7 @@ namespace DeadlyJenga.CastlePrototype
             recovering = blocked;
             if (!blocked) boomLength = 0;
             padHold = orbitYaw = orbitPitch = orbitWeight = 0;
-            padDragged = orbitHeld = false;
+            padDragged = false;
             if (followCamera) followCamera.enabled = false;
             if (followedEye)
             {
