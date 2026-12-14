@@ -55,9 +55,27 @@ namespace DeadlyJenga.CandyPlayers
                 farRays=GetComponentsInChildren<XRRayInteractor>(true);
             }
         }
-        void OnEnable(){Application.onBeforeRender+=BeforeRender;if(survivor)survivor.PunchRequested+=BeginPunch;if(!remoteDriven)NetworkActors.Local.Add(this);}
+        void ReactPush(GameObject who, Vector3 force)
+        {
+            if (who == gameObject && Rig) Rig.ReactToPush(force);
+        }
+        void ReactDamage(GameObject who, float amount)
+        {
+            if (who == gameObject && Rig && amount > 0) Rig.ReactToDamage(amount);
+        }
+
+        void OnEnable()
+        {
+            GameEvents.Pushed += ReactPush;
+            GameEvents.Damaged += ReactDamage;
+            Application.onBeforeRender += BeforeRender;
+            if (survivor) survivor.PunchRequested += BeginPunch;
+            if (!remoteDriven) NetworkActors.Local.Add(this);
+        }
         void OnDisable()
         {
+            GameEvents.Pushed -= ReactPush;
+            GameEvents.Damaged -= ReactDamage;
             Application.onBeforeRender -= BeforeRender;
             if (survivor) survivor.PunchRequested -= BeginPunch;
             ResetPunch();
@@ -196,11 +214,12 @@ namespace DeadlyJenga.CandyPlayers
             float idle = Mathf.Sin(Time.time * 1.8f + side) * (1f - handSwing);
             if (!survivor.IsVR)
             {
-                // Keep the wrists in the lower view with the palms facing each other.
-                var desktopOffset = new Vector3(side * (.23f - swing * .012f),
-                    -.22f + swing * .027f + idle * .008f, .50f + swing * .075f);
-                float pump = Mathf.Cos(handStride) * side;
-                var runningOffset = new Vector3(side * .21f, -.27f + pump * .086f, .47f + pump * .13f);
+                // Free desktop arms counter the legs. Equipment and grip poses are applied afterwards.
+                float counter = Rig ? Rig.ArmCounterSwing(Mathf.Cos(handStride)) : Mathf.Cos(handStride);
+                swing = counter * side * handSwing;
+                var desktopOffset = new Vector3(side * .285f, -.78f + Mathf.Abs(swing) * .062f + idle * .006f, .12f + swing * .155f);
+                float pump = counter * side;
+                var runningOffset = new Vector3(side * .25f, -.53f + pump * .125f, .23f + pump * .22f);
                 Vector3 walkingAngles = new(38f - swing * 15f, -side * 5f, -side * (67f + swing * 8f + idle * 3f));
                 Vector3 runningAngles = new(31f - pump * 24f, -side * (8f + 6f * pump), -side * 66f);
                 return new CandyHandPose

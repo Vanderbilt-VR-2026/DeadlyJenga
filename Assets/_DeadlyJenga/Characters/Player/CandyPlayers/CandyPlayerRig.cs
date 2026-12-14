@@ -63,6 +63,7 @@ namespace DeadlyJenga.CandyPlayers
                 sprintBlend = sprintBlend, locomotionSpeed = locomotionSpeed, ready = gaitReady };
             set
             {
+                ResetSteps();
                 previousFeet = value.previousFeet; previousGaitSupport = null; gaitReady = value.ready;
                 strideDirection = value.strideDirection.sqrMagnitude > .0001f ? value.strideDirection : Vector3.forward;
                 walkPhase = value.walkPhase; sprintBlend = value.sprintBlend; locomotionSpeed = value.locomotionSpeed;
@@ -165,6 +166,7 @@ namespace DeadlyJenga.CandyPlayers
         {
             RenderPipelineManager.beginCameraRendering-=BeforeCamera;
             RenderPipelineManager.endCameraRendering-=AfterCamera;
+            ResetSteps();
             gaitReady=false;
             previousGaitSupport=null;
             if(headRenderer)headRenderer.shadowCastingMode=ShadowCastingMode.On;
@@ -233,7 +235,13 @@ namespace DeadlyJenga.CandyPlayers
             var fit=calibration;
             // Tracking and equipment already provide the shared hand anchors used by weapons and remote views.
             Vector3 forward=Vector3.ProjectOnPlane(frame.headRotation*Vector3.forward,Vector3.up).normalized;
-            float bodyYaw=UpdateBodyYaw(frame,forward);
+            var motor = actor as CastleSurvivor;
+            bool allowSteps = !legacyFootwork && !downed && frame.danceWeight <= .01f &&
+                !frame.seated && fit == null && !frame.left.tracked && !frame.right.tracked &&
+                (!motor || (!motor.IsVR && !motor.Climbing && !motor.Vaulting && !motor.Sinking));
+            if (!allowSteps && adaptive) ResetSteps();
+            adaptive = allowSteps && (deltaTime > 0 || motionReady);
+            float bodyYaw=UpdateBodyYaw(frame,forward,deltaTime);
             rig.SetPositionAndRotation(frame.feet,Quaternion.Euler(0f,bodyYaw,0f));
             var parent=rig.parent;
             var parentScale=parent?parent.lossyScale:Vector3.one;
@@ -243,7 +251,6 @@ namespace DeadlyJenga.CandyPlayers
             var rigRotation=rig.rotation;
             var rigForward=rigRotation*Vector3.forward;
             float segmentScale=Mathf.Max(.001f,rig.lossyScale.y);
-            var motor = actor as CastleSurvivor;
             float dance = downed ? 0 : frame.danceWeight;
             float headY=worldToRig.MultiplyPoint3x4(frame.head).y;
             float crouch=Mathf.Clamp(headY/1.6f,.4f,1.25f)*(fit?.bodyHeight??1f);
@@ -261,6 +268,7 @@ namespace DeadlyJenga.CandyPlayers
                     carry = support.TransformPoint(previousSupportFeet) - previousFeet;
                     if (carry.sqrMagnitude >= teleportDistance * teleportDistance) carry = Vector3.zero;
                 }
+                if (adaptive) AdvanceSteps(frame.feet, rigRotation, carry, support, grounded, scale, deltaTime);
                 previousGaitSupport = support;
                 if (support) previousSupportFeet = support.InverseTransformPoint(frame.feet);
                 // The body turns with the rig itself, so the stride is measured in the rig's own space.
@@ -271,10 +279,22 @@ namespace DeadlyJenga.CandyPlayers
             }
             float run = grounded && !downed && dance <= .01f ? sprintBlend : 0f;
             float landing = grounded && !downed && dance <= .01f ? LandingWeight(motor) : 0f;
+            if (adaptive && grounded)
+            {
+                if (!motor) landing = catchWeight;
+                torsoOffset.x += .036f * weightSide - .032f * turnLoad;
+                torsoOffset.y -= .086f * brake + .059f * Mathf.Abs(turnLoad) + .033f * flinch;
+                torsoOffset.z -= .037f * brake;
+            }
             float counterSwing = Mathf.Cos(walkPhase);
             torsoOffset.y -= run * (.038f - .017f * Mathf.Abs(counterSwing));
             float stride=grounded?Mathf.Clamp01(locomotionSpeed/2)*.13f:0;
-            float dropTarget=PlanFeet(grounded&&!downed&&dance<=.01f,scale,stride,run,rigToWorld);
+            float dropTarget=PlanFeet(grounded&&!downed&&dance<=.01f,scale,stride,run,rigToWorld,worldToRig);
+            if (adaptive && grounded && contactsReady)
+            {
+                float reach = Mathf.Max((feetLocal[0] - RestFoot(0)).magnitude, (feetLocal[1] - RestFoot(1)).magnitude);
+                torsoOffset.y -= Mathf.SmoothStep(0, .058f, Mathf.InverseLerp(.12f, .31f, reach));
+            }
             groundDrop=Application.isPlaying?Mathf.Lerp(groundDrop,dropTarget,1f-Mathf.Exp(-14f*Time.deltaTime)):dropTarget;
             torsoOffset.y+=groundDrop/scale;
             torsoOffset.y -= landing * .16f;
@@ -300,16 +320,19 @@ namespace DeadlyJenga.CandyPlayers
                 Vector3 hip=rigToWorld.MultiplyPoint3x4(pelvisPosition+pelvisRotation*new Vector3(sign*.105f*width,.67f*crouch,0));
                 Vector3 footLocal = feetLocal[side];
                 float footPitch = feetPitch[side];
-                Vector3 foot=rigToWorld.MultiplyPoint3x4(grounded?footLocal:new Vector3(sign*.13f,.13f,.015f));
+                Vector3 foot=rigToWorld.MultiplyPoint3x4(grounded ? footLocal : adaptive ? AirFoot(sign) : new Vector3(sign*.13f,.13f,.015f));
                 if (dance > 0)
                     foot = Vector3.Lerp(foot, rigToWorld.MultiplyPoint3x4(side == 0 ? frame.danceLeftFoot : frame.danceRightFoot), dance);
                 if (feetWeight[side] > 0f)
                     foot = Vector3.Lerp(foot, feetTarget[side], feetWeight[side]);
                 int thigh=side==0?8:11;
-                Vector3 knee=SolveJoint(hip,foot,.31f*scale,.31f*scale,rigForward+Vector3.down*.1f);
+                bool plantedStep = adaptive && grounded && contactsReady;
+                var footFacing = plantedStep ? Quaternion.Euler(0, steps[side].yaw, 0) : rigRotation;
+                var kneePole = Vector3.Lerp(rigForward, footFacing * Vector3.forward, .34f);
+                Vector3 knee=SolveJoint(hip,foot,.31f*scale,.31f*scale,kneePole+Vector3.down*.1f);
                 Segment(thigh,hip,knee,rigForward,rigRotation,segmentScale);
                 Segment(thigh+1,knee,foot,rigForward,rigRotation,segmentScale);
-                bones[thigh+2].SetPositionAndRotation(foot,feetTilt[side]*rigRotation*Quaternion.Euler(footPitch,0f,0f));bones[thigh+2].localScale=Vector3.one;
+                bones[thigh+2].SetPositionAndRotation(foot,feetTilt[side]*footFacing*Quaternion.Euler(footPitch,0f,0f));bones[thigh+2].localScale=Vector3.one;
                 var hand=side==0?frame.left:frame.right;
                 Vector3 handLocal=inverseTorsoRotation*(worldToRig.MultiplyPoint3x4(hand.position)-chestPosition);
                 // Seat the forearm inside the back of the palm, without moving the tracked grip.
@@ -351,7 +374,7 @@ namespace DeadlyJenga.CandyPlayers
         bool bodyYawReady;
         int bodyYawFrame=-1;
         Vector3 bodyYawFeet;
-        float UpdateBodyYaw(CandyAvatarFrame frame,Vector3 forward)
+        float UpdateBodyYaw(CandyAvatarFrame frame,Vector3 forward,float deltaTime)
         {
             float headYaw=forward.sqrMagnitude<.01f?bodyYaw:Mathf.Atan2(forward.x,forward.z)*Mathf.Rad2Deg;
             // Teleports and recentering snap the body so it never swings through the old direction.
@@ -363,13 +386,19 @@ namespace DeadlyJenga.CandyPlayers
             // Several pose calls can run in one frame; only the first one moves the body.
             if(bodyYawFrame==Time.frameCount)return bodyYaw;
             bodyYawFrame=Time.frameCount;
-            float dt=Mathf.Min(Time.deltaTime,.05f);
+            float dt=Mathf.Min(adaptive && deltaTime > 0 ? deltaTime : Time.deltaTime,.05f);
             settleTime=Mathf.Abs(Mathf.DeltaAngle(lastHeadYaw,headYaw))>.5f?0f:settleTime+dt;
             lastHeadYaw=headYaw;
             float lead=Mathf.DeltaAngle(bodyYaw,headYaw);
             float target=headYaw-Mathf.Clamp(lead,-HeadYawLead,HeadYawLead);
             float speed=BodyTurnSpeed;
             if(settleTime>BodySettleDelay){target=headYaw;speed=BodySettleSpeed;}
+            if (adaptive)
+            {
+                float leadLimit = Mathf.Lerp(23, 7, Mathf.InverseLerp(.1f, 3, locomotionSpeed));
+                target = settleTime > .18f ? headYaw : headYaw - Mathf.Clamp(lead, -leadLimit, leadLimit);
+                speed = Mathf.Lerp(165, 825, Mathf.InverseLerp(12, 112, Mathf.Abs(lead)));
+            }
             bodyYaw=Mathf.MoveTowardsAngle(bodyYaw,target,speed*dt);
             return bodyYaw;
         }

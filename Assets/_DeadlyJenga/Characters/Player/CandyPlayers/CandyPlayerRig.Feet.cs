@@ -15,14 +15,16 @@ namespace DeadlyJenga.CandyPlayers
         static readonly Unity.Profiling.ProfilerMarker FootPoseMarker = new("DJ.Avatar.Feet");
 
         // Works out where each foot should be. Returns how far the pelvis should drop (world units, zero or negative).
-        float PlanFeet(bool planted, float scale, float stride, float run, in Matrix4x4 rigToWorld)
+        float PlanFeet(bool planted, float scale, float stride, float run, in Matrix4x4 rigToWorld, in Matrix4x4 worldToRig)
         {
             using var measurement = FootPoseMarker.Auto();
             float drop = 0f;
             for (int side = 0; side < 2; side++)
             {
                 float sign = side == 0 ? -1 : 1, phase = walkPhase + (side == 0 ? 0 : Mathf.PI);
-                feetLocal[side] = FootLocal(sign, phase, stride, run, out feetPitch[side]);
+                feetLocal[side] = adaptive && planted && contactsReady
+                    ? AdaptiveFoot(side, worldToRig)
+                    : FootLocal(sign, phase, stride, run, out feetPitch[side]);
                 feetWeight[side] = 0f;
                 feetTilt[side] = Quaternion.identity;
                 if (!planted) continue;
