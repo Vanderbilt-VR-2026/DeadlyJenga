@@ -17,83 +17,59 @@ Shader "DeadlyJenga/Avatar/FruitGlaze"
             Tags { "LightMode"="UniversalForwardOnly" }
             HLSLPROGRAM
             #pragma target 3.5
-            #pragma vertex Vert
+            #pragma vertex LitPassVertex
             #pragma fragment Frag
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/Shaders/LitForwardPass.hlsl"
 
-            CBUFFER_START(UnityPerMaterial)
-                half4 _BaseColor;
-                half _Smoothness;
-            CBUFFER_END
-
-            struct Attributes
+            half4 Frag(Varyings input) : SV_Target
             {
-                float3 positionOS : POSITION;
-                float3 normalOS : NORMAL;
-                UNITY_VERTEX_INPUT_INSTANCE_ID
-            };
-            struct Varyings
-            {
-                float4 positionCS : SV_POSITION;
-                float3 positionWS : TEXCOORD0;
-                half3 normalWS : TEXCOORD1;
-                half4 ambientFog : TEXCOORD2;
-                UNITY_VERTEX_OUTPUT_STEREO
-            };
-
-            Varyings Vert(Attributes v)
-            {
-                Varyings o = (Varyings)0;
-                UNITY_SETUP_INSTANCE_ID(v);
-                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                VertexPositionInputs pos = GetVertexPositionInputs(v.positionOS);
-                o.positionWS = pos.positionWS;
-                o.positionCS = pos.positionCS;
-                o.normalWS = TransformObjectToWorldNormal(v.normalOS);
-                o.ambientFog = half4(SampleSH(o.normalWS), ComputeFogFactor(pos.positionCS.z));
-                return o;
-            }
-
-            half4 Frag(Varyings i) : SV_Target
-            {
-                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
-                half3 n = normalize(i.normalWS);
-                half3 v = GetWorldSpaceNormalizeViewDir(i.positionWS);
-                #if defined(_MAIN_LIGHT_SHADOWS_SCREEN)
-                    float4 shadowCoord = ComputeScreenPos(TransformWorldToHClip(i.positionWS));
-                #else
-                    float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
-                #endif
-                Light sun = GetMainLight(shadowCoord);
-                half3 direct = sun.color * sun.distanceAttenuation * sun.shadowAttenuation;
-                half nl = dot(n, sun.direction);
-                half edge = 1.0h - saturate(dot(n, v));
-                half fresnel = edge * edge * edge;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                InputData lighting;
+                InitializeInputData(input, half3(0,0,1), lighting);
+                InitializeBakedGIData(input, lighting);
+                half3 n = lighting.normalWS;
+                half3 v = lighting.viewDirectionWS;
                 half3 fruit = saturate(_BaseColor.rgb);
-                half3 ambient = max(i.ambientFog.rgb, half3(.095h,.10h,.13h));
-                half3 diffuse = ambient + direct * saturate((nl + .32h) * .76h);
-                // Dense pigment at the base and a brighter crown, in world space.
-                half3 color = fruit * diffuse * (.86h + .19h * n.y);
+                half edge = 1.0h - saturate(dot(n, v));
+                half rim = edge * edge * (3.0h - 2.0h * edge);
+                half crown = saturate(.5h + .5h * n.y);
                 half3 juice = sqrt(fruit);
-                half back = saturate(-nl) * edge;
-                color += juice * (direct * (.36h * back) + ambient * (.42h * edge));
 
-                // Broad tinted reflection beneath a narrow white glaze.
-                half3 reflected = reflect(-v, n);
-                half highlight = saturate(dot(reflected, sun.direction));
-                half broad = Pow4(highlight);
-                half tight = Pow4(broad);
-                half polish = lerp(tight * tight, Pow4(tight), _Smoothness);
-                color += direct * (juice * broad * .115h + polish * .86h) * saturate(4.0h * nl);
-                half sky = smoothstep(.16h, .76h, reflected.y);
-                half3 skyColor = half3(.68h,.85h,1.0h);
-                half3 lightLevel = min(ambient + direct * .36h, 1.2h);
-                color += skyColor * lightLevel * (sky * .105h + fresnel * (.18h + .58h * sky));
-                return half4(MixFog(color, i.ambientFog.w), 1);
+                SurfaceData surface = (SurfaceData)0;
+                surface.albedo = fruit * (.84h + .21h * crown);
+                surface.smoothness = saturate(_Smoothness + .025h);
+                surface.normalTS = half3(0,0,1);
+                surface.occlusion = 1;
+                surface.alpha = 1;
+                half3 color = UniversalFragmentPBR(lighting, surface).rgb;
+
+                // Pigment glows inside the lower edge. Keep the center saturated.
+                half lightLevel = saturate(.12h + 1.4h * max(color.r, max(color.g, color.b)));
+                half lower = saturate(-n.y * 1.4h);
+                color += (fruit * .36h + juice * .11h) * lower * rim * lightLevel;
+                half3 reflection = reflect(-v, n);
+                half sky = smoothstep(.24h, .82h, reflection.y);
+                color += lerp(juice, half3(.75h,.92h,1), .52h) * lightLevel *
+                         (.23h * rim + .12h * sky + .23h * sky * rim);
+
+                // A broad overhead softbox produces a curved highlight as the player turns.
+                half3 key = normalize(half3(-.44h, .82h, .36h));
+                half3 ray = reflection - key;
+                half shape = saturate(1.0h - dot(ray * half3(2.0h, 8.0h, 2.0h), ray));
+                color += lightLevel * (.35h * shape * shape + .30h * Pow4(shape));
+                return half4(MixFog(color, lighting.fogCoord), 1);
             }
             ENDHLSL
         }
