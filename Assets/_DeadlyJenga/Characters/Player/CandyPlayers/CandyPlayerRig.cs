@@ -116,11 +116,40 @@ namespace DeadlyJenga.CandyPlayers
             wardrobeHeadScale = scale;
             HeadAnchor.localScale = scale * (calibration?.headSize ?? 1f);
         }
+        static Material fruitGlaze;
+        static bool glazeLoaded;
+
+        Material DefaultSurface()
+        {
+            if (!glazeLoaded)
+            {
+                var shader = Resources.Load<Shader>("AvatarFruitGlaze");
+                if (shader && shader.isSupported)
+                    fruitGlaze = new Material(shader) { name = "Fruit glaze", hideFlags = HideFlags.HideAndDontSave };
+                glazeLoaded = true;
+            }
+            return fruitGlaze ? fruitGlaze : style.material;
+        }
+
+        bool GlazedBody => !attachments || (attachments.Appearance.skin == AvatarSkin.Default &&
+            !attachments.Appearance.poweredArmor &&
+            (attachments.Appearance.accessories & AvatarAccessory.PantherHead) == 0);
+
         public void SetAppearance(AvatarAppearance appearance)
         {
             if(!attachments)attachments=GetComponent<CandyAvatarAttachments>();
             if(!attachments)attachments=gameObject.AddComponent<CandyAvatarAttachments>();
+            // Outfit builders take their material template from the current body.
+            if (style && fruitGlaze && bodyRenderer.sharedMaterial == fruitGlaze)
+            {
+                bodyRenderer.sharedMaterial = style.material;
+                if (headRenderer.sharedMaterial == fruitGlaze) headRenderer.sharedMaterial = style.material;
+            }
             attachments.Apply(this,appearance);
+            if (style && GlazedBody && !attachments.UsesApprovedSkin)
+            {
+                bodyRenderer.sharedMaterial = headRenderer.sharedMaterial = DefaultSurface();
+            }
         }
         public void SetTint(Color color)
         {
@@ -158,6 +187,8 @@ namespace DeadlyJenga.CandyPlayers
                 bodyRenderer.sharedMesh=BlendWristMesh(mesh);
                 EnsureSpine();
             }
+            if (style && bodyRenderer.sharedMaterial == style.material && headRenderer.sharedMaterial == style.material && GlazedBody)
+                bodyRenderer.sharedMaterial = headRenderer.sharedMaterial = DefaultSurface();
             if(Application.isPlaying&&!GetComponent<CandyAvatarDetail>())gameObject.AddComponent<CandyAvatarDetail>();
         }
         void OnEnable(){RenderPipelineManager.beginCameraRendering+=BeforeCamera;RenderPipelineManager.endCameraRendering+=AfterCamera;}
@@ -192,8 +223,9 @@ namespace DeadlyJenga.CandyPlayers
             colorProperties.SetColor("_BaseColor",color);colorProperties.SetFloat("_Smoothness",style.smoothness);
             if (attachments?.UsesApprovedSkin != true)
             {
-                bodyRenderer.sharedMaterial = style.material;
-                headRenderer.sharedMaterial = style.material;
+                var surface = GlazedBody ? DefaultSurface() : style.material;
+                bodyRenderer.sharedMaterial = surface;
+                headRenderer.sharedMaterial = surface;
                 bodyRenderer.SetPropertyBlock(colorProperties);
                 headRenderer.SetPropertyBlock(colorProperties);
             }
