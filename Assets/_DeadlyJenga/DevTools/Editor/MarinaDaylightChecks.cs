@@ -61,6 +61,11 @@ namespace DeadlyJenga.DevTools.Editor
             var sun = RenderSettings.sun;
             if (!marina || !active || !sun || !sun.isActiveAndEnabled || !RenderSettings.skybox)
                 throw new InvalidOperationException("Missing live lobby camera, sky or key light");
+            foreach (var path in new[] { "MayhemMarina/MarinaDeckShade", "MayhemMarina/MarinaSailcloth" })
+            {
+                var shader = Resources.Load<Shader>(path);
+                if (!shader || ShaderUtil.ShaderHasError(shader)) throw new InvalidOperationException("Shader failure " + path);
+            }
             var m = marina.transform;
             var lights = marina.GetComponentsInChildren<Light>().Where(l => l.isActiveAndEnabled).ToArray();
             var probe = marina.GetComponentsInChildren<ReflectionProbe>().FirstOrDefault(p => p.customBakedTexture);
@@ -101,6 +106,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             var eye = m.InverseTransformPoint(active.transform.position);
             View("spawn", eye, eye + m.InverseTransformDirection(active.transform.forward), 68);
+            View("approach", new Vector3(0, 2.18f, -6.2f), new Vector3(0, 4.62f, 2.5f), 67);
             View("plaza", new Vector3(-2, 3.4f, -15), new Vector3(1, 4.5f, 4), 49);
             View("terminal", new Vector3(0, 3.5f, 3.5f), MayhemMarina.CinemaCenter, 58);
             View("shop", new Vector3(8.35f, 3.46f, 4.1f), new Vector3(15.35f, 3.11f, 4.1f), 65);

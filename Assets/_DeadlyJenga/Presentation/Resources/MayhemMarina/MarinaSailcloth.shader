@@ -4,11 +4,11 @@ Shader "DeadlyJenga/Marina Sailcloth"
  // uv0.x is the stripe coordinate in metres. uv1.x says what the vertex is: 0 cloth, 1 valance, 2 rope.
  Properties
  {
-  _Cream("Cream stripe",Color)=(.93,.88,.76,1)
-  _Teal("Teal stripe",Color)=(.08,.45,.47,1)
+  _Cream("Cream stripe",Color)=(1,.89,.67,1)
+  _Teal("Teal stripe",Color)=(.035,.56,.58,1)
   _Rope("Rope",Color)=(.57,.46,.30,1)
   _Stripe("Stripe width (m)",Float)=.6708
-  _Cover("Cloth cover cream, teal, valance cream, valance teal",Vector)=(.38,.55,.66,.76)
+  _Cover("Cloth cover cream, teal, valance cream, valance teal",Vector)=(.61,.78,.80,.91)
   _Glow("Sunlight through the cloth",Float)=.85
  }
  SubShader
@@ -45,6 +45,7 @@ Shader "DeadlyJenga/Marina Sailcloth"
    }
    half4 frag(V i,bool front:SV_IsFrontFace):SV_Target
    {
+    UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
     float3 n=normalize(front?i.normal:-i.normal);
     float3 view=normalize(GetWorldSpaceViewDir(i.world));
     bool rope=i.kind>1.5,valance=i.kind>.5&&!rope;
@@ -52,6 +53,12 @@ Shader "DeadlyJenga/Marina Sailcloth"
     float s=i.uv.x/_Stripe,w=fwidth(s)+.02;
     float teal=saturate((abs(frac(s*.5)-.5)*2-.5)/w+.5);
     half3 albedo=rope?_Rope.rgb:lerp(_Cream.rgb,_Teal.rgb,teal);
+    // A narrow raspberry welt and gold piping on each cream stripe.
+    float border=abs(abs(frac(s*.5)-.5)*2-.5);
+    float aa=max(fwidth(s),.001);
+    float piping=1-smoothstep(.014,.014+aa,border);
+    float seam=(1-smoothstep(.04,.04+aa,border)) * saturate(1-aa*6);
+    if(!rope) albedo=lerp(albedo,lerp(half3(.86,.07,.12),half3(1,.64,.18),piping),seam);
     float cover=rope?1:lerp(valance?_Cover.z:_Cover.x,valance?_Cover.w:_Cover.y,teal);
     // Fine weave: threads stop a little more light than the gaps between them.
     float2 phase=i.uv*float2(900,750);
@@ -67,7 +74,9 @@ Shader "DeadlyJenga/Marina Sailcloth"
     half3 ambient=SampleSH(n);
     half3 color=albedo*(ambient+sun.color*(lit*shadow+through));
     // Seen against the bright sky, the cloth blocks less than it would if it were solid.
-    float alpha=rope?1:cover;
+    float edge=1-saturate(dot(n,view));
+    color+=half3(.15,.10,.06)*edge*edge*shadow;
+    float alpha=rope?1:lerp(cover,1,seam);
     color=MixFog(color,i.fog);
     return half4(color,alpha);
    }

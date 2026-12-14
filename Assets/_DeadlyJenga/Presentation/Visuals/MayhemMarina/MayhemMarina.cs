@@ -344,15 +344,16 @@ namespace DeadlyJenga.CandyArt.Marina
         static void ApplyDaylightAmbient()
         {
             RenderSettings.ambientMode=AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(.58f, .73f, .91f);
-            RenderSettings.ambientEquatorColor = new Color(.56f, .65f, .72f);
-            RenderSettings.ambientGroundColor = new Color(.43f, .37f, .32f);
+            RenderSettings.ambientSkyColor = new Color(.50f, .72f, .98f);
+            RenderSettings.ambientEquatorColor = new Color(.45f, .61f, .72f);
+            RenderSettings.ambientGroundColor = new Color(.53f, .34f, .29f);
             RenderSettings.ambientIntensity = 1;
             var ambient = new SphericalHarmonicsL2();
-            ambient.AddAmbientLight(new Color(.43f, .42f, .39f));
-            ambient.AddDirectionalLight(Vector3.up, new Color(.64f, .80f, 1f), .44f);
-            ambient.AddDirectionalLight(new Vector3(.28f, .28f, -.92f).normalized, new Color(.82f, .94f, 1f), .23f);
-            ambient.AddDirectionalLight(new Vector3(-.77f, .37f, .52f).normalized, new Color(1f, .86f, .71f), .13f);
+            ambient.AddAmbientLight(new Color(.26f, .25f, .29f));
+            ambient.AddDirectionalLight(Vector3.up, new Color(.54f, .81f, 1f), .54f);
+            ambient.AddDirectionalLight(new Vector3(.56f, .31f, -.85f).normalized, new Color(.67f, .92f, 1f), .32f);
+            ambient.AddDirectionalLight(new Vector3(-.77f, .29f, .52f).normalized, new Color(1f, .68f, .48f), .20f);
+            ambient.AddDirectionalLight(new Vector3(.24f, -.85f, -.46f).normalized, new Color(1, .62f, .42f), .14f);
             RenderSettings.ambientProbe = ambient;
         }
 
@@ -383,10 +384,12 @@ namespace DeadlyJenga.CandyArt.Marina
                 gameObject.AddComponent<DeadlyJenga.Presentation.CandyEquipmentView>();
             MarshAndBeach();BoatDock();
             mesh.Disk(new Vector3(0, OceanLevel - SeabedDepth - .12f, 3), 38, .12f, MarinaFinish.Sand, false, 80);
+            if (UseBlenderArt) PavilionTrim();
             mesh.Flush(visual,transform.TransformPoint(Vector3.up*OceanLevel).y);
             BuildShoreHeights();
             if(controls!=null)controls.SetFloor(mesh.CollisionMesh,visual);
             BlenderArtPass();
+            if (BlenderArt) CanopyShade();
             Environment(environment);PaintedHorizon();Water(environment);CruiseShips();Signs();
             Shader.SetGlobalVector(FrondBreezeId,FrondBreeze);
             Mark("Arrival",Arrival);Mark("Wardrobe",Wardrobe);Mark("Play screen",PlayScreen);
@@ -430,9 +433,9 @@ namespace DeadlyJenga.CandyArt.Marina
             volume.profile = volumeProfile;
             volumeProfile.Add<Tonemapping>().mode.Override(TonemappingMode.ACES);
             var color = volumeProfile.Add<ColorAdjustments>();
-            color.postExposure.Override(.04f);
+            color.postExposure.Override(-.06f);
             color.contrast.Override(5f);
-            color.saturation.Override(11f);
+            color.saturation.Override(6f);
             if (!Application.isMobilePlatform)
             {
                 var bloom = volumeProfile.Add<Bloom>();
@@ -442,10 +445,10 @@ namespace DeadlyJenga.CandyArt.Marina
             }
 
             AddMarinaReflection();
-            Accent("Cinema", new Vector3(0, 5.9f, 4.1f), new Color(1f, .94f, .86f), 2.20f, 8.5f);
-            Accent("Garden lounge", new Vector3(-15, 3.9f, 4.75f), new Color(1f, .84f, .66f), 1.55f, 5f);
-            Accent("Arrival", new Vector3(-12.5f, 2.45f - ArrivalDrop, -10.25f), new Color(1f, .89f, .77f), 1.42f, 5f);
-            Accent("West terrace", new Vector3(-13.8f, 6.65f, 17.9f), new Color(1f, .84f, .66f), 2.10f, 5.8f);
+            Accent("Cinema", new Vector3(1.8f, 5.25f, 4.6f), new Color(.62f, .91f, 1f), 5.4f, 8.5f);
+            Accent("Garden lounge", new Vector3(-15, 3.9f, 4.75f), new Color(1f, .73f, .46f), 2.8f, 5.5f);
+            Accent("Arrival", PlazaCenter + new Vector3(2.85f, 3.65f, -2.2f), new Color(.54f, .91f, 1f), 4.2f, 6.8f);
+            Accent("West terrace", new Vector3(-13.8f, 6.65f, 17.9f), new Color(1f, .76f, .56f), 3.2f, 6.2f);
         }
 
         void AddMarinaReflection()
@@ -459,12 +462,12 @@ namespace DeadlyJenga.CandyArt.Marina
             probe.customBakedTexture = marinaReflection;
             probe.size = new Vector3(56f, 24f, 65f);
             probe.blendDistance = 2f;
-            probe.intensity = .83f;
+            probe.intensity = .96f;
         }
 
         static Cubemap CreateMarinaReflection()
         {
-            const int size = 32;
+            const int size = 64;
             bool hdr = SystemInfo.SupportsTextureFormat(TextureFormat.RGBAHalf);
             var cube = new Cubemap(size, hdr ? TextureFormat.RGBAHalf : TextureFormat.RGBA32, true)
             {
@@ -473,10 +476,14 @@ namespace DeadlyJenga.CandyArt.Marina
                 wrapMode = TextureWrapMode.Clamp
             };
             var pixels = new Color[size * size];
-            var sky = new Color(.42f, .62f, .88f);
-            var coast = new Color(.24f, .41f, .48f);
-            var sand = new Color(.21f, .17f, .14f);
-            var key = new Vector3(-.69f, .61f, -.39f).normalized;
+            var sky = new Color(.32f, .54f, .90f);
+            var coast = new Color(.13f, .38f, .46f);
+            var sand = new Color(.25f, .14f, .095f);
+            // The sun, long fabric canopy and bright opening towards the water
+            // form different highlights on polished candy and brushed metal.
+            var key = CandyCatwalksCoast.SunDirection;
+            var strip = new Vector3(.82f, .17f, .55f).normalized;
+            var across = Vector3.Cross(Vector3.up, strip).normalized;
             var fill = new Vector3(.55f, .38f, -.74f).normalized;
             for (int face = 0; face < 6; face++)
             {
@@ -489,10 +496,16 @@ namespace DeadlyJenga.CandyArt.Marina
                     Color pixel = ray.y < 0f
                         ? Color.Lerp(coast, sand, Mathf.SmoothStep(0f, 1f, -ray.y))
                         : Color.Lerp(coast, sky, Mathf.SmoothStep(0f, 1f, ray.y));
-                    float keyFalloff = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.86f, .99f, Vector3.Dot(ray, key)));
+                    float keyFalloff = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.92f, .996f, Vector3.Dot(ray, key)));
                     float fillFalloff = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.78f, .98f, Vector3.Dot(ray, fill)));
-                    pixel += new Color(1.37f, 1.21f, .98f) * keyFalloff;
+                    pixel += new Color(2.9f, 2.35f, 1.74f) * keyFalloff;
                     pixel += new Color(.30f, .54f, .66f) * fillFalloff;
+                    float window = Mathf.Max(Mathf.Abs(Vector3.Dot(ray, across)) * 6, Mathf.Abs(ray.y - .17f) * 2.15f);
+                    if (Vector3.Dot(ray, strip) > 0)
+                        pixel += new Color(.94f, 1.91f, 2.3f) * Mathf.SmoothStep(1, 0, (window - .65f) / .35f);
+                    float canopy = Mathf.Max(Mathf.Abs(ray.x + .12f) * 1.8f, Mathf.Abs(ray.z + .34f) * 8);
+                    if (ray.y > 0)
+                        pixel += new Color(2.1f, 1.65f, 1.15f) * Mathf.SmoothStep(1, 0, (canopy - .62f) / .38f);
                     pixel.a = 1f;
                     pixels[y * size + x] = pixel;
                 }
@@ -542,7 +555,16 @@ namespace DeadlyJenga.CandyArt.Marina
                 HideLegacyGround(environment);
                 environment.enabled=false;
                 var sun=environment.sun;
-                if(sun){sun.transform.rotation=Quaternion.LookRotation(-CandyCatwalksCoast.SunDirection);sun.color=new Color(1,.96f,.88f);sun.intensity=1.48f;sun.shadows=LightShadows.Soft;sun.shadowBias=.035f;sun.shadowNormalBias=.25f;}
+                if (sun)
+                {
+                    sun.transform.rotation = Quaternion.LookRotation(-CandyCatwalksCoast.SunDirection);
+                    sun.color = new Color(1, .925f, .82f);
+                    sun.intensity = 1.39f;
+                    sun.shadows = LightShadows.Soft;
+                    sun.shadowStrength = .86f;
+                    sun.shadowBias = .026f;
+                    sun.shadowNormalBias = .19f;
+                }
             }
             ApplyMarinaLook();
             if(Services.Session?.ActiveCamera)Services.Session.ActiveCamera.GetUniversalAdditionalCameraData().requiresDepthTexture=true;
@@ -553,8 +575,8 @@ namespace DeadlyJenga.CandyArt.Marina
             ApplyDaylightAmbient();
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Exponential;
-            RenderSettings.fogColor = new Color(.37f,.66f,.83f);
-            RenderSettings.fogDensity = .00045f;
+            RenderSettings.fogColor = new Color(.53f,.77f,.91f);
+            RenderSettings.fogDensity = .00078f;
             RenderSettings.reflectionIntensity = 1;
             if (marinaSky) RenderSettings.skybox = marinaSky;
             if (coastalEnvironment && coastalEnvironment.sun) RenderSettings.sun = coastalEnvironment.sun;

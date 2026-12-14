@@ -146,17 +146,18 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 bool outdoor = lamp.name.StartsWith("Ship lantern", StringComparison.Ordinal);
                 bool display = lamp.name.StartsWith("Display spot", StringComparison.Ordinal);
-                float gain = outdoor ? .20f : display ? .105f : .073f;
+                float gain = outdoor ? .26f : display ? .34f : .18f;
                 Color color = Tint(lamp.color);
-                if (!outdoor) color = Color.Lerp(color, new Color(1f, .97f, .94f), .64f);
+                if (lamp.name == "Shop fill") color = new Color(.52f, .82f, 1f);
+                else if (!outdoor) color = Color.Lerp(color, new Color(1f, .82f, .64f), .75f);
                 var light = Accent(lamp.name, Position(lamp.p), color, Mathf.Sqrt(lamp.watts) * gain,
-                    outdoor ? 2.5f : display ? 4.4f : 4.7f);
+                    outdoor ? 2.7f : display ? 5.6f : 5.4f);
                 if (display)
                 {
                     light.type = LightType.Spot;
                     light.transform.localRotation = Quaternion.LookRotation(Position(lamp.aim), Vector3.forward);
-                    light.spotAngle = 70;
-                    light.innerSpotAngle = 38;
+                    light.spotAngle = 58;
+                    light.innerSpotAngle = 29;
                 }
             }
             var panorama = Resources.Load<Cubemap>(StudioPath + "StudioReflection");
@@ -173,6 +174,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 probe.size = new Vector3(9, 4.2f, 12);
                 probe.blendDistance = .45f;
                 probe.importance = 2;
+                probe.intensity = 1.12f;
             }
             return true;
         }

@@ -158,7 +158,7 @@ namespace DeadlyJenga.CandyArt.Marina
             var tablet = StyleScreen + StyleTabletFacing * Vector3.forward * .028f;
             mesh.Box(tablet, new Vector3(.7f, .55f, .04f), F.DarkWood, .03f, false, StyleTabletFacing);
             mesh.Box(tablet + StyleTabletFacing * new Vector3(0, -.24f, -.022f), new Vector3(.08f, .012f, .004f), F.Glow, .002f, false, StyleTabletFacing);
-            Accent("Style stage", At(0, 3.2f, .4f), new Color(1, .79f, .61f), 3, 6);
+            Accent("Style stage", At(0, 3.2f, .4f), new Color(1, .85f, .72f), 5.2f, 5.5f);
         }
 
         void HallOfFame()
@@ -183,7 +183,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 mesh.SolidDisk(top, MarinaFamePiston.Radius, FameStepCap);
                 MarinaFamePiston.Build(visual, i, top, turn, metal);
             }
-            Accent("Recent match", FamePodium + turn * new Vector3(0, 3.1f, -1.8f), new Color(1, .86f, .62f), 2.6f, 6.5f);
+            Accent("Recent match", FamePodium + turn * new Vector3(0, 3.1f, -1.8f), new Color(1, .74f, .50f), 3.8f, 5.4f);
         }
     }
 }
