@@ -148,6 +148,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void CheckCompoundHazardPhysics()=>CheckInstalledPhysics("compound-hazards");
 
+        public static void CheckSustainedDisasterMotion()=>CheckInstalledPhysics("sustained-motion");
+
         static void CheckInstalledPhysics(string phase)
         {
             string reportPath=ProjectPath.Report("SparseStructures-"+phase+".txt");
@@ -254,6 +256,18 @@ namespace DeadlyJenga.DevTools.Editor
                 if(phase=="compound-hazards")
                     using(var hazards=CheckCompoundHazards(report,pass=>{if(!pass)failures++;}))
                         while(hazards.MoveNext())yield return hazards.Current;
+                if(phase=="sustained-motion")
+                {
+                    foreach(var kind in new[]{SparseStructureKind.ViaductGrand,SparseStructureKind.KeepsGrand,SparseStructureKind.FestivalCityOptimized})
+                    {
+                        foreach(var hazard in new[]{"Tsunami","Tornado","Earthquake"})
+                        {
+                            using(var motion=CheckSustainedMotion(kind,hazard,report,pass=>{if(!pass)failures++;}))
+                                while(motion.MoveNext())yield return motion.Current;
+                            File.WriteAllText(reportPath,report.ToString());
+                        }
+                    }
+                }
                 File.WriteAllText(reportPath,report.ToString());
             }
             if(phase.StartsWith("city-profile")||phase=="city-final-bench")
@@ -319,6 +333,138 @@ namespace DeadlyJenga.DevTools.Editor
                 for(int second=first;second<32;second++)
                     matrix[first,second]=Physics.GetIgnoreLayerCollision(first,second);
             return matrix;
+        }
+
+        static IEnumerator<object> CheckSustainedMotion(SparseStructureKind kind,string hazardName,StringBuilder report,Action<bool> outcome)
+        {
+            string mapId=SparseStructureLayout.Id(kind);
+            void Check(bool pass,string message)
+            {
+                report.AppendLine((pass?"PASS ":"FAIL ")+$"MOTION {mapId} {hazardName}: {message}");
+                outcome(pass);
+            }
+
+            var session=Services.Session as CastlePlaySession;
+            var original=Services.World as Component;
+            var prefab=Resources.Load<GameObject>("ModeMaps/Mode_sparse-"+mapId);
+            var definition=DemoDisasters.Prefabs.FirstOrDefault(candidate=>candidate&&
+                string.Equals(candidate.name,hazardName,StringComparison.OrdinalIgnoreCase));
+            if(!session||!original||!prefab||!definition)
+            {
+                Check(false,"Game session, world, installed map, or production hazard unavailable");
+                yield break;
+            }
+
+            bool wasActive=original.gameObject.activeSelf;
+            var random=UnityEngine.Random.state;
+            GameObject instance=null;
+            try
+            {
+                session.SurvivorBots.AutoFill=false;
+                session.SurvivorBots.Clear();
+                session.HandBots?.Clear();
+                original.gameObject.SetActive(false);
+                instance=Object.Instantiate(prefab);
+                var map=instance.GetComponent<SparseStructureMap>();
+                map.generateOnStart=false;
+                map.Rebuild();
+                session.SetRole(true);
+                session.SetMenu(true);
+                var values=DemoDisasters.Values(session,definition);
+                string settings=string.Join(", ",DemoDisasters.Parameters(definition).Select((parameter,i)=>
+                    parameter.id+"="+values[i]));
+                report.AppendLine($"CASE {mapId} {hazardName} authored Demo settings: {settings}; no bots; seed 71293.");
+
+                var bodies=map.Blocks.ToArray();
+                var authored=bodies.Select(body=>body.position).ToArray();
+                float until=Time.time+2f;
+                while(Time.time<until)yield return null;
+                Check(bodies.Select((body,i)=>Vector3.Distance(body.position,authored[i])).Max()<.5f,
+                    "untouched control stayed within .5 m before activation");
+
+                var start=bodies.Select(body=>body.position).ToArray();
+                var angles=bodies.Select(body=>body.rotation).ToArray();
+                var previous=(Vector3[])start.Clone();
+                var travel=new float[bodies.Length];
+                var peak=new float[bodies.Length];
+                var peakSpeed=new float[bodies.Length];
+                var sampledNative=new bool[bodies.Length];
+                void Sample()
+                {
+                    for(int i=0;i<bodies.Length;i++)
+                    {
+                        var body=bodies[i];
+                        if(!body||!body.gameObject.activeInHierarchy)continue;
+                        var position=body.position;
+                        float distance=Vector3.Distance(position,previous[i]);
+                        if(distance>=.05f)
+                        {
+                            travel[i]+=distance;
+                            previous[i]=position;
+                        }
+                        peak[i]=Mathf.Max(peak[i],Vector3.Distance(position,start[i]));
+                        if(body.isKinematic)continue;
+                        float speed=body.linearVelocity.magnitude;
+                        if(speed>.5f)sampledNative[i]=true;
+                        peakSpeed[i]=Mathf.Max(peakSpeed[i],speed);
+                    }
+                }
+
+                UnityEngine.Random.InitState(71293);
+                bool started=DemoDisasters.Execute(session,definition.name,values:values);
+                var type=definition.GetComponent<MapHazard>().Type;
+                var hazard=session.GetComponentsInChildren<MapHazard>().FirstOrDefault(running=>running.Active&&running.Type==type);
+                Check(started&&hazard,"normal Demo command started the production hazard");
+                if(!started||!hazard)yield break;
+                float startTime=Time.time;
+                float deadline=Time.realtimeSinceStartup+110f;
+                bool captured=false;
+                while(hazard&&hazard.Active&&Time.realtimeSinceStartup<deadline)
+                {
+                    yield return null;
+                    Sample();
+                    bool underway=hazard is IWaveState wave?wave.Wave.height>1f&&wave.Wave.warningRemaining<=0f:
+                        hazard is IDisasterState state&&state.Capture().warning<=0f;
+                    if(!captured&&underway&&peak.Count(distance=>distance>=2f)>=3)
+                    {
+                        Capture(map,instance.scene,original,"motion-"+hazardName.ToLowerInvariant()+"-active");
+                        Services.World=map;
+                        captured=true;
+                    }
+                }
+                bool completed=!hazard||!hazard.Active;
+                Check(completed,$"hazard finished naturally after {Time.time-startTime:F1} simulation seconds");
+                if(hazard&&hazard.Active)hazard.End();
+
+                until=Time.time+2f;
+                deadline=Time.realtimeSinceStartup+15f;
+                while(Time.time<until&&Time.realtimeSinceStartup<deadline){yield return null;Sample();}
+                int retired=0,airborneOrTumbled=0,rearranged=0,nativeRearranged=0;
+                for(int i=0;i<bodies.Length;i++)
+                {
+                    var body=bodies[i];
+                    if(!body||!body.gameObject.activeInHierarchy){retired++;continue;}
+                    var delta=body.position-start[i];
+                    float lateral=new Vector2(delta.x,delta.z).magnitude;
+                    if(delta.y<=-1f||Quaternion.Angle(angles[i],body.rotation)>=20f)airborneOrTumbled++;
+                    if(lateral<2f&&delta.y> -1f)continue;
+                    if(travel[i]<1f)continue;
+                    rearranged++;
+                    if(sampledNative[i])nativeRearranged++;
+                }
+                report.AppendLine($"DISPLACEMENT {mapId} {hazardName}: peak travel from start >=2 m {peak.Count(distance=>distance>=2f)}/{bodies.Length}; persistent >=2 m sideways or >=1 m down {rearranged}; native movement in persistent group {nativeRearranged}; dropped or tumbled {airborneOrTumbled}; retired {retired}; peak sampled native speed {peakSpeed.Max():F2} m/s.");
+                Check(nativeRearranged>=3,"at least three retained pieces moved under the native solver and remained substantially displaced after the event");
+                Capture(map,instance.scene,original,"motion-"+hazardName.ToLowerInvariant()+"-after");
+                Services.World=map;
+            }
+            finally
+            {
+                DemoDisasters.StopAll(session);
+                if(instance){instance.SetActive(false);Object.Destroy(instance);}
+                original.gameObject.SetActive(wasActive);
+                Services.World=original as IWorldQuery;
+                UnityEngine.Random.state=random;
+            }
         }
 
         static IEnumerator<object> CheckGameMapSelection(StringBuilder report,Action<bool> outcome)
