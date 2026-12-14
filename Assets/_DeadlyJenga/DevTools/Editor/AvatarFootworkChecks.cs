@@ -99,21 +99,30 @@ namespace DeadlyJenga.DevTools.Editor
                 Debug.Log($"Selected {avatar.EquippedAppearance.skin} body={rig.bodyRenderer.sharedMaterial.shader.name} head={rig.headRenderer.sharedMaterial.shader.name}");
                 CheckMatchFinish(rig);
                 var active = typeof(CandyPlayerRig).GetField("adaptive", Private);
-                while (player.InputSuspended || !player.Grounded)
+                // Give the spawn beam time to finish before driving the actual motor.
+                float readyAt = Time.unscaledTime + 1.5f;
+                deadline = Time.realtimeSinceStartup + 160;
+                while (Time.unscaledTime < readyAt || !player.Grounded)
                 {
                     if (Time.realtimeSinceStartup > deadline)
                         throw new TimeoutException($"Input suspended={player.InputSuspended} grounded={player.Grounded}");
                     yield return null;
                 }
+                Debug.Log($"Batch focus menu={session.MenuOpen} cursor={Cursor.lockState} suspended={player.InputSuspended}");
                 var start = player.transform.position;
                 float distance = 0, lift = 0;
-                int samples = 0;
+                int samples = 0, stickFrames = 0;
                 for (int i = 0; i < 72; i++)
                 {
+                    // A headless window cannot retain cursor lock. Simulate an unpaused
+                    // input frame after session.Update, without driving the transform or rig.
+                    if (session.MenuOpen) session.SetMenu(false);
+                    player.InputSuspended = false;
                     var move = i < 24 ? Vector2.up : i < 40 ? Vector2.left : i < 60 ? Vector2.down : Vector2.zero;
                     InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = move,
                         rightStick = i >= 24 && i < 52 ? Vector2.right : Vector2.zero });
                     yield return null;
+                    if (pad.leftStick.ReadValue().sqrMagnitude > .5f) stickFrames++;
                     if (i % 12 == 3)
                         Debug.Log($"Pad frame {i} stick={pad.leftStick.ReadValue()} suspended={player.InputSuspended} grounded={player.Grounded} position={player.transform.position} dt={Time.deltaTime}");
                     distance = Mathf.Max(distance, Vector3.ProjectOnPlane(player.transform.position - start, Vector3.up).magnitude);
@@ -124,8 +133,8 @@ namespace DeadlyJenga.DevTools.Editor
                     lift = Mathf.Max(lift, Mathf.Abs(left.y - right.y));
                 }
                 CheckMatchFinish(rig);
-                Debug.Log($"Game avatar distance={distance:F3} active={samples}/72 foot separation Y={lift:F3}");
-                if (distance < .05f || samples < 12 || lift < .03f)
+                Debug.Log($"Game avatar distance={distance:F3} stick={stickFrames} active={samples}/72 foot separation Y={lift:F3}");
+                if (distance < .15f || stickFrames < 40 || samples < 12 || lift < .03f)
                     throw new InvalidOperationException("Gamepad did not drive the spawned survivor gait");
                 Debug.Log("PASS Game.unity survivor uses default glaze and adaptive gamepad locomotion");
             }
