@@ -55,6 +55,8 @@ namespace DeadlyJenga.DevTools.Editor
             var after = Object.Instantiate(prefab);
             typeof(CandyPlayerRig).GetField("legacyFootwork", Private).SetValue(before, true);
             var sprint = typeof(CandyAvatarFrame).GetField("sprinting", Private);
+            var hand = typeof(CandyPlayerAvatar).GetMethod("DesktopHand", BindingFlags.NonPublic | BindingFlags.Static);
+            float phase = 0, swing = 0, run = 0;
             before.SetColor(7);
             after.SetColor(7);
             var camera = new GameObject("Side by side").AddComponent<Camera>();
@@ -110,15 +112,30 @@ namespace DeadlyJenga.DevTools.Editor
                 object boxed = sample;
                 sprint.SetValue(boxed, velocity.magnitude > 3.5f);
                 sample = (CandyAvatarFrame)boxed;
-                sample.left = Hand(-1);
-                sample.right = Hand(1);
-                CandyHandPose Hand(int side) => new CandyHandPose
+                float weight = Mathf.InverseLerp(.12f, 4, velocity.magnitude);
+                swing = Mathf.MoveTowards(swing, weight, Dt * 4);
+                run = Mathf.MoveTowards(run, velocity.magnitude > 3.5f ? weight : 0, Dt * 6);
+                phase += Dt * (Mathf.Lerp(6, 11, swing) + run * 3.8f);
+                sample.left = (CandyHandPose)hand.Invoke(null, new object[] { after, sample, true, phase, swing, run });
+                sample.right = (CandyHandPose)hand.Invoke(null, new object[] { after, sample, false, phase, swing, run });
+                // Reproduce the published desktop arm offsets with identical stride input.
+                CandyHandPose OldHand(float side)
                 {
-                    position = center + right + facing * new Vector3(side*.29f,.87f,.14f),
-                    rotation = facing, skeletonTracked = true, skeleton = CandyHandSkeleton.Rest(side < 0,.33f)
-                };
+                    float beat = Mathf.Sin(phase) * swing * side;
+                    float idle = Mathf.Sin(Time.time * 1.8f + side) * (1 - swing);
+                    float pump = Mathf.Cos(phase) * side;
+                    var walk = new Vector3(side * (.23f - beat*.012f), -.22f + beat*.027f + idle*.008f, .50f + beat*.075f);
+                    var fast = new Vector3(side*.21f, -.27f + pump*.086f, .47f + pump*.13f);
+                    var angles = Vector3.Lerp(new Vector3(38-beat*15,-side*5,-side*(67+beat*8+idle*3)),
+                        new Vector3(31-pump*24,-side*(8+6*pump),-side*66),run);
+                    return new CandyHandPose { position = sample.head + facing * Vector3.Lerp(walk, fast, run),
+                        rotation = facing * Quaternion.Euler(angles), skeletonTracked = true,
+                        skeleton = CandyHandSkeleton.Rest(side < 0, Mathf.Lerp(.38f + beat*.1f,.65f,run)) };
+                }
                 after.ApplyFrame(sample, jump == 0, Dt);
                 var control = sample;
+                control.left = OldHand(-1);
+                control.right = OldHand(1);
                 control.feet -= right*2;
                 control.head -= right*2;
                 control.left.position -= right*2;
@@ -150,6 +167,25 @@ namespace DeadlyJenga.DevTools.Editor
                     File.WriteAllBytes(ProjectPath.Report($"Footwork-{i:000}.png"),pixels.EncodeToPNG());
                 }
                 yield return null;
+            }
+            var reset = new CandyAvatarFrame { scale = 1, headRotation = Quaternion.identity,
+                feet = Vector3.right * 8, head = Vector3.right * 8 + Vector3.up * 1.6f };
+            reset.left = (CandyHandPose)hand.Invoke(null, new object[] { after, reset, true, 0f, 0f, 0f });
+            reset.right = (CandyHandPose)hand.Invoke(null, new object[] { after, reset, false, 0f, 0f, 0f });
+            after.ApplyFrame(reset, true, Dt);
+            if (Vector3.Distance(after.AppearanceBone(10).position, reset.feet) > .2f)
+                throw new InvalidOperationException("Teleport retained stale plant");
+            reset.left.tracked = true;
+            after.ApplyFrame(reset, true, Dt);
+            if ((bool)typeof(CandyPlayerRig).GetField("adaptive", Private).GetValue(after))
+                throw new InvalidOperationException("Tracked pose entered desktop locomotion");
+            var update = typeof(CandyPlayerRig).GetMethod("UpdateTraversal", Private);
+            var targetFoot = typeof(CandyPlayerRig).GetMethod("TraversalFoot", Private);
+            foreach (bool vault in new[] { true, false })
+            {
+                update.Invoke(after, new object[] { vault, !vault, .6f, 1f, reset, 1f });
+                var pose = (Vector3)targetFoot.Invoke(after, new object[] { 1f });
+                if (!(pose.y > .24f && pose.y < .45f)) throw new InvalidOperationException("Missing traversal tuck");
             }
             File.WriteAllText(ProjectPath.Report("Footwork.csv"),trace.ToString());
             Debug.Log($"Footwork samples held={held}/103 peakLift={peakLift:F3} lean={peakLean:F2} pivot={pivotSteps} yawError={yawError:F2}");

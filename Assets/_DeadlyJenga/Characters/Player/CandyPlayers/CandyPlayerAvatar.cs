@@ -189,6 +189,29 @@ namespace DeadlyJenga.CandyPlayers
             return hand.rotation * Quaternion.Euler(angles);
         }
 
+        internal static CandyHandPose DesktopHand(CandyPlayerRig rig, CandyAvatarFrame frame,
+            bool isLeft, float handStride, float handSwing, float handSprintBlend)
+        {
+            float side = isLeft ? -1 : 1;
+            float idle = Mathf.Sin(Time.time * 1.8f + side) * (1 - handSwing);
+            var facing = Quaternion.Euler(0, frame.headRotation.eulerAngles.y, 0);
+            if (rig) facing = rig.FreeArmFacing(facing);
+            float counter = rig ? rig.ArmCounterSwing(Mathf.Cos(handStride)) : Mathf.Cos(handStride);
+            float swing = counter * side * handSwing;
+            var desktopOffset = new Vector3(side * .285f, -.78f + Mathf.Abs(swing) * .062f + idle * .006f, .12f + swing * .155f);
+            float pump = counter * side;
+            var runningOffset = new Vector3(side * .25f, -.53f + pump * .125f, .23f + pump * .22f);
+            Vector3 walkingAngles = new(38f - swing * 15f, -side * 5f, -side * (67f + swing * 8f + idle * 3f));
+            Vector3 runningAngles = new(31f - pump * 24f, -side * (8f + 6f * pump), -side * 66f);
+            return new CandyHandPose
+            {
+                position = frame.head + facing * (Vector3.Lerp(desktopOffset, runningOffset, handSprintBlend) * frame.scale),
+                rotation = facing * Quaternion.Euler(Vector3.Lerp(walkingAngles, runningAngles, handSprintBlend)),
+                skeleton = CandyHandSkeleton.Rest(isLeft, Mathf.Lerp(.38f + swing * .10f, .65f, handSprintBlend)),
+                skeletonTracked = true
+            };
+        }
+
         CandyHandPose LocomotionHand(CandyAvatarFrame frame, CandyHandPose hand, bool isLeft, bool animate)
         {
             float side = isLeft ? -1f : 1f;
@@ -214,21 +237,7 @@ namespace DeadlyJenga.CandyPlayers
             float idle = Mathf.Sin(Time.time * 1.8f + side) * (1f - handSwing);
             if (!survivor.IsVR)
             {
-                // Free desktop arms counter the legs. Equipment and grip poses are applied afterwards.
-                float counter = Rig ? Rig.ArmCounterSwing(Mathf.Cos(handStride)) : Mathf.Cos(handStride);
-                swing = counter * side * handSwing;
-                var desktopOffset = new Vector3(side * .285f, -.78f + Mathf.Abs(swing) * .062f + idle * .006f, .12f + swing * .155f);
-                float pump = counter * side;
-                var runningOffset = new Vector3(side * .25f, -.53f + pump * .125f, .23f + pump * .22f);
-                Vector3 walkingAngles = new(38f - swing * 15f, -side * 5f, -side * (67f + swing * 8f + idle * 3f));
-                Vector3 runningAngles = new(31f - pump * 24f, -side * (8f + 6f * pump), -side * 66f);
-                return new CandyHandPose
-                {
-                    position = frame.head + facing * (Vector3.Lerp(desktopOffset, runningOffset, handSprintBlend) * frame.scale),
-                    rotation = facing * Quaternion.Euler(Vector3.Lerp(walkingAngles, runningAngles, handSprintBlend)),
-                    skeleton = CandyHandSkeleton.Rest(isLeft, Mathf.Lerp(.38f + swing * .10f, .65f, handSprintBlend)),
-                    skeletonTracked = true
-                };
+                return DesktopHand(Rig, frame, isLeft, handStride, handSwing, handSprintBlend);
             }
             Vector3 offset = new Vector3(side * .29f, -.51f + Mathf.Abs(swing) * .024f + idle * .006f,
                 .25f + swing * .065f);

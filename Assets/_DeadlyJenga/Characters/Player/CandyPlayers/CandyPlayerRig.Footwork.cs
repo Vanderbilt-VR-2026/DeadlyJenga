@@ -30,6 +30,13 @@ namespace DeadlyJenga.CandyPlayers
                 (.42f * Mathf.Max(.1f, transform.lossyScale.y)), -1, 1);
         }
 
+        internal Quaternion FreeArmFacing(Quaternion look)
+        {
+            if (!adaptive || !motionReady) return look;
+            // Let the shoulders bring the wrists around instead of snapping behind the spine.
+            return Quaternion.RotateTowards(transform.rotation, look, 24);
+        }
+
         void ResetSteps()
         {
             contactsReady = motionReady = false;
@@ -181,6 +188,52 @@ namespace DeadlyJenga.CandyPlayers
             local.y = AnkleHeight + step.lift;
             feetPitch[side] = step.pitch;
             return local;
+        }
+
+        float traversalPitch, traversalRoll, vaultPhase, climbBlend, climbCycle, leadSide = 1;
+        bool vaultActive, climbActive;
+        Vector3 climbOrigin;
+
+        // Retimed from the Blender tuck and hang studies. Keep grip and root authority on the motor.
+        void UpdateTraversal(bool vault, bool climb, float progress, float catchProgress,
+            CandyAvatarFrame frame, float scale)
+        {
+            traversalPitch = traversalRoll = 0;
+            if (vault)
+            {
+                if (!vaultActive) leadSide = contactsReady ? (swingSide == 0 ? -1 : 1) : -leadSide;
+                vaultPhase = progress;
+                float gather = Mathf.SmoothStep(0, 1, progress / .43f);
+                float open = Mathf.SmoothStep(1, 0, (progress - .61f) / .32f);
+                traversalPitch = 29 * gather * open;
+                traversalRoll = 12 * leadSide * gather * open;
+            }
+            else if (climb)
+            {
+                if (!climbActive) climbOrigin = frame.feet;
+                climbBlend = Mathf.SmoothStep(0, 1, catchProgress);
+                var travel = Quaternion.Inverse(transform.rotation) * ((frame.feet - climbOrigin) / scale);
+                climbCycle = Mathf.Sin((travel.y + travel.x) * 7);
+                traversalPitch = -6 * climbBlend;
+                traversalRoll = 7 * climbCycle * climbBlend;
+            }
+            vaultActive = vault;
+            climbActive = climb;
+        }
+
+        Vector3 TraversalFoot(float sign)
+        {
+            if (vaultActive)
+            {
+                float t = vaultPhase - (sign == leadSide ? 0 : .065f);
+                float tuck = Mathf.SmoothStep(0, 1, (t - .23f) / .26f) *
+                    Mathf.SmoothStep(1, 0, (t - .66f) / .22f);
+                float sweep = Mathf.SmoothStep(-.17f, .2f, (t - .40f) / .3f);
+                return new Vector3(sign * .13f + leadSide * .095f * tuck,
+                    AnkleHeight + .31f * tuck, .025f + sweep * tuck);
+            }
+            return new Vector3(sign * (.13f + .045f * climbBlend),
+                AnkleHeight + (.24f + sign * (.035f + .09f * climbCycle)) * climbBlend, .095f * climbBlend);
         }
 
         Vector3 AirFoot(float sign)

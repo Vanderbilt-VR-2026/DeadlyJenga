@@ -139,7 +139,7 @@ namespace DeadlyJenga.CandyPlayers
         void PoseTorso(CandyAvatarFrame frame, Vector3 offset, float crouch, float width, float run, float dance, bool moving, float landing)
         {
             float gait = moving ? Mathf.InverseLerp(.12f, 4f, locomotionSpeed) : 0f;
-            float counter = Mathf.Cos(walkPhase);
+            float counter = ArmCounterSwing(Mathf.Cos(walkPhase));
             // Pitch and roll follow the stride direction. The body leans a little when walking and more when running.
             float lean = run * 14f + gait * (1f - run) * 3f;
             float pitch = lean * strideDirection.z + landing * 16f;
@@ -148,6 +148,8 @@ namespace DeadlyJenga.CandyPlayers
             // chestYaw (set before this call) turns the spine and chest toward the head and hands.
             float twist = Mathf.Lerp(3.5f, 9f, run) * gait * counter;
             float breath = Mathf.Sin(Time.time * 1.7f + breathSeed) * (1f - gait * .7f);
+            pitch += traversalPitch;
+            roll += traversalRoll;
             float hipTurn = 0;
             if (adaptive)
             {

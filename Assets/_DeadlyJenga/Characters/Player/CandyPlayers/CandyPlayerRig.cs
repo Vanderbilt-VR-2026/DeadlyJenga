@@ -236,6 +236,10 @@ namespace DeadlyJenga.CandyPlayers
             // Tracking and equipment already provide the shared hand anchors used by weapons and remote views.
             Vector3 forward=Vector3.ProjectOnPlane(frame.headRotation*Vector3.forward,Vector3.up).normalized;
             var motor = actor as CastleSurvivor;
+            bool traversing = !legacyFootwork && motor && !motor.IsVR && !downed && !frame.seated &&
+                fit == null && frame.danceWeight <= .01f && !motor.Sinking && (motor.Vaulting || motor.Climbing);
+            UpdateTraversal(traversing && motor.Vaulting, traversing && motor.Climbing,
+                traversing ? motor.VaultProgress : 0, traversing ? motor.ClimbProgress : 0, frame, scale);
             bool allowSteps = !legacyFootwork && !downed && frame.danceWeight <= .01f &&
                 !frame.seated && fit == null && !frame.left.tracked && !frame.right.tracked &&
                 (!motor || (!motor.IsVR && !motor.Climbing && !motor.Vaulting && !motor.Sinking));
@@ -289,13 +293,14 @@ namespace DeadlyJenga.CandyPlayers
             float counterSwing = Mathf.Cos(walkPhase);
             torsoOffset.y -= run * (.038f - .017f * Mathf.Abs(counterSwing));
             float stride=grounded?Mathf.Clamp01(locomotionSpeed/2)*.13f:0;
-            float dropTarget=PlanFeet(grounded&&!downed&&dance<=.01f,scale,stride,run,rigToWorld,worldToRig);
+            float dropTarget=PlanFeet(grounded&&!traversing&&!downed&&dance<=.01f,scale,stride,run,rigToWorld,worldToRig);
             if (adaptive && grounded && contactsReady)
             {
                 float reach = Mathf.Max((feetLocal[0] - RestFoot(0)).magnitude, (feetLocal[1] - RestFoot(1)).magnitude);
                 torsoOffset.y -= Mathf.SmoothStep(0, .058f, Mathf.InverseLerp(.12f, .31f, reach));
             }
-            groundDrop=Application.isPlaying?Mathf.Lerp(groundDrop,dropTarget,1f-Mathf.Exp(-14f*Time.deltaTime)):dropTarget;
+            float poseDt = adaptive ? deltaTime : Time.deltaTime;
+            groundDrop=Application.isPlaying?Mathf.Lerp(groundDrop,dropTarget,1f-Mathf.Exp(-14f*poseDt)):dropTarget;
             torsoOffset.y+=groundDrop/scale;
             torsoOffset.y -= landing * .16f;
             torsoOffset.z -= landing * .055f;
@@ -303,9 +308,15 @@ namespace DeadlyJenga.CandyPlayers
             float headYaw=forward.sqrMagnitude<.01f?0f:Mathf.DeltaAngle(bodyYaw,Mathf.Atan2(forward.x,forward.z)*Mathf.Rad2Deg);
             Vector3 handsMid=(worldToRig.MultiplyPoint3x4(frame.left.position)+worldToRig.MultiplyPoint3x4(frame.right.position))*.5f-torsoOffset;
             float yawTarget=downed||legacyArms?0f:CandyArmEstimate.ChestYaw(headYaw,handsMid)*(1f-dance);
-            chestYaw=Application.isPlaying?Mathf.LerpAngle(chestYaw,yawTarget,1f-Mathf.Exp(-12f*Time.deltaTime)):yawTarget;
+            chestYaw=Application.isPlaying?Mathf.LerpAngle(chestYaw,yawTarget,1f-Mathf.Exp(-12f*poseDt)):yawTarget;
             PoseTorso(frame, torsoOffset, crouch, width, run, dance, grounded && !downed, landing);
             var headOffset=frame.headRotation*((style?style.headCenterOffset:new Vector3(0,0,-.08f))+(fit?.headOffset??Vector3.zero))+Vector3.down*.14f;
+            if (adaptive || traversing)
+            {
+                // Follow the neck with the visible head and hats only. The camera stays on the motor.
+                var neck = Vector3.up * (1.32f * crouch);
+                headOffset += rigRotation * (chestPosition + chestRotation * neck - neck);
+            }
             bones[1].SetPositionAndRotation(frame.head+headOffset*scale,frame.headRotation);
             bones[1].localScale=wardrobeHeadScale*(fit?.headSize??1f);
             if(attachments)attachments.RefreshPalette(this,actor,rules);
@@ -321,6 +332,8 @@ namespace DeadlyJenga.CandyPlayers
                 Vector3 footLocal = feetLocal[side];
                 float footPitch = feetPitch[side];
                 Vector3 foot=rigToWorld.MultiplyPoint3x4(grounded ? footLocal : adaptive ? AirFoot(sign) : new Vector3(sign*.13f,.13f,.015f));
+                if (traversing)
+                    foot = rigToWorld.MultiplyPoint3x4(TraversalFoot(sign));
                 if (dance > 0)
                     foot = Vector3.Lerp(foot, rigToWorld.MultiplyPoint3x4(side == 0 ? frame.danceLeftFoot : frame.danceRightFoot), dance);
                 if (feetWeight[side] > 0f)
