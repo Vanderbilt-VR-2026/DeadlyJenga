@@ -826,6 +826,16 @@ namespace DeadlyJenga.DevTools.Editor
             var forward = new Pose(origin, Quaternion.identity);
             float health = target.Health;
             int before = runtime.Frame.equipmentSequence;
+            var model = player.transform.Find("Visual - " + kind);
+            var wheel = model ? model.Find("Serrated saw wheel - strawberry candy") : null;
+            Check(wheel && wheel.GetComponentInChildren<MeshFilter>(), "Approved candy wheel mounts on the live rotor");
+            var priorRotation = wheel.localRotation;
+            yield return new WaitForSeconds(.1f);
+            Check(Quaternion.Angle(priorRotation, wheel.localRotation) > 1, "Candy wheel spins while held");
+            Check(EquipmentModelData.Parts.TryGetValue(kind, out var pickupParts) &&
+                pickupParts.Any(part => part.mesh.name == "Rolled paper stick opaque") &&
+                pickupParts.Any(part => part.mesh.name == "Serrated saw wheel - strawberry candy opaque"),
+                "Pickup contains the paper stick and strawberry candy head");
             Check(runtime.RequestEquipmentAttack(forward), "Empty-air swing accepted");
             var events = SawStaffEvents(runtime, before);
             Check(events.Length == 1 && events[0].action == EquipmentAction.Shot &&
@@ -2027,7 +2037,7 @@ namespace DeadlyJenga.DevTools.Editor
                         EquipmentKind.GrenadeLauncher => "Sugar Corps launcher opaque",
                         EquipmentKind.DualUzi => "Rounded Spiker receiver opaque",
                         EquipmentKind.ChainGun => "Black and brass Chaingun opaque",
-                        EquipmentKind.SawStaff => "Weathered branch and mount opaque",
+                        EquipmentKind.SawStaff => "Rolled paper stick opaque",
                         EquipmentKind.Blaster => "Crimson Alien Blaster body opaque",
                         EquipmentKind.SheriffHammer => "Cobalt Sheriff and ivory grip opaque",
                         EquipmentKind.MurderSword => "Garnet Murderer Sword opaque",
