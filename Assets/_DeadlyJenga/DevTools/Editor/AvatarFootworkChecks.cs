@@ -5,6 +5,7 @@ using System.Reflection;
 using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.Modes;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEditor;
@@ -56,6 +57,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         static System.Collections.Generic.IEnumerator<object> GameTrial()
         {
+            Time.captureFramerate = 30;
             const string preference = "DeadlyJenga.PreferredControlMode";
             bool saved = PlayerPrefs.HasKey(preference);
             int old = PlayerPrefs.GetInt(preference);
@@ -74,7 +76,16 @@ namespace DeadlyJenga.DevTools.Editor
                     if (Time.realtimeSinceStartup > deadline) throw new TimeoutException("Missing Game survivor");
                     yield return null;
                 }
+                while (!session.Modes || session.Modes.Frame?.phase != RoundPhase.Playing)
+                {
+                    if (Time.realtimeSinceStartup > deadline) throw new TimeoutException("Round did not enter Playing");
+                    yield return null;
+                }
                 session.SetRole(false);
+                // Simulate focus in the batch player without bringing the editor to the foreground.
+                session.SendMessage("OnApplicationFocus", true);
+                session.Survivor().SendMessage("OnApplicationFocus", true);
+                InputSystem.QueueStateEvent(pad, new GamepadState());
                 session.SetMenu(false);
                 var player = session.Survivor();
                 avatar = player.GetComponent<CandyPlayerAvatar>();
@@ -88,6 +99,12 @@ namespace DeadlyJenga.DevTools.Editor
                 Debug.Log($"Selected {avatar.EquippedAppearance.skin} body={rig.bodyRenderer.sharedMaterial.shader.name} head={rig.headRenderer.sharedMaterial.shader.name}");
                 CheckMatchFinish(rig);
                 var active = typeof(CandyPlayerRig).GetField("adaptive", Private);
+                while (player.InputSuspended || !player.Grounded)
+                {
+                    if (Time.realtimeSinceStartup > deadline)
+                        throw new TimeoutException($"Input suspended={player.InputSuspended} grounded={player.Grounded}");
+                    yield return null;
+                }
                 var start = player.transform.position;
                 float distance = 0, lift = 0;
                 int samples = 0;
@@ -97,6 +114,8 @@ namespace DeadlyJenga.DevTools.Editor
                     InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = move,
                         rightStick = i >= 24 && i < 52 ? Vector2.right : Vector2.zero });
                     yield return null;
+                    if (i % 12 == 3)
+                        Debug.Log($"Pad frame {i} stick={pad.leftStick.ReadValue()} suspended={player.InputSuspended} grounded={player.Grounded} position={player.transform.position} dt={Time.deltaTime}");
                     distance = Mathf.Max(distance, Vector3.ProjectOnPlane(player.transform.position - start, Vector3.up).magnitude);
                     if (!(bool)active.GetValue(rig)) continue;
                     samples++;
