@@ -423,8 +423,9 @@ namespace DeadlyJenga.DevTools.Editor
                 {
                     yield return null;
                     Sample();
+                    if(!hazard||!hazard.Active)break;
                     bool underway=hazard is IWaveState wave?wave.Wave.height>1f&&wave.Wave.warningRemaining<=0f:
-                        hazard is IDisasterState state&&state.Capture().warning<=0f;
+                        hazard is IDisasterState state&&state.Capture() is { warning: <=0f };
                     if(!captured&&underway&&peak.Count(distance=>distance>=2f)>=3)
                     {
                         Capture(map,instance.scene,original,"motion-"+hazardName.ToLowerInvariant()+"-active");
@@ -439,20 +440,26 @@ namespace DeadlyJenga.DevTools.Editor
                 until=Time.time+2f;
                 deadline=Time.realtimeSinceStartup+15f;
                 while(Time.time<until&&Time.realtimeSinceStartup<deadline){yield return null;Sample();}
-                int retired=0,airborneOrTumbled=0,rearranged=0,nativeRearranged=0;
+                Check(Time.time>=until,"completed two simulation seconds of post-hazard recovery");
+                int retired=0,nativeBeforeRetirement=0,droppedOrTumbled=0,rearranged=0,nativeRearranged=0;
                 for(int i=0;i<bodies.Length;i++)
                 {
                     var body=bodies[i];
-                    if(!body||!body.gameObject.activeInHierarchy){retired++;continue;}
+                    if(!body||!body.gameObject.activeInHierarchy)
+                    {
+                        retired++;
+                        if(sampledNative[i]&&peak[i]>=2f)nativeBeforeRetirement++;
+                        continue;
+                    }
                     var delta=body.position-start[i];
                     float lateral=new Vector2(delta.x,delta.z).magnitude;
-                    if(delta.y<=-1f||Quaternion.Angle(angles[i],body.rotation)>=20f)airborneOrTumbled++;
+                    if(delta.y<=-1f||Quaternion.Angle(angles[i],body.rotation)>=20f)droppedOrTumbled++;
                     if(lateral<2f&&delta.y> -1f)continue;
                     if(travel[i]<1f)continue;
                     rearranged++;
                     if(sampledNative[i])nativeRearranged++;
                 }
-                report.AppendLine($"DISPLACEMENT {mapId} {hazardName}: peak travel from start >=2 m {peak.Count(distance=>distance>=2f)}/{bodies.Length}; persistent >=2 m sideways or >=1 m down {rearranged}; native movement in persistent group {nativeRearranged}; dropped or tumbled {airborneOrTumbled}; retired {retired}; peak sampled native speed {peakSpeed.Max():F2} m/s.");
+                report.AppendLine($"DISPLACEMENT {mapId} {hazardName}: peak travel from start >=2 m {peak.Count(distance=>distance>=2f)}/{bodies.Length}; persistent >=2 m sideways or >=1 m down {rearranged}; native movement in persistent group {nativeRearranged}; dropped or tumbled {droppedOrTumbled}; retired {retired}, including {nativeBeforeRetirement} observed moving natively at least 2 m beforehand; peak sampled native speed {peakSpeed.Max():F2} m/s.");
                 Check(nativeRearranged>=3,"at least three retained pieces moved under the native solver and remained substantially displaced after the event");
                 Capture(map,instance.scene,original,"motion-"+hazardName.ToLowerInvariant()+"-after");
                 Services.World=map;
