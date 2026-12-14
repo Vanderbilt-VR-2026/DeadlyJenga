@@ -3,6 +3,7 @@ Shader "DeadlyJenga/Avatar/FruitGlaze"
     Properties
     {
         [MainColor] _BaseColor("Candy color", Color) = (1, 1, 1, 1)
+        [HideInInspector] _FruitGlaze("Fruit finish", Float) = 1
         _Smoothness("Polish", Range(0,1)) = .78
         [HideInInspector] _Cull("Cull", Float) = 2
         [HideInInspector] _Cutoff("Cutoff", Float) = .5

@@ -136,15 +136,28 @@ namespace DeadlyJenga.CandyPlayers
             !attachments.Appearance.poweredArmor &&
             (attachments.Appearance.accessories & AvatarAccessory.PantherHead) == 0);
 
+        bool surfaceReady;
+        AvatarAppearance surfaceAppearance;
+
         public void SetAppearance(AvatarAppearance appearance)
         {
             if(!attachments)attachments=GetComponent<CandyAvatarAttachments>();
             if(!attachments)attachments=gameObject.AddComponent<CandyAvatarAttachments>();
+            // Let the match keep its health material between wardrobe changes.
+            bool changing = !surfaceReady || surfaceAppearance.accessories != appearance.accessories ||
+                CandyPlayerAvatar.StyleBits(surfaceAppearance) != CandyPlayerAvatar.StyleBits(appearance);
+            if (!changing)
+            {
+                attachments.Apply(this, appearance);
+                return;
+            }
+            surfaceReady = true;
+            surfaceAppearance = appearance;
             // Outfit builders take their material template from the current body.
-            if (style && fruitGlaze && bodyRenderer.sharedMaterial == fruitGlaze)
+            if (style && fruitGlaze && GlazedBody && !attachments.UsesApprovedSkin)
             {
                 bodyRenderer.sharedMaterial = style.material;
-                if (headRenderer.sharedMaterial == fruitGlaze) headRenderer.sharedMaterial = style.material;
+                headRenderer.sharedMaterial = style.material;
             }
             attachments.Apply(this,appearance);
             if (style && GlazedBody && !attachments.UsesApprovedSkin)
@@ -156,7 +169,9 @@ namespace DeadlyJenga.CandyPlayers
         {
             hasTint=true;tint=color;
             if(currentColor==color)return;
-            colorProperties??=new MaterialPropertyBlock();colorProperties.SetColor("_BaseColor",color);colorProperties.SetFloat("_Smoothness",style?style.smoothness:.78f);
+            colorProperties??=new MaterialPropertyBlock();
+            colorProperties.SetFloat("_FruitGlaze", GlazedBody ? 1 : 0);
+            colorProperties.SetColor("_BaseColor",color);colorProperties.SetFloat("_Smoothness",style?style.smoothness:.78f);
             if (attachments?.UsesApprovedSkin != true)
             {
                 bodyRenderer.SetPropertyBlock(colorProperties);
@@ -222,6 +237,7 @@ namespace DeadlyJenga.CandyPlayers
             if(!style)return;var color=hasTint?tint:style.ColorAt(index);
             if(index==colorIndex&&currentMaterial==style.material&&currentColor==color&&currentSmoothness==style.smoothness)return;
             colorProperties??=new MaterialPropertyBlock();
+            colorProperties.SetFloat("_FruitGlaze", GlazedBody ? 1 : 0);
             colorProperties.SetColor("_BaseColor",color);colorProperties.SetFloat("_Smoothness",style.smoothness);
             if (attachments?.UsesApprovedSkin != true)
             {

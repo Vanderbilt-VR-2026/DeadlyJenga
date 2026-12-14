@@ -25,6 +25,12 @@ namespace DeadlyJenga.DevTools.Editor
         {
             EditorApplication.playModeStateChanged += state =>
             {
+                if (state == PlayModeStateChange.EnteredEditMode && SessionState.GetBool(Key + ".Done", false))
+                {
+                    SessionState.SetBool(Key + ".Done", false);
+                    File.WriteAllText("Logs/Warm/exit.txt", SessionState.GetInt(Key + ".Exit", 1).ToString());
+                    return;
+                }
                 if (state != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Key, false)) return;
                 SessionState.SetBool(Key, false);
                 new GameObject(Key).AddComponent<MayhemMarinaChecksDriver>().StartCoroutine(Run());
@@ -80,7 +86,7 @@ namespace DeadlyJenga.DevTools.Editor
                 selection.SetValue(avatar, default(AvatarAppearance));
                 for (int i = 0; i < 20; i++) yield return null;
                 Debug.Log($"Selected {avatar.EquippedAppearance.skin} body={rig.bodyRenderer.sharedMaterial.shader.name} head={rig.headRenderer.sharedMaterial.shader.name}");
-                AvatarGlazeChecks.RequireGlaze(rig);
+                CheckMatchFinish(rig);
                 var active = typeof(CandyPlayerRig).GetField("adaptive", Private);
                 var start = player.transform.position;
                 float distance = 0, lift = 0;
@@ -98,7 +104,7 @@ namespace DeadlyJenga.DevTools.Editor
                     var right = rig.transform.InverseTransformPoint(rig.AppearanceBone(13).position);
                     lift = Mathf.Max(lift, Mathf.Abs(left.y - right.y));
                 }
-                AvatarGlazeChecks.RequireGlaze(rig);
+                CheckMatchFinish(rig);
                 Debug.Log($"Game avatar distance={distance:F3} active={samples}/72 foot separation Y={lift:F3}");
                 if (distance < .05f || samples < 12 || lift < .03f)
                     throw new InvalidOperationException("Gamepad did not drive the spawned survivor gait");
@@ -112,6 +118,32 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static void CheckMatchFinish(CandyPlayerRig rig)
+        {
+            var properties = new MaterialPropertyBlock();
+            foreach (var renderer in new[] { rig.bodyRenderer, rig.headRenderer })
+            {
+                var shader = renderer.sharedMaterial.shader;
+                if (shader.name == "DeadlyJenga/Avatar/FruitGlaze")
+                {
+                    AvatarGlazeChecks.RequireGlaze(rig);
+                    return;
+                }
+                renderer.GetPropertyBlock(properties);
+                if (shader.name != "Candy Tropical/Avatar Health" || ShaderUtil.ShaderHasError(shader) ||
+                    properties.GetFloat("_FruitGlaze") < .99f || !properties.HasFloat("_Health"))
+                    throw new InvalidOperationException($"Missing match glaze on {renderer.name} using {shader.name}");
+            }
+        }
+
+        static void Finish(int code)
+        {
+            if (SessionState.GetString("DJWarm.id", "") == "") { EditorApplication.Exit(code); return; }
+            SessionState.SetInt(Key + ".Exit", code);
+            SessionState.SetBool(Key + ".Done", true);
+            EditorApplication.ExitPlaymode();
+        }
+
         static IEnumerator Run()
         {
             bool game = SessionState.GetBool(Key + ".Game", false);
@@ -120,10 +152,10 @@ namespace DeadlyJenga.DevTools.Editor
             while (true)
             {
                 try { if (!trial.MoveNext()) break; }
-                catch (Exception e) { Debug.LogException(e); EditorApplication.Exit(2); yield break; }
+                catch (Exception e) { Debug.LogException(e); Finish(2); yield break; }
                 yield return trial.Current;
             }
-            EditorApplication.Exit(0);
+            Finish(0);
         }
 
         static System.Collections.Generic.IEnumerator<object> Trial()

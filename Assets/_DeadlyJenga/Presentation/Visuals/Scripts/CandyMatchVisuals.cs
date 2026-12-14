@@ -200,6 +200,7 @@ namespace DeadlyJenga.Presentation
         void PreserveSurface(Material source, MaterialPropertyBlock saved)
         {
             if (!source) return;
+            props.SetFloat("_FruitGlaze", source.HasProperty("_FruitGlaze") ? source.GetFloat("_FruitGlaze") : 0);
             if (!saved.HasColor("_BaseColor") && source.HasProperty("_BaseColor"))
                 props.SetColor("_BaseColor", source.GetColor("_BaseColor"));
             var map=saved.GetTexture("_BaseMap");if(!map&&source.HasProperty("_BaseMap"))map=source.GetTexture("_BaseMap");
