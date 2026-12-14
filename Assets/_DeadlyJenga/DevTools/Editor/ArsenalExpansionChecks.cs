@@ -1594,6 +1594,9 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator CheckConfectioneryFive(MatchModeRuntime runtime, CastleSurvivor player)
         {
+            var safeStand = Services.World.SafeSpawnPoint();
+            player.Place(safeStand, Quaternion.identity);
+            yield return new WaitForSeconds(.35f);
             for (int i=(int)EquipmentKind.MidnightMintLMG; i<=(int)EquipmentKind.PretzelPinwheel; i++)
             {
                 var kind=(EquipmentKind)i;
@@ -1627,8 +1630,9 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                     current = runtime.EquipmentFor(runtime.LocalActorId);
                 }
+                var playerFrame = runtime.Frame.players.FirstOrDefault(row => row.id == runtime.LocalActorId);
                 Check(current.kind == kind && current.rounds == spec.magazine && current.reloadRemaining <= 0,
-                    $"{kind} refilled (equipped={current.kind}, rounds={current.rounds}/{spec.magazine}, reload={current.reloadRemaining:F3}s)");
+                    $"{kind} refilled (equipped={current.kind}, rounds={current.rounds}/{spec.magazine}, reload={current.reloadRemaining:F3}s, phase={runtime.Frame.phase}, alive={playerFrame?.alive}, deaths={playerFrame?.deaths}, position={player.transform.position})");
             }
         }
 
