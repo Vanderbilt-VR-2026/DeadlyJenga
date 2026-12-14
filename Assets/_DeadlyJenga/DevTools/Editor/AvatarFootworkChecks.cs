@@ -54,6 +54,9 @@ namespace DeadlyJenga.DevTools.Editor
             bool saved = PlayerPrefs.HasKey(preference);
             int old = PlayerPrefs.GetInt(preference);
             var pad = InputSystem.AddDevice<Gamepad>();
+            CandyPlayerAvatar avatar = null;
+            AvatarAppearance original = default;
+            var selection = typeof(CandyPlayerAvatar).GetField("appearance", Private);
             try
             {
                 PlayerPrefs.SetInt(preference, 4);
@@ -68,17 +71,15 @@ namespace DeadlyJenga.DevTools.Editor
                 session.SetRole(false);
                 session.SetMenu(false);
                 var player = session.Survivor();
-                var avatar = player.GetComponent<CandyPlayerAvatar>();
+                avatar = player.GetComponent<CandyPlayerAvatar>();
+                if (avatar) original = avatar.Appearance;
                 if (!avatar || !avatar.Rig || player.IsVR) throw new InvalidOperationException("Missing desktop rig");
                 var rig = avatar.Rig;
                 Debug.Log($"Game survivor map={MatchChoices.MapId} skin={avatar.EquippedAppearance.skin} rig={rig.name}");
-                if (avatar.EquippedAppearance.skin != AvatarSkin.Default)
-                {
-                    // Preview the base on the live rig without writing the test profile.
-                    rig.SetAppearance(default);
-                    Debug.Log("Default appearance preview on previously customized survivor");
-                }
+                // LateUpdate reads the owner's selection every frame. Avoid the save-writing shop API.
+                selection.SetValue(avatar, default(AvatarAppearance));
                 for (int i = 0; i < 20; i++) yield return null;
+                Debug.Log($"Selected {avatar.EquippedAppearance.skin} body={rig.bodyRenderer.sharedMaterial.shader.name} head={rig.headRenderer.sharedMaterial.shader.name}");
                 AvatarGlazeChecks.RequireGlaze(rig);
                 var active = typeof(CandyPlayerRig).GetField("adaptive", Private);
                 var start = player.transform.position;
@@ -105,6 +106,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
+                if (avatar) selection.SetValue(avatar, original);
                 InputSystem.RemoveDevice(pad);
                 if (saved) PlayerPrefs.SetInt(preference, old); else PlayerPrefs.DeleteKey(preference);
             }
