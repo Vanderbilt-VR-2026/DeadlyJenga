@@ -349,7 +349,7 @@ namespace DeadlyJenga.Modes
             if(present==0)return;
             bool deadlineReached=Rules.roundSeconds>0&&Elapsed>=Rules.roundSeconds;
             bool resolveEliminations=present>=2||deadlineReached;
-            if(Rules.mode==GameModeKind.Survival && resolveEliminations && alive<=1){Finish(last?.frame.name??"Nobody",-1);return;}
+            if(Rules.mode==GameModeKind.Survival && (alive==0 || resolveEliminations && alive==1)){Finish(last?.frame.name??"Nobody",-1);return;}
             if(Rules.mode==GameModeKind.Infection && resolveEliminations && alive==0){Finish("Infected",-2);return;}
             if(Rules.mode==GameModeKind.Ninja){CheckLanternWinner();if(Phase!=RoundPhase.Playing)return;}
             if(Rules.mode==GameModeKind.TeamTickets && resolveEliminations)

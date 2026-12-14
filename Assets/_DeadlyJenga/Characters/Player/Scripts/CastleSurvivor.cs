@@ -240,6 +240,8 @@ namespace DeadlyJenga.CastlePrototype
                     }
                     if(!candyTracking)candyTracking=GetComponent<DeadlyJenga.CandyPlayers.CandyTrackingSource>();
                     var gestureHand=candyTracking?candyTracking.GestureHand:default;
+                    if (jumpGesture == SurvivorJumpGesture.IndexPinch && equipmentControls?.ReservesJumpPinch() == true)
+                        gestureHand = default;
                     bool jumpButton=bothControllers?DeadlyJenga.CandyPlayers.HybridXRInput.PrimaryHeld(dominantLeft):HybridXRInput.SinglePrimaryHeld;
                     bool jumpLeft=bothControllers?dominantLeft:HybridXRInput.SingleControllerLeft;
                     if(equipmentControls?.ReservesPrimaryJump(jumpLeft)==true)jumpButton=false;

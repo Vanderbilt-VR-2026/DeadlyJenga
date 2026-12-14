@@ -108,8 +108,7 @@ namespace DeadlyJenga.CandyPlayers
             bool vr = motor.IsVR;
             bool fireHeld = PickupFireHeld();
             bool weaponInHand = !(practice != null && HybridXRInput.SingleController) && current.drawn && !current.builtIn && current.kind != EquipmentKind.Dagger;
-            bool needsHold = PickupHoldGate.NeedsHold(current) ||
-                current.builtIn && HasStoredPrimary(frame, current.actor);
+            bool keepHolding = previousFocus != 0 && pickupNeedsHold;
             // Either hand can squeeze loot. A tracked weapon hand only swaps with a held controller
             // grip (no holster first); a bare weapon hand keeps its pinch for the weapon.
             var leftPoint = PickupHand(true, vr, !fireHeld && (!weaponInHand || !left || HybridXRInput.ControllerTracked(true)),
@@ -118,8 +117,8 @@ namespace DeadlyJenga.CandyPlayers
                 ref rightGrabUntil, out rightGripHeld);
             float now = Time.unscaledTime;
             // A hold keeps its hand in charge after the short press buffer ends.
-            bool leftGrab = leftGrabUntil > now || needsHold && leftGripHeld;
-            bool rightGrab = rightGrabUntil > now || needsHold && rightGripHeld;
+            bool leftGrab = leftGrabUntil > now || keepHolding && leftGripHeld;
+            bool rightGrab = rightGrabUntil > now || keepHolding && rightGripHeld;
             bool focusLeftReach = false, focusRightReach = false;
             EquipmentPickup focused = null, touchingPower = null;
             float best = float.NegativeInfinity;
@@ -174,6 +173,7 @@ namespace DeadlyJenga.CandyPlayers
                 focusRightReach = nearbyGrip || rightDistance <= GripReach * GripReach;
             }
 
+            bool needsHold = focused != null && NeedsHoldForPickup(frame, current, focused.kind);
             pickupNeedsHold = needsHold;
             if (touchingPower != null && now >= nextPowerRequest)
             {
@@ -202,12 +202,31 @@ namespace DeadlyJenga.CandyPlayers
             return false;
         }
 
-        static bool HasStoredPrimary(MatchFrame frame, string actor)
+        static bool NeedsHoldForPickup(MatchFrame frame, EquipmentState current, EquipmentKind pickup)
         {
-            foreach (var state in frame.pvpStoredPrimaries ?? System.Array.Empty<EquipmentState>())
-                if (state.actor == actor) return true;
-            return false;
+            if (frame.rules?.mode is not (GameModeKind.TeamTickets or GameModeKind.Vip) ||
+                Services.Session is not IGameExperienceControls { Experience: GameExperience.Game } ||
+                !PvpSlotWeapon(current.kind) || !PvpSlotWeapon(pickup))
+                return PickupHoldGate.NeedsHold(current);
+
+            var replaced = current;
+            if (EquipmentSpecifications.Get(current.kind).melee != EquipmentSpecifications.Get(pickup).melee)
+            {
+                replaced = null;
+                foreach (var state in frame.pvpStoredPrimaries ?? System.Array.Empty<EquipmentState>())
+                {
+                    if (state.actor != current.actor) continue;
+                    replaced = state;
+                    break;
+                }
+            }
+
+            return PickupHoldGate.NeedsHold(replaced) && replaced.kind is not
+                (EquipmentKind.Blaster or EquipmentKind.BarbedBat or EquipmentKind.CompactSidearm or EquipmentKind.Dagger);
         }
+
+        static bool PvpSlotWeapon(EquipmentKind kind) =>
+            kind >= EquipmentKind.Blaster && kind <= EquipmentKind.CompactSidearm && kind != EquipmentKind.FlyingHand;
 
         static bool ClearPickupPath(Vector3 origin, Vector3 pickup)
         {
@@ -217,9 +236,14 @@ namespace DeadlyJenga.CandyPlayers
                 PickupOccluders, QueryTriggerInteraction.Ignore);
         }
 
-        bool PickupFireHeld() => motor.IsVR
-            ? trigger?.IsPressed() == true || Equipment.kind == EquipmentKind.DualUzi && offTrigger?.IsPressed() == true
-            : Mouse.current?.leftButton.isPressed == true||DesktopGamepad.FireHeld;
+        bool PickupFireHeld()
+        {
+            if (!motor.IsVR) return Mouse.current?.leftButton.isPressed == true || DesktopGamepad.FireHeld;
+            if (trigger?.IsPressed() == true) return true;
+            var state = Equipment;
+            return state.kind == EquipmentKind.DualUzi && offTrigger?.IsPressed() == true ||
+                UsesBareMatchTrigger(state) && (left ? avatar.tracking.LeftPinching : avatar.tracking.RightPinching);
+        }
 
         Vector3? PickupHand(bool left, bool vr, bool canGrab, ref float grabUntil, out bool holding)
         {

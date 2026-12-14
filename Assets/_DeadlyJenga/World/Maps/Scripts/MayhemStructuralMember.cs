@@ -89,10 +89,10 @@ namespace DeadlyJenga.CastlePrototype
             Visual.gameObject.AddComponent<MeshFilter>().sharedMesh=model;
             Visual.gameObject.AddComponent<MeshRenderer>().sharedMaterials=palette;
         }
-        internal System.Action<Vector3> StructuralLoad;
+        internal System.Action<Vector3,GameObject> StructuralLoad;
         public void Push(Vector3 force,GameObject source)
         {
-            StructuralLoad?.Invoke(force);
+            StructuralLoad?.Invoke(force,source);
             if(Body&&!Body.isKinematic){Body.WakeUp();Body.AddForce(force,ForceMode.VelocityChange);}
             GameEvents.RaisePushed(gameObject,force);
         }

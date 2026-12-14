@@ -48,6 +48,7 @@ namespace DeadlyJenga.CandyAudio
 
         bool Warn(CandyAudioEngine engine,string kind,float remaining)
         {
+            if (Services.Session is ILobbyMatchVisitControls { VisitingLobby: true }) return false;
             var cue = kind switch
             {
                 var name when string.Equals(name, "AntiGravity", StringComparison.OrdinalIgnoreCase) => CandySound.LowGravityWarning,

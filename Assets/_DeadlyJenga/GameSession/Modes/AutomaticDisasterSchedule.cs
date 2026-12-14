@@ -11,7 +11,7 @@ namespace DeadlyJenga.Modes
         public const float SlotSeconds = 60;
 
         public static float NormalizeCadence(float seconds) =>
-            Finite(seconds) && seconds > 0 ? Mathf.Clamp(seconds, 35, 180) : SlotSeconds;
+            Finite(seconds) && seconds > 0 ? Mathf.Clamp(seconds, 30, 180) : SlotSeconds;
 
         [Serializable]
         public sealed class Entry

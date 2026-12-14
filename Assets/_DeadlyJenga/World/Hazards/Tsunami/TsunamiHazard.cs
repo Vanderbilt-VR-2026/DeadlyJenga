@@ -210,8 +210,8 @@ namespace DeadlyJenga.World.Hazards
                     receiver = (object)target.push ?? target.damage;
                     if (receiver == null) continue;
                     alreadyWet = wetTargets.TryGetValue(receiver, out previous);
-                    // Later shapes of a full receiver already skip both wetness and shelter.
-                    if (alreadyWet && previous.submerged >= 1f) continue;
+                    // A full receiver no longer needs wetness samples, but its other shapes still cast shelter.
+                    if (!shelterOn && alreadyWet && previous.submerged >= 1f) continue;
                 }
 
                 var bounds = collider.bounds;
@@ -224,7 +224,7 @@ namespace DeadlyJenga.World.Hazards
                     receiver = (object)target.push ?? target.damage;
                     if (receiver == null) continue;
                     alreadyWet = wetTargets.TryGetValue(receiver, out previous);
-                    if (alreadyWet && previous.submerged >= 1f) continue;
+                    if (!shelterOn && alreadyWet && previous.submerged >= 1f) continue;
                 }
                 if (target.body && target.body.isKinematic && target.motion == null) continue;
                 Vector3 point = bounds.center;

@@ -353,7 +353,10 @@ namespace DeadlyJenga.Modes
                     if (!predator && visible)
                         utility += ModeBotTactics.OpponentRoleBonus(playerCompetition, IsEnemy(p.frame.id), visible);
                     var candidate=new BotObjective { id = p.frame.id, position = point, subject = body, priority=utility };
-                    if (owner.Rules.mode == GameModeKind.Vip && p.frame.isVip)
+                    if (owner.Rules.mode == GameModeKind.Vip && p.frame.isVip &&
+                        (!observedVips.TryGetValue(actor.id, out var priorVip) ||
+                         (body != null && priorVip.subject == null) ||
+                         ((body != null) == (priorVip.subject != null) && utility > priorVip.utility)))
                         observedVips[actor.id] = new BotDirectorTarget { id = candidate.id, position = point,
                             subject = body, utility = utility };
                     if (defendersTargets != null && visible && body)

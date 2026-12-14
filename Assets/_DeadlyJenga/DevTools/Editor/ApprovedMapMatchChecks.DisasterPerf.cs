@@ -306,6 +306,8 @@ namespace DeadlyJenga.DevTools.Editor
                 var overlap = new MixedPhase();
                 yield return SampleMixedPhase(mapId, "overlap", world, 12, 135, overlap, bodyProfile, hazards: hazards);
                 circuitLoads?.End();
+                if (circuitLoads != null)
+                    Check(circuitLoads.ReleasedBearings > 0, "the live hazards release a named Circuit bearing");
                 Check(overlap.Completed, "completed the mixed-hazard timing window");
                 Check(hazards.EffectiveSamples >= 2,
                     $"all offered hazards executed together in {hazards.EffectiveSamples} samples");

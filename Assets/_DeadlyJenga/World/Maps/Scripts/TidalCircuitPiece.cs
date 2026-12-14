@@ -12,10 +12,12 @@ namespace DeadlyJenga.CastlePrototype
         internal Rigidbody Body;
         internal bool Loose;
         internal bool Rotor;
+        internal bool SustainedBearing;
         internal HingeJoint Hinge;
         internal Vector3 Rest;
         internal GameObject Holder;
-        Vector3 offset, target;
+        Vector3 offset, target, sustainedLoad;
+        float lastLoadTime;
         public float Weight => Body.mass;
         public bool CanGrab(GameObject hand) => hand && !Holder && Map.Authoritative && isActiveAndEnabled && !Map.IsSinking(Body);
         public bool TryStartGrab(GameObject hand, Vector3 point)
@@ -29,10 +31,32 @@ namespace DeadlyJenga.CastlePrototype
         }
         public void Hold(Vector3 point) => target = point + offset;
         public void Release() => Holder = null;
+        internal void ApplyStructuralLoad(Vector3 impulse, GameObject source)
+        {
+            if (Loose || !Map.Authoritative) return;
+            const float releaseSpeed = 4f;
+            if (impulse.sqrMagnitude >= releaseSpeed * releaseSpeed)
+            {
+                Unseat();
+                return;
+            }
+
+            if (!SustainedBearing || !source || !source.TryGetComponent<IHazard>(out _)) return;
+
+            // A brief impact keeps the normal threshold. Repeated, aligned velocity changes
+            // can pull a bearing free, while reversing forces and quiet intervals erase load.
+            float now = Time.fixedTime;
+            sustainedLoad = Vector3.MoveTowards(sustainedLoad, Vector3.zero, 4f * (now - lastLoadTime));
+            lastLoadTime = now;
+            sustainedLoad += impulse * .25f;
+            if (sustainedLoad.sqrMagnitude >= releaseSpeed * releaseSpeed) Unseat();
+        }
+
         internal void Unseat()
         {
             if (Loose || !Map.Authoritative) return;
             Loose = true;
+            sustainedLoad = Vector3.zero;
             if (Hinge) { Hinge.useMotor = false; Destroy(Hinge); Hinge = null; }
             Body.isKinematic = false;
             Body.useGravity = true;

@@ -110,6 +110,8 @@ namespace DeadlyJenga.DevTools.Editor
                 Note($"CIRCUIT LOAD BY FIXED SECOND {label} pushes/peak [{timeline}]");
             }
 
+            public int ReleasedBearings => recipients.Values.Count(entry => entry.bearing && Released(entry));
+
             static bool Released(Recipient entry) =>
                 entry.seatedAtStart && entry.body && !entry.body.isKinematic;
 
