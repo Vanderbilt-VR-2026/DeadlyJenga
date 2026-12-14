@@ -53,11 +53,16 @@ namespace DeadlyJenga.DevTools.Editor
             var prefab = Resources.Load<CandyPlayerRig>("CandyPlayerVisual");
             var anchor = Services.Session?.ActiveCamera;
             if (!anchor) throw new InvalidOperationException("Missing lobby camera");
-            var facing = Quaternion.Euler(0, anchor.transform.eulerAngles.y + 180, 0);
-            var center = anchor.transform.position - Vector3.up * 1.55f - facing * Vector3.forward * 3.1f;
+            var facing = Quaternion.Euler(0, 156, 0);
+            var center = anchor.transform.position + Vector3.up * 9;
+            var platform = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            platform.GetComponent<Collider>().enabled = false;
+            platform.transform.SetPositionAndRotation(center - Vector3.up * .1f, facing);
+            platform.transform.localScale = new Vector3(4, .2f, 2);
+            platform.GetComponent<Renderer>().material.color = new Color(.24f, .39f, .44f);
             var camera = new GameObject("Glaze comparison").AddComponent<Camera>();
             camera.enabled = false;
-            camera.transform.position = center + facing * new Vector3(0, 1.16f, 3.1f);
+            camera.transform.position = center + facing * new Vector3(0, 1.34f, 3.1f);
             camera.transform.LookAt(center + Vector3.up * .89f);
             camera.fieldOfView = 36;
             var target = new RenderTexture(1200, 800, 24);
@@ -76,7 +81,7 @@ namespace DeadlyJenga.DevTools.Editor
                 };
                 CandyHandPose Hand(int side) => new CandyHandPose
                 {
-                    position = feet + facing * new Vector3(.31f * side, .87f, .15f),
+                    position = feet + facing * new Vector3(.29f * side, .78f, .08f),
                     rotation = facing, skeleton = CandyHandSkeleton.Rest(side < 0, .35f), skeletonTracked = true
                 };
                 rig.ApplyFrame(frame, true, 0);
@@ -93,14 +98,26 @@ namespace DeadlyJenga.DevTools.Editor
                     Vector3.Distance(head, rig.HeadAnchor.position) > .0001f)
                     throw new InvalidOperationException("Anchor drift after skin swap");
             }
+            var wide = camera.transform.position;
+            var rotation = camera.transform.rotation;
             Capture("AvatarGlaze-After.png");
+            CloseView("AvatarGlaze-Detail.png");
+            camera.transform.SetPositionAndRotation(wide, rotation);
             foreach (var rig in subjects)
             {
                 rig.bodyRenderer.sharedMaterial = rig.headRenderer.sharedMaterial = rig.style.material;
                 rig.SpineBone.localScale = rig.ChestBone.localScale = rig.BodyAnchor.localScale;
             }
             Capture("AvatarGlaze-Before.png");
+            CloseView("AvatarGlaze-DetailBefore.png");
             Debug.Log("PASS Avatar glaze in Lobby, three palette colors, Penguin round trip and head/palm continuity");
+
+            void CloseView(string name)
+            {
+                camera.transform.position = center + facing * new Vector3(.43f, 1.45f, 1.46f);
+                camera.transform.LookAt(center + Vector3.up * 1.24f);
+                Capture(name);
+            }
 
             void Capture(string name)
             {
