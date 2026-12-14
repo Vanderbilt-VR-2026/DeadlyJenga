@@ -74,6 +74,8 @@ namespace DeadlyJenga.DevTools.Editor
             Keyboard keys = null;
             try
             {
+                // Unity deletes its temporary defaults on replacement unless kept alive.
+                if (flags == HideFlags.HideAndDontSave) original.hideFlags = HideFlags.DontSave;
                 InputSystem.settings = settings;
                 pad = InputSystem.AddDevice<Gamepad>();
                 keys = InputSystem.AddDevice<Keyboard>();
@@ -142,17 +144,19 @@ namespace DeadlyJenga.DevTools.Editor
                 GameEvents.RaiseDepartureStarted(2);
                 yield return null;
                 Verify(false, "departure");
-                Debug.Log("PASS Lobby follow, F5, D-pad, menu, obstruction recovery and travel handoff");
             }
             finally
             {
                 if (keys != null) InputSystem.RemoveDevice(keys);
                 if (pad != null) InputSystem.RemoveDevice(pad);
+                if (saved) PlayerPrefs.SetInt(pref, old); else PlayerPrefs.DeleteKey(pref);
                 InputSystem.settings = original;
                 original.hideFlags = flags;
-                Object.Destroy(settings);
-                if (saved) PlayerPrefs.SetInt(pref, old); else PlayerPrefs.DeleteKey(pref);
+                if (settings) Object.Destroy(settings);
             }
+            if (InputSystem.settings != original || original.hideFlags != flags)
+                throw new InvalidOperationException("Input settings were not restored");
+            Debug.Log("PASS Lobby follow, F5, D-pad, menu, obstruction recovery, travel and input restoration");
         }
 
         static void Capture(Camera camera, string view)
