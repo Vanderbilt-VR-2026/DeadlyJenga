@@ -89,21 +89,25 @@ namespace DeadlyJenga.DevTools.Editor
                 if (Vector3.Distance(eye.transform.position, follow.transform.position) < 1 || player.InputSuspended)
                     throw new InvalidOperationException("No free follow view");
                 Capture(follow, "third");
-                InputSystem.QueueStateEvent(keys, new KeyboardState(UnityEngine.InputSystem.Key.F5));
-                for (int i = 0; i < 30 && !keys.f5Key.isPressed; i++) yield return null;
+                // The unfocused batch editor can discard queued keyboard events.
+                // Change only the virtual devices and let the lobby read them in LateUpdate.
+                InputState.Change(keys, new KeyboardState(UnityEngine.InputSystem.Key.F5));
+                keys.MakeCurrent();
+                if (!keys.f5Key.isPressed) throw new InvalidOperationException("Missing synthetic F5");
                 Debug.Log($"Lobby view F5 pressed={keys.f5Key.isPressed} edge={keys.f5Key.wasPressedThisFrame} current={Keyboard.current == keys}");
                 yield return null;
                 yield return null;
                 Verify(false, "F5 held");
                 Capture(eye, "first");
-                InputSystem.QueueStateEvent(keys, new KeyboardState());
-                InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.DpadRight));
-                for (int i = 0; i < 30 && !pad.dpad.right.isPressed; i++) yield return null;
+                InputState.Change(keys, new KeyboardState());
+                InputState.Change(pad, new GamepadState().WithButton(GamepadButton.DpadRight));
+                pad.MakeCurrent();
+                if (!pad.dpad.right.isPressed) throw new InvalidOperationException("Missing synthetic D-pad");
                 Debug.Log($"Lobby view D-pad pressed={pad.dpad.right.isPressed} edge={pad.dpad.right.wasPressedThisFrame} current={Gamepad.current == pad}");
                 yield return null;
                 yield return null;
                 Verify(true, "D-pad held");
-                InputSystem.QueueStateEvent(pad, new GamepadState());
+                InputState.Change(pad, new GamepadState());
                 session.SetMenu(true);
                 yield return null;
                 Verify(false, "tablet");
