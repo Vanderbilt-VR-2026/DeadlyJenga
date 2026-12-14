@@ -26,7 +26,7 @@ namespace DeadlyJenga.CandyArt.Marina
                 extraMeshes.Add(part);
                 var material = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = batch.name };
                 extraMaterials.Add(material);
-                material.SetFloat("_Smoothness", .74f);
+                material.SetFloat("_Smoothness", .48f);
                 if (string.IsNullOrEmpty(batch.paint)) material.SetColor("_BaseColor", Tint(batch.color));
                 else material.SetTexture("_BaseMap", Resources.Load<Texture2D>(CoursePath + batch.paint));
                 var go = new GameObject(batch.name, typeof(MeshFilter), typeof(MeshRenderer));
