@@ -7,7 +7,6 @@ using UnityEngine.InputSystem.LowLevel;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-
 using Object = UnityEngine.Object;
 
 namespace DeadlyJenga.DevTools.Editor
@@ -78,7 +77,7 @@ namespace DeadlyJenga.DevTools.Editor
                 player.gameObject.SendMessage("OnApplicationFocus", true);
                 session.SetMenu(false);
                 for (int i = 0; i < 180 && player.InputSuspended; i++) yield return null;
-                yield return null;
+                for (int i = 0; i < 140 && eye.enabled; i++) yield return null;
                 var follow = GameObject.Find("Lobby follow camera")?.GetComponent<Camera>();
                 void Verify(bool third, string step)
                 {
@@ -91,12 +90,16 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new InvalidOperationException("No free follow view");
                 Capture(follow, "third");
                 InputSystem.QueueStateEvent(keys, new KeyboardState(UnityEngine.InputSystem.Key.F5));
+                for (int i = 0; i < 30 && !keys.f5Key.isPressed; i++) yield return null;
+                Debug.Log($"Lobby view F5 pressed={keys.f5Key.isPressed} edge={keys.f5Key.wasPressedThisFrame} current={Keyboard.current == keys}");
                 yield return null;
                 yield return null;
                 Verify(false, "F5 held");
                 Capture(eye, "first");
                 InputSystem.QueueStateEvent(keys, new KeyboardState());
                 InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.DpadRight));
+                for (int i = 0; i < 30 && !pad.dpad.right.isPressed; i++) yield return null;
+                Debug.Log($"Lobby view D-pad pressed={pad.dpad.right.isPressed} edge={pad.dpad.right.wasPressedThisFrame} current={Gamepad.current == pad}");
                 yield return null;
                 yield return null;
                 Verify(true, "D-pad held");
@@ -117,7 +120,10 @@ namespace DeadlyJenga.DevTools.Editor
                 Object.Destroy(wall);
                 for (int i = 0; i < 40; i++) yield return null;
                 Verify(true, "clear");
-                Debug.Log("PASS Lobby follow, F5, D-pad, menu and obstruction recovery");
+                GameEvents.RaiseDepartureStarted(2);
+                yield return null;
+                Verify(false, "departure");
+                Debug.Log("PASS Lobby follow, F5, D-pad, menu, obstruction recovery and travel handoff");
             }
             finally
             {

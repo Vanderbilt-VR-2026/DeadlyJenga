@@ -96,6 +96,7 @@ namespace DeadlyJenga.Presentation
         GameObject queuedVisualArrival;
         public float FadeAmount=>fade;
         public bool Arriving=>arrival;
+        internal static bool RequiresSessionCamera => current && !current.visualArrival;
         internal static bool TutorialViewCovered => current && current.FadeAmount > .08f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]

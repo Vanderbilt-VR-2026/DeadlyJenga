@@ -9,17 +9,25 @@ namespace DeadlyJenga.CastlePrototype
     public sealed partial class IslandLobbyView
     {
         Camera followCamera, followedEye;
-        bool preferFirstPerson;
+        bool preferFirstPerson, keyHeld, padHeld;
         float boomLength;
 
         // Keep ViewCamera at the survivor's eyes for movement, networking and reach checks.
         // A different render camera also lets the avatar use its normal full-body mesh.
         void LateUpdate()
         {
+            bool key = Keyboard.current?.f5Key.isPressed == true;
+            bool pad = MenuGamepad.Current?.dpad.right.isPressed == true;
+            bool pressed = (key && !keyHeld) || (pad && !padHeld);
+            keyHeld = key;
+            padHeld = pad;
             if (session == null || !NetworkActors.Alive(Player) || !Player.gameObject.activeInHierarchy ||
                 (!ReferenceEquals(Services.Session, session) && (lobby as ILobbyMatchVisitControls)?.VisitingLobby != true) ||
-                session.IsVR || Player.IsVR || session.MenuOpen || lobby.CodeFocused || wardrobeOpen ||
-                fittingCamera || (spectatorWall && spectatorWall.FullScreen) || LocalModalBlocked)
+                session.IsVR || Player.IsVR || CandySessionTravel.RequiresSessionCamera ||
+                session.MenuOpen || lobby.CodeFocused || wardrobeOpen ||
+                fittingCamera || (spectatorWall && spectatorWall.FullScreen) ||
+                GameExperiencePanel.Showing(session) || CandyComfortPanel.Showing(session) ||
+                CandyWildlifePanel.Showing(session) || CharacterPicker.Showing(session))
             {
                 ReleaseFollowView();
                 return;
@@ -28,9 +36,7 @@ namespace DeadlyJenga.CastlePrototype
             var eye = Player.ViewCamera;
             if (followedEye != eye) ReleaseFollowView();
             if (!eye || (!eye.enabled && !followedEye)) return;
-            if (inputFocused && !Player.InputSuspended &&
-                (Keyboard.current?.f5Key.wasPressedThisFrame == true ||
-                 MenuGamepad.Current?.dpad.right.wasPressedThisFrame == true))
+            if (pressed && inputFocused && !Player.InputSuspended && !MenuAim.InputConsumed)
                 preferFirstPerson = !preferFirstPerson;
             if (preferFirstPerson)
             {
@@ -39,7 +45,8 @@ namespace DeadlyJenga.CastlePrototype
             }
 
             var pose = eye.transform;
-            var offset = pose.rotation * new Vector3(.58f, .51f, -2.85f);
+            float height = Mathf.Clamp(pose.position.y - Player.transform.position.y, .8f, 1.8f);
+            var offset = pose.rotation * new Vector3(.59f, .51f, -1.15f - height);
             var direction = offset.normalized;
             float distance = offset.magnitude;
             // Pull in immediately at solid surfaces, then ease back out after clearing them.
