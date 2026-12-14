@@ -91,23 +91,29 @@ namespace DeadlyJenga.DevTools.Editor
                 Capture(follow, "third");
                 // The unfocused batch editor can discard queued keyboard events.
                 // Change only the virtual devices and let the lobby read them in LateUpdate.
-                InputState.Change(keys, new KeyboardState(UnityEngine.InputSystem.Key.F5));
-                keys.MakeCurrent();
-                if (!keys.f5Key.isPressed) throw new InvalidOperationException("Missing synthetic F5");
-                Debug.Log($"Lobby view F5 pressed={keys.f5Key.isPressed} edge={keys.f5Key.wasPressedThisFrame} current={Keyboard.current == keys}");
+                void SetButton(UnityEngine.InputSystem.Controls.ButtonControl button, bool down)
+                {
+                    var device = button.device;
+                    device.MakeCurrent();
+                    using (StateEvent.From(device, out var state))
+                    {
+                        button.WriteValueIntoEvent(down ? 1f : 0f, state);
+                        InputState.Change(device, state);
+                    }
+                    Debug.Log($"Lobby view {button.path} requested={down} read={button.ReadValue()} enabled={device.enabled}");
+                    if (button.isPressed != down) throw new InvalidOperationException("Synthetic input mismatch " + button.path);
+                }
+                SetButton(keys.f5Key, true);
                 yield return null;
                 yield return null;
                 Verify(false, "F5 held");
                 Capture(eye, "first");
-                InputState.Change(keys, new KeyboardState());
-                InputState.Change(pad, new GamepadState().WithButton(GamepadButton.DpadRight));
-                pad.MakeCurrent();
-                if (!pad.dpad.right.isPressed) throw new InvalidOperationException("Missing synthetic D-pad");
-                Debug.Log($"Lobby view D-pad pressed={pad.dpad.right.isPressed} edge={pad.dpad.right.wasPressedThisFrame} current={Gamepad.current == pad}");
+                SetButton(keys.f5Key, false);
+                SetButton(pad.dpad.right, true);
                 yield return null;
                 yield return null;
                 Verify(true, "D-pad held");
-                InputState.Change(pad, new GamepadState());
+                SetButton(pad.dpad.right, false);
                 session.SetMenu(true);
                 yield return null;
                 Verify(false, "tablet");
