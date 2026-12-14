@@ -7,6 +7,8 @@ using System.Linq;
 using System.Text;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
+using DeadlyJenga.Core.Testing;
+using DeadlyJenga.World.Hazards;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -58,6 +60,11 @@ namespace DeadlyJenga.DevTools.Editor
                     bool checkedRun=SessionState.GetBool(Key+"Checked",false);
                     int result=SessionState.GetInt(Key+"ExitCode",2);
                     SessionState.SetBool(Key+"Checked",false);
+                    if(checkedRun&&Application.isBatchMode)
+                    {
+                        EditorApplication.Exit(result);
+                        return;
+                    }
                     try
                     {
                         EditorSceneManager.RestoreSceneManagerSetup(JsonUtility.FromJson<SavedScenes>(SessionState.GetString(Key+"Scenes","")).scenes);
@@ -67,7 +74,6 @@ namespace DeadlyJenga.DevTools.Editor
                         result=2;
                         Debug.LogException(e);
                     }
-                    if(checkedRun&&Application.isBatchMode)EditorApplication.Exit(result);
                 }
             };
         }
@@ -139,6 +145,8 @@ namespace DeadlyJenga.DevTools.Editor
         public static void CheckInstalledCityPhysics()=>CheckInstalledPhysics("city-installed");
 
         public static void CheckInstalledStructurePhysics()=>CheckInstalledPhysics("all");
+
+        public static void CheckCompoundHazardPhysics()=>CheckInstalledPhysics("compound-hazards");
 
         static void CheckInstalledPhysics(string phase)
         {
@@ -243,6 +251,9 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 using(var selection=CheckGameMapSelection(report,pass=>{if(!pass)failures++;}))
                     while(selection.MoveNext())yield return selection.Current;
+                if(phase=="compound-hazards")
+                    using(var hazards=CheckCompoundHazards(report,pass=>{if(!pass)failures++;}))
+                        while(hazards.MoveNext())yield return hazards.Current;
                 File.WriteAllText(reportPath,report.ToString());
             }
             if(phase.StartsWith("city-profile")||phase=="city-final-bench")
@@ -359,6 +370,101 @@ namespace DeadlyJenga.DevTools.Editor
             yield return null;
             Check(Services.Session!=null&&Services.World!=null&&!(Services.World is SparseStructureMap)&&!TraversalCollision.Unified,
                 "leaving the selected map restores the original Game world and traversal policy");
+        }
+
+        static IEnumerator<object> CheckCompoundHazards(StringBuilder report,Action<bool> outcome)
+        {
+            void Check(bool pass,string message)
+            {
+                report.AppendLine((pass?"PASS ":"FAIL ")+"COMPOUND HAZARD "+message);
+                outcome(pass);
+            }
+
+            var previousWorld=Services.World;
+            var previousSession=Services.Session;
+            var originalRandom=UnityEngine.Random.state;
+            var root=new GameObject("Compound hazard witness");
+            root.transform.position=new Vector3(10000,0,10000);
+            var world=root.AddComponent<FakeWorldQuery>();
+            world.playableBounds=new Bounds(Vector3.up*2f,new Vector3(16,8,8));
+            var originalRoot=new PhysicsMaterial("Witness root friction");
+            var originalChild=new PhysicsMaterial("Witness child friction");
+            MapHazard hazard=null;
+
+            BoxCollider AddSolid(Transform parent,float offset,PhysicsMaterial material)
+            {
+                var part=new GameObject("Witness solid") { layer=Layers.Block };
+                part.transform.SetParent(parent,false);
+                part.transform.localPosition=new Vector3(offset,0,0);
+                var collider=part.AddComponent<BoxCollider>();
+                collider.sharedMaterial=material;
+                return collider;
+            }
+
+            MapHazard Start<T>() where T:MapHazard
+            {
+                var prefab=DemoDisasters.Prefabs.FirstOrDefault(item=>item&&item.GetComponent<T>());
+                if(!prefab)throw new InvalidOperationException("Missing production prefab for "+typeof(T).Name);
+                var instance=Object.Instantiate(prefab,root.transform).GetComponent<T>();
+                var tune=(IDemoHazard)instance;
+                tune.Configure(tune.Parameters.Select(parameter=>parameter.id switch
+                {
+                    "warning"=>0f,
+                    "seeds"=>1f,
+                    "contact"=>.2f,
+                    _=>parameter.initial
+                }).ToArray());
+                instance.Begin();
+                return instance;
+            }
+
+            try
+            {
+                Services.Session=null;
+                var solids=new List<BoxCollider>();
+                foreach(int side in new[]{-1,1})
+                {
+                    var owner=new GameObject("Witness body") { layer=Layers.Block };
+                    owner.transform.SetParent(root.transform,false);
+                    owner.transform.localPosition=new Vector3(side*5,2,0);
+                    var body=owner.AddComponent<Rigidbody>();
+                    body.useGravity=false;
+                    body.isKinematic=true;
+                    world.blocks.Add(body);
+                    var collider=owner.AddComponent<BoxCollider>();
+                    collider.sharedMaterial=originalRoot;
+                    solids.Add(collider);
+                    solids.Add(AddSolid(owner.transform,-side*4.45f,originalChild));
+                }
+                Physics.SyncTransforms();
+
+                hazard=Start<IceyHazard>();
+                float deadline=Time.realtimeSinceStartup+6;
+                while(solids.Any(shape=>shape.sharedMaterial==originalRoot||shape.sharedMaterial==originalChild)&&Time.realtimeSinceStartup<deadline)yield return null;
+                Check(hazard.Active&&solids.All(shape=>shape.sharedMaterial&&shape.sharedMaterial!=originalRoot&&shape.sharedMaterial!=originalChild),
+                    "real Ice applies temporary friction to both root and attached child solids");
+                hazard.End();
+                Check(solids.Where((shape,i)=>shape.sharedMaterial==(i%2==0?originalRoot:originalChild)).Count()==solids.Count,
+                    "ending Ice restores each collider's exact original material");
+                Object.Destroy(hazard.gameObject);
+
+                UnityEngine.Random.InitState(71293);
+                hazard=Start<FireHazard>();
+                var fire=(BasicDisaster)hazard;
+                deadline=Time.realtimeSinceStartup+6;
+                while(fire.Capture().blocks.Length<2&&Time.realtimeSinceStartup<deadline)yield return null;
+                Check(fire.Active&&fire.Capture().blocks.Length==2,"real Fire spreads from one seed through child-only contact");
+            }
+            finally
+            {
+                if(hazard)hazard.End();
+                Services.World=previousWorld;
+                Services.Session=previousSession;
+                UnityEngine.Random.state=originalRandom;
+                Object.Destroy(root);
+                Object.Destroy(originalRoot);
+                Object.Destroy(originalChild);
+            }
         }
         static IEnumerator ActualGame(SparseStructureKind kind,StringBuilder report,Action<bool> outcome)
         {
