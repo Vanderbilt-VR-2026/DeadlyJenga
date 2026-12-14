@@ -1615,9 +1615,20 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return new WaitForSeconds(2.2f);
                     Check(!runtime.Frame.weaponProjectiles.Any(p=>p.kind==kind),kind+" returns");
                 }
-                else Check(runtime.RequestEquipmentReload(),kind+" partial reload");
-                yield return new WaitForSeconds(spec.reloadSeconds+.2f);
-                Check(runtime.EquipmentFor(runtime.LocalActorId).rounds==spec.magazine,kind+" refilled");
+                else
+                {
+                    Check(runtime.RequestEquipmentReload(), kind + " partial reload");
+                    Check(runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > 0, kind + " starts reload");
+                }
+                float deadline = Time.realtimeSinceStartup + spec.reloadSeconds + 4;
+                EquipmentState current = runtime.EquipmentFor(runtime.LocalActorId);
+                while (current.kind == kind && current.rounds < spec.magazine && Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                    current = runtime.EquipmentFor(runtime.LocalActorId);
+                }
+                Check(current.kind == kind && current.rounds == spec.magazine && current.reloadRemaining <= 0,
+                    $"{kind} refilled (equipped={current.kind}, rounds={current.rounds}/{spec.magazine}, reload={current.reloadRemaining:F3}s)");
             }
         }
 
