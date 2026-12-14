@@ -12,6 +12,102 @@ namespace DeadlyJenga.CastlePrototype
         bool preferFirstPerson, keyHeld, padHeld;
         float boomLength;
 
+        float zoom = 1, zoomTarget = 1, orbitYaw, orbitPitch, orbitWeight;
+        float padHold;
+        bool orbitHeld, padDragged, recovering;
+        Vector3 anchor;
+
+        bool OrbitButton => Mouse.current?.middleButton.isPressed == true ||
+                            MenuGamepad.Current?.dpad.left.isPressed == true;
+
+        void ReadFraming(float dt, bool canRead)
+        {
+            var mouse = Mouse.current;
+            var pad = MenuGamepad.Current;
+            bool left = canRead && pad?.dpad.left.isPressed == true;
+            bool drag = canRead && mouse?.middleButton.isPressed == true;
+            orbitHeld = left || drag;
+            if (canRead && mouse != null)
+            {
+                float wheel = mouse.scroll.ReadValue().y;
+                if (wheel != 0)
+                    zoomTarget = Mathf.Clamp(zoomTarget - Mathf.Clamp(wheel / 120f, -2, 2) * .12f, .73f, 1.55f);
+            }
+            if (left)
+            {
+                padHold += dt;
+                padDragged |= pad.rightStick.ReadValue().sqrMagnitude > .01f;
+            }
+            else
+            {
+                if (canRead && padHold > 0 && padHold < .28f && !padDragged)
+                    zoomTarget = zoomTarget < .9f ? 1 : zoomTarget < 1.3f ? 1.5f : .75f;
+                padHold = 0;
+                padDragged = false;
+            }
+
+            if (orbitHeld)
+            {
+                Vector2 delta = drag ? mouse.delta.ReadValue() * .16f : Vector2.zero;
+                if (left) delta += pad.rightStick.ReadValue() * (PlayerPrefs.GetFloat("DeadlyJenga.GamepadLookSpeed", 180f) * dt);
+                orbitYaw = Mathf.DeltaAngle(0, orbitYaw + delta.x);
+                float invert = PlayerPrefs.GetInt("SurvivorVR.InvertLookY", 0) == 0 ? 1 : -1;
+                orbitPitch = Mathf.Clamp(orbitPitch - delta.y * invert, -55, 70);
+            }
+            else
+            {
+                // Shortest path home, including after a full orbit. Avoid a whip on release.
+                orbitYaw = Mathf.MoveTowards(orbitYaw, orbitYaw * Mathf.Exp(-10 * dt), 330 * dt);
+                orbitPitch *= Mathf.Exp(-10 * dt);
+            }
+            orbitWeight = Mathf.Lerp(orbitWeight, orbitHeld ? 1 : 0, 1 - Mathf.Exp(-12 * dt));
+            zoom = Mathf.Lerp(zoom, zoomTarget, 1 - Mathf.Exp(-12 * dt));
+        }
+
+        bool FollowPose(Transform pose, float dt, out Vector3 position, out Quaternion rotation)
+        {
+            var eye = pose.position;
+            float height = Mathf.Clamp(eye.y - Player.transform.position.y, .78f, 1.85f);
+            // Dampen footsteps more than lateral motion. Never drag across a respawn.
+            if (!followedEye || (eye - anchor).sqrMagnitude > 4)
+            {
+                anchor = eye;
+                if (!recovering) boomLength = 0;
+            }
+            Vector3 lag = anchor - eye;
+            float rise = Mathf.Clamp(lag.y * Mathf.Exp(-10 * dt), -.21f * height, .21f * height);
+            lag.y = 0;
+            anchor = eye + Vector3.ClampMagnitude(lag * Mathf.Exp(-22 * dt), .12f * height) + Vector3.up * rise;
+
+            var angles = pose.eulerAngles;
+            float pitch = Mathf.DeltaAngle(0, angles.x) + orbitPitch;
+            var facing = Quaternion.Euler(Mathf.Clamp(pitch, -48, 65), angles.y + orbitYaw, 0);
+            float reach = Mathf.Clamp(2.14f * height, 1.72f, 3.15f) * zoom;
+            var pivot = anchor - Vector3.up * (orbitWeight * height * .28f);
+            float shoulder = Mathf.Lerp(.52f, 0, orbitWeight) * height;
+            var desired = pivot + facing * new Vector3(shoulder, .46f * height, -reach);
+            var offset = desired - eye;
+            float distance = offset.magnitude;
+            var direction = offset / distance;
+            // Contract immediately. A separate exit threshold prevents flicker beside walls.
+            const float radius = .16f;
+            if (Physics.SphereCast(eye, radius, direction, out var hit, distance, FittingSolidMask, QueryTriggerInteraction.Ignore))
+                distance = Mathf.Max(0, hit.distance - .035f);
+            if (boomLength <= 0) boomLength = distance;
+            boomLength = Mathf.Min(distance, Mathf.Lerp(boomLength, distance, 1 - Mathf.Exp(-9 * dt)));
+            position = eye + direction * boomLength;
+            rotation = Quaternion.identity;
+            float minimum = Mathf.Max(.66f, height * .58f);
+            if (boomLength < minimum + (recovering ? .16f : 0) ||
+                Physics.CheckSphere(position, radius, FittingSolidMask, QueryTriggerInteraction.Ignore))
+                return false;
+
+            float focusDistance = Mathf.Lerp(.55f, 2.6f, Mathf.InverseLerp(.73f, 1.12f, zoom));
+            var target = pivot + facing * new Vector3(0, -.23f, focusDistance) * (height * (1 - orbitWeight));
+            rotation = Quaternion.LookRotation(target - position, Vector3.up);
+            return true;
+        }
+
         // Keep ViewCamera at the survivor's eyes for movement, networking and reach checks.
         // A different render camera also lets the avatar use its normal full-body mesh.
         void LateUpdate()
@@ -23,7 +119,7 @@ namespace DeadlyJenga.CastlePrototype
             padHeld = pad;
             if (session == null || !NetworkActors.Alive(Player) || !Player.gameObject.activeInHierarchy ||
                 (!ReferenceEquals(Services.Session, session) && (lobby as ILobbyMatchVisitControls)?.VisitingLobby != true) ||
-                session.IsVR || Player.IsVR || CandySessionTravel.RequiresSessionCamera ||
+                session.IsVR || Player.IsVR || Player is ILocalEmoteView { EmoteActive: true } || CandySessionTravel.RequiresSessionCamera ||
                 session.MenuOpen || lobby.CodeFocused || wardrobeOpen ||
                 fittingCamera || (spectatorWall && spectatorWall.FullScreen) ||
                 GameExperiencePanel.Showing(session) || CandyComfortPanel.Showing(session) ||
@@ -34,7 +130,7 @@ namespace DeadlyJenga.CastlePrototype
             }
 
             var eye = Player.ViewCamera;
-            if (followedEye != eye) ReleaseFollowView();
+            if (followedEye && followedEye != eye) ReleaseFollowView();
             if (!eye || (!eye.enabled && !followedEye)) return;
             if (pressed && inputFocused && !Player.InputSuspended && !MenuAim.InputConsumed)
                 preferFirstPerson = !preferFirstPerson;
@@ -44,24 +140,14 @@ namespace DeadlyJenga.CastlePrototype
                 return;
             }
 
-            var pose = eye.transform;
-            float height = Mathf.Clamp(pose.position.y - Player.transform.position.y, .8f, 1.8f);
-            var offset = pose.rotation * new Vector3(.59f, .51f, -1.15f - height);
-            var direction = offset.normalized;
-            float distance = offset.magnitude;
-            // Pull in immediately at solid surfaces, then ease back out after clearing them.
-            const float radius = .19f;
-            if (Physics.SphereCast(pose.position, radius, direction, out var hit, distance,
-                FittingSolidMask, QueryTriggerInteraction.Ignore))
-                distance = Mathf.Max(0, hit.distance - .04f);
-            boomLength = boomLength <= 0 ? distance : Mathf.Min(distance, boomLength + Time.unscaledDeltaTime * 5f);
-            var position = pose.position + direction * boomLength;
-            if (boomLength < 1.05f || Physics.CheckSphere(position, radius, FittingSolidMask, QueryTriggerInteraction.Ignore))
+            float dt = Mathf.Min(.1f, Time.unscaledDeltaTime);
+            ReadFraming(dt, inputFocused && !Player.InputSuspended && !MenuAim.InputConsumed && !recovering);
+            if (!FollowPose(eye.transform, dt, out var position, out var rotation))
             {
-                ReleaseFollowView();
+                ReleaseFollowView(true);
                 return;
             }
-
+            recovering = false;
             if (!followCamera)
             {
                 followCamera = new GameObject("Lobby follow camera").AddComponent<Camera>();
@@ -82,10 +168,9 @@ namespace DeadlyJenga.CastlePrototype
                 data.volumeLayerMask = source.volumeLayerMask;
                 data.renderShadows = source.renderShadows;
             }
-            followCamera.fieldOfView = eye.fieldOfView;
+            followCamera.fieldOfView = Mathf.Min(eye.fieldOfView, 65f);
             followCamera.cullingMask = eye.cullingMask;
-            var target = pose.position + pose.forward * 2.4f;
-            followCamera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(target - position, pose.up));
+            followCamera.transform.SetPositionAndRotation(position, rotation);
             eye.enabled = false;
             followCamera.enabled = true;
             if (lobbyAimDot && lobbyAimDot.gameObject.activeSelf)
@@ -97,8 +182,12 @@ namespace DeadlyJenga.CastlePrototype
             }
         }
 
-        void ReleaseFollowView()
+        void ReleaseFollowView(bool blocked = false)
         {
+            recovering = blocked;
+            if (!blocked) boomLength = 0;
+            padHold = orbitYaw = orbitPitch = orbitWeight = 0;
+            padDragged = orbitHeld = false;
             if (followCamera) followCamera.enabled = false;
             if (followedEye)
             {

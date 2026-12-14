@@ -125,6 +125,37 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return null;
                 Verify(true, "D-pad held");
                 SetButton(pad.dpad.right, false);
+                float Range() => Vector3.Distance(eye.transform.position, follow.transform.position);
+                float standard = Range();
+                SetButton(pad.dpad.left, true);
+                yield return null;
+                SetButton(pad.dpad.left, false);
+                for (int i = 0; i < 45; i++) yield return null;
+                Debug.Log($"Lobby view zoom default={standard:F2} wide={Range():F2}");
+                if (Range() < standard * 1.25f) throw new InvalidOperationException("No wide view");
+                Capture(follow, "wide");
+
+                var heading = eye.transform.rotation;
+                var rear = follow.transform.position - eye.transform.position;
+                SetButton(pad.dpad.left, true);
+                float arc = 0;
+                for (int i = 0; i < 160 && arc < 150; i++)
+                {
+                    InputState.Change(pad.rightStick, Vector2.right);
+                    yield return null;
+                    arc = Vector3.Angle(rear, follow.transform.position - eye.transform.position);
+                }
+                InputState.Change(pad.rightStick, Vector2.zero);
+                Verify(true, "orbit");
+                float turn = Quaternion.Angle(heading, eye.transform.rotation);
+                Debug.Log($"Lobby view orbit arc={arc:F1} player turn={turn:F1}");
+                if (turn > 1 || arc < 135) throw new InvalidOperationException("Independent orbit failed");
+                Capture(follow, "orbit");
+                SetButton(pad.dpad.left, false);
+                for (int i = 0; i < 95; i++) yield return null;
+                float error = Vector3.Angle(rear, follow.transform.position - eye.transform.position);
+                Debug.Log($"Lobby view re-center error={error:F2}");
+                if (error > 3) throw new InvalidOperationException("Follow did not settle");
                 session.SetMenu(true);
                 yield return null;
                 Verify(false, "tablet");
@@ -156,7 +187,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (InputSystem.settings != original || original.hideFlags != flags)
                 throw new InvalidOperationException("Input settings were not restored");
-            Debug.Log("PASS Lobby follow, F5, D-pad, menu, obstruction recovery, travel and input restoration");
+            Debug.Log("PASS Lobby follow, zoom, orbit, recenter, F5, D-pad, menu, obstruction recovery, travel and input restoration");
         }
 
         static void Capture(Camera camera, string view)

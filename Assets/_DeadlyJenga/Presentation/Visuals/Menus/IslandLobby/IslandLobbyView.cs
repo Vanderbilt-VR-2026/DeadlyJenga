@@ -181,6 +181,12 @@ namespace DeadlyJenga.CastlePrototype
             UpdateMayhemMarina();
             if(UpdateWardrobe()){CandySoundSuite.TerminalFocus(ref terminalAudioTarget,null);if(lobbyAimDot)lobbyAimDot.gameObject.SetActive(false);return;}
             bool vr = Player.IsVR;
+            if (!vr && followedEye && (OrbitButton || Mathf.Abs(orbitYaw) > 4 || Mathf.Abs(orbitPitch) > 4))
+            {
+                terminalRequireRelease = true;
+                CandySoundSuite.TerminalFocus(ref terminalAudioTarget, null);
+                return;
+            }
             bool codePointer = !vr && lobby.CodeFocused && MenuGamepad.UsingPointer;
             bool gamepadInteract = !vr && MenuGamepad.InteractPressed;
             bool pointerHeld = vr ? select.IsPressed() || Player.SelectHeld :
