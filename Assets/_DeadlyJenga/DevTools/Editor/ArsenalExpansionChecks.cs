@@ -31,7 +31,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool PistolMotionOnly=>SessionState.GetBool(Key+"PistolMotionOnly",false);
         static bool ChaingunHeatOnly=>SessionState.GetBool(Key+"ChaingunHeatOnly",false);
         static string Report=>ProjectPath.Report(SessionState.GetBool(Key+"StaticBlocksOnly",false)?"WeaponStaticBlocks.txt":SessionState.GetBool(Key+"TrackedMeleeOnly",false)?"TrackedMeleeSwing.txt":ChaingunHeatOnly?"ChaingunHeat.txt":SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
-            StockPistolOnly?"StockPistolArt.txt":SawStaffOnly?"SawWheelStaffContacts.txt":"ArsenalExpansion.txt");
+            SessionState.GetBool(Key+"ConfectioneryOnly",false)?"ConfectioneryFive.txt":StockPistolOnly?"StockPistolArt.txt":SawStaffOnly?"SawWheelStaffContacts.txt":"ArsenalExpansion.txt");
         sealed class PickupSource:IEquipmentPickupSource {public EquipmentKind Kind{get;set;}public Vector3 Position{get;set;}public float Duration{get;set;}=1;}
         [Serializable] sealed class SavedScene { public string path; public bool loaded, active; }
         [Serializable] sealed class Scenes { public SavedScene[] values; }
@@ -106,6 +106,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunRocketCandy()=>Start(false, false, true);
 
+        public static void RunConfectioneryFive() => Start(false, confectioneryOnly:true);
+
         public static void RunSawStaff()=>Start(false, sawStaffOnly:true);
 
         public static void RunMarshmallow()=>Start(false, marshmallowOnly:true);
@@ -124,7 +126,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWeaponAudioRouting() => Start(false, audioRoutingOnly:true);
         public static void RunWaterPistolImpactAudio() => Start(false, audioRoutingOnly:true, waterImpactOnly:true);
 
-        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false, bool waterImpactOnly=false, bool staticBlocksOnly=false)
+        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false, bool waterImpactOnly=false, bool staticBlocksOnly=false, bool confectioneryOnly=false)
         {
             SessionState.SetBool(Key+"FallbackDaggerOnly", fallbackDaggerOnly);
             SessionState.SetBool(Key+"WeaponRefinementOnly", weaponRefinementOnly);
@@ -141,6 +143,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"CosmeticWeaponsOnly",cosmeticWeaponsOnly);
             SessionState.SetBool(Key+"RocketCandyOnly",candyOnly);
             SessionState.SetBool(Key+"SawStaffOnly",sawStaffOnly);
+            SessionState.SetBool(Key+"ConfectioneryOnly",confectioneryOnly);
             SessionState.SetBool(Key+"MarshmallowOnly",marshmallowOnly);
             SessionState.SetBool(Key+"IronSuitOnly",ironSuitOnly);
             SessionState.SetBool(Key+"StockPistolOnly",stockPistolOnly);
@@ -1589,6 +1592,35 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static IEnumerator CheckConfectioneryFive(MatchModeRuntime runtime, CastleSurvivor player)
+        {
+            for (int i=(int)EquipmentKind.MidnightMintLMG; i<=(int)EquipmentKind.PretzelPinwheel; i++)
+            {
+                var kind=(EquipmentKind)i;
+                var spec=EquipmentSpecifications.Get(kind);
+                Check(runtime.GiveEquipment(kind),kind+" equips");
+                yield return null;
+                Check(EquipmentModelData.Parts.TryGetValue(kind,out var parts) && parts.Length>0,kind+" has pickup meshes");
+                foreach (string cue in new[]{"fire","flight","impact"})
+                    Check(Resources.Load<AudioClip>("CandyAudio/WeaponSuite/"+kind+"_"+cue+"_01")!=null,kind+" "+cue);
+                var origin=player.ViewPose.position+Vector3.up*.1f;
+                var pose=new Pose(origin,Quaternion.LookRotation(Vector3.up));
+                int sequence=runtime.Frame.equipmentSequence;
+                Check(runtime.RequestEquipmentAttack(pose),kind+" shoots");
+                var shot=runtime.Frame.equipmentActions.LastOrDefault(a=>a.id>sequence && a.kind==kind && a.action==EquipmentAction.Shot);
+                Check(shot!=null && (kind!=EquipmentKind.WaferDouble || shot.endpoints.Length==8),kind+" shot replicated");
+                if(kind==EquipmentKind.PretzelPinwheel)
+                {
+                    Check(runtime.Frame.weaponProjectiles.Any(p=>p.kind==kind),kind+" launches disc");
+                    yield return new WaitForSeconds(2.2f);
+                    Check(!runtime.Frame.weaponProjectiles.Any(p=>p.kind==kind),kind+" returns");
+                }
+                else Check(runtime.RequestEquipmentReload(),kind+" partial reload");
+                yield return new WaitForSeconds(spec.reloadSeconds+.2f);
+                Check(runtime.EquipmentFor(runtime.LocalActorId).rounds==spec.magazine,kind+" refilled");
+            }
+        }
+
         static IEnumerator Test()
         {
             var session=Object.FindFirstObjectByType<CastlePlaySession>();float until=Time.realtimeSinceStartup+30;
@@ -1662,6 +1694,11 @@ namespace DeadlyJenga.DevTools.Editor
             if(SessionState.GetBool(Key+"RocketCandyOnly",false))
             {
                 yield return CheckRocketCandy(runtime,player);
+                yield break;
+            }
+            if (SessionState.GetBool(Key+"ConfectioneryOnly",false))
+            {
+                yield return CheckConfectioneryFive(runtime, player);
                 yield break;
             }
             if (SawStaffOnly)

@@ -39,6 +39,12 @@ namespace DeadlyJenga.CandyAudio
                 }
 
                 string gun = RangedId(action);
+                if (action.kind >= EquipmentKind.MidnightMintLMG && action.kind <= EquipmentKind.PretzelPinwheel)
+                {
+                    var mid = action.endpoints != null && action.endpoints.Length > 0
+                        ? Vector3.Lerp(action.position, action.endpoints[0], .45f) : action.position;
+                    RouteCue(engine, gun, "flight", mid, owner);
+                }
                 if (gun == null) return false;
                 // The wrist laser fires every 0.1 s: its ignition and hum come from Held instead.
                 bool fired = action.kind == EquipmentKind.WristLaser || RouteCue(engine, gun, "fire", action.position, owner);
@@ -104,6 +110,11 @@ namespace DeadlyJenga.CandyAudio
             EquipmentKind.WristLaser => "wrist-laser",
             EquipmentKind.NeedleDrill => "needle-drill",
             EquipmentKind.StockPistol => "stock-pistol",
+            EquipmentKind.MidnightMintLMG => "MidnightMintLMG",
+            EquipmentKind.JawbreakerLMG => "JawbreakerLMG",
+            EquipmentKind.WaferDouble => "WaferDouble",
+            EquipmentKind.CherryColaReserve => "CherryColaReserve",
+            EquipmentKind.PretzelPinwheel => "PretzelPinwheel",
             EquipmentKind.CompactSidearm => "compact-sidearm",
             EquipmentKind.Chainsaw when action.shotgun => "saw-shooter",
             EquipmentKind.LaserAxe when action.shotgun => "storm-axe-bolt",

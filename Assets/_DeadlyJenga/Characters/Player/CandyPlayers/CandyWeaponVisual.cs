@@ -627,7 +627,11 @@ namespace DeadlyJenga.CandyPlayers
             barrel=null;barrelInitialized=false;
             var root=new GameObject("Visual - "+value).transform;root.SetParent(parent,false);
             var dark=new Color(.065f,.09f,.15f);var cyan=new Color(.1f,.95f,1);var gold=new Color(1,.65f,.12f);
-            if(value==EquipmentKind.Blaster)
+            if (value == EquipmentKind.PretzelPinwheel)
+                TryBuildReviewedWeapon(MakeFeedAssembly(root), value, value.ToString(), new[] { "Praline disc" });
+            else if (value >= EquipmentKind.MidnightMintLMG && value <= EquipmentKind.CherryColaReserve)
+                TryBuildReviewedWeapon(root, value, value.ToString(), new[] { "Body", "Animated ammunition assembly" });
+            else if(value==EquipmentKind.Blaster)
             {
                 BuildDetailedAlienBlaster(root);
             }

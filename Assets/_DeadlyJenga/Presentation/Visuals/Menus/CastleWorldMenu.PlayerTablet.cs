@@ -891,11 +891,11 @@ namespace DeadlyJenga.CastlePrototype
             for (int i = 0; i < rangedItems.Length; i++)
             {
                 var kind = rangedItems[i];
-                Vector2 pos = new Vector2(-402 + (i % 2) * 184, 154 - (i / 2) * 60);
+                Vector2 pos = new Vector2(-402 + (i % 2) * 184, 160 - (i / 2) * Mathf.Min(60, 362 / Mathf.Max(1,(rangedItems.Length-1)/2)));
                 string name = CleanWeaponSlotName(kind);
                 int cur = slotIdx++;
                 var slot = TabletControl(tabletActions, tabletDeveloperWeapons, () => name,
-                    pos, new Vector2(176, 54), () => SelectWeaponKind(kind),
+                    pos, new Vector2(176, Mathf.Min(54, 352 / Mathf.Max(1,(rangedItems.Length-1)/2))), () => SelectWeaponKind(kind),
                     selected: () => tabletWeaponSelected == kind, font: 16);
                 slot.Label.resizeTextForBestFit = true;
                 slot.Label.resizeTextMinSize = 15;

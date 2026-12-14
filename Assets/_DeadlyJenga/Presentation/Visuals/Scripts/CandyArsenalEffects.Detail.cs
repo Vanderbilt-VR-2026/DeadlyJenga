@@ -219,6 +219,11 @@ namespace DeadlyJenga.Presentation
             {
                 BuildRocketCandy(root);
             }
+            else if (kind == EquipmentKind.PretzelPinwheel && EquipmentModelData.Parts.TryGetValue(kind,out var discParts))
+            {
+                foreach (var part in discParts)
+                    ModelPiece(root,"Spinning praline",part.mesh,part.material,Vector3.zero,Vector3.one);
+            }
             else
             {
                 var casing=ModelPiece(root,"Projectile casing",ProjectileMesh(kind),ordnanceMetal,Vector3.zero,Vector3.one);
@@ -227,7 +232,7 @@ namespace DeadlyJenga.Presentation
                     {casing.GetComponent<MeshFilter>().sharedMesh=part.mesh;casing.localRotation=Quaternion.Euler(0,0,90);break;}
             }
             Color color=Energy(kind);var block=new MaterialPropertyBlock();block.SetColor("_BaseColor",color);block.SetColor("_EmissionColor",color*2.2f);
-            if(kind!=EquipmentKind.Chainsaw&&kind!=EquipmentKind.RocketLauncher)
+            if(kind!=EquipmentKind.PretzelPinwheel&&kind!=EquipmentKind.Chainsaw&&kind!=EquipmentKind.RocketLauncher)
             {
                 var orb=Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
                 var hot = kind == EquipmentKind.DualUzi
@@ -362,7 +367,7 @@ namespace DeadlyJenga.Presentation
             EquipmentKind.Blaster => new(0,.125f,.57f),
             EquipmentKind.SheriffHammer => new(0,.12f,.53f),
             EquipmentKind.DualRifle => new(0,.15f,alternate?.73f:1f),
-            EquipmentKind.CompactSidearm => new(0,.145f,.653f),
+            EquipmentKind.MidnightMintLMG or EquipmentKind.JawbreakerLMG or EquipmentKind.WaferDouble or EquipmentKind.CherryColaReserve or EquipmentKind.CompactSidearm => new(0,.145f,.653f),
             EquipmentKind.StockPistol => StockPistolMuzzle,
             EquipmentKind.DualUzi => new(0,.12f,.51f),
             EquipmentKind.ChainGun => new(0,-.235f,1f),

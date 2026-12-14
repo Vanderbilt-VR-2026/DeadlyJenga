@@ -58,7 +58,12 @@ namespace DeadlyJenga.Core
             new EquipmentSpecification{name="PVP DAGGER",melee=true,damage=34*WeaponDamageBoost,cooldown=.35f,range=1.4f,radius=.16f,push=4},
             new EquipmentSpecification{name="FLYING HAND · 30 SECONDS",power=true},
             new EquipmentSpecification{name="COMPACT SIDEARM",magazine=24,reloadSeconds=1.6f,spread=.018f,
-                damage=13*WeaponDamageBoost,cooldown=.1f,range=55,radius=.035f,push=1}
+                damage=13*WeaponDamageBoost,cooldown=.1f,range=55,radius=.035f,push=1},
+            new EquipmentSpecification{name="MIDNIGHT MINT LMG", magazine=48, reloadSeconds=1.9f, damage=11, cooldown=.09f, range=55, radius=.035f, spread=.023f, push=1, automatic=true, twoHanded=true, backHolster=true},
+            new EquipmentSpecification{name="JAWBREAKER LMG", magazine=36, reloadSeconds=2.4f, damage=16, cooldown=.14f, range=50, radius=.045f, spread=.032f, push=1.5f, automatic=true, twoHanded=true, backHolster=true},
+            new EquipmentSpecification{name="WAFER DOUBLE", magazine=2, reloadSeconds=1.4f, damage=7, pellets=8, cooldown=.32f, range=19, radius=.025f, spread=.11f, push=2, twoHanded=true, backHolster=true},
+            new EquipmentSpecification{name="CHERRY COLA RESERVE", magazine=24, reloadSeconds=1.6f, damage=15, cooldown=.12f, range=60, radius=.025f, spread=.016f, push=1, automatic=true, twoHanded=true, backHolster=true},
+            new EquipmentSpecification{name="PRETZEL PINWHEEL", magazine=1, reloadSeconds=.8f, damage=18, cooldown=.8f, range=22, radius=.14f, projectileSpeed=18, push=3}
         };
         public static EquipmentSpecification Get(EquipmentKind kind)=>All[Mathf.Clamp((int)kind,0,All.Length-1)];
     }
