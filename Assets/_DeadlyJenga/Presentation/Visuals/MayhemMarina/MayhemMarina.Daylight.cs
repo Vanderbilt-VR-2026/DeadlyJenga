@@ -54,9 +54,9 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 float angle = i * 15;
                 mesh.ArcSlab(pier, Vector2.one * 1.81f, Vector2.one * 2.1f, .01f, angle, angle + 12,
-                    i % 2 == 0 ? F.CandyMint : F.CandyCream, false, 3);
+                    i % 2 == 0 ? F.LagoonPaint : F.ShellPaint, false, 3);
                 mesh.ArcSlab(pier, Vector2.one * .32f, Vector2.one * 1.43f, .01f, angle, angle + 15,
-                    i % 2 == 0 ? F.CandyCoral : F.CandyCream, false, 3);
+                    i % 2 == 0 ? F.VermilionPaint : F.ShellPaint, false, 3);
             }
 
             // Rolled gold hem and small pearl lamps around the plaza-facing arch.
