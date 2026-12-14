@@ -618,6 +618,7 @@ namespace DeadlyJenga.CastlePrototype
                 wardrobeWaitingForFloor = false;
                 wardrobeAvatar=AppearanceTarget();if(wardrobeAvatar==null)return;
 
+                ReleaseFollowView();
                 wardrobePlayer=Player;wardrobePaused=Player.InputSuspended;wardrobeCursor=Cursor.lockState;wardrobeCursorVisible=Cursor.visible;ResetWardrobeView();
 
                 wardrobeOpen=true;wardrobeVisited=true;wardrobeLastCategory=-1;wardrobeResetUntil=0;Player.InputSuspended=true;
@@ -1074,7 +1075,7 @@ namespace DeadlyJenga.CastlePrototype
             else wardrobeOrbit.Reset((Player?.ViewCamera?Player.ViewCamera.transform.eulerAngles.y:0)+180,2.15f);
         }
 
-        void OnDisable(){SetWardrobeOpen(false);if(lobbyAimBeam)lobbyAimBeam.enabled=false;if(lobbyAimDot)lobbyAimDot.gameObject.SetActive(false);}
+        void OnDisable(){ReleaseFollowView();SetWardrobeOpen(false);if(lobbyAimBeam)lobbyAimBeam.enabled=false;if(lobbyAimDot)lobbyAimDot.gameObject.SetActive(false);}
 
         void DisposeWardrobe()
 
