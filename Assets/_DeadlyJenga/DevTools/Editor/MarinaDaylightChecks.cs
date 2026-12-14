@@ -69,8 +69,8 @@ namespace DeadlyJenga.DevTools.Editor
             var m = marina.transform;
             var lights = marina.GetComponentsInChildren<Light>().Where(l => l.isActiveAndEnabled).ToArray();
             var probe = marina.GetComponentsInChildren<ReflectionProbe>().FirstOrDefault(p => p.customBakedTexture);
-            if (!probe || lights.Any(l => l.type == LightType.Point && l.shadows != LightShadows.None))
-                throw new InvalidOperationException("Missing reflection or costly point shadows");
+            if (!probe || lights.Length > 41 || lights.Any(l => l.type == LightType.Point && l.shadows != LightShadows.None))
+                throw new InvalidOperationException("Missing reflection or exceeded light budget");
             Debug.Log($"Daylight sun={sun.intensity} lights={lights.Length} reflection={probe.intensity} post={active.GetUniversalAdditionalCameraData().renderPostProcessing}");
             var camera = new GameObject(Key + " review").AddComponent<Camera>();
             camera.enabled = false;
@@ -102,7 +102,7 @@ namespace DeadlyJenga.DevTools.Editor
                     if (c.r < 8 && c.g < 8 && c.b < 8) dark++;
                 }
                 Debug.Log($"Daylight {label} eye={eye} aim={aim} fov={fov} white={hot * 100f / colors.Length:F2}% black={dark * 100f / colors.Length:F2}%");
-                if (hot + dark > colors.Length * .65f) throw new InvalidOperationException("Exposure failure " + label);
+                if (hot + dark > colors.Length * .05f) throw new InvalidOperationException("Exposure failure " + label);
             }
             var eye = m.InverseTransformPoint(active.transform.position);
             View("spawn", eye, eye + m.InverseTransformDirection(active.transform.forward), 68);
@@ -111,6 +111,7 @@ namespace DeadlyJenga.DevTools.Editor
             View("terminal", new Vector3(0, 3.5f, 3.5f), MayhemMarina.CinemaCenter, 58);
             View("shop", new Vector3(8.35f, 3.46f, 4.1f), new Vector3(15.35f, 3.11f, 4.1f), 65);
             View("island", new Vector3(-23, 22, -24), new Vector3(0, 3, 4), 56);
+            View("pier", new Vector3(-6, 4.6f, -5), new Vector3(-10, .9f, -8), 65);
             View("terrace", new Vector3(-7.75f, 3.5f, 7.6f), new Vector3(-16, 5.3f, 7.6f), 70);
             // Identical color references in the actual lobby light, away from saved player cosmetics.
             var prefab = Resources.Load<CandyPlayerRig>("CandyPlayerVisual");

@@ -45,6 +45,20 @@ namespace DeadlyJenga.CandyArt.Marina
                 }
             }
 
+            // Peppermint marquetry in the timber circle on the walk to the pier.
+            var pier = new Vector3(ArrivalCircle.x, ArrivalTop + .009f, ArrivalCircle.y);
+            mesh.ArcSlab(pier, Vector2.one * 2.17f, Vector2.one * 2.25f, .01f, 0, 360, F.Brass, false, 64);
+            mesh.ArcSlab(pier, Vector2.one * 1.54f, Vector2.one * 1.73f, .01f, 0, 360, F.Teal, false, 64);
+            mesh.Disk(pier, .31f, .01f, F.Brass, false, 32);
+            for (int i = 0; i < 24; i++)
+            {
+                float angle = i * 15;
+                mesh.ArcSlab(pier, Vector2.one * 1.81f, Vector2.one * 2.1f, .01f, angle, angle + 12,
+                    i % 2 == 0 ? F.CandyMint : F.CandyCream, false, 3);
+                mesh.ArcSlab(pier, Vector2.one * .32f, Vector2.one * 1.43f, .01f, angle, angle + 15,
+                    i % 2 == 0 ? F.CandyCoral : F.CandyCream, false, 3);
+            }
+
             // Rolled gold hem and small pearl lamps around the plaza-facing arch.
             var hem = new Vector3[49];
             for (int i = 0; i < hem.Length; i++)

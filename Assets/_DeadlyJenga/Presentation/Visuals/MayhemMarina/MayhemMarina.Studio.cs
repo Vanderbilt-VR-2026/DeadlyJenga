@@ -146,18 +146,19 @@ namespace DeadlyJenga.CandyArt.Marina
             {
                 bool outdoor = lamp.name.StartsWith("Ship lantern", StringComparison.Ordinal);
                 bool display = lamp.name.StartsWith("Display spot", StringComparison.Ordinal);
-                float gain = outdoor ? .26f : display ? .34f : .18f;
+                bool chandelier = lamp.name.StartsWith("Chandelier light", StringComparison.Ordinal);
+                float gain = outdoor ? .26f : display ? .32f : chandelier ? .24f : .055f;
                 Color color = Tint(lamp.color);
                 if (lamp.name == "Shop fill") color = new Color(.52f, .82f, 1f);
                 else if (!outdoor) color = Color.Lerp(color, new Color(1f, .82f, .64f), .75f);
                 var light = Accent(lamp.name, Position(lamp.p), color, Mathf.Sqrt(lamp.watts) * gain,
                     outdoor ? 2.7f : display ? 5.6f : 5.4f);
-                if (display)
+                if (display || chandelier)
                 {
                     light.type = LightType.Spot;
-                    light.transform.localRotation = Quaternion.LookRotation(Position(lamp.aim), Vector3.forward);
-                    light.spotAngle = 58;
-                    light.innerSpotAngle = 29;
+                    light.transform.localRotation = Quaternion.LookRotation(chandelier ? Vector3.down : Position(lamp.aim), Vector3.forward);
+                    light.spotAngle = chandelier ? 105 : 58;
+                    light.innerSpotAngle = chandelier ? 58 : 29;
                 }
             }
             var panorama = Resources.Load<Cubemap>(StudioPath + "StudioReflection");
@@ -183,6 +184,18 @@ namespace DeadlyJenga.CandyArt.Marina
 
         static void TuneShopFinish(Material material)
         {
+            // Separate pale counters from the wall and floor without losing the grain.
+            Color dye = material.name switch
+            {
+                "SS Wallpaper stripes" => new Color(.61f, .89f, .93f),
+                "SS Floor planks" => new Color(.90f, .72f, .61f),
+                "SS Dark wood" => new Color(.81f, .60f, .58f),
+                "SS Teal" or "SS Mint clapboard" or "SS Teal enamel" => new Color(.49f, .98f, 1f),
+                "SS Lilac" or "SS Grape" => new Color(.94f, .68f, 1f),
+                "SS Coral" or "SS Deep coral" => new Color(1f, .57f, .65f),
+                _ => Color.white
+            };
+            material.SetColor("_BaseColor", material.GetColor("_BaseColor") * dye);
             float furnitureLimit = material.name switch
             {
                 "SS Carrara marble" => .66f,
