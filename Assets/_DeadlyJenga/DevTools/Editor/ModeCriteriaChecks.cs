@@ -92,6 +92,43 @@ namespace DeadlyJenga.DevTools.Editor
                     solo.Tick(.5f);
                     Check(solo.Phase==RoundPhase.Victory,timedMode+" resolves its deadline with one remaining player");
                 }
+                var loneSurvivor = Create(GameModeKind.Survival);
+                loneSurvivor.Remove("b");
+                loneSurvivor.Tick(.1f);
+                Check(loneSurvivor.Phase == RoundPhase.Playing, "Solo Survival remains playable while the survivor lives");
+                loneSurvivor.Kill("a", null);
+                loneSurvivor.Tick(.1f);
+                Check(loneSurvivor.Phase == RoundPhase.Victory && loneSurvivor.Winner == "Nobody",
+                    "Solo Survival resolves the last death immediately");
+
+                var loading = new DeadlyJenga.CastlePrototype.GameFlowState
+                {
+                    roomId = "stop-fixture",
+                    profileId = "cargo",
+                    operationId = "stop-fixture/1",
+                    operationSequence = 1,
+                    attempts = 1,
+                    round = 1,
+                    phase = DeadlyJenga.CastlePrototype.GameFlowPhase.LoadingGame,
+                    pending = DeadlyJenga.CastlePrototype.GameFlowEffect.LoadGame,
+                    humanIds = new[] { "a" },
+                    launchIds = new[] { "a" },
+                    playerPlaylist = true,
+                    automatic = true,
+                    playChoice = "auto",
+                };
+                var flow = new DeadlyJenga.CastlePrototype.RoomGameFlow(loading);
+                Check(flow.StopPlay(0), "Play accepts a stop during scene load");
+                var successor = new DeadlyJenga.CastlePrototype.RoomGameFlow(flow.State);
+                Check(successor.AdoptAuthority(1) &&
+                    successor.SceneCompleted(1, loading.operationId, DeadlyJenga.CastlePrototype.GameFlowEffect.LoadGame) &&
+                    successor.State.pending == DeadlyJenga.CastlePrototype.GameFlowEffect.ReturnLobby,
+                    "A new authority dispatches the persisted stop when Game finishes loading");
+                var uninterrupted = new DeadlyJenga.CastlePrototype.RoomGameFlow(loading);
+                Check(uninterrupted.SceneCompleted(0, loading.operationId, DeadlyJenga.CastlePrototype.GameFlowEffect.LoadGame) &&
+                    uninterrupted.State.phase == DeadlyJenga.CastlePrototype.GameFlowPhase.Playing,
+                    "An ordinary launch still enters the round");
+
                 var mystery=Create(GameModeKind.MurderMystery);mystery.Find("a").frame.kills=7;mystery.Find("a").frame.deaths=2;
                 var secret=mystery.Snapshot();Check(secret.topTen.Length==0&&secret.players.All(p=>p.kills==0&&p.deaths==0&&p.metric==0),"Live Mystery snapshot does not expose identifying kill totals");
                 mystery.FinishMystery("Innocents");Check(mystery.Snapshot().players.First(p=>p.id=="a").kills==7,"Mystery totals become available after round conclusion");
@@ -99,6 +136,25 @@ namespace DeadlyJenga.DevTools.Editor
             }
             catch(Exception e){File.WriteAllText(path,"FAIL after "+assertions+" assertions\n"+e);throw;}
         }
+        public static void RunAuditContractsBatch()
+        {
+            try
+            {
+                Run();
+                BotObjectiveContractChecks.Run();
+                if (!BotObjectiveContractChecks.LastPassed)
+                    throw new InvalidOperationException("Bot objective contract validation failed.");
+                if (!EditorApplication.ExecuteMenuItem("Tools/Deadly Jenga/Validate Disaster Setup"))
+                    throw new InvalidOperationException("Disaster catalog validator is unavailable.");
+                AutomaticDisasterScheduleChecks.Run();
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                EditorApplication.Exit(2);
+            }
+        }
+
         public static IEnumerator CheckClosedMenuInputPlay()
         {
             if(!Application.isPlaying)throw new InvalidOperationException("Closed-menu XR input regression requires Play Mode; Editor input updates intentionally do not process actions.");

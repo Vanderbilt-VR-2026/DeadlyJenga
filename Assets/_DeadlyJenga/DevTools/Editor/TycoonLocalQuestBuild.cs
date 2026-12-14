@@ -27,7 +27,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if(!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android,BuildTarget.Android))throw new Exception("Android support is not installed");
                 PlayerSettings.productName="Deadly Jenga";
                 PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android,"com.deadlyjenga.quest3");
-                PlayerSettings.bundleVersion="0.4.0";PlayerSettings.Android.bundleVersionCode=20261112;
+                int versionCode = BuildVersionCode(args);
+                PlayerSettings.bundleVersion = "0.4.0." + versionCode;
+                PlayerSettings.Android.bundleVersionCode = versionCode;
                 PlayerSettings.Android.minSdkVersion=AndroidSdkVersions.AndroidApiLevel32;
                 PlayerSettings.Android.targetSdkVersion=AndroidSdkVersions.AndroidApiLevel35;
                 PlayerSettings.Android.targetArchitectures=AndroidArchitecture.ARM64;
@@ -74,12 +76,29 @@ namespace DeadlyJenga.DevTools.Editor
                 foreach(var step in result.steps)foreach(var message in step.messages)
                     if(message.type==LogType.Error||message.type==LogType.Exception)File.AppendAllText(report,step.name+": "+message.content+"\n");
                 if(result.summary.result!=BuildResult.Succeeded||!File.Exists(output))throw new Exception("Quest APK build failed: "+result.summary.result);
-                File.WriteAllText(ProjectPath.Report("TycoonLocalQuestBuild.json"),JsonUtility.ToJson(new Receipt{project=Directory.GetParent(Application.dataPath).FullName,apk=output,bytes=new FileInfo(output).Length,result="Succeeded",errors=result.summary.totalErrors,warnings=result.summary.totalWarnings,unity=Application.unityVersion,package="com.deadlyjenga.quest3"},true));
+                File.WriteAllText(ProjectPath.Report("TycoonLocalQuestBuild.json"),JsonUtility.ToJson(new Receipt{project=Directory.GetParent(Application.dataPath).FullName,apk=output,bytes=new FileInfo(output).Length,result="Succeeded",errors=result.summary.totalErrors,warnings=result.summary.totalWarnings,unity=Application.unityVersion,package="com.deadlyjenga.quest3",versionName=PlayerSettings.bundleVersion,versionCode=versionCode},true));
                 EditorApplication.Exit(0);
             }
             catch(Exception error){File.AppendAllText(report,"FAIL "+error+"\n");Debug.LogException(error);EditorApplication.Exit(2);}
         }
+        static int BuildVersionCode(string[] args)
+        {
+            const int lastLegacyVersion = 20261112;
+            int option = Array.IndexOf(args, "-questVersionCode");
+            if (option >= 0)
+            {
+                if (option + 1 < args.Length && int.TryParse(args[option + 1], out int supplied) &&
+                    supplied > lastLegacyVersion && supplied <= 2100000000)
+                    return supplied;
+                throw new ArgumentException("-questVersionCode must be above 20261112 and at most 2100000000.");
+            }
+
+            // Existing automated callers still get increasing identifiers without a new required flag.
+            long seconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1767225600;
+            return checked(lastLegacyVersion + 1 + (int)Math.Max(0, seconds));
+        }
+
         [Serializable] sealed class Receipt
-        {public string project,apk,result,unity,package;public long bytes;public int errors,warnings;}
+        {public string project,apk,result,unity,package,versionName;public long bytes;public int errors,warnings,versionCode;}
     }
 }

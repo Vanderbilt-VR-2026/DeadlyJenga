@@ -265,7 +265,13 @@ namespace DeadlyJenga.Presentation
             return Keyboard.current != null;
         }
 
-        void OnDisable() => ClearZoom();
+        void OnEnable() => CandyDisasterVisuals.FireAppearanceChanged += MarkFireAppearanceDirty;
+
+        void OnDisable()
+        {
+            CandyDisasterVisuals.FireAppearanceChanged -= MarkFireAppearanceDirty;
+            if (miniature) ResetReplica();
+        }
 
         void OnApplicationFocus(bool focused)
         {

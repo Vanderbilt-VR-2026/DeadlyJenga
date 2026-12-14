@@ -65,8 +65,7 @@ namespace DeadlyJenga.Modes
             automaticWeights.Clear();
             var profile = MapDisasterProfile.AutomaticScheduleProfile();
             // PvP owns its match cadence. Map profiles still control hazard eligibility and intensity.
-            float cadence = Rules.mode is GameModeKind.TeamTickets or GameModeKind.Vip
-                ? Rules.disasterMinInterval
+            float cadence = PublicPvpLoadout ? Rules.disasterMinInterval
                 : profile ? profile.automaticCadenceSeconds : 0;
             automaticCadence = AutomaticDisasterSchedule.NormalizeCadence(cadence);
             float quiet = profile ? profile.automaticDebrisQuietSeconds : 3;
