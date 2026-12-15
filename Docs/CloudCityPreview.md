@@ -31,3 +31,9 @@ This is a developer checkpoint, outside the integrated sprint and release packag
 ## Apricot sky
 
 Verified on origin/codex/cloud-city-social at d6de51f3b490aacd9504d492c19a796918e16c32, following 7c68e5396665d520ded8cf755d4b2790951d6c38. The developer visit uses an 8192 × 4096 baked panorama, with the sun aligned to the existing directional light. No Core or gameplay changes. Desktop Editor Play Mode via CloudSocialChecks.RunBatch confirmed the active 8192 × 4096 ASTC 8x8 texture, shader, population, tap, car, walking, vault, climb and Home return. Inspect City-sky and City-sun in the validation outputs. The Standalone override requests BC7. Native builds, memory and physical Quest remain unverified. This remains a developer preview.
+
+## Bonbon Heights
+
+Verified on origin/codex/cloud-city-social at 19e98210719c6cb33e6d709135b72fa48a4aeb4e, following the sky handoff at 67759c4e8a0fdf6af611591b23e2e030f7549215. Replaces the smooth banks in b1d3b949 and fixes the UV and animation regressions at abc935d3 and 9f130ef5. Presentation and DevTools only. Look northwest from the north cream walk. Four curved district cutouts, two banks of cloud relief meshes with baked lighting and a 3D tram form distant scenery without colliders. Keep the cloud textures and the skyline shader variants together.
+
+CloudSocialChecks.RunBatch passed in desktop Play Mode. It verified all four textures, both cloud UV channels, seven renderers, no colliders, tram and mist displacement (2.38 m and 0.19 m), Home visit and return, walking, vault, climb, tap and car use. Review City-kingdom-north, City-kingdom-promenade and City-kingdom-detail in validation outputs. Some views are occluded by foreground shops. This is a scenic backdrop designed for island viewing. Validate stereo, transparent overdraw and frame time on Quest before promotion. No release package or integration claimed.
