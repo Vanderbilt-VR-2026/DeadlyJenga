@@ -51,7 +51,7 @@ Shader "Mainland/Windows"
     float grazing=pow(1-saturate(dot(N,V)),4);
     float3 reflected=Sky(float3(R.x,max(.025,R.y),R.z),2);
     float sheen=pow(saturate(dot(R,normalize(float3(.46,.81,-.38)))),96);
-    return half4(float3(.05,.27,.31)+.62*reflected+sheen,.19+.47*grazing);
+    return half4(float3(.05,.27,.31)+.62*reflected+sheen,.135+.35*grazing);
    }
    ENDHLSL
   }

@@ -50,6 +50,9 @@ Shader "Mainland/Glaze"
     float3 V=SafeNormalize(eye);
     float3 face=SafeNormalize(cross(ddy(i.world),ddx(i.world)));
     float3 N=dot(i.n,i.n)>.05?normalize(i.n):face;
+    // Flat panels share their perimeter vertices with the bevel.
+    float axial=max(abs(face.x),max(abs(face.y),abs(face.z)));
+    if(axial>.99999)N=face;
     N=dot(N,V)<0?-N:N;
     float3 R=reflect(-V,N);
     float grazing=pow(1-saturate(dot(N,V)),4);
@@ -61,36 +64,58 @@ Shader "Mainland/Glaze"
     float3 glow=i.finish.z*float3(.82,.47,.19);
     float3 result=base*(fill*.83+glow+sun*float3(.68,.55,.39));
     float3 env=Sky(R,lerp(5,3,gold));
-    float bands=smoothstep(.03,.09,R.y)+.27*exp(-abs(R.y+.24)*14);
+    float bands=smoothstep(-.13,.25,R.y)+.24*exp(-abs(R.y+.24)*14);
     env=lerp(float3(.18,.074,.034),env,bands);
     float studio=pow(saturate(dot(R,normalize(float3(-.6,.64,.45)))),20);
     float spec=pow(saturate(dot(R,L)),76)*1.6+.5*studio;
-    float3 metal=(.23+env*1.32+spec+.56*sun+glow)*float3(1,.61,.17);
-    result=lerp(result+spec*.46+env*(.043+.22*grazing),metal,gold);
-    result*=i.tint.a;
+    float3 metal=(.32+env*1.42+spec+.66*sun+glow)*float3(1,.56,.105);
+    float flatPanel=axial>.99999 ? .27 : 1;
+    result=lerp(result+flatPanel*(spec*.46+env*(.043+.22*grazing)),metal,gold);
+    result*=lerp(i.tint.a,1,.13);
+    float dist=length(eye);
+    if(dist<15)
+    {
+     float3 p=i.local*105;
+     float grit=frac(52.982*frac(dot(floor(p),float3(.0671,.00584,.0346))))-.5;
+     result*=1+.045*grit*(1-smoothstep(3,15,dist));
+    }
     if(_FirstFloor>=0)
     {
      float floorId=floor((i.local.y+.14)/4.8);
      float height=i.local.y-4.8*floorId;
      float2 tileUV=i.local.xz/32+.5;
-     if(height<1.6 && all(tileUV>.006) && all(tileUV<.994))
+     if(all(tileUV>.006) && all(tileUV<.994))
      {
       float id=_FirstFloor+floorId;
       float2 lookup=(float2(fmod(id,16),floor(id/16))+tileUV)/16;
       float2 illumination=SAMPLE_TEXTURE2D_LOD(_Courts,sampler_Courts,lookup,0).rg;
       result*=1-.74*illumination.r*(1-smoothstep(.03,.82,height));
-      result+=base*illumination.g*float3(.61,.36,.14)*(1-smoothstep(0,1.6,height));
+      float lamp=illumination.g;
+      result+=base*lamp*float3(.59,.35,.14)*(1-smoothstep(.12,2.9,height));
+      result+=base*lamp*float3(.64,.42,.22)*smoothstep(3.4,4.55,height);
+      float wall=min(11.7-abs(i.local.x),9.4-abs(i.local.z));
+      if(height<.12 && N.y>.97 && wall>0)result*=.77+.23*smoothstep(0,1,wall);
+      if(height<.2 && N.y>.94)result*=1-.16*(1-smoothstep(0,.2,height));
      }
      if(N.y>.93 && abs(height)<.015)
      {
       float2 slab=i.local.xz/1.25;
       float2 edge=abs(frac(slab+.5)-.5);
-      float joint=smoothstep(0,.007,min(edge.x,edge.y));
-      result*=.78+.22*joint;
+      float joint=smoothstep(0,.012,min(edge.x,edge.y));
+      result*=.84+.16*joint;
      }
     }
     result=lerp(result,float3(1.84,1.46,.72),i.finish.y);
-    float haze=smoothstep(40,520,length(eye))*.68;
+    if(_FirstFloor<0 && i.world.y<0 && dist<40)
+    {
+     float2 uv=i.world.xz*1.2;
+     float2 edge=abs(frac(uv+.5)-.5);
+     float seam=1-smoothstep(0,.012,min(edge.x,edge.y));
+     float noise=frac(52.982*frac(dot(floor(uv*85),float2(.0671,.00584))))-.5;
+     if(i.world.y>-.032 && i.world.y<-.024)result*=1-.22*seam;
+     result*=1+.12*noise*(1-smoothstep(5,30,dist));
+    }
+    float haze=smoothstep(40,520,dist)*.68;
     return half4(lerp(result,float3(.63,.79,.95),haze),1);
    }
    ENDHLSL

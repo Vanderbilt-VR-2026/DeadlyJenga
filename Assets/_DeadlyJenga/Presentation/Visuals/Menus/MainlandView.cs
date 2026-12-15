@@ -34,6 +34,7 @@ namespace DeadlyJenga.Presentation
         Material sugar, sky, glass;
         Texture2D courts;
         byte[] floorIndex;
+        MaterialPropertyBlock floorProps;
         readonly HashSet<Mesh> live=new HashSet<Mesh>();
         public bool Ready {get;private set;}
         public int ProxyCount {get;private set;}
@@ -41,10 +42,10 @@ namespace DeadlyJenga.Presentation
         public float PeakUploadMs {get;private set;}
         public bool Detailed(int i)=>sites[i].detail && sites[i].detail.activeSelf;
 
-        readonly MemoryStream scratch=new MemoryStream(4*1024*1024);
+        readonly MemoryStream scratch=new MemoryStream(12*1024*1024);
         readonly List<Piece> buffers=new List<Piece>();
 
-        byte[] packed=new byte[2*1024*1024];
+        byte[] packed=new byte[6*1024*1024];
         Piece[][] Decode(byte[] bytes,int length,int count)
         {
             using var stream=new GZipStream(new MemoryStream(bytes,0,length,false),CompressionMode.Decompress);
@@ -121,7 +122,7 @@ namespace DeadlyJenga.Presentation
             renderer.sharedMaterial=part.window?glass:sugar;
             if(index>=0 && !part.window)
             {
-                var props=new MaterialPropertyBlock();
+                var props=floorProps;
                 props.SetFloat("_FirstFloor",floorIndex[index]);
                 renderer.SetPropertyBlock(props);
             }
@@ -195,6 +196,7 @@ namespace DeadlyJenga.Presentation
             sky=new Material(Resources.Load<Shader>("CloudSocial/Daylight"));
             sky.SetTexture("_SkyTex",Resources.Load<Texture2D>("CloudSocial/Apricot"));
             RenderSettings.skybox=sky;
+            floorProps=new MaterialPropertyBlock();
             var atlas=Resources.Load<TextAsset>("Mainland/Courts");
             var field=atlas.GetData<byte>();
             floorIndex=new byte[city.Count];
