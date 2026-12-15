@@ -8,11 +8,115 @@ using System.Collections.Generic;
 using DeadlyJenga.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace DeadlyJenga.Presentation
 {
     public sealed class MainlandView : MonoBehaviour, IMainlandWarmup
     {
+        UniversalRenderPipelineAsset mainlandPipeline;
+        RenderPipelineAsset previousPipeline;
+        VolumeProfile grade;
+        Texture3D bounce;
+        Light sunlight;
+        bool desktop;
+
+        void LightDistrict()
+        {
+            desktop=!Application.isMobilePlatform && !UnityEngine.XR.XRSettings.isDeviceActive;
+            if(desktop && GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset original)
+            {
+                previousPipeline=QualitySettings.renderPipeline;
+                mainlandPipeline=Instantiate(original);
+                mainlandPipeline.hideFlags=HideFlags.HideAndDontSave;
+                mainlandPipeline.name="Mainland daylight";
+                mainlandPipeline.renderScale=1;
+                mainlandPipeline.msaaSampleCount=4;
+                mainlandPipeline.supportsHDR=true;
+                mainlandPipeline.shadowDistance=48;
+                mainlandPipeline.shadowCascadeCount=2;
+                mainlandPipeline.cascade2Split=.32f;
+                mainlandPipeline.mainLightShadowmapResolution=4096;
+                QualitySettings.renderPipeline=mainlandPipeline;
+            }
+            sunlight=new GameObject("Late afternoon").AddComponent<Light>();
+            sunlight.transform.SetParent(transform,false);
+            sunlight.transform.rotation=Quaternion.LookRotation(new Vector3(-.54f,-.84f,.61f));
+            sunlight.type=LightType.Directional;
+            sunlight.color=new Color(1,.89f,.75f);
+            sunlight.intensity=1.25f;
+            sunlight.shadows=desktop?LightShadows.Soft:LightShadows.None;
+            sunlight.shadowStrength=.88f;
+            sunlight.shadowBias=.18f;
+            sunlight.shadowNormalBias=.24f;
+            RenderSettings.sun=sunlight;
+            if(!desktop)return;
+            var volume=gameObject.AddComponent<Volume>();
+            volume.isGlobal=true;
+            volume.priority=50;
+            grade=ScriptableObject.CreateInstance<VolumeProfile>();
+            volume.sharedProfile=grade;
+            grade.Add<Tonemapping>().mode.Override(TonemappingMode.ACES);
+            var color=grade.Add<ColorAdjustments>();
+            color.postExposure.Override(.32f);
+            color.saturation.Override(3);
+            var bloom=grade.Add<Bloom>();
+            bloom.threshold.Override(1.12f);
+            bloom.intensity.Override(.25f);
+            bloom.scatter.Override(.56f);
+            var vignette=grade.Add<Vignette>();
+            vignette.intensity.Override(.18f);
+            vignette.smoothness.Override(.42f);
+        }
+
+        public void ConfigureCamera(Camera cam)
+        {
+            cam.clearFlags=CameraClearFlags.Skybox;
+            if(!desktop)return;
+            cam.allowHDR=true;
+            cam.allowMSAA=true;
+            var data=cam.GetUniversalAdditionalCameraData();
+            data.renderPostProcessing=true;
+            data.renderShadows=true;
+            data.antialiasing=AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            data.antialiasingQuality=AntialiasingQuality.High;
+        }
+
+        static Task<byte[]> UnpackLight()
+        {
+            var source=Resources.Load<TextAsset>("Mainland/Bounce");
+            var bytes=source.bytes;
+            Resources.UnloadAsset(source);
+            return Task.Run(()=>
+            {
+                using var reader=new GZipStream(new MemoryStream(bytes),CompressionMode.Decompress);
+                byte[] volume=new byte[640*640*54*2];
+                int used=0;
+                while(used<volume.Length)
+                {
+                    int read=reader.Read(volume,used,volume.Length-used);
+                    if(read==0)throw new EndOfStreamException("Incomplete Mainland lighting");
+                    used+=read;
+                }
+                return volume;
+            });
+        }
+
+        void RestoreLighting()
+        {
+            if(mainlandPipeline)
+            {
+                if(QualitySettings.renderPipeline==mainlandPipeline)QualitySettings.renderPipeline=previousPipeline;
+                Destroy(mainlandPipeline);
+            }
+            if(grade)
+            {
+                foreach(var part in grade.components)if(part)Destroy(part);
+                Destroy(grade);
+            }
+            if(bounce)Destroy(bounce);
+        }
+
         class Piece
         {
             public Vector3[] points, normals;
@@ -32,7 +136,7 @@ namespace DeadlyJenga.Presentation
         Site[] sites;
         IMainlandLayout city;
         Material sugar, sky, glass;
-        Texture2D courts;
+        Texture2D courts, surfaces;
         byte[] floorIndex;
         MaterialPropertyBlock floorProps;
         readonly HashSet<Mesh> live=new HashSet<Mesh>();
@@ -126,7 +230,7 @@ namespace DeadlyJenga.Presentation
                 props.SetFloat("_FirstFloor",floorIndex[index]);
                 renderer.SetPropertyBlock(props);
             }
-            renderer.shadowCastingMode=ShadowCastingMode.Off;
+            renderer.shadowCastingMode=desktop && !part.window && parent!=transform ? ShadowCastingMode.TwoSided : ShadowCastingMode.Off;
             renderer.lightProbeUsage=LightProbeUsage.Off;
             renderer.reflectionProbeUsage=ReflectionProbeUsage.Off;
             PeakUploadMs=Mathf.Max(PeakUploadMs,(float)((Time.realtimeSinceStartupAsDouble-start)*1000));
@@ -190,6 +294,8 @@ namespace DeadlyJenga.Presentation
         IEnumerator Start()
         {
             city=GetComponent<IMainlandLayout>();
+            LightDistrict();
+            var lighting=UnpackLight();
             while(!city.Plotted)yield return null;
             sugar=new Material(Resources.Load<Shader>("Mainland/Glaze"));
             glass=new Material(Resources.Load<Shader>("Mainland/Windows"));
@@ -219,6 +325,18 @@ namespace DeadlyJenga.Presentation
                     bounds=new Bounds(root.TransformPoint(b.center.x,0,b.center.y),new Vector3(b.width,80,b.height))};
                 site.proxy.transform.SetParent(root,false);
             }
+            var texture=Resources.Load<TextAsset>("Mainland/Surfaces");
+            surfaces=new Texture2D(512,512,TextureFormat.RGBA32,true,true){filterMode=FilterMode.Trilinear,anisoLevel=4};
+            surfaces.SetPixelData(texture.GetData<byte>(),0);
+            surfaces.Apply(true,true);
+            Resources.UnloadAsset(texture);
+            sugar.SetTexture("_Finish",surfaces);
+            while(!lighting.IsCompleted)yield return null;
+            bounce=new Texture3D(640,640,54,TextureFormat.RG16,false);
+            bounce.SetPixelData(lighting.Result,0);
+            bounce.Apply(false,true);
+            lighting=null;
+            sugar.SetTexture("_Bounce",bounce);
             Streets();
             while(!load.IsCompleted)yield return null;
             for(int i=0;i<sites.Length;i++)
@@ -232,7 +350,7 @@ namespace DeadlyJenga.Presentation
             while(true)
             {
                 var eye=Services.Session?.ActiveCamera;
-                if(eye && !cameraSet){eye.clearFlags=CameraClearFlags.Skybox;cameraSet=true;}
+                if(eye && !cameraSet){ConfigureCamera(eye);cameraSet=true;}
                 Vector3 point=eye?eye.transform.position:city.Arrival;
                 int next=-1;
                 float best=38*38;
@@ -300,6 +418,8 @@ namespace DeadlyJenga.Presentation
         void OnDestroy()
         {
             foreach(var mesh in live)if(mesh)Destroy(mesh);
+            RestoreLighting();
+            if(surfaces)Destroy(surfaces);
             if(courts)Destroy(courts);
             if(glass)Destroy(glass);
             if(sky)Destroy(sky);

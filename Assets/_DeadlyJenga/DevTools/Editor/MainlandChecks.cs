@@ -69,8 +69,9 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var cam=new GameObject("Mainland review").AddComponent<Camera>();
             cam.enabled=false;
+            Object.FindFirstObjectByType<MainlandView>().ConfigureCamera(cam);
             cam.farClipPlane=800;
-            var target=new RenderTexture(960,720,24){antiAliasing=2};
+            var target=new RenderTexture(960,720,24){antiAliasing=4};
             cam.targetTexture=target;
             var pixel=new Texture2D(960,720,TextureFormat.RGB24,false);
             var old=RenderTexture.active;
@@ -106,6 +107,7 @@ namespace DeadlyJenga.DevTools.Editor
             var button=Entry();
             if(!button)throw new Exception("Missing Home entry");
             Log("Button present. Interactable "+button.interactable);
+            var pipeline=QualitySettings.renderPipeline;
             button.onClick.Invoke();
             float start=Time.realtimeSinceStartup;
             while(Services.Session?.Player==null&&Time.realtimeSinceStartup-start<125)yield return null;
@@ -203,6 +205,7 @@ namespace DeadlyJenga.DevTools.Editor
             city.SetMenu(true);
             for(int i=0;i<60;i++)yield return null;
             if(!Entry()||Services.Session!=null||Services.World!=null)throw new Exception("Return");
+            if(QualitySettings.renderPipeline!=pipeline)throw new Exception("Mainland rendering leaked to Home");
             Log("PASS Home / Candy Mainland / Home");
             SessionState.SetInt(Key+"Exit",0);
         }

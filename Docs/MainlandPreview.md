@@ -11,3 +11,7 @@ Run DeadlyJenga.DevTools.Editor.MainlandChecks.RunBatch to exercise Home, layout
 ## Mainland finish revision
 
 The close tier now carries bevels, angle-weighted normals, ambient occlusion, lamp light, transparent glazing and reflective gold. Source animation remains frozen. To rebuild, run pack.py with the project box directory and the extracted pieces directory, then floors.py with the same two arguments and verify.py with the box directory alone. Use Python with NumPy, SciPy and OpenCV. This version asserts the original parcel file stays identical. The lighting atlas tracks 178 floors at 128 pixels per floor. Rebuild geometry and lighting together. Compare the five street and five interior views from MainlandChecks with d872d535 baseline using the same camera offsets. Random neighboring lots may vary.
+
+## Room lighting
+
+Run irradiance.py with the same arguments as floors.py and surfaces.py with only the box directory. Lighting occupies a 640 by 640 by 54 two-channel volume subdivided into 178 storeys and decoded during arrival. Rebuild when changing the building catalog, floor order, props or lights. The desktop visit uses a temporary copy of the active render pipeline and restores it at exit. The review camera shares the visit camera setup. Mobile and XR skip the desktop override.

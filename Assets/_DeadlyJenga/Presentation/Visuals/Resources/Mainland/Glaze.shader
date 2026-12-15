@@ -1,8 +1,13 @@
 Shader "Mainland/Glaze"
 {
- Properties { _Courts ("Floor light", 2D) = "black" {}
- _FirstFloor ("First floor", Float) = -1
- _SkyTex ("Apricot daylight", 2D) = "white" {} }
+ Properties
+ {
+  _SkyTex ("Apricot daylight",2D)="white"{}
+  _Courts ("Floor light",2D)="black"{}
+  _Bounce ("Room light",3D)=""{}
+  _Finish ("Surface patterns",2D)="gray"{}
+  _FirstFloor ("First floor",Float)=-1
+ }
  SubShader
  {
   Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" }
@@ -11,15 +16,20 @@ Shader "Mainland/Glaze"
    Tags { "LightMode"="UniversalForward" }
    Cull Off
    HLSLPROGRAM
+   #pragma target 3.5
    #pragma vertex Vert
    #pragma fragment Frag
    #pragma multi_compile_instancing
+   #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+   #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
-   float _FirstFloor;
-   TEXTURE2D(_Courts);
-   SAMPLER(sampler_Courts);
-   TEXTURE2D(_SkyTex);
-   SAMPLER(sampler_SkyTex);
+   TEXTURE2D(_SkyTex); SAMPLER(sampler_SkyTex);
+   TEXTURE2D(_Courts); SAMPLER(sampler_Courts);
+   TEXTURE3D(_Bounce); SAMPLER(sampler_Bounce);
+   TEXTURE2D(_Finish); SAMPLER(sampler_Finish);
+   CBUFFER_START(UnityPerMaterial)
+    float _FirstFloor;
+   CBUFFER_END
    struct Input { float3 p:POSITION; float3 n:NORMAL; float4 c:COLOR; float2 light:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
    struct Output { float4 pos:SV_POSITION; float3 world:TEXCOORD0; float4 tint:COLOR; float3 n:TEXCOORD1; float4 finish:TEXCOORD2; float3 local:TEXCOORD3; UNITY_VERTEX_OUTPUT_STEREO };
    Output Vert(Input i)
@@ -35,7 +45,8 @@ Shader "Mainland/Glaze"
     float3 rgb=i.c.rgb*255;
     float gold=all(abs(rgb-float3(249,181,64))<1.5);
     float lamp=all(abs(rgb-float3(255,246,175))<1.5);
-    o.finish=float4(gold,lamp,i.light.x,i.light.y);
+    float window=all(abs(rgb-float3(99,174,192))<1.5);
+    o.finish=float4(gold,lamp,i.light.x,window);
     return o;
    }
    float3 Sky(float3 r,float blur)
@@ -43,81 +54,119 @@ Shader "Mainland/Glaze"
     float2 uv=.5+float2(atan2(r.x,r.z+1e-6)/(2*PI),asin(clamp(r.y,-1,1))/PI);
     return SAMPLE_TEXTURE2D_LOD(_SkyTex,sampler_SkyTex,uv,blur).rgb;
    }
+   float Joint(float2 uv,float width)
+   {
+    float2 edge=abs(frac(uv+.5)-.5);
+    float2 aa=max(fwidth(uv),.0001);
+    float2 line=saturate((width-edge)/aa+.5)*saturate(2*width/aa);
+    return max(line.x,line.y);
+   }
    half4 Frag(Output i):SV_Target
    {
     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
     float3 eye=GetCameraPositionWS()-i.world;
+    float dist=length(eye);
     float3 V=SafeNormalize(eye);
     float3 face=SafeNormalize(cross(ddy(i.world),ddx(i.world)));
     float3 N=dot(i.n,i.n)>.05?normalize(i.n):face;
-    // Flat panels share their perimeter vertices with the bevel.
-    float axial=max(abs(face.x),max(abs(face.y),abs(face.z)));
-    if(axial>.99999)N=face;
+    if(max(abs(face.x),max(abs(face.y),abs(face.z)))>.99999)N=face;
     N=dot(N,V)<0?-N:N;
     float3 R=reflect(-V,N);
     float grazing=pow(1-saturate(dot(N,V)),4);
-    float3 L=normalize(float3(.46,.81,-.38));
-    float sun=saturate(dot(N,L));
-    float gold=i.finish.x;
     float3 base=i.tint.rgb;
-    float3 fill=lerp(float3(.38,.26,.23),float3(.7,.8,.96),N.y*.5+.5);
-    float3 glow=i.finish.z*float3(.82,.47,.19);
-    float3 result=base*(fill*.83+glow+sun*float3(.68,.55,.39));
-    float3 env=Sky(R,lerp(5,3,gold));
-    float bands=smoothstep(-.13,.25,R.y)+.24*exp(-abs(R.y+.24)*14);
-    env=lerp(float3(.18,.074,.034),env,bands);
-    float studio=pow(saturate(dot(R,normalize(float3(-.6,.64,.45)))),20);
-    float spec=pow(saturate(dot(R,L)),76)*1.6+.5*studio;
-    float3 metal=(.32+env*1.42+spec+.66*sun+glow)*float3(1,.56,.105);
-    float flatPanel=axial>.99999 ? .27 : 1;
-    result=lerp(result+flatPanel*(spec*.46+env*(.043+.22*grazing)),metal,gold);
-    result*=lerp(i.tint.a,1,.13);
-    float dist=length(eye);
-    if(dist<15)
-    {
-     float3 p=i.local*105;
-     float grit=frac(52.982*frac(dot(floor(p),float3(.0671,.00584,.0346))))-.5;
-     result*=1+.045*grit*(1-smoothstep(3,15,dist));
-    }
+    float gold=i.finish.x;
+    float3 localN=mul(N,(float3x3)unity_ObjectToWorld);
+    float2 uv=abs(N.y)>.65?i.local.xz:(abs(N.x)>.65?i.local.zy:i.local.xy);
+    float4 grain=SAMPLE_TEXTURE2D(_Finish,sampler_Finish,uv*.68)-.5;
+    float floorId=max(0,floor((i.local.y+.14)/4.8));
+    float h=i.local.y-4.8*floorId;
+    float id=_FirstFloor+floorId;
+    float shade=1, bulb=i.finish.z*.45, room=0, carpet=0;
+    float2 pool=0;
     if(_FirstFloor>=0)
     {
-     float floorId=floor((i.local.y+.14)/4.8);
-     float height=i.local.y-4.8*floorId;
-     float2 tileUV=i.local.xz/32+.5;
-     if(all(tileUV>.006) && all(tileUV<.994))
+     float3 p=float3(i.local.xz,h)+localN.xzy*.34;
+     room=(1-smoothstep(9.4,12.8,abs(p.x)))*(1-smoothstep(7.5,10.1,abs(p.y)));
+     float3 coord=float3(p.xy/26+.5,(p.z+.3)/5.4);
+     float3 offset=float3(fmod(id,8),fmod(floor(id/8),8),floor(id/64));
+     float2 field=SAMPLE_TEXTURE3D_LOD(_Bounce,sampler_Bounce,(offset+clamp(coord,float3(.01,.01,.032),float3(.99,.99,.968)))/float3(8,8,3),0).rg;
+     shade=1-.83*field.r*room;
+     bulb+=field.g*room;
+     float2 st=i.local.xz/32+.5;
+     if(all(st>.005)&&all(st<.995))
      {
-      float id=_FirstFloor+floorId;
-      float2 lookup=(float2(fmod(id,16),floor(id/16))+tileUV)/16;
-      float2 illumination=SAMPLE_TEXTURE2D_LOD(_Courts,sampler_Courts,lookup,0).rg;
-      result*=1-.74*illumination.r*(1-smoothstep(.03,.82,height));
-      float lamp=illumination.g;
-      result+=base*lamp*float3(.59,.35,.14)*(1-smoothstep(.12,2.9,height));
-      result+=base*lamp*float3(.64,.42,.22)*smoothstep(3.4,4.55,height);
-      float wall=min(11.7-abs(i.local.x),9.4-abs(i.local.z));
-      if(height<.12 && N.y>.97 && wall>0)result*=.77+.23*smoothstep(0,1,wall);
-      if(height<.2 && N.y>.94)result*=1-.16*(1-smoothstep(0,.2,height));
+      pool=SAMPLE_TEXTURE2D_LOD(_Courts,sampler_Courts,(float2(fmod(id,16),floor(id/16))+st)/16,0).rg;
+      shade*=1-.83*pool.r*(1-smoothstep(.025,.68,h));
+      bulb+=pool.g*(.53-.42*sin(saturate(h/4.8)*PI));
      }
-     if(N.y>.93 && abs(height)<.015)
+     if(N.y>.94 && abs(h)<.16)
      {
-      float2 slab=i.local.xz/1.25;
-      float2 edge=abs(frac(slab+.5)-.5);
-      float joint=smoothstep(0,.012,min(edge.x,edge.y));
-      result*=.84+.16*joint;
+      carpet=h>.016 && h<.11 && gold<.5;
+      base*=1+lerp(.56*grain.g,.7*grain.b,carpet);
+      if(carpet<.5)base*=1-.31*Joint(i.local.xz/1.2,.004);
+     }
+     else
+     {
+      float wood=base.r>base.g*1.35&&base.g>base.b*1.2&&gold<.5;
+      base*=1+lerp(.15*grain.a,.36*grain.r,wood);
      }
     }
-    result=lerp(result,float3(1.84,1.46,.72),i.finish.y);
-    if(_FirstFloor<0 && i.world.y<0 && dist<40)
+    else if(i.world.y<0)
     {
-     float2 uv=i.world.xz*1.2;
-     float2 edge=abs(frac(uv+.5)-.5);
-     float seam=1-smoothstep(0,.012,min(edge.x,edge.y));
-     float noise=frac(52.982*frac(dot(floor(uv*85),float2(.0671,.00584))))-.5;
-     if(i.world.y>-.032 && i.world.y<-.024)result*=1-.22*seam;
-     result*=1+.12*noise*(1-smoothstep(5,30,dist));
+     base*=1+.5*grain.a;
+     if(i.world.y>-.032 && i.world.y<-.024)base*=1-.32*Joint(uv*1.2,.009);
     }
-    float haze=smoothstep(40,520,dist)*.68;
-    return half4(lerp(result,float3(.63,.79,.95),haze),1);
+    Light key=GetMainLight(TransformWorldToShadowCoord(i.world));
+    float visibility=lerp(key.shadowAttenuation,1,GetMainLightShadowFade(i.world));
+    float direct=saturate(dot(N,key.direction))*visibility;
+    float3 fill=lerp(float3(.27,.16,.13),float3(.49,.64,.88),N.y*.5+.5);
+    fill=lerp(fill,float3(.50,.37,.28),room*.7);
+    float3 bounce=bulb*float3(.96,.54,.22);
+    float3 result=base*(fill+bounce+direct*float3(1.12,.88,.58));
+    float3 env=Sky(R,lerp(5,2.8,gold));
+    env=lerp(float3(.23,.105,.046),env,smoothstep(-.15,.3,R.y));
+    env=lerp(env,float3(.75,.46,.24)*(.23+bulb),room*.75);
+    float shine=pow(saturate(dot(R,key.direction)),86)*visibility*1.3;
+    float band=pow(saturate(dot(R,normalize(float3(-.6,.64,.45)))),22);
+    float edge=pow(saturate(1-abs(R.y-.4)),14);
+    float3 metal=(.24+env*1.38+shine+band+.63*direct+bounce+edge*.92)*float3(1,.55,.106);
+    result=lerp(result+(1-.88*carpet)*(shine*.32+band*.09+env*(.043+.24*grazing)),metal,gold);
+    result*=shade*lerp(i.tint.a,1,.27);
+    if(i.finish.w>.5)
+    {
+     float2 bay=float2(i.local.x+i.local.z,i.local.y)/float2(2.5,4.8);
+     float2 pane=frac(bay+float2(.5,0));
+     float blinds=step(.53,frac(bay.y*33));
+     float3 lit=lerp(float3(.13,.24,.32),float3(.95,.57,.24),smoothstep(.23,.76,pane.y));
+     result=lerp(lit*(.8+.2*blinds),Sky(R,3),.46+.35*grazing);
+     result*=1-.6*Joint(bay,.024);
+    }
+    result=lerp(result,float3(4.2,2.85,1.18),i.finish.y);
+    float haze=smoothstep(24,360,dist)*.72;
+    return half4(lerp(result,float3(.58,.72,.88),haze),1);
    }
+   ENDHLSL
+  }
+  Pass
+  {
+   Name "ShadowCaster"
+   Tags { "LightMode"="ShadowCaster" }
+   ColorMask 0
+   ZWrite On
+   Cull Off
+   HLSLPROGRAM
+   #pragma vertex Cast
+   #pragma fragment Depth
+   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+   float3 _LightDirection;
+   float4 Cast(float3 p:POSITION,float3 n:NORMAL):SV_POSITION
+   {
+    float3 world=TransformObjectToWorld(p);
+    float3 N=SafeNormalize(mul((float3x3)unity_ObjectToWorld,n));
+    float4 clipPos=TransformWorldToHClip(ApplyShadowBias(world,N,_LightDirection));
+    return ApplyShadowClamping(clipPos);
+   }
+   half4 Depth():SV_Target { return 0; }
    ENDHLSL
   }
  }
