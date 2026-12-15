@@ -620,6 +620,27 @@ namespace DeadlyJenga.CastlePrototype
             }
             catch(Exception e){Status="Rejected lobby message: "+e.Message;Debug.LogWarning(Status);if(IsHost)runner.Disconnect(source);else _=Leave();}
         }
+        int guestReadyGeneration;
+        float guestReadyUntil;
+        bool guestHandoffLogged;
+
+        internal void NoteGuestReady(bool ready)
+        {
+            guestReadyGeneration=generation;
+            guestReadyUntil=ready?Time.unscaledTime+LobbyAdmissionTimeout:0;
+            guestHandoffLogged=false;
+        }
+
+        // The host can park Marina before the guest receives the scene switch.
+        // A guest waiting for its GO receipt can still see the previous ready count.
+        bool AwaitingGuestHandoff(float now,RoomGamePhase phase)
+        {
+            if(!welcomed||now-lastLobbyStateAt>=LobbyAdmissionTimeout)return false;
+            if(Departing||phase==RoomGamePhase.LoadingGame)return true;
+            return guestReadyGeneration==generation&&now<guestReadyUntil&&
+                (phase==RoomGamePhase.Selected||phase==RoomGamePhase.WaitingReady);
+        }
+
         void Update()
         {
             try{TickMarinaCallbacks(Time.unscaledTime);}
@@ -709,9 +730,18 @@ namespace DeadlyJenga.CastlePrototype
                     poseSentAt=now;
                     Send(default,Pose,P.Encode(P.Player,w=>P.Write(w,IslandLobby.Current.Capture(Runner.LocalPlayer.ToString()))),waitingPose);
                 }
-                if(now-lastServer>(welcomed?LobbyIdleTimeout:LobbyAdmissionTimeout))
+                bool idle=now-lastServer>(welcomed?LobbyIdleTimeout:LobbyAdmissionTimeout);
+                bool stale=welcomed&&now-lastLobbyStateAt>LobbyStaleStateTimeout;
+                if((idle||stale)&&AwaitingGuestHandoff(now,IslandLobby.Current.GamePhase))
+                {
+                    if(!guestHandoffLogged)
+                        TraceRoomAdmission($"guest GO pending phase={IslandLobby.Current.GamePhase} idle={now-lastServer:F1}s stateAge={now-lastLobbyStateAt:F1}s");
+                    guestHandoffLogged=true;
+                    return;
+                }
+                if(idle)
                 {Status=welcomed?"Lobby connection lost.":"The host did not finish lobby setup.";Debug.LogWarning(Status);_=Leave();}
-                else if(welcomed&&now-lastLobbyStateAt>LobbyStaleStateTimeout)
+                else if(stale)
                 {Status="Lobby state stopped updating. Rejoin the room.";Debug.LogWarning(Status);_=Leave();}
             }
         }

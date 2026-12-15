@@ -317,6 +317,7 @@ namespace DeadlyJenga.CastlePrototype
             if(IsAuthority){HandleAuthoritativeCommand(room.GameExperienceLocalId,command);return;}
             if(transportCache==null||transportCommands.Count>=8)return;
             transportCommands.Enqueue(command);transportLastSend=-100;
+            if(command.verb=="ready")room.NoteGuestReady(command.ready);
         }
         static bool CommandValid(GameExperienceCommand c)
         {
