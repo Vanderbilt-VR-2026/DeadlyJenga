@@ -19,25 +19,89 @@ cube,faces=rings(4,[(-1,1),(1,1)])
 cube[:,:2]=np.sign(np.round(cube[:,:2]@np.array([[1,1],[-1,1]]),2))
 def box(lo,hi):return (hi+lo)*.5+cube*((hi-lo)*.5),faces
 def I(i):return struct.pack('<i',i)
+from scipy.ndimage import uniform_filter,maximum_filter
+
+# A local occupancy field gives recessed details and furniture contact shadows.
+def bake(items):
+ points=np.concatenate([w for w,f,c in items])
+ start=points.min(0)-.8
+ scale=5
+ dims=np.ceil((points.max(0)-start+.8)*scale).astype(int)
+ occ=np.zeros(dims,'f');lit=np.zeros_like(occ)
+ for w,f,c in items:
+  a,b=np.floor((np.stack([w.min(0),w.max(0)])-start)*scale).astype(int)
+  if c[:3]==(255,246,175):
+   lit[tuple((a+b)//2)]=1
+  if np.prod(b-a+1)<9000:
+   occ[tuple(slice(x,y+1) for x,y in zip(a,b))]=1
+ field=uniform_filter(occ,4)*.8+uniform_filter(occ,11)*.55
+ warm=uniform_filter(maximum_filter(lit,5),11)*5+uniform_filter(maximum_filter(lit,9),19)*2
+ for i in range(0,len(items),180):
+  section=items[i:i+180]
+  v=np.concatenate([w for w,f,c in section]);ns=np.array([len(w) for w,f,c in section])
+  offsets=np.cumsum(ns)-ns
+  idx=np.concatenate([f+off for (_,f,_),off in zip(section,offsets)])
+  a,b,c=v[idx[:,0]],v[idx[:,1]],v[idx[:,2]]
+  n=np.cross(b-a,c-a)
+  n/=np.maximum(np.linalg.norm(n,axis=1)[:,None],1e-10)
+  # Angle weighted vertex normals keep the bevels round and the main faces flat.
+  vn=np.zeros_like(v)
+  for j,(p,q,r) in enumerate(((a,b,c),(b,c,a),(c,a,b))):
+   u=q-p;t=r-p
+   angle=np.arctan2(np.linalg.norm(np.cross(u,t),axis=1),(u*t).sum(1))
+   np.add.at(vn,idx[:,j],n*angle[:,None])
+  vn/=np.maximum(np.linalg.norm(vn,axis=1)[:,None],1e-7)
+  loc=tuple(((v-start)*scale+vn*1.6).astype(int).T)
+  ao=np.clip(1.04-field[loc],.34,1)
+  light=np.clip(warm[loc],0,1)
+  info=np.empty((len(v),8),'u1')
+  info[:,:4]=np.repeat(np.array([col for _,_,col in section],'u1'),ns,axis=0)
+  info[:,3]=np.rint(ao*255)
+  info[:,4:7]=np.rint((vn[:,[0,2,1]]+1)*127)
+  info[:,7]=np.rint(light*255)
+  for (w,f,c),off,size in zip(section,offsets,ns):
+   yield w,f,info[off:off+size]
+
+def refined(v,f,t,key):
+ if t!='MESH':return v,f
+ if len(v)==314:
+  if key<.28:return smallball
+  return sphere
+ if len(v)==80:return cylinder if key>.24 else thin
+ return v,f
+
+def pane(lo,hi):
+ j=np.argmin(hi-lo)
+ vs=(hi+lo)*.5+cube*((hi-lo)*.5)
+ vs[:,j]=(hi[j]+lo[j])*.5
+ v=np.unique(vs,axis=0)
+ return v,np.array([[0,1,2],[1,3,2]],'i')
+
+smallball=rings(10,[(math.sin(t),math.cos(t)) for t in np.linspace(-1.53,1.53,7)])
+sphere=rings(16,[(math.sin(t),math.cos(t)) for t in np.linspace(-1.54,1.54,10)])
+cylinder=rings(20,[(-.5,1),(.5,1)])
+thin=rings(12,[(-.5,1),(.5,1)])
+
 class Batch:
- def __init__(self):
+ def __init__(self,detail=False,glass=False):
+  self.detail=detail;self.glass=glass
   self.data=[];self.reset();self.tris=0
  def reset(self):self.verts=[];self.indices=[];self.n=0
  def flush(self):
   if not self.n:return
   t=np.concatenate(self.indices).astype('<u2')
-  self.data.append(I(self.n)+I(t.size)+b''.join(self.verts)+t.tobytes());self.reset()
+  self.data.append(I(-self.n if self.glass else self.n)+I(t.size)+b''.join(self.verts)+t.tobytes());self.reset()
  def add(self,w,f,c):
   if self.n+len(w)>24000:self.flush()
   assert len(w)<65536 and abs(w).max()<127
-  v=np.empty((len(w),10),'u1');v[:,:6]=np.rint(w[:,[0,2,1]]*256).astype('<i2',order='C').view('u1')
+  v=np.empty((len(w),14 if self.detail else 10),'u1');v[:,:6]=np.rint(w[:,[0,2,1]]*256).astype('<i2',order='C').view('u1')
   v[:,6:]=c
   self.verts.append(v.tobytes());self.indices.append(f+self.n);self.n+=len(w);self.tris+=len(f)
  def end(self):self.flush();return I(len(self.data))+b''.join(self.data)
 far=bytearray();plan=bytearray(I(126))
 for i in range(1,127):
- name,L,objs,meshes=pickle.load(open(Path(__file__).parent/'pieces'/str(i),'rb'))
- bounds=[];blocks=[];low=Batch();high=Batch();colors={}
+ name,L,objs,meshes=pickle.load(open(Path(sys.argv[2])/str(i),'rb'))
+ bounds=[];blocks=[];low=Batch();high=Batch(True);glass=Batch(True,True);colors={};items=[]
  for col,n,t,c,k,M in objs:
   n=n.split('.')[0]
   v,f=meshes[k]
@@ -47,9 +111,21 @@ for i in range(1,127):
    elif len(v)==80:v,f=tube
   w=v@M[:,:3].T+M[:,3];lo=w.min(0);hi=w.max(0);sz=hi-lo
   bounds.extend((lo,hi))
-  if c not in colors:colors[c]=tuple(int(min(1,max(0,x))**(1/2.2)*255+.5) for x in c[:3])+(255,)
+  if c not in colors:colors[c]=tuple(round(min(1,max(0,x))**(1/2.2)*255) for x in c[:3])+(255,)
   rgb=colors[c]
-  if c[3]>.4:high.add(w,f,rgb)
+  if c[3]>.4:
+   raw,tri=meshes[k]
+   precise,tri=refined(raw,tri,t,max(sz))
+   if t=='MESH' and len(raw)==48 and max(sz)<.18:precise,tri=v,f
+   items.append((precise@M[:,:3].T+M[:,3],tri,rgb))
+  else:
+   raw,tri=meshes[k]
+   if len(raw)==48 and np.count_nonzero(np.abs(M[:,:3])>.001)==3:
+    paneV,paneF=pane(lo,hi)
+    normal=[127]*3;normal[[0,2,1].index(int(np.argmin(sz)))]=254
+    glass.add(paneV,paneF,rgb+tuple(normal)+(0,))
+   else:
+    glass.add(w,f,rgb+(127,127,127,0))
   structural=n in ('Rear wall','Side bay','Side wall','Side header','Shopfront','Central light','Walkable floor','Suite divider','Suite wall','Suite return','Lintel','Porcelain column','Balustrade','Transom','Frieze','Side sill','Suite jamb')
   if structural and hi[2]>.01 or ('Level' in col and not 'structure' in col and sz[2]>.47 and min(sz[:2])>.45 and max(sz[:2])<5 and lo[2]%4.8<.35 and abs(lo[0]+hi[0])>3.5):
    if n=='Balustrade':lo=lo.copy();lo[2]-=1
@@ -57,7 +133,9 @@ for i in range(1,127):
   if (structural and 'Suite' not in n) or n in ('Corner pier','Cornice','Mullion','Stair tread') or (col in ('Skyline','Signature entrance','Promenade','Facade details') and max(sz)>1.4 and sorted(sz)[1]>.3) or (not col.startswith('Level') and max(sz)>2.8) or (t=='MESH' and sz.prod()>2):
    if c[3]<.4:rgb=(99,174,192,255)
    if t=='FONT':continue
-   if len(w)>8 or n=='Stair tread':
+   if (col in ('Skyline','Signature entrance') and t=='MESH' and max(sz)>.7):
+    pass
+   elif len(w)>8 or n=='Stair tread':
     if n=='Stair tread':continue
     if min(sz)<.10 or max(sz)<1:continue
     w,f=box(lo,hi)
@@ -65,7 +143,9 @@ for i in range(1,127):
  b=np.array(bounds);mn=b.min(0);mx=b.max(0)
  nm=name.encode();plan+=I(len(nm))+nm+struct.pack('<i4f',L,*mn[:2],*mx[:2])+I(len(blocks))+b''.join(blocks)
  far+=low.end()
+ for part in bake(items):high.add(*part)
+ high.flush();glass.flush();high.data.extend(glass.data)
  (R/f'{i:03}.bytes').write_bytes(gzip.compress(high.end(),3,mtime=0))
  print(i,L,len(blocks),low.tris,high.tris,*np.round([*mn,*mx],1),flush=True)
 (R/'District.bytes').write_bytes(gzip.compress(far,3,mtime=0))
-(G/'Parcels.bytes').write_bytes(plan)
+assert (G/'Parcels.bytes').read_bytes()==plan, 'Layout changed'

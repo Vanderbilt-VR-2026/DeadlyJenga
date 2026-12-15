@@ -9,8 +9,10 @@ def decode(s):
  total=0
  for _ in range(num(s)):
   n,m=read(s,'ii')
+  n=abs(n)
   assert 0<n<65536 and m%3==0
-  assert len(s.read(n*10))==n*10
+  size=n*(10 if s is far else 14)
+  assert len(s.read(size))==size
   idx=np.frombuffer(s.read(m*2),'<u2')
   assert len(idx)==m and idx.max()<n
   total+=m//3

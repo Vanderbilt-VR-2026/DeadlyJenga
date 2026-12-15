@@ -15,7 +15,9 @@ namespace DeadlyJenga.Presentation
     {
         class Piece
         {
-            public Vector3[] points;
+            public Vector3[] points, normals;
+            public Vector2[] lighting;
+            public bool window;
             public Color32[] colors;
             public int[] indices;
             public int vertices, elements;
@@ -29,7 +31,9 @@ namespace DeadlyJenga.Presentation
         }
         Site[] sites;
         IMainlandLayout city;
-        Material sugar, sky;
+        Material sugar, sky, glass;
+        Texture2D courts;
+        byte[] floorIndex;
         readonly HashSet<Mesh> live=new HashSet<Mesh>();
         public bool Ready {get;private set;}
         public int ProxyCount {get;private set;}
@@ -58,6 +62,8 @@ namespace DeadlyJenga.Presentation
                 for(int j=0;j<parts.Length;j++)
                 {
                     int n=Word(), m=Word();
+                    bool window=n<0;
+                    n=Math.Abs(n);
                     if(count==1 && buffers.Count<=j)buffers.Add(new Piece());
                     var part=parts[j]=count==1?buffers[j]:new Piece();
                     if(part.points==null||part.points.Length<n)
@@ -65,15 +71,27 @@ namespace DeadlyJenga.Presentation
                         int capacity=count==1?Math.Max(n,24000):n;
                         part.points=new Vector3[capacity];
                         part.colors=new Color32[capacity];
+                        if(count==1)
+                        {
+                            part.normals=new Vector3[capacity];
+                            part.lighting=new Vector2[capacity];
+                        }
                     }
                     if(part.indices==null||part.indices.Length<m)part.indices=new int[count==1?Math.Max(m,130000):m];
+                    part.window=window;
                     part.vertices=n;
                     part.elements=m;
                     for(int k=0;k<n;k++)
                     {
                         part.points[k]=new Vector3(Axis(),Axis(),Axis());
-                        part.colors[k]=new Color32(raw[pos],raw[pos+1],raw[pos+2],255);
+                        part.colors[k]=new Color32(raw[pos],raw[pos+1],raw[pos+2],raw[pos+3]);
                         pos+=4;
+                        if(count==1)
+                        {
+                            part.normals[k]=new Vector3(raw[pos]-127,raw[pos+1]-127,raw[pos+2]-127)*(1f/127f);
+                            part.lighting[k]=new Vector2(raw[pos+3]/255f,1);
+                            pos+=4;
+                        }
                     }
                     for(int k=0;k<m;k++,pos+=2)part.indices[k]=BitConverter.ToUInt16(raw,pos);
                 }
@@ -82,12 +100,17 @@ namespace DeadlyJenga.Presentation
             return all;
         }
 
-        void Upload(Transform parent,Piece part)
+        void Upload(Transform parent,Piece part,int index=-1)
         {
             double start=Time.realtimeSinceStartupAsDouble;
             var mesh=new Mesh {name="Sugar shell"};
             mesh.SetVertices(part.points,0,part.vertices);
             mesh.SetColors(part.colors,0,part.vertices);
+            if(part.normals!=null)
+            {
+                mesh.SetNormals(part.normals,0,part.vertices);
+                mesh.SetUVs(0,part.lighting,0,part.vertices);
+            }
             mesh.SetTriangles(part.indices,0,part.elements,0);
             mesh.UploadMeshData(true);
             live.Add(mesh);
@@ -95,7 +118,13 @@ namespace DeadlyJenga.Presentation
             go.transform.SetParent(parent,false);
             go.AddComponent<MeshFilter>().sharedMesh=mesh;
             var renderer=go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial=sugar;
+            renderer.sharedMaterial=part.window?glass:sugar;
+            if(index>=0 && !part.window)
+            {
+                var props=new MaterialPropertyBlock();
+                props.SetFloat("_FirstFloor",floorIndex[index]);
+                renderer.SetPropertyBlock(props);
+            }
             renderer.shadowCastingMode=ShadowCastingMode.Off;
             renderer.lightProbeUsage=LightProbeUsage.Off;
             renderer.reflectionProbeUsage=ReflectionProbeUsage.Off;
@@ -162,9 +191,22 @@ namespace DeadlyJenga.Presentation
             city=GetComponent<IMainlandLayout>();
             while(!city.Plotted)yield return null;
             sugar=new Material(Resources.Load<Shader>("Mainland/Glaze"));
+            glass=new Material(Resources.Load<Shader>("Mainland/Windows"));
             sky=new Material(Resources.Load<Shader>("CloudSocial/Daylight"));
             sky.SetTexture("_SkyTex",Resources.Load<Texture2D>("CloudSocial/Apricot"));
             RenderSettings.skybox=sky;
+            var atlas=Resources.Load<TextAsset>("Mainland/Courts");
+            var field=atlas.GetData<byte>();
+            floorIndex=new byte[city.Count];
+            NativeArray<byte>.Copy(field,floorIndex,city.Count);
+            courts=new Texture2D(2048,2048,TextureFormat.RG16,false,true);
+            courts.LoadRawTextureData(field.GetSubArray(city.Count,field.Length-city.Count));
+            courts.Apply(false,true);
+            sugar.SetTexture("_Courts",courts);
+            Resources.UnloadAsset(atlas);
+            var env=sky.GetTexture("_SkyTex");
+            sugar.SetTexture("_SkyTex",env);
+            glass.SetTexture("_SkyTex",env);
             var load=Read(Resources.Load<TextAsset>("Mainland/District"),city.Count);
             sites=new Site[city.Count];
             for(int i=0;i<sites.Length;i++)
@@ -220,11 +262,16 @@ namespace DeadlyJenga.Presentation
                 var group=site.detail=new GameObject("Furnished interior");
                 group.transform.SetParent(site.root,false);
                 group.SetActive(false);
+                double slice=Time.realtimeSinceStartupAsDouble;
                 foreach(var part in job.Result[0])
                 {
                     if(eye && site.bounds.SqrDistance(eye.transform.position)>51*51)break;
-                    Upload(group.transform,part);
-                    yield return null;
+                    Upload(group.transform,part,next);
+                    if(Time.realtimeSinceStartupAsDouble-slice>=.00125)
+                    {
+                        yield return null;
+                        slice=Time.realtimeSinceStartupAsDouble;
+                    }
                 }
                 if(group.transform.childCount!=job.Result[0].Length){Release(site);continue;}
                 site.loaded=true;
@@ -251,6 +298,8 @@ namespace DeadlyJenga.Presentation
         void OnDestroy()
         {
             foreach(var mesh in live)if(mesh)Destroy(mesh);
+            if(courts)Destroy(courts);
+            if(glass)Destroy(glass);
             if(sky)Destroy(sky);
             if(sugar)Destroy(sugar);
         }
