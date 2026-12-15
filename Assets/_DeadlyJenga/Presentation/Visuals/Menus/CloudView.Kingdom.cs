@@ -192,6 +192,42 @@ namespace DeadlyJenga.Presentation
             shape.Aerostat(true);
             airship=Scenery(prism,"Prism express",shape.Bake(),paint).transform;
             MoveIslands();
+            // One shared turn keeps the three skyline bearings separated at every radius.
+            orbit=new GameObject("Cloud orbit").transform;
+            orbit.SetParent(transform,false);
+            orbit.SetPositionAndRotation(Vector3.zero,Quaternion.identity);
+            satellites=new[]{pier,root,prism};
+            for(int i=0;i<satellites.Length;i++)
+            {
+                satellites[i].SetParent(orbit,true);
+                restHeights[i]=satellites[i].localPosition.y;
+            }
+            orbitStart=Time.timeAsDouble;
+            MoveOrbit();
+        }
+
+        Transform orbit;
+        Transform[] satellites;
+        readonly float[] restHeights=new float[3];
+        double orbitStart;
+
+        void MoveOrbit()
+        {
+            if(!orbit)return;
+            double seconds=Time.timeAsDouble-orbitStart;
+            orbit.rotation=Quaternion.AngleAxis((float)(seconds%720)*.5f,Vector3.up);
+            Bob(0,1.5f,21,0);
+            Bob(1,2.1f,27,2.1f);
+            Bob(2,2.8f,32,4.3f);
+
+            void Bob(int index,float amplitude,float period,float phase)
+            {
+                float angle=(float)(seconds%period)*(2*Mathf.PI/period)+phase;
+                var island=satellites[index];
+                var pos=island.localPosition;
+                pos.y=restHeights[index]+amplitude*Mathf.Sin(angle);
+                island.localPosition=pos;
+            }
         }
 
         Transform balloon,airship,pierMist,prismMist;
@@ -211,6 +247,7 @@ namespace DeadlyJenga.Presentation
         static readonly float[] trackHeight={.425f,.442f,.46f,.475f,.488f,.498f,.508f,.518f,.526f,.535f,.548f,.565f,.61f};
         void Update()
         {
+            MoveOrbit();
             MoveSkyline();
             MoveIslands();
         }

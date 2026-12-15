@@ -74,6 +74,55 @@ namespace DeadlyJenga.DevTools.Editor
                 return command;
             }
         }
+        // A common yaw preserves all horizontal separations throughout the circuit.
+        static bool CheckOrbit(Transform[] islands,Vector3[] starts,float[] rises,float elapsed)
+        {
+            var radii=new float[islands.Length];
+            bool valid=elapsed>0;
+            for(int i=0;i<islands.Length;i++)
+            {
+                var island=islands[i];
+                var center=island.position;
+                var flat=Vector3.ProjectOnPlane(center,Vector3.up);
+                var initial=Vector3.ProjectOnPlane(starts[i],Vector3.up);
+                float turn=Vector3.SignedAngle(initial,flat,Vector3.up);
+                float rise=rises[i];
+                float radius=0;
+                foreach(var filter in island.GetComponentsInChildren<MeshFilter>())
+                {
+                    // Bound the entire vehicle tracks, including the hull and tail.
+                    float local=filter.name switch
+                    {
+                        "Prism express"=>67f,
+                        "Sherbet balloon"=>60f,
+                        "Berry tram"=>28f,
+                        _=>0f
+                    };
+                    if(local==0)
+                    {
+                        var vertices=filter.sharedMesh.vertices;
+                        foreach(var v in vertices)
+                            local=Mathf.Max(local,new Vector2(v.x,v.z).magnitude);
+                        if(filter.name.ToLowerInvariant().Contains("mist"))local+=4;
+                    }
+                    radius=Mathf.Max(radius,local*island.lossyScale.x);
+                }
+                radii[i]=radius;
+                float drift=Mathf.Abs(initial.magnitude-flat.magnitude);
+                Log($"{island.name} orbit {turn:F3} deg in {elapsed:F2}s, rise/fall {rise:F3} m, radial error {drift:F4} m, envelope {radius:F1} m");
+                valid&=turn>.01f&&Mathf.Abs(turn-.5f*elapsed)<.02f&&rise>.0001f&&rise<6
+                    &&drift<.001f&&Vector3.Dot(island.forward,flat.normalized)>.9999f&&flat.magnitude-radius>110;
+            }
+            for(int i=0;i<islands.Length;i++)
+            for(int j=i+1;j<islands.Length;j++)
+            {
+                float gap=Vector3.ProjectOnPlane(islands[i].position-islands[j].position,Vector3.up).magnitude-radii[i]-radii[j];
+                Log($"Orbit clearance {islands[i].name} to {islands[j].name} at least {gap:F1} m");
+                valid&=gap>0;
+            }
+            return valid;
+        }
+
         static Button Entry()=>Object.FindObjectsByType<Button>(FindObjectsSortMode.None)
             .FirstOrDefault(b=>b.GetComponentInChildren<Text>()?.text=="CLOUD CITY");
         static System.Collections.Generic.IEnumerator<object> Visit()
@@ -120,8 +169,8 @@ namespace DeadlyJenga.DevTools.Editor
             var layers=heights.GetComponentsInChildren<MeshRenderer>();
             var carView=heights.transform.Find("Berry tram");
             var mist=heights.transform.Find("Passing mist");
-            var carStart=carView.position;
-            var mistStart=mist.position;
+            var carStart=carView.localPosition;
+            var mistStart=mist.localPosition;
             var skylineAim=heights.transform.position+Vector3.up*20;
             View("kingdom-arrival",p.viewCamera.transform.position,skylineAim);
             void LookAcross(string label,float x,float z)
@@ -144,8 +193,8 @@ namespace DeadlyJenga.DevTools.Editor
             var prism=GameObject.Find("Prism City").transform;
             var aerostat=pier.Find("Sherbet balloon");
             var express=prism.Find("Prism express");
-            var startBalloon=aerostat.position;
-            var startExpress=express.position;
+            var startBalloon=aerostat.localPosition;
+            var startExpress=express.localPosition;
             bool CheckIsland(Transform island)
             {
                 var parts=island.GetComponentsInChildren<MeshRenderer>();
@@ -182,15 +231,22 @@ namespace DeadlyJenga.DevTools.Editor
             View("pier-detail",new Vector3(-40,19,-35),pierAim);
             View("prism-detail",new Vector3(55,15,32),prismAim);
             cam.fieldOfView=60;
+            var islands=new[]{pier,heights.transform,prism};
+            var starts=islands.Select(island=>island.position).ToArray();
+            var rises=new float[islands.Length];
+            double orbitAt=Time.timeAsDouble;
             float tramTravel=0,mistTravel=0;
             for(int sample=0;sample<8;sample++)
             {
                 yield return new WaitForSeconds(.1f);
-                tramTravel=Mathf.Max(tramTravel,Vector3.Distance(carStart,carView.position));
-                mistTravel=Mathf.Max(mistTravel,Vector3.Distance(mistStart,mist.position));
+                for(int j=0;j<islands.Length;j++)
+                    rises[j]=Mathf.Max(rises[j],Mathf.Abs(islands[j].position.y-starts[j].y));
+                tramTravel=Mathf.Max(tramTravel,Vector3.Distance(carStart,carView.localPosition));
+                mistTravel=Mathf.Max(mistTravel,Vector3.Distance(mistStart,mist.localPosition));
             }
-            float balloonMove=Vector3.Distance(startBalloon,aerostat.position);
-            float expressMove=Vector3.Distance(startExpress,express.position);
+            ok&=CheckOrbit(islands,starts,rises,(float)(Time.timeAsDouble-orbitAt));
+            float balloonMove=Vector3.Distance(startBalloon,aerostat.localPosition);
+            float expressMove=Vector3.Distance(startExpress,express.localPosition);
             Log($"Balloon movement {balloonMove}, airship {expressMove}");
             ok&=balloonMove>.01f&&expressMove>.1f;
             bool animated=tramTravel>.05f&&mistTravel>.01f;
