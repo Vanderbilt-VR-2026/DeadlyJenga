@@ -578,7 +578,7 @@ namespace DeadlyJenga.Presentation
                     view=CreatePickup(pickup.kind,!pickup.station&&pickup.availableIn>0);
                     pickups[pickup.id]=view;
                 }
-                UpdatePickupModel(view);
+                UpdatePickupModel(view,pickup.rounds);
                 bool focused = showPickup && pickup.id == pendingId;
                 showPickupTag |= ShowPickup(view,pickup,session,equipment,focused);
             }

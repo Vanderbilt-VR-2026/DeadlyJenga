@@ -18,7 +18,8 @@ namespace DeadlyJenga.Core
         public float remaining;
     }
     public enum EquipmentKind { None, Speed, Jump, Blaster, MurderSword, SheriffHammer, DualRifle, BoxingGlove, PoweredArmor, RocketLauncher, DualUzi, ChainGun, GrenadeLauncher, WristLaser, NeedleDrill, StockPistol, SawStaff, BarbedBat, Chainsaw, LaserClaws, FlamingMarshmallow, LaserAxe, Dagger, FlyingHand, CompactSidearm = 24,
-        MidnightMintLMG = 25, JawbreakerLMG = 26, WaferDouble = 27, CherryColaReserve = 28, PretzelPinwheel = 29 }
+        MidnightMintLMG = 25, JawbreakerLMG = 26, WaferDouble = 27, CherryColaReserve = 28, PretzelPinwheel = 29,
+        MapleWaffleSix = 30, DinerDashLong = 31, BananaSplit = 32, CherryTwistBonbon = 33 }
     [Serializable] public sealed class EquipmentState
     {
         public string actor;

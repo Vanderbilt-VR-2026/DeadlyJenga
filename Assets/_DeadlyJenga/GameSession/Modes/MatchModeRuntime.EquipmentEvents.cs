@@ -15,6 +15,10 @@ namespace DeadlyJenga.Modes
         void AnnounceEquipment(string id,EquipmentState state,EquipmentAction action,Vector3 position,Vector3[] endpoints=null,int rocketCandyVariant=0,int spikerCrystal=0,bool deferUntilTick=false)
         {
             if(!Authority||state==null||state.kind==EquipmentKind.None||!Finite(position))return;
+            // Freeze the candy index at publication. A later reload cannot recolor an older event.
+            if ((state.kind is EquipmentKind.DinerDashLong or EquipmentKind.CherryTwistBonbon) &&
+                (action is EquipmentAction.Shot or EquipmentAction.Impact))
+                rocketCandyVariant = Mathf.Max(0,EquipmentSpecifications.Get(state.kind).magazine - state.rounds - 1);
             if(equipmentSequence==int.MaxValue){ResetEquipmentAnnouncements();equipmentSequence=0;equipmentEpoch=Guid.NewGuid().ToString("N");}
             if(equipmentAnnouncements.Count>=32)equipmentAnnouncements.RemoveAt(0);
             equipmentAnnouncements.Add(new EquipmentAnnouncement{expires=Time.time+.8f,value=new EquipmentActionFrame{

@@ -521,6 +521,101 @@ namespace DeadlyJenga.CandyPlayers
         static Vector3 StockPistolMagazineGrip => LoadCompactStockPistol()
             ? new Vector3(0, -.05f, .146f) : new Vector3(0, -.044f, .23f);
 
+        static string[] SugarParts(EquipmentKind value)
+        {
+            if (value == EquipmentKind.BananaSplit)
+                return new[] { "Sundae", FeedAssembly, "Mint", "Vanilla", "Strawberry" };
+            if (value != EquipmentKind.DinerDashLong) return new[] { "Body", FeedAssembly };
+            var labels = new string[25];
+            labels[0] = "Globe";
+            labels[1] = FeedAssembly;
+            for (int i=2; i<labels.Length; i++) labels[i] = "Gumball " + (i-1);
+            return labels;
+        }
+
+        int sugarRounds = -1;
+        float sugarShotAt;
+        Transform[] sugarPieces;
+
+        void PresentSugar(Transform assembly, EquipmentState state, float reload)
+        {
+            int full = EquipmentSpecifications.Get(kind).magazine;
+            int count = state.magazineInitialized ? Mathf.Clamp(state.rounds,0,full) : full;
+            if (sugarRounds < 0)
+            {
+                var labels = SugarParts(kind);
+                sugarPieces = new Transform[labels.Length - 2];
+                for (int i=0; i<sugarPieces.Length; i++)
+                    sugarPieces[i] = assembly.parent.Find(labels[i+2]);
+                sugarShotAt = float.NegativeInfinity;
+            }
+            if (count < sugarRounds) sugarShotAt = Time.time;
+            sugarRounds = count;
+            float age = Time.time - sugarShotAt;
+            int spent = full-count;
+            float lift = Mathf.Sin(reload*Mathf.PI);
+            float kick = 1-Mathf.SmoothStep(0,1,Mathf.Clamp01(age/.16f));
+            Vector3 pivot;
+            Quaternion turn;
+            Vector3 shift = Vector3.zero;
+            if (kind == EquipmentKind.MapleWaffleSix)
+            {
+                pivot = new Vector3(0,.117f,.274f);
+                float step = spent - 1 + Mathf.SmoothStep(0,1,Mathf.Clamp01(age/.29f));
+                turn = Quaternion.AngleAxis(60*step+360*reload,Vector3.forward);
+                shift = Vector3.right * (.18f*lift);
+            }
+            else if (kind == EquipmentKind.DinerDashLong)
+            {
+                pivot = new Vector3(-.083f,.143f,.093f);
+                turn = Quaternion.AngleAxis(60*(spent-kick)+360*reload,Vector3.right);
+                int missing = Mathf.CeilToInt(spent*(1-Mathf.InverseLerp(.15f,.9f,reload)));
+                for (int i=0; i<sugarPieces.Length; i++)
+                {
+                    var ball = sugarPieces[i];
+                    if (ball.gameObject.activeSelf != (i>=missing)) ball.gameObject.SetActive(i>=missing);
+                    if (i>=missing)
+                        ball.localPosition = Vector3.up * (.012f*Mathf.Sin(Mathf.PI*kick)*(1+.2f*Mathf.Cos(i)));
+                }
+            }
+            else if (kind == EquipmentKind.BananaSplit)
+            {
+                pivot = new Vector3(0,.019f,.261f);
+                turn = Quaternion.AngleAxis(19*kick-15*lift,Vector3.right);
+                float travel = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.08f,.50f,age));
+                for (int i=0; i<3; i++)
+                {
+                    var scoop = sugarPieces[i];
+                    int slot = Mathf.Max(0,i-spent);
+                    Vector3 home = ScoopSeat(i);
+                    Vector3 seat = ScoopSeat(slot);
+                    if (spent>0 && i>=spent)
+                        seat = Vector3.Lerp(ScoopSeat(slot+1),seat,travel)+Vector3.up*(.032f*Mathf.Sin(Mathf.PI*travel));
+                    float fill = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.21f+i*.19f,.48f+i*.19f,reload));
+                    bool visible = i>=spent || fill>0;
+                    if (scoop.gameObject.activeSelf!=visible) scoop.gameObject.SetActive(visible);
+                    if (!visible) continue;
+                    scoop.localPosition = i<spent ? Vector3.up*(.14f*(1-fill)) :
+                        Vector3.Lerp(seat,home,Mathf.InverseLerp(.04f,.24f,reload))-home;
+                }
+            }
+            else
+            {
+                pivot = new Vector3(0,.135f,.256f);
+                turn = Quaternion.AngleAxis((spent==1?1:-1)*kick*36+360*reload,Vector3.forward);
+                shift = Vector3.back*(.056f*lift);
+            }
+            assembly.localRotation = turn;
+            assembly.localPosition = pivot - turn*pivot + shift;
+        }
+
+        static Vector3 ScoopSeat(int slot) => slot switch
+        {
+            0 => new Vector3(0,.166f,.287f),
+            1 => new Vector3(0,.137f,.183f),
+            _ => new Vector3(0,.137f,.108f)
+        };
+
         void PresentFeed(Transform assembly, EquipmentState state, bool left, bool secondary)
         {
             if (!assembly) return;
@@ -528,6 +623,11 @@ namespace DeadlyJenga.CandyPlayers
             bool reloading = kind != EquipmentKind.ChainGun && state.drawn && state.reloadRemaining > 0 &&
                 spec.reloadSeconds > 0 && (!spec.melee || state.shotgun);
             float phase = reloading ? 1 - Mathf.Clamp01(state.reloadRemaining / spec.reloadSeconds) : 0;
+            if (kind >= EquipmentKind.MapleWaffleSix && kind <= EquipmentKind.CherryTwistBonbon)
+            {
+                PresentSugar(assembly,state,phase);
+                return;
+            }
             if (kind == EquipmentKind.PretzelPinwheel)
             {
                 assembly.gameObject.SetActive(!reloading);

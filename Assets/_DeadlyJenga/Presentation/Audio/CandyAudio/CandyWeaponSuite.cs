@@ -39,13 +39,17 @@ namespace DeadlyJenga.CandyAudio
                 }
 
                 string gun = RangedId(action);
-                if (action.kind >= EquipmentKind.MidnightMintLMG && action.kind <= EquipmentKind.PretzelPinwheel)
+                if (action.kind >= EquipmentKind.MidnightMintLMG && action.kind <= EquipmentKind.CherryTwistBonbon)
                 {
                     var mid = action.endpoints != null && action.endpoints.Length > 0
                         ? Vector3.Lerp(action.position, action.endpoints[0], .45f) : action.position;
                     RouteCue(engine, gun, "flight", mid, owner);
                 }
                 if (gun == null) return false;
+                if (action.kind == EquipmentKind.DinerDashLong && action.rocketCandyVariant == 22)
+                    RouteCue(engine,gun,"empty",action.position,owner);
+                if (action.kind == EquipmentKind.BananaSplit && action.rocketCandyVariant < 2)
+                    RouteCue(engine,gun,"seat",action.position,owner);
                 // The wrist laser fires every 0.1 s: its ignition and hum come from Held instead.
                 bool fired = action.kind == EquipmentKind.WristLaser || RouteCue(engine, gun, "fire", action.position, owner);
                 // These older guns report contact only in Shot. Arsenal guns publish an authoritative
@@ -76,6 +80,9 @@ namespace DeadlyJenga.CandyAudio
 
             if (action.action == EquipmentAction.Reload && action.kind == EquipmentKind.ChainGun)
                 return RouteCue(engine, "chaingun", "overheat", action.position, owner);
+            if (action.action == EquipmentAction.Reload && action.kind >= EquipmentKind.MapleWaffleSix &&
+                action.kind <= EquipmentKind.CherryTwistBonbon)
+                return RouteCue(engine,RangedId(action),"reload",action.position,owner);
             if (PlayHandling(action)) return true;
             if (action.action == EquipmentAction.Reload && action.kind == EquipmentKind.Blaster)
                 return RouteCue(engine, "alien-blaster", "vent", action.position, owner);
@@ -115,6 +122,11 @@ namespace DeadlyJenga.CandyAudio
             EquipmentKind.WaferDouble => "WaferDouble",
             EquipmentKind.CherryColaReserve => "CherryColaReserve",
             EquipmentKind.PretzelPinwheel => "PretzelPinwheel",
+            EquipmentKind.MapleWaffleSix => "MapleWaffleSix",
+            EquipmentKind.DinerDashLong => "DinerDashLong",
+            EquipmentKind.BananaSplit => "BananaSplit",
+            EquipmentKind.CherryTwistBonbon => "CherryTwistBonbon",
+
             EquipmentKind.CompactSidearm => "compact-sidearm",
             EquipmentKind.Chainsaw when action.shotgun => "saw-shooter",
             EquipmentKind.LaserAxe when action.shotgun => "storm-axe-bolt",

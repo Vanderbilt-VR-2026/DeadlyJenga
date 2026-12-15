@@ -317,7 +317,7 @@ namespace DeadlyJenga.Modes
 
         public bool SpawnEquipment(EquipmentKind kind)
         {
-            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.PretzelPinwheel||session.PlayingHand||DemoSpectating)return false;
+            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.CherryTwistBonbon||session.PlayingHand||DemoSpectating)return false;
             var actor=FindActor(LocalActorId);if(actor==null)return false;
             var direction=Vector3.ProjectOnPlane(actor.ViewPose.rotation*Vector3.forward,Vector3.up).normalized;
             var point=actor.transform.position+direction*1.8f+Vector3.up*.35f;
@@ -326,7 +326,7 @@ namespace DeadlyJenga.Modes
         }
         public bool GiveEquipment(EquipmentKind kind)
         {
-            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.PretzelPinwheel||session.PlayingHand||DemoSpectating||simulation.Phase!=RoundPhase.Playing)return false;
+            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.CherryTwistBonbon||session.PlayingHand||DemoSpectating||simulation.Phase!=RoundPhase.Playing)return false;
             string id=LocalActorId;var actor=FindActor(id);var participant=simulation.Find(id);
             if(actor==null||participant==null||!participant.frame.alive||participant.frame.dying)return false;
             return GiveEquipmentTo(id,kind,true,true);
@@ -535,7 +535,7 @@ namespace DeadlyJenga.Modes
             if (!CanUseEquipmentDuringTraversal(source, state.kind, command.handSpecific || xrMelee ? command.left : state.leftHanded)) return false;
             if(Physics.Linecast(source.ViewPose.position,command.position,(1<<Layers.Surface)|(1<<Layers.Block)|1,QueryTriggerInteraction.Ignore))return false;
             if(xrMelee && !AcceptXrMeleeSample(id,source,state,command))return false;
-            bool wafer = state.kind == EquipmentKind.WaferDouble;
+            bool wafer = state.kind is EquipmentKind.WaferDouble or EquipmentKind.CherryTwistBonbon;
             if(state.kind>EquipmentKind.PoweredArmor && !wafer)return AttackArsenal(id,source,participant.frame,state,command,scheduled);
             var specification=EquipmentSpecifications.Get(state.kind);
             if(specification.magazine>0){if(!state.magazineInitialized){state.magazineInitialized=true;state.rounds=specification.magazine;}if(state.reloadRemaining>0)return false;if(state.rounds==0){BeginMagazineReload(id,state);return false;}}
@@ -603,7 +603,7 @@ namespace DeadlyJenga.Modes
                 if(MysteryActive&&target.gameObject.GetComponent<IEnemyActor>()?.IsEnemy!=true&&MysteryPunch(id,target.ActorId,ref damage))continue;
                 if (melee && state.kind==EquipmentKind.MurderSword)
                     RecordMeleeContact(id,state,target,hit.Value.point,.22f);
-                var push=direction*(state.kind==EquipmentKind.BoxingGlove?22:4)+Vector3.up*(state.kind==EquipmentKind.BoxingGlove?6:.6f);
+                var push=direction*(state.kind==EquipmentKind.CherryTwistBonbon?specification.push:state.kind==EquipmentKind.BoxingGlove?22:4)+Vector3.up*(state.kind==EquipmentKind.BoxingGlove?6:.6f);
                 ApplyCombatImpact(source,target,damage,push,hit.Value.point,!melee);
             }
             if (wafer && float.IsFinite(splashDistance))

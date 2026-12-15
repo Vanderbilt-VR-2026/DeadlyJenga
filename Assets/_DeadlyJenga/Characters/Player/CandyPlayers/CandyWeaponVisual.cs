@@ -474,6 +474,7 @@ namespace DeadlyJenga.CandyPlayers
                 indexedBit = kind == EquipmentKind.NeedleDrill && rotor ? rotor.Find("Indexed helical drill bit") : null;
                 lastDrillRounds = -1;
                 feed = root.Find(FeedAssembly);
+                sugarRounds = -1;
                 cosmeticParts = kind is EquipmentKind.Dagger or EquipmentKind.CompactSidearm or EquipmentKind.Blaster
                     ? root.GetComponentsInChildren<Renderer>(true) : null;
                 cosmeticPainted = false;
@@ -627,7 +628,9 @@ namespace DeadlyJenga.CandyPlayers
             barrel=null;barrelInitialized=false;
             var root=new GameObject("Visual - "+value).transform;root.SetParent(parent,false);
             var dark=new Color(.065f,.09f,.15f);var cyan=new Color(.1f,.95f,1);var gold=new Color(1,.65f,.12f);
-            if (value == EquipmentKind.PretzelPinwheel)
+            if (value >= EquipmentKind.MapleWaffleSix && value <= EquipmentKind.CherryTwistBonbon)
+                TryBuildReviewedWeapon(root, value, value.ToString(), SugarParts(value));
+            else if (value == EquipmentKind.PretzelPinwheel)
                 TryBuildReviewedWeapon(MakeFeedAssembly(root), value, value.ToString(), new[] { "Praline disc" });
             else if (value >= EquipmentKind.MidnightMintLMG && value <= EquipmentKind.CherryColaReserve)
                 TryBuildReviewedWeapon(root, value, value.ToString(), new[] { "Body", "Animated ammunition assembly" });

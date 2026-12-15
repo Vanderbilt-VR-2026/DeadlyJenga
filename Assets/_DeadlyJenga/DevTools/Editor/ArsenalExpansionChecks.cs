@@ -31,7 +31,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool PistolMotionOnly=>SessionState.GetBool(Key+"PistolMotionOnly",false);
         static bool ChaingunHeatOnly=>SessionState.GetBool(Key+"ChaingunHeatOnly",false);
         static string Report=>ProjectPath.Report(SessionState.GetBool(Key+"StaticBlocksOnly",false)?"WeaponStaticBlocks.txt":SessionState.GetBool(Key+"TrackedMeleeOnly",false)?"TrackedMeleeSwing.txt":ChaingunHeatOnly?"ChaingunHeat.txt":SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
-            SessionState.GetBool(Key+"ConfectioneryOnly",false)?"ConfectioneryFive.txt":StockPistolOnly?"StockPistolArt.txt":SawStaffOnly?"SawWheelStaffContacts.txt":"ArsenalExpansion.txt");
+            SessionState.GetBool(Key+"SugarOnly",false)?"SugarShots.txt":SessionState.GetBool(Key+"ConfectioneryOnly",false)?"ConfectioneryFive.txt":StockPistolOnly?"StockPistolArt.txt":SawStaffOnly?"SawWheelStaffContacts.txt":"ArsenalExpansion.txt");
         sealed class PickupSource:IEquipmentPickupSource {public EquipmentKind Kind{get;set;}public Vector3 Position{get;set;}public float Duration{get;set;}=1;}
         [Serializable] sealed class SavedScene { public string path; public bool loaded, active; }
         [Serializable] sealed class Scenes { public SavedScene[] values; }
@@ -106,6 +106,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunRocketCandy()=>Start(false, false, true);
 
+        public static void RunSugarShots() => Start(false, confectioneryOnly:true, sugarOnly:true);
         public static void RunConfectioneryFive() => Start(false, confectioneryOnly:true);
 
         public static void RunSawStaff()=>Start(false, sawStaffOnly:true);
@@ -126,7 +127,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWeaponAudioRouting() => Start(false, audioRoutingOnly:true);
         public static void RunWaterPistolImpactAudio() => Start(false, audioRoutingOnly:true, waterImpactOnly:true);
 
-        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false, bool waterImpactOnly=false, bool staticBlocksOnly=false, bool confectioneryOnly=false)
+        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false, bool waterImpactOnly=false, bool staticBlocksOnly=false, bool confectioneryOnly=false, bool sugarOnly=false)
         {
             SessionState.SetBool(Key+"FallbackDaggerOnly", fallbackDaggerOnly);
             SessionState.SetBool(Key+"WeaponRefinementOnly", weaponRefinementOnly);
@@ -143,6 +144,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"CosmeticWeaponsOnly",cosmeticWeaponsOnly);
             SessionState.SetBool(Key+"RocketCandyOnly",candyOnly);
             SessionState.SetBool(Key+"SawStaffOnly",sawStaffOnly);
+            SessionState.SetBool(Key+"SugarOnly",sugarOnly);
             SessionState.SetBool(Key+"ConfectioneryOnly",confectioneryOnly);
             SessionState.SetBool(Key+"MarshmallowOnly",marshmallowOnly);
             SessionState.SetBool(Key+"IronSuitOnly",ironSuitOnly);
@@ -1597,7 +1599,10 @@ namespace DeadlyJenga.DevTools.Editor
             var safeStand = Services.World.SafeSpawnPoint();
             player.Place(safeStand, Quaternion.identity);
             yield return new WaitForSeconds(.35f);
-            for (int i=(int)EquipmentKind.MidnightMintLMG; i<=(int)EquipmentKind.PretzelPinwheel; i++)
+            bool sugar=SessionState.GetBool(Key+"SugarOnly",false);
+            var first=sugar ? EquipmentKind.MapleWaffleSix : EquipmentKind.MidnightMintLMG;
+            var last=sugar ? EquipmentKind.CherryTwistBonbon : EquipmentKind.PretzelPinwheel;
+            for (int i=(int)first; i<=(int)last; i++)
             {
                 var kind=(EquipmentKind)i;
                 var spec=EquipmentSpecifications.Get(kind);
@@ -1611,8 +1616,45 @@ namespace DeadlyJenga.DevTools.Editor
                 int sequence=runtime.Frame.equipmentSequence;
                 Check(runtime.RequestEquipmentAttack(pose),kind+" shoots");
                 var shot=runtime.Frame.equipmentActions.LastOrDefault(a=>a.id>sequence && a.kind==kind && a.action==EquipmentAction.Shot);
-                Check(shot!=null && (kind!=EquipmentKind.WaferDouble || shot.endpoints.Length==8),kind+" shot replicated");
-                if(kind==EquipmentKind.PretzelPinwheel)
+                Check(shot!=null && (spec.pellets!=8 || shot.endpoints.Length==8),kind+" shot replicated");
+                if (sugar)
+                {
+                    Check(Resources.Load<Sprite>("WeaponIcons/"+kind)!=null,kind+" HUD icon");
+                    Check(Resources.Load<AudioClip>("CandyAudio/WeaponSuite/"+kind+"_reload_01")!=null,kind+" reload sound");
+                    Check(runtime.EquipmentFor(runtime.LocalActorId).rounds==spec.magazine-1,kind+" spent one");
+                    if (kind==EquipmentKind.BananaSplit)
+                        Check(runtime.Frame.weaponProjectiles.Any(x=>x.kind==kind && x.rocketCandyVariant==0),"Mint launched");
+                    yield return new WaitForSeconds(.55f);
+                    var visual=player.GetComponentsInChildren<Transform>(true).FirstOrDefault(t=>t.name=="Visual - "+kind);
+                    Check(visual && visual.Find("Animated ammunition assembly"),kind+" mounted feed");
+                    if (visual && kind==EquipmentKind.DinerDashLong)
+                        Check(!visual.Find("Gumball 1").gameObject.activeSelf && visual.Find("Gumball 2").gameObject.activeSelf,"First ball spent");
+                    if (visual && kind==EquipmentKind.BananaSplit)
+                        Check(!visual.Find("Mint").gameObject.activeSelf && visual.Find("Vanilla").localPosition.z>.09f,"Vanilla seated");
+                }
+                if (kind==EquipmentKind.DinerDashLong)
+                {
+                    float until=Time.realtimeSinceStartup+14;
+                    while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining<=0 && Time.realtimeSinceStartup<until)
+                    {
+                        runtime.RequestEquipmentTrigger(true,pose);
+                        yield return null;
+                    }
+                    runtime.RequestEquipmentTrigger(false,pose);
+                    Check(runtime.EquipmentFor(runtime.LocalActorId).rounds==0,"Gumball automatic depletion");
+                }
+                else if (kind==EquipmentKind.BananaSplit || kind==EquipmentKind.CherryTwistBonbon)
+                {
+                    for (int j=1;j<spec.magazine;j++)
+                    {
+                        yield return new WaitForSeconds(spec.cooldown+.08f);
+                        Check(runtime.RequestEquipmentAttack(pose),kind+" follow-up "+j);
+                        var next=runtime.Frame.equipmentActions.LastOrDefault(x=>x.kind==kind && x.action==EquipmentAction.Shot);
+                        Check(next!=null && next.rocketCandyVariant==j,kind+" variant "+j);
+                    }
+                    Check(runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining>0,kind+" empty reload");
+                }
+                else if(kind==EquipmentKind.PretzelPinwheel)
                 {
                     Check(runtime.Frame.weaponProjectiles.Any(p=>p.kind==kind),kind+" launches disc");
                     yield return new WaitForSeconds(2.2f);
