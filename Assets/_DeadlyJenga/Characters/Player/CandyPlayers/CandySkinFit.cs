@@ -8,12 +8,34 @@ namespace DeadlyJenga.CandyPlayers
         const AvatarAccessory Back = AvatarAccessory.ButterflyWings | AvatarAccessory.AngelWings |
             AvatarAccessory.DragonWings | AvatarAccessory.Cape;
 
+        internal static bool PetiteHat(AvatarSkin skin) =>
+            skin is AvatarSkin.Fox or AvatarSkin.Cat or AvatarSkin.Husky or AvatarSkin.Wolf or AvatarSkin.Werewolf
+                or AvatarSkin.Horse or AvatarSkin.Zebra or AvatarSkin.Owl or AvatarSkin.Koala or AvatarSkin.Panda
+                or AvatarSkin.HoneyBear or AvatarSkin.Leopard or AvatarSkin.GoldenRetriever or AvatarSkin.Elephant
+                or AvatarSkin.Axolotl or AvatarSkin.Squirrel or AvatarSkin.Raccoon or AvatarSkin.Monkey;
+
         internal static void Filter(ref AvatarAppearance look)
         {
             var skin = look.skin;
             look.accessories &= ~(CandyHeadgearMeshes.SculptedHeads | AvatarAccessory.PantherHead);
-            if (skin is AvatarSkin.Dragon or AvatarSkin.Gargoyle or AvatarSkin.Turtle or AvatarSkin.Vampire or AvatarSkin.SpacePirate)
+            if (skin is AvatarSkin.Dragon or AvatarSkin.Gargoyle or AvatarSkin.Turtle or AvatarSkin.Vampire
+                or AvatarSkin.SpacePirate or AvatarSkin.Squirrel or AvatarSkin.Astronaut or AvatarSkin.StormWizard)
                 look.accessories &= ~Back;
+
+            // Keep the silhouette of tails and fins that extend past the cape.
+            if (skin is AvatarSkin.Fox or AvatarSkin.Axolotl or AvatarSkin.Rabbit or AvatarSkin.Alligator
+                or AvatarSkin.Horse or AvatarSkin.Fish or AvatarSkin.Clownfish or AvatarSkin.Raccoon
+                or AvatarSkin.TRex or AvatarSkin.Cat or AvatarSkin.Otter or AvatarSkin.Leopard or AvatarSkin.Zebra
+                or AvatarSkin.Monkey or AvatarSkin.HoneyBear or AvatarSkin.Lion or AvatarSkin.GoldenRetriever)
+                look.accessories &= ~AvatarAccessory.Cape;
+            if (skin == AvatarSkin.Ghost)
+            {
+                // The shroud and its face are one torso mesh. A head attachment would turn independently.
+                look.accessories &= Back;
+                look.hair = AvatarHair.None;
+                look.eyewear = AvatarEyewear.None;
+                return;
+            }
 
             bool sealedHead = skin is AvatarSkin.Astronaut or AvatarSkin.DeepSeaDiver or AvatarSkin.CrystalKnight
                 or AvatarSkin.CandyKnight or AvatarSkin.CyberSamurai or AvatarSkin.NeonRobot;
@@ -29,20 +51,18 @@ namespace DeadlyJenga.CandyPlayers
                 look.hair = AvatarHair.None;
                 look.accessories &= Back | AvatarAccessory.Glasses | AvatarAccessory.LongNose;
             }
-            else if (skin is AvatarSkin.Fox or AvatarSkin.Cat or AvatarSkin.Husky or AvatarSkin.Wolf or AvatarSkin.Werewolf
-                or AvatarSkin.Horse or AvatarSkin.Zebra or AvatarSkin.Owl or AvatarSkin.Koala or AvatarSkin.Panda
-                or AvatarSkin.HoneyBear or AvatarSkin.Leopard or AvatarSkin.GoldenRetriever or AvatarSkin.Elephant
-                or AvatarSkin.Axolotl or AvatarSkin.Squirrel or AvatarSkin.Raccoon or AvatarSkin.Monkey)
+            else if (PetiteHat(skin))
                 look.accessories &= Back | AvatarAccessory.Glasses | AvatarAccessory.LongNose |
                     AvatarAccessory.Halo | AvatarAccessory.UnicornHorn | AvatarAccessory.Mohawk |
-                    AvatarAccessory.PartyHat | AvatarAccessory.RobotAntenna;
+                    AvatarAccessory.PartyHat | AvatarAccessory.RobotAntenna | AvatarAccessory.Crown | AvatarAccessory.TopHat;
 
-            if (sealedHead || skin is AvatarSkin.CyclopsMonster or AvatarSkin.CandyCorn or AvatarSkin.HeadlessHorseman or AvatarSkin.Snake)
+            if (sealedHead || skin is AvatarSkin.CyclopsMonster or AvatarSkin.CandyCorn or AvatarSkin.HeadlessHorseman
+                or AvatarSkin.Snake or AvatarSkin.TRex or AvatarSkin.Zebra or AvatarSkin.Alligator)
             {
                 look.eyewear = AvatarEyewear.None;
                 look.accessories &= ~AvatarAccessory.Glasses;
             }
-            if (skin is not (AvatarSkin.Gingerbread or AvatarSkin.Ghost or AvatarSkin.Mummy or AvatarSkin.Frankenstein
+            if (skin is not (AvatarSkin.Gingerbread or AvatarSkin.Mummy or AvatarSkin.Frankenstein
                 or AvatarSkin.Axolotl or AvatarSkin.RagDoll or AvatarSkin.DiscoAlien))
                 look.accessories &= ~AvatarAccessory.LongNose;
         }

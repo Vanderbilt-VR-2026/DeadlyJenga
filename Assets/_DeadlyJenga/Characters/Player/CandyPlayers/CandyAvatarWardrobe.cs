@@ -260,6 +260,13 @@ namespace DeadlyJenga.CandyPlayers
                 var part = new GameObject("Visual - " + item, typeof(MeshFilter), typeof(MeshRenderer));
                 part.transform.SetParent(rig.AppearanceBone(bone), false);
                 part.transform.localPosition = new Vector3(0, 0, zOffset);
+                if (CandySkinFit.PetiteHat(appearance.skin) &&
+                    item is CandyHeadgearMeshes.Item.Crown or CandyHeadgearMeshes.Item.TopHat or CandyHeadgearMeshes.Item.PartyHat)
+                {
+                    float size = item == CandyHeadgearMeshes.Item.TopHat ? .50f : .62f;
+                    part.transform.localScale = Vector3.one * size;
+                    part.transform.localPosition += Vector3.up * (.214f - .17f * size);
+                }
                 part.GetComponent<MeshFilter>().sharedMesh = mesh;
                 var renderer = part.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial = CandyHairMeshes.Glaze(rig.bodyRenderer.sharedMaterial);

@@ -156,6 +156,10 @@ namespace DeadlyJenga.DevTools.Editor
                 .Concat(Enumerable.Range(1,15).Select(i => new AvatarAppearance { eyewear = (AvatarEyewear)i }))
                 .Concat(Enumerable.Range(0,32).Select(i => new AvatarAppearance { accessories = (AvatarAccessory)(1u << i) }))
                 .ToArray(), true);
+            Sheet("small-hats", skins.Where(s => s is AvatarSkin.Fox or AvatarSkin.Koala or AvatarSkin.Cat or
+                AvatarSkin.Leopard or AvatarSkin.Raccoon or AvatarSkin.Axolotl or AvatarSkin.Monkey or AvatarSkin.Elephant)
+                .SelectMany(s => new[] { AvatarAccessory.Crown, AvatarAccessory.TopHat, AvatarAccessory.PartyHat }
+                    .Select(id => new AvatarAppearance { skin = s, accessories = id })).ToArray(), true);
             Sheet("fitted", skins.Select(s => new AvatarAppearance { skin = s, hair = AvatarHair.SidePart,
                 eyewear = AvatarEyewear.Round, accessories = AvatarAccessory.AngelWings,
                 hairShade = AvatarHairShade.Dark }).ToArray(), true);
@@ -165,6 +169,12 @@ namespace DeadlyJenga.DevTools.Editor
             Sheet("back", new[] { AvatarSkin.Default, AvatarSkin.Penguin, AvatarSkin.Snowman, AvatarSkin.Axolotl }
                 .SelectMany(s => back.Select(id => new AvatarAppearance { skin = s, accessories = id })).ToArray(), false);
             rear = false;
+            Show(new AvatarAppearance { skin = AvatarSkin.Ghost, hair = AvatarHair.Spikes, eyewear = AvatarEyewear.Heart });
+            var resolved = rig.GetComponent<CandyAvatarAttachments>();
+            if (resolved.Appearance.hair != 0 || resolved.Appearance.eyewear != 0)
+                throw new InvalidOperationException("Head pieces on torso-anchored ghost");
+            Show(new AvatarAppearance { skin = AvatarSkin.Axolotl, accessories = AvatarAccessory.Cape });
+            if (resolved.Appearance.accessories != 0) throw new InvalidOperationException("Cape intersects tail");
             var ward = rig.GetComponent<CandyAvatarWardrobe>();
             var mounts = rig.GetComponent<CandyAvatarAttachments>();
             var refresh = typeof(CandyAvatarWardrobe).GetMethod("RefreshApprovedSkin",
