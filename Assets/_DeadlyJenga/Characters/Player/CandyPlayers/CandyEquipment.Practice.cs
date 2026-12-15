@@ -9,6 +9,7 @@ namespace DeadlyJenga.CandyPlayers
     {
         const EquipmentKind PracticeGun = EquipmentKind.Blaster;
         Practice practice;
+        internal bool Practicing => practice != null;
         event Action<EquipmentActionFrame> practiceAction;
         event Action<EquipmentActionFrame> ILobbyCombatPracticeActions.EquipmentAction
         {

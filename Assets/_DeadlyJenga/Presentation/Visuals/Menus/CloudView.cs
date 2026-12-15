@@ -17,6 +17,25 @@ namespace DeadlyJenga.Presentation
         Text hint;
         Transform activity;
         Camera eye;
+        Canvas visitorHint;
+        readonly CastlePrototype.SocialFollow follow = new CastlePrototype.SocialFollow();
+
+        void OnDisable() => follow.Release();
+
+        void UpdateCamera()
+        {
+            var session = Services.Session;
+            if (!eye || !ReferenceEquals(session?.ActiveCamera, eye) || cutaway)
+                follow.Release();
+            else
+                follow.Draw(session, transform, Application.isFocused || Application.isBatchMode, "Cloud follow camera");
+            var camera = follow.Active ? follow.View : eye;
+            if (visitorHint && camera && visitorHint.worldCamera != camera)
+            {
+                visitorHint.transform.SetParent(camera.transform, false);
+                visitorHint.worldCamera = camera;
+            }
+        }
         sealed class Voice
         {
             public Transform actor;
@@ -111,6 +130,7 @@ namespace DeadlyJenga.Presentation
             LoadActions();
             var canvas=new GameObject("Visitor hint",typeof(RectTransform),typeof(Canvas)).GetComponent<Canvas>();
             canvas.renderMode=RenderMode.WorldSpace;
+            visitorHint=canvas;
             canvas.worldCamera=eye;
             canvas.transform.SetParent(eye.transform,false);
             canvas.transform.localPosition=new Vector3(0,-.16f,.54f);

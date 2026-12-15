@@ -233,8 +233,14 @@ namespace DeadlyJenga.Presentation
             }
         }
 
+        readonly CastlePrototype.SocialFollow follow = new CastlePrototype.SocialFollow();
+        void OnDisable() => follow.Release();
+
         void LateUpdate()
         {
+            if (Ready && ReferenceEquals(city, Services.Session))
+                follow.Draw(Services.Session, transform, Application.isFocused || Application.isBatchMode, "Mainland follow camera");
+            else follow.Release();
             if(sites==null || !Ready)return;
             var eye=Services.Session?.ActiveCamera;
             if(!eye)return;

@@ -8,6 +8,55 @@ namespace DeadlyJenga.CastlePrototype
 {
     public sealed partial class IslandLobbyView
     {
+        readonly SocialFollow follow = new SocialFollow();
+        void ReleaseFollowView()
+        {
+            if (follow.Active && lobbyAimCanvas) lobbyAimCanvas.worldCamera = follow.Eye;
+            follow.Release();
+        }
+
+        void LateUpdate()
+        {
+            if (session == null || !NetworkActors.Alive(Player) || !Player.gameObject.activeInHierarchy ||
+                (!ReferenceEquals(Services.Session, session) && (lobby as ILobbyMatchVisitControls)?.VisitingLobby != true) ||
+                session.IsVR || Player.IsVR || Player is ILocalEmoteView { EmoteActive: true } || CandySessionTravel.RequiresSessionCamera ||
+                session.MenuOpen || lobby.CodeFocused || wardrobeOpen ||
+                fittingCamera || (spectatorWall && spectatorWall.FullScreen) ||
+                GameExperiencePanel.Showing(session) || CandyComfortPanel.Showing(session) ||
+                CandyWildlifePanel.Showing(session) || CharacterPicker.Showing(session))
+            {
+                ReleaseFollowView();
+                return;
+            }
+
+            follow.Draw(session, transform, inputFocused, "Lobby follow camera");
+            if (!follow.Active)
+            {
+                if (lobbyAimCanvas) lobbyAimCanvas.worldCamera = Player.ViewCamera;
+                return;
+            }
+            var followCamera = follow.View;
+            var position = followCamera.transform.position;
+            if (lobbyAimDot && lobbyAimDot.gameObject.activeSelf)
+            {
+                var aim = lobbyAimCanvas.transform;
+                aim.rotation = followCamera.transform.rotation;
+                aim.localScale = Vector3.one * Mathf.Clamp(Vector3.Distance(position, aim.position) * .0007f, .0007f, .009f);
+                lobbyAimCanvas.worldCamera = followCamera;
+            }
+        }
+
+    }
+
+    internal sealed class SocialFollow
+    {
+        const int FittingSolidMask = 1 | (1 << Layers.Surface) | (1 << Layers.Block);
+        public Camera Eye => followedEye;
+        public Camera View => followCamera;
+        public bool Active => followedEye && followCamera && followCamera.enabled;
+        public bool LookingAround => Active && (OrbitButton || Mathf.Abs(orbitYaw) > 4 || Mathf.Abs(orbitPitch) > 4);
+        IPlayableCharacter Player;
+        bool automatic;
         Camera followCamera, followedEye;
         bool preferFirstPerson, keyHeld, padHeld;
         float boomLength;
@@ -46,10 +95,14 @@ namespace DeadlyJenga.CastlePrototype
             }
 
             bool orbitHeld = drag || (left && (padDragged || padHold >= .28f));
+            var routed = Player as ISocialOrbit;
+            bool available = canRead && routed?.Orbiting == true;
+            Vector2 delta = available ? routed.LookDelta : Vector2.zero;
+            if (!available || drag || left) automatic = false;
+            else if (delta.sqrMagnitude > .00001f) automatic = true;
+            orbitHeld = available && (orbitHeld || automatic);
             if (orbitHeld)
             {
-                Vector2 delta = drag ? mouse.delta.ReadValue() * .16f : Vector2.zero;
-                if (left) delta += pad.rightStick.ReadValue() * (PlayerPrefs.GetFloat("DeadlyJenga.GamepadLookSpeed", 180f) * dt);
                 orbitYaw = Mathf.DeltaAngle(0, orbitYaw + delta.x);
                 float invert = PlayerPrefs.GetInt("SurvivorVR.InvertLookY", 0) == 0 ? 1 : -1;
                 orbitPitch = Mathf.Clamp(orbitPitch - delta.y * invert, -55, 70);
@@ -108,35 +161,30 @@ namespace DeadlyJenga.CastlePrototype
             return true;
         }
 
-        // Keep ViewCamera at the survivor's eyes for movement, networking and reach checks.
-        // A different render camera also lets the avatar use its normal full-body mesh.
-        void LateUpdate()
+        // Leave the player's eye transform alone for movement, reach and networking.
+        public void Draw(ISessionInfo session, Transform transform, bool inputFocused, string cameraName)
         {
+            Player = session?.Player;
             bool key = Keyboard.current?.f5Key.isPressed == true;
             bool pad = MenuGamepad.Current?.dpad.right.isPressed == true;
             bool pressed = (key && !keyHeld) || (pad && !padHeld);
             keyHeld = key;
             padHeld = pad;
-            if (session == null || !NetworkActors.Alive(Player) || !Player.gameObject.activeInHierarchy ||
-                (!ReferenceEquals(Services.Session, session) && (lobby as ILobbyMatchVisitControls)?.VisitingLobby != true) ||
-                session.IsVR || Player.IsVR || Player is ILocalEmoteView { EmoteActive: true } || CandySessionTravel.RequiresSessionCamera ||
-                session.MenuOpen || lobby.CodeFocused || wardrobeOpen ||
-                fittingCamera || (spectatorWall && spectatorWall.FullScreen) ||
-                GameExperiencePanel.Showing(session) || CandyComfortPanel.Showing(session) ||
-                CandyWildlifePanel.Showing(session) || CharacterPicker.Showing(session))
+            if (session == null || !NetworkActors.Alive(Player) || !Player.gameObject.activeInHierarchy || session.IsVR ||
+                Player.IsVR || session.MenuOpen || Player.InputSuspended || CandySessionTravel.RequiresSessionCamera ||
+                Player is ILocalEmoteView { EmoteActive: true })
             {
-                ReleaseFollowView();
+                Release();
                 return;
             }
-
             var eye = Player.ViewCamera;
-            if (followedEye && followedEye != eye) ReleaseFollowView();
+            if (followedEye && followedEye != eye) Release();
             if (!eye || (!eye.enabled && !followedEye)) return;
             if (pressed && inputFocused && !Player.InputSuspended && !MenuAim.InputConsumed)
                 preferFirstPerson = !preferFirstPerson;
             if (preferFirstPerson)
             {
-                ReleaseFollowView();
+                Release();
                 return;
             }
 
@@ -144,13 +192,13 @@ namespace DeadlyJenga.CastlePrototype
             ReadFraming(dt, inputFocused && !Player.InputSuspended && !MenuAim.InputConsumed && !recovering);
             if (!FollowPose(eye.transform, dt, out var position, out var rotation))
             {
-                ReleaseFollowView(true);
+                Release(true);
                 return;
             }
             recovering = false;
             if (!followCamera)
             {
-                followCamera = new GameObject("Lobby follow camera").AddComponent<Camera>();
+                followCamera = new GameObject(cameraName).AddComponent<Camera>();
                 followCamera.transform.SetParent(transform, false);
             }
             if (!followedEye)
@@ -173,17 +221,11 @@ namespace DeadlyJenga.CastlePrototype
             followCamera.transform.SetPositionAndRotation(position, rotation);
             eye.enabled = false;
             followCamera.enabled = true;
-            if (lobbyAimDot && lobbyAimDot.gameObject.activeSelf)
-            {
-                var aim = lobbyAimCanvas.transform;
-                aim.rotation = followCamera.transform.rotation;
-                aim.localScale = Vector3.one * Mathf.Clamp(Vector3.Distance(position, aim.position) * .0007f, .0007f, .009f);
-                lobbyAimCanvas.worldCamera = followCamera;
-            }
         }
 
-        void ReleaseFollowView(bool blocked = false)
+        public void Release(bool blocked = false)
         {
+            automatic = false;
             recovering = blocked;
             if (!blocked) boomLength = 0;
             padHold = orbitYaw = orbitPitch = orbitWeight = 0;
@@ -192,7 +234,7 @@ namespace DeadlyJenga.CastlePrototype
             if (followedEye)
             {
                 if (followedEye.gameObject.activeInHierarchy) followedEye.enabled = true;
-                if (lobbyAimCanvas) lobbyAimCanvas.worldCamera = followedEye;
+
             }
             followedEye = null;
         }

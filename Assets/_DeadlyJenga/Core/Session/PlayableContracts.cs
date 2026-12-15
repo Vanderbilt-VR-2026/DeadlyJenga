@@ -32,6 +32,13 @@ namespace DeadlyJenga.Core
         bool UsesController(bool left);
     }
 
+    // Look input diverted from the survivor to the social camera for this frame.
+    public interface ISocialOrbit
+    {
+        bool Orbiting { get; }
+        Vector2 LookDelta { get; }
+    }
+
     // Stand still and look at your own character from outside. The character owns the state; Presentation draws the view.
     public interface IThirdPersonInspection
     {

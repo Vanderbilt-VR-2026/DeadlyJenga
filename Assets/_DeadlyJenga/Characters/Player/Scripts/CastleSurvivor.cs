@@ -9,8 +9,10 @@ using DeadlyJenga.CandyPlayers;
 namespace DeadlyJenga.CastlePrototype
 {
     [RequireComponent(typeof(CharacterController))]
-    public sealed partial class CastleSurvivor : MonoBehaviour, IVaultTargetProvider, ILocalEmoteView
+    public sealed partial class CastleSurvivor : MonoBehaviour, IVaultTargetProvider, ILocalEmoteView, ISocialOrbit
     {
+        public bool Orbiting { get; private set; }
+        public Vector2 LookDelta { get; private set; }
         public Camera viewCamera;
         public Transform cameraOffset;
         public ControlMode controlMode = ControlMode.Auto;
@@ -184,6 +186,8 @@ namespace DeadlyJenga.CastlePrototype
 
         void Update()
         {
+            Orbiting = false;
+            LookDelta = Vector2.zero;
             using var measure = MotorUpdateMarker.Auto();
             RefreshCapsuleLayers();
             RefreshMode();
@@ -262,19 +266,22 @@ namespace DeadlyJenga.CastlePrototype
                     walking=Vector2.ClampMagnitude(walking+DesktopGamepad.Move,1);
                     pressed|=DesktopGamepad.JumpPressed;held|=DesktopGamepad.JumpHeld;
                     sprintInput|=DesktopGamepad.Current!=null;sprintClick|=DesktopGamepad.SprintPressed;sprintHeld|=DesktopGamepad.SprintHeld;
-                    // Only the desktop lobby follow view borrows look input for a held orbit.
-                    var session = Services.Session;
-                    bool orbit = viewCamera && !viewCamera.enabled && session?.ActiveCamera == viewCamera &&
-                        (session is ILobbyControls || session is ILobbyMatchVisitControls { VisitingLobby: true }) &&
-                        (m?.middleButton.isPressed == true || DesktopGamepad.Current?.dpad.left.isPressed == true);
-                    if (!RouteEmoteLook(DesktopGamepad.Look, walking.sqrMagnitude > .001f || pressed) && !orbit)
+                    if (!RouteEmoteLook(DesktopGamepad.Look, walking.sqrMagnitude > .001f || pressed))
                     {
                         Vector2 delta = m!=null&&Cursor.lockState==CursorLockMode.Locked?m.delta.ReadValue()*mouseSensitivity:Vector2.zero;
                         delta+=DesktopGamepad.Look*PlayerPrefs.GetFloat("DeadlyJenga.GamepadLookSpeed",180f)*Time.deltaTime;
-                        transform.Rotate(0, delta.x, 0);
-                        float invertLook = PlayerPrefs.GetInt("SurvivorVR.InvertLookY", 0) != 0 ? -1f : 1f;
-                        pitch = Mathf.Clamp(pitch - delta.y * invertLook, -85, 85);
-                        viewCamera.transform.localRotation = Quaternion.Euler(pitch, 0, 0);
+                        if (SocialLook(walking, equipmentControls, pressed || held))
+                        {
+                            Orbiting = true;
+                            LookDelta = delta;
+                        }
+                        else
+                        {
+                            transform.Rotate(0, delta.x, 0);
+                            float invertLook = PlayerPrefs.GetInt("SurvivorVR.InvertLookY", 0) != 0 ? -1f : 1f;
+                            pitch = Mathf.Clamp(pitch - delta.y * invertLook, -85, 85);
+                            viewCamera.transform.localRotation = Quaternion.Euler(pitch, 0, 0);
+                        }
                     }
                 }
             }
@@ -291,6 +298,23 @@ namespace DeadlyJenga.CastlePrototype
                 sprintClick,sprintHeld);
             UpdatePunch();
             Simulate(walking, pressed, Time.deltaTime,held);
+        }
+
+        bool SocialLook(Vector2 move, CandyEquipment gear, bool jumping)
+        {
+            var session = Services.Session;
+            if (!viewCamera || viewCamera.enabled || session?.ActiveCamera != viewCamera ||
+                session.MenuOpen || session.PlayingHand || InputSuspended || gear?.Practicing == true ||
+                gear?.Equipment?.drawn == true || GodModeEnabled || EmoteActive) return false;
+
+            // The two city visits own their world query. A live match owns a separate map.
+            bool visit = session is ILobbyMatchVisitControls { VisitingLobby: true };
+            if (!(session is ILobbyControls) && !visit &&
+                (!(session is IWorldQuery) || session.Demo != null || MatchRuntime.Current != null)) return false;
+            if (Mouse.current?.middleButton.isPressed == true || DesktopGamepad.Current?.dpad.left.isPressed == true)
+                return true;
+            return !visit && Grounded && !jumping && !Climbing && !Vaulting && !Sliding &&
+                !Sprinting && move.sqrMagnitude <= .16f && Capsule.velocity.sqrMagnitude < 4.41f;
         }
 
         public void Teleport(Vector3 feet, Quaternion rotation)
