@@ -140,6 +140,38 @@ namespace DeadlyJenga.DevTools.Editor
             cam.fieldOfView=28;
             View("kingdom-detail",new Vector3(-26,15,32),skylineAim);
             cam.fieldOfView=60;
+            var pier=GameObject.Find("Sorbet Pier").transform;
+            var prism=GameObject.Find("Prism City").transform;
+            var aerostat=pier.Find("Sherbet balloon");
+            var express=prism.Find("Prism express");
+            var startBalloon=aerostat.position;
+            var startExpress=express.position;
+            bool CheckIsland(Transform island)
+            {
+                var parts=island.GetComponentsInChildren<MeshRenderer>();
+                var textures=parts.Select(r=>r.sharedMaterial.mainTexture).OfType<Texture2D>().ToArray();
+                float reach=parts.Max(r=>r.GetComponent<MeshFilter>().sharedMesh.vertices.Max(v=>r.transform.TransformPoint(v).magnitude));
+                bool valid=parts.Length==5&&parts.All(r=>!ShaderUtil.ShaderHasError(r.sharedMaterial.shader))
+                    &&reach+110<p.viewCamera.farClipPlane
+                    &&textures.Count(t=>t.name=="Cumulus")==2
+                    &&textures.Count(t=>t.name.StartsWith("Sorbet")||t.name.StartsWith("Prism"))==2
+                    &&island.GetComponentsInChildren<Collider>().Length==0;
+                Log($"{island.name} layers {parts.Length}, range {island.position.magnitude}, farthest {reach}, ready {valid}");
+                return valid;
+            }
+            ok&=CheckIsland(pier);
+            ok&=CheckIsland(prism);
+            ok&=pier.position.magnitude<heights.transform.position.magnitude&&heights.transform.position.magnitude<prism.position.magnitude;
+            var pierAim=pier.position+Vector3.up*13;
+            var prismAim=prism.position+Vector3.up*35;
+            View("pier-walk",new Vector3(-24,4.4f,-84),pierAim);
+            View("prism-walk",new Vector3(78,4.4f,34),prismAim);
+            View("pier-side",new Vector3(49,15,-62),pierAim);
+            View("prism-side",new Vector3(55,16,-42),prismAim);
+            cam.fieldOfView=32;
+            View("pier-detail",new Vector3(-13,15,-35),pierAim);
+            View("prism-detail",new Vector3(55,15,32),prismAim);
+            cam.fieldOfView=60;
             float tramTravel=0,mistTravel=0;
             for(int sample=0;sample<8;sample++)
             {
@@ -147,6 +179,10 @@ namespace DeadlyJenga.DevTools.Editor
                 tramTravel=Mathf.Max(tramTravel,Vector3.Distance(carStart,carView.position));
                 mistTravel=Mathf.Max(mistTravel,Vector3.Distance(mistStart,mist.position));
             }
+            float balloonMove=Vector3.Distance(startBalloon,aerostat.position);
+            float expressMove=Vector3.Distance(startExpress,express.position);
+            Log($"Balloon movement {balloonMove}, airship {expressMove}");
+            ok&=balloonMove>.01f&&expressMove>.1f;
             bool animated=tramTravel>.05f&&mistTravel>.01f;
             var banks=layers.Where(r=>r.sharedMaterial.mainTexture?.name=="Cumulus").ToArray();
             bool clouds=banks.Length==2&&banks.All(r=>r.GetComponent<MeshFilter>().sharedMesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord0));
