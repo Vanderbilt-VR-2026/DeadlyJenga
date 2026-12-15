@@ -44,7 +44,7 @@ Shader "Mainland/Glaze"
     o.world=TransformObjectToWorld(i.p);
     o.pos=TransformWorldToHClip(o.world);
     o.tint=float4(SRGBToLinear(i.c.rgb),i.c.a);
-    o.n=mul((float3x3)unity_ObjectToWorld,i.n);
+    o.n=_FirstFloor<0?float3(0,0,0):mul((float3x3)unity_ObjectToWorld,i.n);
     float3 rgb=i.c.rgb*255;
     float gold=all(abs(rgb-float3(249,181,64))<1.5);
     float lamp=all(abs(rgb-float3(255,246,175))<1.5);
@@ -229,7 +229,7 @@ Shader "Mainland/Glaze"
      result*=1-.58*Joint(bay,.016);
     }
     result=lerp(result,float3(6.5,4.2,1.63),i.finish.y);
-    float haze=smoothstep(24,360,dist)*.72;
+    float haze=smoothstep(24,410,dist)*.65;
     return half4(lerp(result,float3(.58,.72,.88),haze),1);
    }
    ENDHLSL

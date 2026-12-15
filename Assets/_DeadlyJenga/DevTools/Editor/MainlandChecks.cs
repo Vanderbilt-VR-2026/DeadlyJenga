@@ -87,7 +87,11 @@ namespace DeadlyJenga.DevTools.Editor
             try
             {
                 if(number==3)
-                    Shot("boulevard",new Vector3(0,2.6f,front-6),new Vector3(40,4,front+6),66);
+                {
+                    float side=building.position.x*building.right.x>0?-1:1;
+                    Shot("boulevard",new Vector3(0,2.6f,front-6),new Vector3(side*40,4,front+6),66);
+                    Shot("outward",new Vector3(0,2.6f,front-6),new Vector3(-side*40,4,front+6),66);
+                }
                 Shot("street",new Vector3(5,2.4f,front-9),new Vector3(0,number==3?8:4,-7),number==3?86:71);
                 Shot("inside",new Vector3(.6f,1.6f,front+6.7f),new Vector3(-2,1.55f,2),73);
             }

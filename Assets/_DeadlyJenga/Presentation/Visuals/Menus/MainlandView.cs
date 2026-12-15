@@ -218,6 +218,7 @@ namespace DeadlyJenga.Presentation
                 mesh.SetUVs(0,part.lighting,0,part.vertices);
             }
             mesh.SetTriangles(part.indices,0,part.elements,0);
+            if(index>=0 && part.normals==null)mesh.RecalculateNormals();
             mesh.UploadMeshData(true);
             live.Add(mesh);
             var go=new GameObject("Batch");
@@ -376,6 +377,7 @@ namespace DeadlyJenga.Presentation
             }
             var mesh=shrubs[variant]=new Mesh{name="Flowering mint"};
             mesh.SetVertices(v);mesh.SetColors(c);mesh.SetTriangles(f,0);
+            if(index>=0 && part.normals==null)mesh.RecalculateNormals();
             mesh.UploadMeshData(true);
             live.Add(mesh);
             return mesh;
@@ -510,6 +512,7 @@ namespace DeadlyJenga.Presentation
             ReadDecoration();
             planting=Resources.Load<TextAsset>("Mainland/Planting");
             Streets();
+            CandyHills();
             while(!load.IsCompleted)yield return null;
             for(int i=0;i<sites.Length;i++)
             {
