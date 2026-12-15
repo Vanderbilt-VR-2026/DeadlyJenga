@@ -47,7 +47,7 @@ namespace DeadlyJenga.Modes
             int last=0;
             foreach(var item in frame.equipmentActions)
             {
-                if(item==null||item.id<=last||item.id>frame.equipmentSequence||!Text(item.actor,128)||item.kind<EquipmentKind.Speed||item.kind>EquipmentKind.MelonRush||!Enum.IsDefined(typeof(EquipmentAction),item.action)||!ValidCandyShot(item.kind,item.rocketCandyVariant)||
+                if(item==null||item.id<=last||item.id>frame.equipmentSequence||!Text(item.actor,128)||item.kind<EquipmentKind.Speed||item.kind>EquipmentKind.HoneyHavoc||!Enum.IsDefined(typeof(EquipmentAction),item.action)||!ValidCandyShot(item.kind,item.rocketCandyVariant)||
                     !ValidSpikerCrystal(item.kind,item.spikerCrystal)||
                     item.spikerCrystal!=0&&item.action!=EquipmentAction.Shot&&item.action!=EquipmentAction.Impact||
                     item.rocketCandyVariant!=0&&item.action!=EquipmentAction.Shot&&item.action!=EquipmentAction.Impact||!Position(item.position)||!Number(item.remaining)||item.remaining<=0||item.remaining>.801f||item.endpoints==null||item.endpoints.Length>((item.kind is EquipmentKind.WaferDouble or EquipmentKind.CherryTwistBonbon)?8:7))return false;
@@ -99,7 +99,7 @@ namespace DeadlyJenga.Modes
 
         static bool ValidEquipmentState(EquipmentState item) =>
             item != null && Text(item.actor, 128) &&
-            item.kind >= EquipmentKind.Speed && item.kind <= EquipmentKind.MelonRush &&
+            item.kind >= EquipmentKind.Speed && item.kind <= EquipmentKind.HoneyHavoc &&
             Number(item.charge) && item.charge >= 0 && item.charge <= 1 &&
             ValidRocketCandy(item.kind, item.rocketCandyVariant) && ValidSpikerMagazine(item) &&
             item.rounds >= 0 && item.rounds <= 150 &&
@@ -151,7 +151,7 @@ namespace DeadlyJenga.Modes
                 }
             }
             var pickupIds=new HashSet<int>();
-            foreach(var pickup in frame.pickups)if(pickup==null||pickup.id<1||!pickupIds.Add(pickup.id)||pickup.kind<EquipmentKind.Speed||pickup.kind>EquipmentKind.MelonRush||!Position(pickup.position)||!ValidRocketCandy(pickup.kind,pickup.rocketCandyVariant)||pickup.rounds<-1||pickup.rounds>(pickup.kind==EquipmentKind.RocketLauncher?5:EquipmentSpecifications.Get(pickup.kind).magazine)||!Number(pickup.remaining)||pickup.remaining<=0||pickup.remaining>20||!Number(pickup.availableIn)||pickup.availableIn<0||pickup.availableIn>15||pickup.randomSpawn&&(pickup.station||pickup.supportBlock< -1||pickup.supportBlock>=blockCount||!Position(pickup.supportLocal)||!Number(pickup.expiresIn)||pickup.expiresIn<=0||pickup.expiresIn>600))return false;
+            foreach(var pickup in frame.pickups)if(pickup==null||pickup.id<1||!pickupIds.Add(pickup.id)||pickup.kind<EquipmentKind.Speed||pickup.kind>EquipmentKind.HoneyHavoc||!Position(pickup.position)||!ValidRocketCandy(pickup.kind,pickup.rocketCandyVariant)||pickup.rounds<-1||pickup.rounds>(pickup.kind==EquipmentKind.RocketLauncher?5:EquipmentSpecifications.Get(pickup.kind).magazine)||!Number(pickup.remaining)||pickup.remaining<=0||pickup.remaining>20||!Number(pickup.availableIn)||pickup.availableIn<0||pickup.availableIn>15||pickup.randomSpawn&&(pickup.station||pickup.supportBlock< -1||pickup.supportBlock>=blockCount||!Position(pickup.supportLocal)||!Number(pickup.expiresIn)||pickup.expiresIn<=0||pickup.expiresIn>600))return false;
             if(frame.weaponProjectiles==null||frame.weaponProjectiles.Length>64)return false;
             var projectileIds=new HashSet<int>();foreach(var shot in frame.weaponProjectiles)if(shot==null||shot.id<1||!projectileIds.Add(shot.id)||!Text(shot.owner,128)||!ValidCandyShot(shot.kind,shot.rocketCandyVariant)||!ValidSpikerCrystal(shot.kind,shot.spikerCrystal)||shot.kind!=EquipmentKind.RocketLauncher&&shot.kind!=EquipmentKind.GrenadeLauncher&&shot.kind!=EquipmentKind.Chainsaw&&shot.kind!=EquipmentKind.DualUzi&&shot.kind!=EquipmentKind.PretzelPinwheel&&shot.kind!=EquipmentKind.BananaSplit||!Position(shot.position)||!Position(shot.velocity)||shot.velocity.sqrMagnitude>10000||!Number(shot.remaining)||shot.remaining<=0||shot.remaining>5)return false;
             if(frame.blaster!=null)

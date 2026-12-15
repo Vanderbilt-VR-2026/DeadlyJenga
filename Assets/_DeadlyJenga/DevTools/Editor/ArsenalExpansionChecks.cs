@@ -31,6 +31,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool PistolMotionOnly=>SessionState.GetBool(Key+"PistolMotionOnly",false);
         static bool ChaingunHeatOnly=>SessionState.GetBool(Key+"ChaingunHeatOnly",false);
         static string Report=>ProjectPath.Report(SessionState.GetBool(Key+"StaticBlocksOnly",false)?"WeaponStaticBlocks.txt":SessionState.GetBool(Key+"TrackedMeleeOnly",false)?"TrackedMeleeSwing.txt":ChaingunHeatOnly?"ChaingunHeat.txt":SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
+            SessionState.GetBool(Key+"MeleeSixOnly",false)?"CandyMeleeSix.txt":
             SessionState.GetBool(Key+"TrioOnly",false)?"CandyTrio.txt":SessionState.GetBool(Key+"SugarOnly",false)?"SugarShots.txt":SessionState.GetBool(Key+"ConfectioneryOnly",false)?"ConfectioneryFive.txt":StockPistolOnly?"StockPistolArt.txt":SawStaffOnly?"SawWheelStaffContacts.txt":"ArsenalExpansion.txt");
         sealed class PickupSource:IEquipmentPickupSource {public EquipmentKind Kind{get;set;}public Vector3 Position{get;set;}public float Duration{get;set;}=1;}
         [Serializable] sealed class SavedScene { public string path; public bool loaded, active; }
@@ -106,6 +107,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunRocketCandy()=>Start(false, false, true);
 
+        public static void RunMeleeSix() => Start(false, meleeSixOnly:true);
         public static void RunCandyTrio() => Start(false, confectioneryOnly:true, sugarOnly:true, trioOnly:true);
         public static void RunSugarShots() => Start(false, confectioneryOnly:true, sugarOnly:true);
         public static void RunConfectioneryFive() => Start(false, confectioneryOnly:true);
@@ -128,7 +130,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWeaponAudioRouting() => Start(false, audioRoutingOnly:true);
         public static void RunWaterPistolImpactAudio() => Start(false, audioRoutingOnly:true, waterImpactOnly:true);
 
-        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false, bool waterImpactOnly=false, bool staticBlocksOnly=false, bool confectioneryOnly=false, bool sugarOnly=false, bool trioOnly=false)
+        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false, bool waterImpactOnly=false, bool staticBlocksOnly=false, bool confectioneryOnly=false, bool sugarOnly=false, bool trioOnly=false, bool meleeSixOnly=false)
         {
             SessionState.SetBool(Key+"FallbackDaggerOnly", fallbackDaggerOnly);
             SessionState.SetBool(Key+"WeaponRefinementOnly", weaponRefinementOnly);
@@ -145,6 +147,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"CosmeticWeaponsOnly",cosmeticWeaponsOnly);
             SessionState.SetBool(Key+"RocketCandyOnly",candyOnly);
             SessionState.SetBool(Key+"SawStaffOnly",sawStaffOnly);
+            SessionState.SetBool(Key+"MeleeSixOnly",meleeSixOnly);
             SessionState.SetBool(Key+"TrioOnly",trioOnly);
             SessionState.SetBool(Key+"SugarOnly",sugarOnly);
             SessionState.SetBool(Key+"ConfectioneryOnly",confectioneryOnly);
@@ -1732,6 +1735,66 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static IEnumerator CheckMeleeSix(MatchModeRuntime runtime, CastleSurvivor player, CastleSurvivor target)
+        {
+            target.Place(player.transform.position + Vector3.right*8, Quaternion.identity);
+            for (int i = 37; i <= 42; i++)
+            {
+                var kind = (EquipmentKind)i;
+                var spec = EquipmentSpecifications.Get(kind);
+                Check(spec.melee && runtime.GiveEquipment(kind), kind+" equips");
+                yield return new WaitForSeconds(.63f);
+                bool pair = kind is EquipmentKind.FudgeTwins or EquipmentKind.BearKnuckles;
+                int expected = kind == EquipmentKind.GlazeChain ? 14 : pair || kind == EquipmentKind.HoneyHavoc ? 2 : 1;
+                Check(EquipmentModelData.Parts.TryGetValue(kind,out var parts) && parts.Length == expected,kind+" pickup parts");
+                var held = player.GetComponentsInChildren<Transform>().First(t=>t.name=="Visual - "+kind);
+                Check(held.GetComponentsInChildren<MeshRenderer>().Length == (pair ? 1 : expected),kind+" held mesh count");
+                if (pair)
+                {
+                    var second = player.GetComponentsInChildren<Transform>().First(t=>t.name=="Visual - paired "+kind);
+                    Check(second.GetComponentsInChildren<MeshFilter>().Single().sharedMesh !=
+                        held.GetComponentsInChildren<MeshFilter>().Single().sharedMesh,kind+" distinct paired hands");
+                }
+                Check(Resources.Load<Sprite>("WeaponIcons/"+kind)!=null,kind+" HUD icon");
+                foreach (string cue in new[]{"swing","hit-player","hit-block"})
+                    for (int take=1; take<=3; take++)
+                        Check(Resources.Load<AudioClip>("CandyAudio/WeaponSuite/"+kind+"_"+cue+"_0"+take)!=null,kind+" "+cue+" "+take);
+                var origin = player.ViewPose.position + Vector3.forward*.4f;
+                var air = new Pose(origin,Quaternion.LookRotation(Vector3.up,Vector3.forward));
+                int sequence = runtime.Frame.equipmentSequence;
+                Check(runtime.RequestEquipmentAttack(air),kind+" swing");
+                var actions = runtime.Frame.equipmentActions.Where(a=>a.id>sequence && a.kind==kind).ToArray();
+                Check(actions.Count(a=>a.action==EquipmentAction.Shot)==1 && !actions.Any(a=>a.action==EquipmentAction.Impact),kind+" clean miss");
+                Check(!runtime.RequestEquipmentAttack(air),kind+" cooldown");
+                yield return new WaitForSeconds(spec.cooldown+.1f);
+                var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cube.layer = Layers.Block;
+                cube.transform.position = origin + Vector3.forward*.68f;
+                cube.transform.localScale = Vector3.one*.3f;
+                Physics.SyncTransforms();
+                try
+                {
+                    sequence = runtime.Frame.equipmentSequence;
+                    Check(runtime.RequestEquipmentAttack(new Pose(origin,Quaternion.identity)) &&
+                        runtime.Frame.equipmentActions.Any(a=>a.id>sequence && a.kind==kind && a.action==EquipmentAction.Impact &&
+                        Vector3.Distance(a.position,cube.transform.position)<.3f),kind+" block contact");
+                }
+                finally { cube.SetActive(false); Object.Destroy(cube); }
+                yield return new WaitForSeconds(spec.cooldown+.1f);
+                if (kind == EquipmentKind.HoneyHavoc)
+                {
+                    target.Place(player.transform.position+Vector3.forward,Quaternion.identity);
+                    Physics.SyncTransforms();
+                    float health = target.Health;
+                    var aim = new Pose(origin,Quaternion.LookRotation(target.transform.position+Vector3.up*.65f-origin));
+                    Check(runtime.RequestEquipmentAttack(aim) && target.Health<health,"Survivor contact");
+                    yield return new WaitForSeconds(.25f);
+                }
+                Check(runtime.RequestDropEquipment(),kind+" drops");
+                yield return null;
+            }
+        }
+
         static IEnumerator Test()
         {
             var session=Object.FindFirstObjectByType<CastlePlaySession>();float until=Time.realtimeSinceStartup+30;
@@ -1742,6 +1805,11 @@ namespace DeadlyJenga.DevTools.Editor
             player.Place(new Vector3(150,10.02f,150),Quaternion.identity);player.InputSuspended=true;
             var created=session.SurvivorBots.SpawnOne();Check(created,"Target bot spawns");var target=created.GetComponent<CastleSurvivor>();target.GetComponent<CastleBotBrain>().enabled=false;target.InputSuspended=true;
             yield return new WaitForSeconds(.4f);
+            if (SessionState.GetBool(Key+"MeleeSixOnly", false))
+            {
+                yield return CheckMeleeSix(runtime, player, target);
+                yield break;
+            }
             if (SessionState.GetBool(Key+"StaticBlocksOnly", false))
             {
                 yield return CheckWeaponStaticBlocks(runtime, player, target);

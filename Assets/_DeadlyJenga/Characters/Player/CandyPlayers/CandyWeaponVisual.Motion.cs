@@ -713,7 +713,7 @@ namespace DeadlyJenga.CandyPlayers
 
         void PresentFeed(Transform assembly, EquipmentState state, bool left, bool secondary)
         {
-            if (!assembly) return;
+            if (!assembly || kind >= EquipmentKind.MacaronMaul && kind <= EquipmentKind.HoneyHavoc) return;
             var spec = EquipmentSpecifications.Get(kind);
             bool reloading = kind != EquipmentKind.ChainGun && state.drawn && state.reloadRemaining > 0 &&
                 spec.reloadSeconds > 0 && (!spec.melee || state.shotgun);

@@ -46,6 +46,11 @@ namespace DeadlyJenga.CandyPlayers
                     return true;
                 case EquipmentKind.MurderSword:
                 case EquipmentKind.SawStaff:
+                case EquipmentKind.MacaronMaul:
+                case EquipmentKind.GlazeChain:
+                case EquipmentKind.GeodePop:
+                case EquipmentKind.FudgeTwins:
+                case EquipmentKind.HoneyHavoc:
                 case EquipmentKind.BarbedBat:
                 case EquipmentKind.Dagger:
                 case EquipmentKind.FlamingMarshmallow:
@@ -480,6 +485,14 @@ namespace DeadlyJenga.CandyPlayers
                 lastDrillRounds = -1;
                 feed = root.Find(FeedAssembly);
                 sugarRounds = -1;
+                brawlSwingAt = float.NegativeInfinity;
+                links = null;
+                if (kind == EquipmentKind.GlazeChain)
+                {
+                    var names = BrawlNames(kind);
+                    links = new Transform[13];
+                    for (int i = 0; i < links.Length; i++) links[i] = root.Find(names[i+1]);
+                }
                 cosmeticParts = kind is EquipmentKind.Dagger or EquipmentKind.CompactSidearm or EquipmentKind.Blaster
                     ? root.GetComponentsInChildren<Renderer>(true) : null;
                 cosmeticPainted = false;
@@ -553,7 +566,7 @@ namespace DeadlyJenga.CandyPlayers
                     indexedBit.localPosition = Vector3.forward * (.377f - (1 - index) * .21f);
                 }
             }
-            if (kind == EquipmentKind.DualUzi || kind == EquipmentKind.LaserClaws || kind == EquipmentKind.PoweredArmor)
+            if (IsBrawlPair(kind) || kind == EquipmentKind.DualUzi || kind == EquipmentKind.LaserClaws || kind == EquipmentKind.PoweredArmor)
             {
                 if (!paired)
                 {
@@ -584,6 +597,8 @@ namespace DeadlyJenga.CandyPlayers
                 PresentFeed(pairedFeed, feedState, otherLeft, true);
             }
             PresentFeed(feed, feedState, state.leftHanded, false);
+            if (kind >= EquipmentKind.MacaronMaul && kind <= EquipmentKind.HoneyHavoc)
+                PresentBrawl(state.leftHanded, target > 0);
             if(barrel)
             {
                 if(!barrelInitialized){barrelMode=state.shotgun;barrelAngle=barrelTarget=state.shotgun?0:180;barrelInitialized=true;}
@@ -619,6 +634,7 @@ namespace DeadlyJenga.CandyPlayers
                     action.actor != state.actor || action.kind != state.kind) continue;
                 if (action.action == EquipmentAction.Shot)
                 {
+                    brawlSwingAt = Time.time - Mathf.Clamp(.8f - action.remaining, 0, .4f);
                     pickupStarted = float.NegativeInfinity;
                     return null;
                 }
@@ -628,12 +644,65 @@ namespace DeadlyJenga.CandyPlayers
             return null;
         }
 
+        internal static bool IsBrawlPair(EquipmentKind value) =>
+            value is EquipmentKind.BearKnuckles or EquipmentKind.FudgeTwins;
+
+        static string[] BrawlNames(EquipmentKind value)
+        {
+            if (value == EquipmentKind.GlazeChain)
+                return new[] { "Candy", FeedAssembly, "Link 2", "Link 3", "Link 4", "Link 5",
+                    "Link 6", "Link 7", "Link 8", "Link 9", "Link 10", "Link 11", "Link 12", "Glaze" };
+            return IsBrawlPair(value) || value == EquipmentKind.HoneyHavoc
+                ? new[] { "Candy", FeedAssembly } : new[] { "Candy" };
+        }
+
+        float brawlSwingAt;
+        Transform[] links;
+
+        void PresentBrawl(bool left, bool drawn)
+        {
+            float age = Time.time - brawlSwingAt;
+            float pulse = drawn && age < .36f ? Mathf.Sin(Mathf.PI * age / .36f) : 0;
+            if (IsBrawlPair(kind) && paired && feed && pairedFeed)
+            {
+                if (feed.gameObject.activeSelf == left || pairedFeed.gameObject.activeSelf != left)
+                {
+                    root.Find("Candy opaque").gameObject.SetActive(left);
+                    feed.gameObject.SetActive(!left);
+                    paired.Find("Candy opaque").gameObject.SetActive(!left);
+                    pairedFeed.gameObject.SetActive(left);
+                }
+                if (kind == EquipmentKind.BearKnuckles)
+                {
+                    var squash = new Vector3(1 + .055f*pulse, 1 + .055f*pulse, 1 - .08f*pulse);
+                    paired.localScale = root.localScale = Vector3.Scale(root.localScale, squash);
+                }
+            }
+            if (kind == EquipmentKind.HoneyHavoc && feed)
+                feed.localPosition = drawn ? new Vector3(.017f*Mathf.Sin(Time.time*8), .012f*Mathf.Cos(Time.time*13), .06f*pulse) : Vector3.zero;
+            if (links == null) return;
+            // Pivots were baked into one coordinate space. Carry each joint forward from the preceding link.
+            const float start = 2.18f * .172f, spacing = .382f * .172f;
+            var cursor = Vector3.forward * start;
+            float sway = drawn ? 5*Mathf.Sin(Time.time*3) : 0;
+            float release = drawn && age < .62f ? Mathf.Sin(Mathf.PI * Mathf.Clamp01(age/.43f)) : 0;
+            for (int i = 0; i < links.Length; i++)
+            {
+                float rest = i == 12 ? 7.59f * .172f : start + i * spacing;
+                var turn = Quaternion.Euler((22 + 6*i + sway) * (1-release), -18*pulse, 0);
+                if (links[i]) links[i].SetLocalPositionAndRotation(cursor - turn * Vector3.forward * rest, turn);
+                cursor += turn * Vector3.forward * (i == 11 ? 7.59f*.172f - rest : spacing);
+            }
+        }
+
         Transform Create(EquipmentKind value)
         {
             barrel=null;barrelInitialized=false;
             var root=new GameObject("Visual - "+value).transform;root.SetParent(parent,false);
             var dark=new Color(.065f,.09f,.15f);var cyan=new Color(.1f,.95f,1);var gold=new Color(1,.65f,.12f);
-            if (value >= EquipmentKind.MapleWaffleSix && value <= EquipmentKind.MelonRush)
+            if (value >= EquipmentKind.MacaronMaul && value <= EquipmentKind.HoneyHavoc)
+                TryBuildReviewedWeapon(root, value, value.ToString(), BrawlNames(value));
+            else if (value >= EquipmentKind.MapleWaffleSix && value <= EquipmentKind.MelonRush)
                 TryBuildReviewedWeapon(root, value, value.ToString(), SugarParts(value));
             else if (value == EquipmentKind.PretzelPinwheel)
                 TryBuildReviewedWeapon(MakeFeedAssembly(root), value, value.ToString(), new[] { "Praline disc" });

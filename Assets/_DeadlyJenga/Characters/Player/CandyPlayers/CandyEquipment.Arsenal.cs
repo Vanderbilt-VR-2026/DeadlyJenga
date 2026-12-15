@@ -48,7 +48,7 @@ namespace DeadlyJenga.CandyPlayers
             float dt = Mathf.Max(.001f, Time.deltaTime);
             var velocity = (relative - swing.relative) / (dt * Scale);
             float speed = velocity.magnitude;
-            if (state.kind is not (EquipmentKind.BoxingGlove or EquipmentKind.LaserClaws))
+            if (state.kind is not (EquipmentKind.BoxingGlove or EquipmentKind.BearKnuckles or EquipmentKind.LaserClaws))
             {
                 float angle = Vector3.Angle(swing.direction, direction);
                 if (angle > 1.25f) speed += Mathf.Min(1.65f, angle * Mathf.Deg2Rad * .28f / dt);

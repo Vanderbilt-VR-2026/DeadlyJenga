@@ -139,6 +139,12 @@ namespace DeadlyJenga.CandyAudio
         static string MeleeId(EquipmentActionFrame action) => action.kind switch
         {
             EquipmentKind.MurderSword => "murderer-sword",
+            EquipmentKind.MacaronMaul => "MacaronMaul",
+            EquipmentKind.GlazeChain => "GlazeChain",
+            EquipmentKind.GeodePop => "GeodePop",
+            EquipmentKind.FudgeTwins => "FudgeTwins",
+            EquipmentKind.BearKnuckles => "BearKnuckles",
+            EquipmentKind.HoneyHavoc => "HoneyHavoc",
             EquipmentKind.BarbedBat => "barbed-bat",
             EquipmentKind.SawStaff => "saw-staff",
             EquipmentKind.Dagger => "dagger",

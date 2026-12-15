@@ -107,7 +107,7 @@ namespace DeadlyJenga.Modes
         {
             if (actor.IsBot || !EquipmentSpecifications.Get(state.kind).melee ||
                 (state.shotgun && state.kind is (EquipmentKind.LaserAxe or EquipmentKind.Chainsaw)) ||
-                (command.left != state.leftHanded && state.kind != EquipmentKind.LaserClaws)) return false;
+                (command.left != state.leftHanded && state.kind is not (EquipmentKind.LaserClaws or EquipmentKind.FudgeTwins or EquipmentKind.BearKnuckles))) return false;
             if (actor.IsLocal && actor.gameObject.GetComponent<IPlayableCharacter>()?.IsVR != true) return false;
             var hand = actor.HandPose(command.left);
             if (!Finite(hand.position) || (hand.position - command.position).sqrMagnitude > 1.21f) return false;
@@ -169,7 +169,7 @@ namespace DeadlyJenga.Modes
         }
         internal static bool SupportsWorldEquipment(EquipmentKind kind) =>
             kind >= EquipmentKind.Speed && kind <= EquipmentKind.Dagger ||
-            kind >= EquipmentKind.MapleWaffleSix && kind <= EquipmentKind.MelonRush;
+            kind >= EquipmentKind.MapleWaffleSix && kind <= EquipmentKind.HoneyHavoc;
 
         public int RegisterPickup(IEquipmentPickupSource source)
         {
@@ -321,7 +321,7 @@ namespace DeadlyJenga.Modes
 
         public bool SpawnEquipment(EquipmentKind kind)
         {
-            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.MelonRush||session.PlayingHand||DemoSpectating)return false;
+            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.HoneyHavoc||session.PlayingHand||DemoSpectating)return false;
             var actor=FindActor(LocalActorId);if(actor==null)return false;
             var direction=Vector3.ProjectOnPlane(actor.ViewPose.rotation*Vector3.forward,Vector3.up).normalized;
             var point=actor.transform.position+direction*1.8f+Vector3.up*.35f;
@@ -330,7 +330,7 @@ namespace DeadlyJenga.Modes
         }
         public bool GiveEquipment(EquipmentKind kind)
         {
-            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.MelonRush||session.PlayingHand||DemoSpectating||simulation.Phase!=RoundPhase.Playing)return false;
+            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.Speed||kind>EquipmentKind.HoneyHavoc||session.PlayingHand||DemoSpectating||simulation.Phase!=RoundPhase.Playing)return false;
             string id=LocalActorId;var actor=FindActor(id);var participant=simulation.Find(id);
             if(actor==null||participant==null||!participant.frame.alive||participant.frame.dying)return false;
             return GiveEquipmentTo(id,kind,true,true);
@@ -522,7 +522,7 @@ namespace DeadlyJenga.Modes
             if (movement.Vaulting) return false;
             if (!movement.Climbing) return true;
             if (actor.gameObject.GetComponent<IPlayerView>()?.IsVR != true ||
-                kind is EquipmentKind.PoweredArmor or EquipmentKind.DualUzi or EquipmentKind.Chainsaw or EquipmentKind.LaserClaws ||
+                kind is EquipmentKind.PoweredArmor or EquipmentKind.DualUzi or EquipmentKind.Chainsaw or EquipmentKind.LaserClaws or EquipmentKind.FudgeTwins or EquipmentKind.BearKnuckles ||
                 EquipmentSpecifications.Get(kind).twoHanded) return false;
             return movement.TryGetGrip(!weaponLeft, out _) && !movement.TryGetGrip(weaponLeft, out _);
         }
