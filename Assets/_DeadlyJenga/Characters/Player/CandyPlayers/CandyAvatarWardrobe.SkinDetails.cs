@@ -224,15 +224,20 @@ namespace DeadlyJenga.CandyPlayers
             {
                 Vector3 Arc(float t)
                 {
-                    float u = .54f*t;
-                    float y = -.079f-.022f*Mathf.Sin(Mathf.PI*t)+.010f*t;
-                    float v = (y-CheekHeight(u))/.066f;
-                    float z = .199f-.063f*u*u+.078f*Mathf.Sqrt(1-u*u-v*v);
-                    return new Vector3(s*.155f*u,y,z);
+                    return RabbitLip(s*.155f*.54f*t);
                 }
                 b.Tube(Arc,t => .006f,20);
                 b.Sphere(Arc(1),Vector3.one*.006f);
             }
+        }
+
+        static Vector3 RabbitLip(float x)
+        {
+            float u = x/.155f;
+            float t = Mathf.Abs(u)/.54f;
+            float y = -.079f-.022f*Mathf.Sin(Mathf.PI*t)+.010f*t;
+            float v = (y-CheekHeight(u))/.066f;
+            return new Vector3(x,y,.199f-.063f*u*u+.078f*Mathf.Sqrt(1-u*u-v*v));
         }
 
         static float CheekHeight(float u) => -.077f+.017f*Mathf.Exp(-25*u*u)+.017f*u*u;
@@ -287,11 +292,17 @@ namespace DeadlyJenga.CandyPlayers
             {
                 b.Surface((a,t) =>
                 {
-                    float y = -Mathf.Cos(Mathf.PI*t);
-                    float r = Mathf.Pow(Mathf.Abs(Mathf.Sin(Mathf.PI*t)),.39f);
-                    return new Vector3(s*.024f+.023f*r*Mathf.Sin(a),
-                        -.129f+.038f*y,.260f+.006f*y+.012f*r*Mathf.Cos(a));
-                },16,16);
+                    // The crown meets the curved lip across its width. The root
+                    // continues up and back inside the muzzle, hidden from view.
+                    float h = .5f-.5f*Mathf.Cos(Mathf.PI*t);
+                    float r = Mathf.Pow(Mathf.Max(0,Mathf.Sin(Mathf.PI*t)),.32f);
+                    float x = s*(.024f+.024f*r*Mathf.Sin(a));
+                    Vector3 lip = RabbitLip(x);
+                    float root = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.69f,1,h));
+                    float y = Mathf.Lerp(-.167f,lip.y+.031f,h);
+                    float z = Mathf.Lerp(.236f,lip.z-.016f,h)-.030f*root;
+                    return new Vector3(x,y,z+.020f*r*Mathf.Cos(a));
+                },32,24);
             }
         }
 
