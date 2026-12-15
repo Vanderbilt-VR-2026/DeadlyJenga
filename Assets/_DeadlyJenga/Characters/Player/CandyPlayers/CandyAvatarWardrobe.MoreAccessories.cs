@@ -94,8 +94,8 @@ namespace DeadlyJenga.CandyPlayers
 
             void ToadstoolStudy()
             {
-                Oval(Milk,V(0,128,0),302,86,293);
-                Oval(Berry,V(0,187,0),305,191,302);
+                Oval(Milk,V(0,125,0),307,100,303);
+                Oval(Berry,V(0,207,0),305,177,302);
                 for(int i=0;i<9;i++)
                 {
                     float a=i*2*PI/9;
@@ -123,12 +123,15 @@ namespace DeadlyJenga.CandyPlayers
             void MoonMageStudy()
             {
                 Oval(Violet,V(0,136,0),318,40,307);
-                Line(Violet,t=>V(-148*t*t,148+330*t-45*t*t,0),187,1,13);
-                Loop(Gold,V(0,190,0),165,19,1,90);
+                Paint(Violet,b=>b.Surface((a,t)=>{
+                    float r=194*Pow(1-t,1.14f);
+                    return .001f*V(-151*t*t+r*Sin(a),141+298*t,r*Cos(a));
+                },38,48),1);
+                Loop(Gold,V(0,190,0),163,18,1,90);
                 Oval(Navy,V(0,192,172),52,52,19);
                 Dot(Sky,V(0,192,185),35);
                 Line(Lemon,t=>V(-139+55*Cos(PI*(.31f+1.38f*t)),426+48*Sin(PI*(.31f+1.38f*t)),9),15);
-                foreach(int s in Sides) Dot(Lemon,V(s*74-31,269,96),17);
+                foreach(int s in Sides) Dot(Lemon,V(s*49-25,269,91),17);
             }
 
             void BerryBeretStudy()
@@ -190,12 +193,12 @@ namespace DeadlyJenga.CandyPlayers
                 foreach(var layer in new[]{(Mint,238,73),(Lime,215,78),(Berry,195,84)})
                     Paint(layer.Item1,b=>b.Surface((a,t)=>{
                         float q=PI*(t-.5f),r=layer.Item2*Cos(q);
-                        return .001f*V(layer.Item2*Sin(q),164+r*(.5f+.5f*Cos(a)),layer.Item3*Sin(a)*Cos(q));
+                        return .001f*V(layer.Item2*Sin(q),195+r*(.5f+.5f*Cos(a)),layer.Item3*Sin(a)*Cos(q));
                     },48,40),1);
                 for(int i=-2;i<=2;i++)
                 {
                     float x=56*i;
-                    Oval(Ink,V(x,257-10*i*i,82*Sqrt(1-x*x/38025)),10,21,8,-i*18);
+                    Oval(Ink,V(x,288-10*i*i,82*Sqrt(1-x*x/38025)),10,21,8,-i*18);
                 }
             }
 
@@ -389,12 +392,12 @@ namespace DeadlyJenga.CandyPlayers
 
             void RainbowCloudStudy()
             {
-                Oval(Sky,V(0,1100,-177),139,149,69,0,Torso);
+                Oval(Sky,V(0,1070,-187),139,124,69,0,Torso);
                 int k=0;
                 foreach(var c in new[]{Berry,Gold,Lime,Sky,Violet})
                 {
                     float r=296-43*k++;
-                    Line(c,t=>V(r*Cos(PI*t),1016+r*Sin(PI*t),-234),26,Torso);
+                    Line(c,t=>V(r*Cos(PI*t),1006+r*Sin(PI*t),-249),26,Torso);
                 }
                 foreach(int s in Sides)
                 {
@@ -409,15 +412,15 @@ namespace DeadlyJenga.CandyPlayers
             {
                 Straps(Mint);
                 Oval(Mint,V(0,1003,-218),195,176,109,0,Torso);
-                Dot(Lemon,V(0,1213,-241),127,Torso);
-                Oval(Tangerine,V(0,1190,-360),49,20,32,0,Torso);
+                Dot(Lemon,V(0,1200,-286),127,Torso);
+                Oval(Tangerine,V(0,1177,-405),49,20,32,0,Torso);
                 foreach(int s in Sides)
                 {
-                    Dot(Ink,V(s*62,1229,-348),15,Torso);
-                    Dot(White,V(s*62+4,1234,-360),5,Torso);
+                    Dot(Ink,V(s*62,1216,-393),15,Torso);
+                    Dot(White,V(s*62+4,1221,-405),5,Torso);
                     Oval(Gold,V(s*126,1106,-299),51,78,38,-s*28,Torso);
                 }
-                Line(Gold,t=>V(42*t,1322+55*t,-245),18,Torso,5);
+                Line(Gold,t=>V(42*t,1309+55*t,-290),18,Torso,5);
                 Oval(Milk,V(0,1013,-312),163,83,49,0,Torso);
                 for(int i=-2;i<=2;i++) Dot(Milk,V(59*i,1076,-328+8*i*i),39,Torso);
             }
@@ -428,7 +431,7 @@ namespace DeadlyJenga.CandyPlayers
                 Oval(Navy,V(0,1080,-172),124,162,75,0,Torso);
                 Disc(Sky,V(0,1017,-259),111,105,Torso);
                 Disc(Milk,V(0,1155,-259),111,61,Torso);
-                Line(Berry,t=>V(0,1214+188*t,-259),108,Torso,18);
+                Line(Berry,t=>V(0,1214+161*t,-259-56*t),108,Torso,18);
                 foreach(int s in Sides)
                     Oval(Berry,V(s*114,963,-263),55,123,49,s*29,Torso);
                 Dot(Navy,V(0,1147,-359),63,Torso);
@@ -438,15 +441,15 @@ namespace DeadlyJenga.CandyPlayers
 
             void LadybugStudy()
             {
-                Oval(Ink,V(0,1090,-196),219,237,112,0,Torso);
-                Dot(Ink,V(0,1290,-210),94,Torso);
+                Oval(Ink,V(0,1025,-219),219,237,112,0,Torso);
+                Dot(Ink,V(0,1211,-260),94,Torso);
                 foreach(int s in Sides)
                 {
-                    Oval(Berry,V(s*109,1077,-252),116,218,96,-s*8,Torso);
-                    Line(Ink,t=>V(s*(40+75*t),1343+97*t,-230),9,Torso);
-                    Dot(Gold,V(s*115,1440,-230),22,Torso);
+                    Oval(Berry,V(s*109,1012,-263),116,218,96,-s*8,Torso);
+                    Line(Ink,t=>V(s*(40+117*t),1264+88*t,-290-36*t),13,Torso);
+                    Dot(Gold,V(s*157,1352,-326),22,Torso);
                     foreach(int j in new[]{-1,0,1})
-                        Dot(Ink,V(s*(j==0?145:86),1074+j*112,-336+9*j*j),33,Torso);
+                        Dot(Ink,V(s*(j==0?145:86),1009+j*112,-347+9*j*j),33,Torso);
                 }
             }
 
@@ -455,7 +458,7 @@ namespace DeadlyJenga.CandyPlayers
                 Straps(Plum);
                 Disc(Butter,V(0,1048,-274),154,192,Torso,59);
                 Disc(Rose,V(0,1249,-274),201,33,Torso);
-                Line(Grape,t=>V(35+95*t,1255+203*t,-280),24,Torso);
+                Line(Grape,t=>V(35+165*t,1255+182*t,-318-51*t),24,Torso);
                 for(int i=0;i<12;i++)
                 {
                     float a=i*PI/6;
