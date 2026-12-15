@@ -1502,7 +1502,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var actions = runtime.Frame.equipmentActions.Where(a => a.id > before && a.kind == EquipmentKind.BarbedBat).ToArray();
                 var shift = Vector3.Distance(previousPalm.position, currentPalm.position);
                 File.AppendAllText(Report, $"XR actual muzzle {equipment.MuzzlePose.position:F3}, {equipment.MuzzlePose.rotation * Vector3.forward:F3}; actions {string.Join(", ", actions.Select(action => action.action + "@" + action.position.ToString("F3")))}" + Environment.NewLine);
-                File.AppendAllText(Report, $"Wrist-only sweep moved {shift:F3}m and rotated {Quaternion.Angle(previousPalm.rotation,currentPalm.rotation):F1}Ã‚Â° (actions={actions.Length}).\n");
+                File.AppendAllText(Report, $"Wrist-only sweep moved {shift:F3}m and rotated {Quaternion.Angle(previousPalm.rotation,currentPalm.rotation):F1}° (actions={actions.Length}).\n");
                 Check(equipment && equipment.Equipment.drawn && shift < .11f &&
                     actions.Count(a => a.action == EquipmentAction.Shot) == 1 &&
                     actions.All(a => a.action != EquipmentAction.Impact) &&
@@ -1674,14 +1674,14 @@ namespace DeadlyJenga.DevTools.Editor
                     {
                         Check(Quaternion.Angle(visual.Find("Animated ammunition assembly").localRotation,Quaternion.identity)>100,"Lid open");
                         var properties = new MaterialPropertyBlock();
-                        for (int i=1; i<=5; i++)
+                        for (int piece=1; piece<=5; piece++)
                         {
-                            var pulp = visual.Find("Bite "+i).GetComponentInChildren<MeshRenderer>();
+                            var pulp = visual.Find("Bite "+piece).GetComponentInChildren<MeshRenderer>();
                             Check(pulp && pulp.enabled && pulp.sharedMaterial.HasProperty("_BitePhase"),
-                                "Continuous pulp surface "+i);
+                                "Continuous pulp surface "+piece);
                             pulp.GetPropertyBlock(properties);
                             float bitePhase = properties.GetFloat("_BitePhase");
-                            Check(bitePhase >= .24f && bitePhase < .607f, "Partial reload bites "+i);
+                            Check(bitePhase >= .24f && bitePhase < .607f, "Partial reload bites "+piece);
                         }
                     }
                 }

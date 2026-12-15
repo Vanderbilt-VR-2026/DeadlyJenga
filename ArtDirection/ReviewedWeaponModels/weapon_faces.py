@@ -43,5 +43,15 @@ def check_faces(path, repair=False):
 
 if __name__ == "__main__":
     import sys
-    for filename in sys.argv[1:]:
-        check_faces(Path(filename))
+    paths = list(map(Path, sys.argv[1:]))
+    if not paths:
+        resources = Path(__file__).resolve().parents[2] / "Assets/_DeadlyJenga/Characters/Player/CandyPlayers/Resources"
+        for file in resources.glob("*.bytes"):
+            with file.open("rb") as stream:
+                if stream.read(4) == b"WART":
+                    paths.append(file)
+    if not paths:
+        raise SystemExit("No reviewed weapon meshes found")
+    for path in paths:
+        check_faces(path)
+    print(f"Validated {len(paths)} weapon meshes")
