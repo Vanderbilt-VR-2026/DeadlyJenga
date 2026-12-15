@@ -20,18 +20,41 @@ namespace DeadlyJenga.Presentation
         };
 
         MaterialPropertyBlock shopBlock;
+        readonly Transform[] shoppers=new Transform[shops.Length];
+        readonly Vector4[] footprints=new Vector4[shops.Length];
+
+        void TrackShoppers()
+        {
+            if(!glaze)return;
+            for(int i=0;i<shoppers.Length;i++)
+            {
+                var shopper=shoppers[i];
+                if(!shopper){footprints[i]=Vector4.zero;continue;}
+                var p=shopper.position;
+                var right=shopper.right*(shopper.localScale.x*.19f);
+                footprints[i]=new Vector4(p.x,p.z,right.x,right.z);
+            }
+            glaze.SetVectorArray("_Shopper",footprints);
+        }
 
         void FinishShop(MeshRenderer renderer)
         {
             string label=renderer.name;
-            if(!label.Contains("| 0"))return;
-            foreach(var shop in shops)
+            bool customer=label.Contains(" / Plaza / ");
+            if(!customer&&!label.Contains("| 0"))return;
+            for(int i=0;i<shops.Length;i++)
             {
-                if(!label.Contains(shop.label+" | 0"))continue;
+                var shop=shops[i];
+                if(customer)
+                {
+                    if(!label.EndsWith(" / "+shop.label,System.StringComparison.OrdinalIgnoreCase))continue;
+                    if(label.Contains(" Shopper / "))shoppers[i]=renderer.transform;
+                }
+                else if(!label.Contains(shop.label+" | 0"))continue;
                 shopBlock??=new MaterialPropertyBlock();
                 float a=shop.yaw*Mathf.Deg2Rad;
                 shopBlock.SetVector("_Shop",new Vector4(shop.x,shop.z,shop.width*.5f,shop.depth*.5f));
-                shopBlock.SetVector("_ShopAxis",new Vector4(Mathf.Cos(a),Mathf.Sin(a),0,0));
+                shopBlock.SetVector("_ShopAxis",new Vector4(Mathf.Cos(a),Mathf.Sin(a),i,customer?1:0));
                 renderer.SetPropertyBlock(shopBlock);
                 return;
             }

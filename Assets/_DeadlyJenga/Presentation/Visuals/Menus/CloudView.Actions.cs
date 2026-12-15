@@ -123,6 +123,7 @@ namespace DeadlyJenga.Presentation
         void LateUpdate()
         {
             TrackCars();
+            TrackShoppers();
             if(!activity||!guest)return;
             var anchor=activity.parent;
             if(anchor==transform||!anchor)

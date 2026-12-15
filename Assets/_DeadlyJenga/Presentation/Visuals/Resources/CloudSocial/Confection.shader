@@ -23,7 +23,7 @@ Shader "CloudSocial/Confection"
    #pragma multi_compile_fragment _ _SHADOWS_SOFT
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
    float4 _ReadingLight;
-   float4 _Shop, _ShopAxis;
+   float4 _Shop, _ShopAxis, _Shopper[10];
    float4 _Axles[3];
    TEXTURE2D(_SkyTex); SAMPLER(sampler_SkyTex);
    TEXTURE2D(_Terrace); SAMPLER(sampler_Terrace);
@@ -138,7 +138,7 @@ Shader "CloudSocial/Confection"
     float gloss=i.tint.a;
     float contact=1-.65*smoothstep(.025,.99,i.finish.x);
     float3 bake=SAMPLE_TEXTURE2D(_Terrace,sampler_Terrace,p.xz*.005+.5).rgb;
-    float ground=(1-smoothstep(.18,.31,abs(p.y-2.71)))*smoothstep(.8,.98,N.y);
+    float ground=(1-_ShopAxis.w)*(1-smoothstep(.18,.31,abs(p.y-2.71)))*smoothstep(.8,.98,N.y);
     float nearField=1-smoothstep(15,55,dist);
     float3 grainUV=p*2.6;
     float crumb=0;
@@ -242,7 +242,24 @@ Shader "CloudSocial/Confection"
     color+=_ReadingLight.w*float3(1,.53,.12)*base*max(0,1-dot(lamp,lamp)*.17);
     float warmth=relief.g*(1-smoothstep(2.5,4.5,dist)*.15);
     color+=float3(1,.37,.085)*warmth*(.24+base*1.45)*contact;
-    if(_Shop.z>0)color+=counterLight(p,N,V,base,gloss,contact);
+    if(_Shop.z>0)
+    {
+     color+=counterLight(p,N,V,base,gloss,contact);
+     if(_ShopAxis.w>0)
+     {
+      float sheen=pow(saturate(dot(R,normalize(float3(.35,.79,-.45)))),34);
+      color+=float3(1,.84,.73)*(.055*edge+.27*sheen)*gloss+base*.075;
+     }
+     else if(ground>.4)
+     {
+      float4 feet=_Shopper[(int)_ShopAxis.z];
+      float2 d=p.xz-feet.xy;
+      float2 a=d-feet.zw,b=d+feet.zw;
+      float under=exp2(-5.4*dot(d,d));
+      float toe=exp2(-38*min(dot(a,a),dot(b,b)));
+      color*=1-float3(.76,.83,.87)*(.51*under+.48*toe);
+     }
+    }
     color=temper(color);
     color=lerp(color,float3(.56,.73,.94),min(.83,1-exp(-.0000025*dist*dist)));
     return half4(color,1);

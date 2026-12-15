@@ -311,12 +311,16 @@ namespace DeadlyJenga.DevTools.Editor
             Log($"Orchard detail {closeTrees.Length}/{orchards.Length}");
             ok&=closeTrees.Length>0&&closeTrees.Length<orchards.Length;
             var treeEye=new Vector3(-15,4.32f,-32);
-            var treeAim=new Vector3(-10,6.6f,-30);
+            var treeAim=new Vector3(-10,7.65f,-30);
             foreach(var patch in closeTrees)patch.enabled=false;
             View("orchard-before",treeEye,treeAim);
             foreach(var patch in closeTrees)patch.enabled=true;
             View("orchard",treeEye,treeAim);
 
+            var cast=renderers.Where(r=>r.name.Contains(" / Plaza / ")&&r.HasPropertyBlock()).ToArray();
+            Log($"Plaza customers and staff with lighting {cast.Length}");
+            var feet=glaze.GetVectorArray("_Shopper");
+            ok&=cast.Length==29&&feet!=null&&feet.Length==10&&feet.All(f=>f.z*f.z+f.w*f.w>.001f);
             foreach(string shopName in new[]{"GELATO","SUGAR POST","JELLY","MACARON","TRUFFLE","MINT","COCOA","CARAMEL","TAFFY","BONBON"})
             {
                 var displays=renderers.Where(r=>r.name.Contains(shopName+" | 0")&&r.HasPropertyBlock()).ToArray();
@@ -335,11 +339,16 @@ namespace DeadlyJenga.DevTools.Editor
                 Log($"Shop {shopName} groups {displays.Length}, interior {furnished}");
                 ok&=furnished;
                 string shot=shopName.ToLowerInvariant().Replace(" ","-");
-                if(shopName=="GELATO"||shopName=="SUGAR POST"||shopName=="JELLY")
+                if(shopName=="GELATO"||shopName=="SUGAR POST"||shopName=="JELLY"||shopName=="MINT")
                 {
+                    var occupants=cast.Where(r=>r.name.EndsWith(" / "+shopName,StringComparison.OrdinalIgnoreCase)).ToArray();
+                    var actorBlock=new MaterialPropertyBlock();
+                    occupants[0].GetPropertyBlock(actorBlock);
+                    foreach(var actor in occupants)actor.SetPropertyBlock(null);
                     foreach(var display in displays)display.SetPropertyBlock(null);
                     View(shot+"-before",entry,counter+face);
                     foreach(var display in displays)display.SetPropertyBlock(block);
+                    foreach(var actor in occupants)actor.SetPropertyBlock(actorBlock);
                 }
                 View(shot,entry,counter+face);
             }

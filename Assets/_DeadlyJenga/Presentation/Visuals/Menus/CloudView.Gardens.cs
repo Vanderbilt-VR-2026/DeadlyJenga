@@ -131,9 +131,9 @@ namespace DeadlyJenga.Presentation
                 float rotation=Pick(0,Turn);
                 Vector3 Fan(float a)=>right*Mathf.Cos(a)+up*Mathf.Sin(a);
                 var basePoint=s.center+Vector3.Scale(n,s.radius)*.96f;
-                bool flower=crown&&Pick(0,1)<.39f;
+                bool flower=crown&&Pick(0,1)<.56f;
                 int leaves=flower?3:2;
-                float length=Mathf.Min(.46f,r*Pick(.56f,.86f));
+                float length=Mathf.Min(.54f,r*Pick(.56f,.86f));
                 if(!crown||flower||Pick(0,1)<.58f)
                     for(int j=0;j<leaves;j++)
                         Petal(basePoint,n,Fan(rotation+j*2.38f),length*Pick(.8f,1.15f),.245f,
@@ -142,7 +142,7 @@ namespace DeadlyJenga.Presentation
                 var heart=basePoint+n*.078f;
                 Color32 petal=tint.g>tint.r?new Color32(255,122,160,152):new Color32(255,236,196,152);
                 for(int j=0;j<5;j++)
-                    Petal(heart,n,Fan(rotation+j*Turn/5),length*.63f,.39f,petal);
+                    Petal(heart,n,Fan(rotation+j*Turn/5),length*.69f,.44f,petal);
                 Bonbon(heart+n*.037f,Vector3.one*length*.18f,new Color32(255,190,47,195),8);
             }
 
