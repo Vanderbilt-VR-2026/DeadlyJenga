@@ -74,6 +74,9 @@ namespace DeadlyJenga.DevTools.Editor
         {
             var avatar = Services.Session.Player.gameObject.GetComponent<CandyPlayerAvatar>();
             var data = JsonUtility.FromJson<Catalog>(Resources.Load<TextAsset>("WardrobeCatalog").text);
+            var ember = data.skins.Single(s => s.skin == AvatarSkin.EmberDragon);
+            if (CandyPlayerAvatar.WithStyle(default, CandyPlayerAvatar.StyleBits(ember)).skin != ember.skin)
+                throw new InvalidOperationException("Ember style round trip");
             var items = data.hair.Concat(data.headgear).Concat(data.eyewear).Concat(data.back).Concat(data.extras)
                 .Where(item => item.clothing == 0 && !item.poweredArmor).ToArray();
             int fitted = 0, covered = 0;
@@ -97,6 +100,20 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator ReviewTrio(CandyPlayerRig rig, Camera camera, CandyAvatarFrame rest)
         {
+            foreach (var choice in new[] { AvatarSkin.Dragon, AvatarSkin.EmberDragon })
+            {
+                var look = new AvatarAppearance { skin = choice };
+                var saved = CandyPlayerAvatar.SanitizeAppearance(JsonUtility.FromJson<AvatarAppearance>(JsonUtility.ToJson(look)));
+                using var buffer = new MemoryStream();
+                using var writer = new BinaryWriter(buffer);
+                CharacterNetwork.CharacterWire.WriteSurvivor(writer, rest, 7, saved);
+                buffer.Position = 0;
+                using var reader = new BinaryReader(buffer);
+                CharacterNetwork.CharacterWire.ReadSurvivor(reader, out _, out _, out var received, out _);
+                if (saved.skin != choice || received.skin != choice || buffer.Position != buffer.Length)
+                    throw new InvalidOperationException("Dragon appearance round trip failed " + choice);
+            }
+            Debug.Log("PASS Wardrobe green and Ember JSON and survivor packet round trips");
             var ids = new[] { AvatarSkin.Fox, AvatarSkin.Gingerbread, AvatarSkin.Dragon };
             var old = camera.targetTexture;
             rig.gameObject.SetActive(false);
@@ -129,10 +146,8 @@ namespace DeadlyJenga.DevTools.Editor
                 if (!rig.TryGetComponent<CandyAvatarWardrobe>(out var wardrobe))
                     wardrobe = rig.gameObject.AddComponent<CandyAvatarWardrobe>();
                 originalArt.SetValue(wardrobe, pass == 0 && id != AvatarSkin.Dragon);
-                typeof(CandyAvatarWardrobe).GetProperty("Ember",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-                    .SetValue(wardrobe, id == AvatarSkin.Dragon && pass == 1);
-                var skin = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + id);
+                var selected = id == AvatarSkin.Dragon && pass == 1 ? AvatarSkin.EmberDragon : id;
+                var skin = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + (id == AvatarSkin.EmberDragon ? AvatarSkin.Dragon : id));
                 var measurements = new System.Text.StringBuilder();
                 foreach (var p in skin.parts)
                 {
@@ -141,7 +156,7 @@ namespace DeadlyJenga.DevTools.Editor
                     measurements.AppendLine($"{p.anchor} {p.label} {center:F3} {Vector3.Scale(bounds.extents,p.scale):F3} {p.materials.FirstOrDefault()?.name}");
                 }
                 File.WriteAllText(ProjectPath.Report("Fit-" + id + ".txt"), measurements.ToString());
-                rig.SetAppearance(new AvatarAppearance { skin = id });
+                rig.SetAppearance(new AvatarAppearance { skin = selected });
                 foreach (var part in rig.GetComponentsInChildren<Renderer>()) part.gameObject.layer = reviewLayer;
                 for (int i = 0; i < 30; i++) rig.ApplyFrame(rest,true,1f/60);
                 RenderTexture.active = null;
@@ -248,7 +263,7 @@ namespace DeadlyJenga.DevTools.Editor
             var skins = (AvatarSkin[])Enum.GetValues(typeof(AvatarSkin));
             foreach (var id in skins)
             {
-                var skin = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + id);
+                var skin = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + (id == AvatarSkin.EmberDragon ? AvatarSkin.Dragon : id));
                 if (!skin) { Debug.Log($"Fit asset {id} procedural"); continue; }
                 var labels = string.Join(",", skin.parts.Select(p => p.anchor + ":" + p.label));
                 var mat = skin.bodyMaterials.FirstOrDefault();
@@ -315,7 +330,7 @@ namespace DeadlyJenga.DevTools.Editor
             int checkedSkins = 0, glazed = 0;
             foreach (var id in skins)
             {
-                var skin = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + id);
+                var skin = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + (id == AvatarSkin.EmberDragon ? AvatarSkin.Dragon : id));
                 if (!skin) continue;
                 var desired = new AvatarAppearance { skin = id, hair = AvatarHair.Bob, eyewear = AvatarEyewear.Round,
                     accessories = AvatarAccessory.Cape, clothing = AvatarClothing.PufferVest };
@@ -328,7 +343,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if (effective.hair != 0 && !rig.GetComponentsInChildren<Renderer>().Any(r => r.name == "Visual - hair Bob"))
                     throw new InvalidOperationException("Missing hair " + id);
                 var signature = rig.CosmeticAccent;
-                if (signature != skin.bodyMaterials[0].GetColor("_BaseColor"))
+                Color expected = id == AvatarSkin.EmberDragon ? (Color)new Color32(255,161,22,255)
+                    : skin.bodyMaterials[0].GetColor("_BaseColor");
+                if (signature != expected)
                     throw new InvalidOperationException("Signature differs from native body " + id);
                 if (effective.hair != 0) CheckPigment("Visual - hair Bob", signature);
                 var surface = rig.bodyRenderer.sharedMaterial;
@@ -347,10 +364,10 @@ namespace DeadlyJenga.DevTools.Editor
                 refresh.Invoke(ward, new object[] { rig, null });
                 rig.bodyRenderer.GetPropertyBlock(tint, 0);
                 if (effective.hair != 0) CheckPigment("Visual - hair Bob", signature);
-                if (!tint.isEmpty) throw new InvalidOperationException("Team tint persisted " + id);
+                if (id == AvatarSkin.EmberDragon ? tint.GetColor("_BaseColor") != expected : !tint.isEmpty) throw new InvalidOperationException("Team tint persisted " + id);
                 checkedSkins++;
             }
-            if (checkedSkins != 57 || glazed == 0) throw new InvalidOperationException($"Skins {checkedSkins} glaze {glazed}");
+            if (checkedSkins != 58 || glazed == 0) throw new InvalidOperationException($"Skins {checkedSkins} glaze {glazed}");
             Debug.Log($"PASS Wardrobe fitted geometry and fallback team accents on {checkedSkins} approved skins, {glazed} glazed bodies");
             var sequence = ReviewTrio(rig, camera, frame);
             while (sequence.MoveNext()) yield return sequence.Current;

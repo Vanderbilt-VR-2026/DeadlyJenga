@@ -18,7 +18,7 @@ namespace DeadlyJenga.CandyPlayers
         {
             var skin = look.skin;
             look.accessories &= ~(CandyHeadgearMeshes.SculptedHeads | AvatarAccessory.PantherHead);
-            if (skin is AvatarSkin.Dragon or AvatarSkin.Gargoyle or AvatarSkin.Turtle or AvatarSkin.Vampire
+            if (skin is AvatarSkin.Dragon or AvatarSkin.EmberDragon or AvatarSkin.Gargoyle or AvatarSkin.Turtle or AvatarSkin.Vampire
                 or AvatarSkin.SpacePirate or AvatarSkin.Squirrel or AvatarSkin.Astronaut or AvatarSkin.StormWizard)
                 look.accessories &= ~Back;
 
@@ -43,7 +43,7 @@ namespace DeadlyJenga.CandyPlayers
                 or AvatarSkin.Scarecrow or AvatarSkin.StormWizard or AvatarSkin.MushroomSprite or AvatarSkin.RobinHood
                 or AvatarSkin.SpacePirate or AvatarSkin.Inmate or AvatarSkin.CandyCorn;
             bool crest = skin is AvatarSkin.Reindeer or AvatarSkin.Pineapple or AvatarSkin.Lion or AvatarSkin.Rabbit
-                or AvatarSkin.Dragon or AvatarSkin.Parrot or AvatarSkin.Gargoyle or AvatarSkin.Banana
+                or AvatarSkin.Dragon or AvatarSkin.EmberDragon or AvatarSkin.Parrot or AvatarSkin.Gargoyle or AvatarSkin.Banana
                 or AvatarSkin.ScaryClown or AvatarSkin.FriendlyClown or AvatarSkin.RagDoll or AvatarSkin.MrsClaus
                 or AvatarSkin.Frankenstein or AvatarSkin.DiscoAlien or AvatarSkin.JackOLantern or AvatarSkin.HeadlessHorseman;
             if (sealedHead || hat || crest)

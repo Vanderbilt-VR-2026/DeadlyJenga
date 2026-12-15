@@ -74,7 +74,7 @@ namespace DeadlyJenga.CharacterNetwork
             appearance.accessories=(AvatarAccessory)bits;
             if(r.ReadBoolean()){float damage=NetWire.ReadNumber(r);if(damage<1||damage>99)throw new InvalidDataException("Invalid enemy damage");enemy=new EnemySpawnSettings{hitDamage=damage};}
             if(r.BaseStream.Position<r.BaseStream.Length){blaster=r.ReadByte();if((blaster&~3)!=0)throw new InvalidDataException("Invalid blaster flags");}
-            if(r.BaseStream.Position<r.BaseStream.Length){uint style=r.ReadUInt32();if((style&0xC0000000u)!=0||((style&7)|(((style>>20)&15)<<3))>(uint)AvatarSkin.DiscoAlien)throw new InvalidDataException("Invalid avatar style");appearance=CandyPlayerAvatar.WithStyle(appearance,style);}
+            if(r.BaseStream.Position<r.BaseStream.Length){uint style=r.ReadUInt32();if((style&0xC0000000u)!=0||((style&7)|(((style>>20)&15)<<3))>(uint)AvatarSkin.EmberDragon)throw new InvalidDataException("Invalid avatar style");appearance=CandyPlayerAvatar.WithStyle(appearance,style);}
             appearance.hairShade=shade;
             if(r.BaseStream.Position<r.BaseStream.Length){byte archetype=r.ReadByte();if((archetype&~15)!=0||((archetype&13)!=0&&(archetype&13)!=1&&(archetype&13)!=4&&(archetype&13)!=8)||archetype!=0&&enemy==null)throw new InvalidDataException("Invalid enemy archetype");if(enemy!=null){enemy.archetypeId=(archetype&1)!=0?"mushroom":(archetype&4)!=0?"longhand":(archetype&8)!=0?"gum-brute":"panther";enemy.preparingMelee=(archetype&2)!=0;}}
             if(enemy!=null&&r.BaseStream.Position<r.BaseStream.Length){enemy.healthRatio=NetWire.ReadNumber(r);if(enemy.healthRatio<0||enemy.healthRatio>1)throw new InvalidDataException("Invalid enemy health");}

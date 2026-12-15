@@ -23,7 +23,7 @@ namespace DeadlyJenga.CandyPlayers
         public static AvatarAppearance SanitizeAppearance(AvatarAppearance value)
         {
             value.accessories&=SupportedAccessories;
-            if((byte)value.skin>(byte)AvatarSkin.DiscoAlien)value.skin=0;if((byte)value.hair>15)value.hair=0;if((byte)value.eyewear>15)value.eyewear=0;
+            if((byte)value.skin>(byte)AvatarSkin.EmberDragon)value.skin=0;if((byte)value.hair>15)value.hair=0;if((byte)value.eyewear>15)value.eyewear=0;
             if(value.hairShade>AvatarHairShade.Light)value.hairShade=AvatarHairShade.Original;
             value.clothing&=(AvatarClothing)16383;value.poweredArmor=false;return value;
         }

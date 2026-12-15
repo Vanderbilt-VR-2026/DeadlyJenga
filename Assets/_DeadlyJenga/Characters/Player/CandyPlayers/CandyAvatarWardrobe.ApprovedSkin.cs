@@ -28,7 +28,7 @@ namespace DeadlyJenga.CandyPlayers
         bool TryUseApprovedSkin(CandyPlayerRig rig)
         {
             if (appearance.skin == AvatarSkin.Default || appearance.poweredArmor) return false;
-            approvedOriginal = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + appearance.skin);
+            approvedOriginal = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + (Ember ? AvatarSkin.Dragon : appearance.skin));
             if (!approvedOriginal) return false;
             skinPrimary = Ember ? (Color)new Color32(255,161,22,255) : approvedOriginal.bodyMaterials[0].GetColor("_BaseColor");
             skinDetail = rig.GetComponent<CandyAvatarDetail>();

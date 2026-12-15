@@ -8,18 +8,18 @@ namespace DeadlyJenga.CandyPlayers
     public sealed partial class CandyAvatarWardrobe
     {
 #if UNITY_EDITOR
-        internal bool Ember { get; set; }
         internal bool PreviewOriginalArt { get; set; }
 #else
-        const bool Ember = false;
         const bool PreviewOriginalArt = false;
 #endif
+
+        bool Ember => appearance.skin == AvatarSkin.EmberDragon;
 
         bool ReplacedPart(string label) => appearance.skin switch
         {
             AvatarSkin.Fox => label is "Vanilla cheek" or "Fox ear" or "Toast ear insert" or "Fox nose" or "Caramel brush tail" or "Dipped tail tip",
             AvatarSkin.Gingerbread => label is "Piped smile" or "Icing eyebrow" or "Gumdrop button",
-            AvatarSkin.Dragon => label is "Swept amber horn" or "Cherry wing membrane" or "Jade wing edge" or "Tapered jade wing rib"
+            AvatarSkin.Dragon or AvatarSkin.EmberDragon => label is "Swept amber horn" or "Cherry wing membrane" or "Jade wing edge" or "Tapered jade wing rib"
                 || Ember && (label is "Back-swept crown spike" or "Secondary cheek horn"
                     or "Jade snout" or "Dragon lower jaw" or "Dragon nostril" or "Vanilla fang"),
             _ => false
@@ -45,6 +45,7 @@ namespace DeadlyJenga.CandyPlayers
                     Mold("mint drop", new Color32(43,217,166,255), b => Button(b,.869f), 0);
                     break;
                 case AvatarSkin.Dragon:
+                case AvatarSkin.EmberDragon:
                     if (Ember)
                     {
                         Mold("fire crest", new Color32(255,73,26,255), FireCrest);
@@ -237,10 +238,10 @@ namespace DeadlyJenga.CandyPlayers
         {
             for (int s = -1; s <= 1; s += 2)
             {
-                // Start inside the upper lip, hook inwards past the chin.
-                Vector3 Center(float t) => new Vector3(s*(.105f-.027f*t*t),
-                    -.058f-.131f*t,.271f+.119f*t-.093f*t*t);
-                b.Tube(Center,t => .028f*(1-t*t)+.002f,24,18);
+                // Bury the root in the cheek and emerge through the lower lip edge.
+                Vector3 Center(float t) => new Vector3(s*(.096f+.025f*t-.042f*t*t),
+                    -.034f-.134f*t,.211f+.207f*t-.128f*t*t);
+                b.Tube(Center,t => .024f*(1-t*t)+.002f,24,18);
                 b.Sphere(Center(1),Vector3.one*.002f);
             }
         }
