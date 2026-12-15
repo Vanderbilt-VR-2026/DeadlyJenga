@@ -206,6 +206,9 @@ namespace DeadlyJenga.DevTools.Editor
             for(int i=0;i<60;i++)yield return null;
             if(!Entry()||Services.Session!=null||Services.World!=null)throw new Exception("Return");
             if(QualitySettings.renderPipeline!=pipeline)throw new Exception("Mainland rendering leaked to Home");
+            var glaze=Resources.Load<Shader>("Mainland/Glaze");
+            if(!glaze || !glaze.isSupported || ShaderUtil.ShaderHasError(glaze))
+                throw new Exception("Mainland building shader unavailable or failed compilation.");
             Log("PASS Home / Candy Mainland / Home");
             SessionState.SetInt(Key+"Exit",0);
         }

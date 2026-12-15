@@ -58,8 +58,8 @@ Shader "Mainland/Glaze"
    {
     float2 edge=abs(frac(uv+.5)-.5);
     float2 aa=max(fwidth(uv),.0001);
-    float2 line=saturate((width-edge)/aa+.5)*saturate(2*width/aa);
-    return max(line.x,line.y);
+    float2 seamMask=saturate((width-edge)/aa+.5)*saturate(2*width/aa);
+    return max(seamMask.x,seamMask.y);
    }
    half4 Frag(Output i):SV_Target
    {
@@ -137,8 +137,8 @@ Shader "Mainland/Glaze"
      float2 bay=float2(i.local.x+i.local.z,i.local.y)/float2(2.5,4.8);
      float2 pane=frac(bay+float2(.5,0));
      float blinds=step(.53,frac(bay.y*33));
-     float3 lit=lerp(float3(.13,.24,.32),float3(.95,.57,.24),smoothstep(.23,.76,pane.y));
-     result=lerp(lit*(.8+.2*blinds),Sky(R,3),.46+.35*grazing);
+     float3 windowLight=lerp(float3(.13,.24,.32),float3(.95,.57,.24),smoothstep(.23,.76,pane.y));
+     result=lerp(windowLight*(.8+.2*blinds),Sky(R,3),.46+.35*grazing);
      result*=1-.6*Joint(bay,.024);
     }
     result=lerp(result,float3(4.2,2.85,1.18),i.finish.y);
