@@ -396,6 +396,7 @@ namespace DeadlyJenga.Presentation
             EquipmentKind.SheriffHammer => new(0,.12f,.53f),
             EquipmentKind.DualRifle => new(0,.15f,alternate?.73f:1f),
             EquipmentKind.MapleWaffleSix or EquipmentKind.DinerDashLong or EquipmentKind.BananaSplit or EquipmentKind.CherryTwistBonbon or
+            EquipmentKind.BreakTimeAR or EquipmentKind.CherryMetalFlintlock or EquipmentKind.MelonRush or
             EquipmentKind.MidnightMintLMG or EquipmentKind.JawbreakerLMG or EquipmentKind.WaferDouble or EquipmentKind.CherryColaReserve or EquipmentKind.CompactSidearm => new(0,.145f,.653f),
             EquipmentKind.StockPistol => StockPistolMuzzle,
             EquipmentKind.DualUzi => new(0,.12f,.51f),

@@ -39,7 +39,7 @@ namespace DeadlyJenga.CandyAudio
                 }
 
                 string gun = RangedId(action);
-                if (action.kind >= EquipmentKind.MidnightMintLMG && action.kind <= EquipmentKind.CherryTwistBonbon)
+                if (action.kind >= EquipmentKind.MidnightMintLMG && action.kind <= EquipmentKind.MelonRush)
                 {
                     var mid = action.endpoints != null && action.endpoints.Length > 0
                         ? Vector3.Lerp(action.position, action.endpoints[0], .45f) : action.position;
@@ -81,7 +81,7 @@ namespace DeadlyJenga.CandyAudio
             if (action.action == EquipmentAction.Reload && action.kind == EquipmentKind.ChainGun)
                 return RouteCue(engine, "chaingun", "overheat", action.position, owner);
             if (action.action == EquipmentAction.Reload && action.kind >= EquipmentKind.MapleWaffleSix &&
-                action.kind <= EquipmentKind.CherryTwistBonbon)
+                action.kind <= EquipmentKind.MelonRush)
                 return RouteCue(engine,RangedId(action),"reload",action.position,owner);
             if (PlayHandling(action)) return true;
             if (action.action == EquipmentAction.Reload && action.kind == EquipmentKind.Blaster)
@@ -126,6 +126,9 @@ namespace DeadlyJenga.CandyAudio
             EquipmentKind.DinerDashLong => "DinerDashLong",
             EquipmentKind.BananaSplit => "BananaSplit",
             EquipmentKind.CherryTwistBonbon => "CherryTwistBonbon",
+            EquipmentKind.BreakTimeAR => "BreakTimeAR",
+            EquipmentKind.CherryMetalFlintlock => "CherryMetalFlintlock",
+            EquipmentKind.MelonRush => "MelonRush",
 
             EquipmentKind.CompactSidearm => "compact-sidearm",
             EquipmentKind.Chainsaw when action.shotgun => "saw-shooter",

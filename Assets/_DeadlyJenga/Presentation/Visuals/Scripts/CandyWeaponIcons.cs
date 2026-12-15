@@ -12,7 +12,7 @@ namespace DeadlyJenga.Presentation
         {
             if (kind == EquipmentKind.CompactSidearm) kind = EquipmentKind.StockPistol;
             if (kind < EquipmentKind.Blaster || kind > EquipmentKind.Dagger &&
-                (kind < EquipmentKind.MapleWaffleSix || kind > EquipmentKind.CherryTwistBonbon))
+                (kind < EquipmentKind.MapleWaffleSix || kind > EquipmentKind.MelonRush))
                 return null;
 
             alternate &= kind == EquipmentKind.DualRifle;

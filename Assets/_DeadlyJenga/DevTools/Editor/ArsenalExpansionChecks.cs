@@ -31,7 +31,7 @@ namespace DeadlyJenga.DevTools.Editor
         static bool PistolMotionOnly=>SessionState.GetBool(Key+"PistolMotionOnly",false);
         static bool ChaingunHeatOnly=>SessionState.GetBool(Key+"ChaingunHeatOnly",false);
         static string Report=>ProjectPath.Report(SessionState.GetBool(Key+"StaticBlocksOnly",false)?"WeaponStaticBlocks.txt":SessionState.GetBool(Key+"TrackedMeleeOnly",false)?"TrackedMeleeSwing.txt":ChaingunHeatOnly?"ChaingunHeat.txt":SessionState.GetBool(Key+"FinalPolishOnly",false)?"FinalPolish.txt":SessionState.GetBool(Key+"WeaponRefinementOnly",false)?"WeaponRefinement.txt":NeedleOnly?"NeedleDrillArt.txt":BoxingGloveOnly?"BoxingGloveArt.txt":PistolMotionOnly?"PistolMotion.txt":
-            SessionState.GetBool(Key+"SugarOnly",false)?"SugarShots.txt":SessionState.GetBool(Key+"ConfectioneryOnly",false)?"ConfectioneryFive.txt":StockPistolOnly?"StockPistolArt.txt":SawStaffOnly?"SawWheelStaffContacts.txt":"ArsenalExpansion.txt");
+            SessionState.GetBool(Key+"TrioOnly",false)?"CandyTrio.txt":SessionState.GetBool(Key+"SugarOnly",false)?"SugarShots.txt":SessionState.GetBool(Key+"ConfectioneryOnly",false)?"ConfectioneryFive.txt":StockPistolOnly?"StockPistolArt.txt":SawStaffOnly?"SawWheelStaffContacts.txt":"ArsenalExpansion.txt");
         sealed class PickupSource:IEquipmentPickupSource {public EquipmentKind Kind{get;set;}public Vector3 Position{get;set;}public float Duration{get;set;}=1;}
         [Serializable] sealed class SavedScene { public string path; public bool loaded, active; }
         [Serializable] sealed class Scenes { public SavedScene[] values; }
@@ -106,6 +106,7 @@ namespace DeadlyJenga.DevTools.Editor
 
         public static void RunRocketCandy()=>Start(false, false, true);
 
+        public static void RunCandyTrio() => Start(false, confectioneryOnly:true, sugarOnly:true, trioOnly:true);
         public static void RunSugarShots() => Start(false, confectioneryOnly:true, sugarOnly:true);
         public static void RunConfectioneryFive() => Start(false, confectioneryOnly:true);
 
@@ -127,7 +128,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunWeaponAudioRouting() => Start(false, audioRoutingOnly:true);
         public static void RunWaterPistolImpactAudio() => Start(false, audioRoutingOnly:true, waterImpactOnly:true);
 
-        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false, bool waterImpactOnly=false, bool staticBlocksOnly=false, bool confectioneryOnly=false, bool sugarOnly=false)
+        static void Start(bool barbedBatOnly, bool cosmeticWeaponsOnly=false, bool candyOnly=false, bool sawStaffOnly=false, bool marshmallowOnly=false, bool ironSuitOnly=false, bool stockPistolOnly=false, bool pistolMotionOnly=false, bool boxingGloveOnly=false, bool needleOnly=false, bool motionOnly=false, bool ordnanceOnly=false, bool arsenalGameOnly=false, bool weaponRefinementOnly=false, bool finalPolishOnly=false, bool fallbackDaggerOnly=false, bool chaingunHeatOnly=false, bool audioRoutingOnly=false, bool trackedMeleeOnly=false, bool waterImpactOnly=false, bool staticBlocksOnly=false, bool confectioneryOnly=false, bool sugarOnly=false, bool trioOnly=false)
         {
             SessionState.SetBool(Key+"FallbackDaggerOnly", fallbackDaggerOnly);
             SessionState.SetBool(Key+"WeaponRefinementOnly", weaponRefinementOnly);
@@ -144,6 +145,7 @@ namespace DeadlyJenga.DevTools.Editor
             SessionState.SetBool(Key+"CosmeticWeaponsOnly",cosmeticWeaponsOnly);
             SessionState.SetBool(Key+"RocketCandyOnly",candyOnly);
             SessionState.SetBool(Key+"SawStaffOnly",sawStaffOnly);
+            SessionState.SetBool(Key+"TrioOnly",trioOnly);
             SessionState.SetBool(Key+"SugarOnly",sugarOnly);
             SessionState.SetBool(Key+"ConfectioneryOnly",confectioneryOnly);
             SessionState.SetBool(Key+"MarshmallowOnly",marshmallowOnly);
@@ -1600,8 +1602,9 @@ namespace DeadlyJenga.DevTools.Editor
             player.Place(safeStand, Quaternion.identity);
             yield return new WaitForSeconds(.35f);
             bool sugar=SessionState.GetBool(Key+"SugarOnly",false);
-            var first=sugar ? EquipmentKind.MapleWaffleSix : EquipmentKind.MidnightMintLMG;
-            var last=sugar ? EquipmentKind.CherryTwistBonbon : EquipmentKind.PretzelPinwheel;
+            bool trio=SessionState.GetBool(Key+"TrioOnly",false);
+            var first=trio ? EquipmentKind.BreakTimeAR : sugar ? EquipmentKind.MapleWaffleSix : EquipmentKind.MidnightMintLMG;
+            var last=trio ? EquipmentKind.MelonRush : sugar ? EquipmentKind.CherryTwistBonbon : EquipmentKind.PretzelPinwheel;
             for (int i=(int)first; i<=(int)last; i++)
             {
                 var kind=(EquipmentKind)i;
@@ -1627,12 +1630,33 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return new WaitForSeconds(.55f);
                     var visual=player.GetComponentsInChildren<Transform>(true).FirstOrDefault(t=>t.name=="Visual - "+kind);
                     Check(visual && visual.Find("Animated ammunition assembly"),kind+" mounted feed");
+                    if (visual && kind==EquipmentKind.MelonRush)
+                        Check(!visual.Find("Seed 1").gameObject.activeSelf && visual.Find("Seed 2").gameObject.activeSelf,"One seed pair spent");
                     if (visual && kind==EquipmentKind.DinerDashLong)
                         Check(!visual.Find("Gumball 1").gameObject.activeSelf && visual.Find("Gumball 2").gameObject.activeSelf,"First ball spent");
                     if (visual && kind==EquipmentKind.BananaSplit)
                         Check(!visual.Find("Mint").gameObject.activeSelf && visual.Find("Vanilla").localPosition.z>.09f,"Vanilla seated");
                 }
-                if (kind==EquipmentKind.DinerDashLong)
+                if (trio)
+                {
+                    if (spec.magazine>1) Check(runtime.RequestEquipmentReload(),kind+" partial reload");
+                    var visual=player.GetComponentsInChildren<Transform>(true).FirstOrDefault(t=>t.name=="Visual - "+kind);
+                    float limit=Time.realtimeSinceStartup+5;
+                    while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining>spec.reloadSeconds*.60f && Time.realtimeSinceStartup<limit)
+                        yield return null;
+                    yield return null;
+                    Check(runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining>0,kind+" reload active");
+                    if (visual && kind==EquipmentKind.BreakTimeAR)
+                        Check(visual.Find("Animated ammunition assembly").localPosition.y<-.20f,"Bar withdrawn");
+                    if (visual && kind==EquipmentKind.CherryMetalFlintlock)
+                        Check(visual.Find("Cherry charge").localScale.x>.5f,"Cherry visible");
+                    if (visual && kind==EquipmentKind.MelonRush)
+                    {
+                        Check(Quaternion.Angle(visual.Find("Animated ammunition assembly").localRotation,Quaternion.identity)>100,"Lid open");
+                        Check(!visual.Find("Bite 1").gameObject.activeSelf && visual.Find("Bite 5").gameObject.activeSelf,"Partial reload bites");
+                    }
+                }
+                else if (kind==EquipmentKind.DinerDashLong)
                 {
                     float until=Time.realtimeSinceStartup+14;
                     while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining<=0 && Time.realtimeSinceStartup<until)
@@ -1677,6 +1701,31 @@ namespace DeadlyJenga.DevTools.Editor
                     $"{kind} refilled (equipped={current.kind}, rounds={current.rounds}/{spec.magazine}, reload={current.reloadRemaining:F3}s, phase={runtime.Frame.phase}, alive={playerFrame?.alive}, deaths={playerFrame?.deaths}, position={player.transform.position})");
                 if (sugar)
                 {
+                    if (trio)
+                    {
+                        yield return null;
+                        var held=player.GetComponentsInChildren<Transform>(true).First(t=>t.name=="Visual - "+kind);
+                        var feed=held.Find("Animated ammunition assembly");
+                        Check(feed.gameObject.activeSelf && feed.localPosition.sqrMagnitude<.00001f,kind+" seated");
+                        if (kind==EquipmentKind.MelonRush)
+                        {
+                            for (int seed=1;seed<=14;seed++) Check(held.Find("Seed "+seed).gameObject.activeSelf,"Restored seed "+seed);
+                            for (int bite=1;bite<=5;bite++) Check(held.Find("Bite "+bite).gameObject.activeSelf,"Regrown slice "+bite);
+                        }
+                        if (spec.automatic)
+                        {
+                            float until=Time.realtimeSinceStartup+12;
+                            while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining<=0 && Time.realtimeSinceStartup<until)
+                            {
+                                runtime.RequestEquipmentTrigger(true,pose);
+                                yield return null;
+                            }
+                            runtime.RequestEquipmentTrigger(false,pose);
+                            Check(runtime.EquipmentFor(runtime.LocalActorId).rounds==0,kind+" automatic depletion");
+                            yield return new WaitForSeconds(spec.reloadSeconds+.1f);
+                            Check(runtime.EquipmentFor(runtime.LocalActorId).rounds==spec.magazine,kind+" empty refill");
+                        }
+                    }
                     Check(runtime.RequestDropEquipment(),kind+" manual drop");
                     Check(runtime.Frame.pickups.Any(x=>x.kind==kind && x.rounds==spec.magazine),kind+" drop preserves capacity");
                 }

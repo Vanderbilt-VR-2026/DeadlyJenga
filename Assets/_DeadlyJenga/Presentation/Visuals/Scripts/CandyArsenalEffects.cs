@@ -115,7 +115,7 @@ namespace DeadlyJenga.Presentation
                 if (action.action == EquipmentAction.Shot) PresentStormShot(action);
                 return;
             }
-            if (action.kind >= EquipmentKind.MidnightMintLMG && action.kind <= EquipmentKind.CherryTwistBonbon)
+            if (action.kind >= EquipmentKind.MidnightMintLMG && action.kind <= EquipmentKind.MelonRush)
             {
                 PresentConfectionery(action);
                 return;
@@ -174,6 +174,9 @@ namespace DeadlyJenga.Presentation
         {
             Color tint = action.kind switch
             {
+                EquipmentKind.BreakTimeAR => new Color(1,.43f,.14f),
+                EquipmentKind.CherryMetalFlintlock => new Color(1,.035f,.12f),
+                EquipmentKind.MelonRush => new Color(1,.095f,.19f),
                 EquipmentKind.MapleWaffleSix => new Color(1,.48f,.10f),
                 EquipmentKind.DinerDashLong => SugarColors[GlobeOrder[Mathf.Clamp(action.rocketCandyVariant,0,22)]],
                 EquipmentKind.BananaSplit => ScoopTint(action.rocketCandyVariant),
@@ -184,7 +187,29 @@ namespace DeadlyJenga.Presentation
                 EquipmentKind.CherryColaReserve => new Color(1,.14f,.18f),
                 _ => new Color(1,.63f,.16f)
             };
-            if (action.action == EquipmentAction.Impact) { Spike(action.position,tint); return; }
+            if (action.action == EquipmentAction.Impact)
+            {
+                Spike(action.position,tint);
+                if (action.kind >= EquipmentKind.BreakTimeAR && CandyWeaponImpacts.VisibleToAnyCamera(action.position,90))
+                {
+                    var crumb = action.kind switch
+                    {
+                        EquipmentKind.MelonRush => new Color(.46f,1,.09f),
+                        EquipmentKind.BreakTimeAR => new Color(.38f,.12f,.035f),
+                        _ => new Color(1,.64f,.72f)
+                    };
+                    if (burstParticles.isStopped) burstParticles.Play();
+                    for (int i=0; i<7; i++)
+                    {
+                        float a = action.id + i * 2.4f;
+                        burstParticles.Emit(new ParticleSystem.EmitParams {
+                            position=action.position, startSize=.016f+i*.002f, startColor=i%2==0 ? tint : crumb,
+                            velocity=new Vector3(Mathf.Sin(a),.42f+i*.18f,Mathf.Cos(a)), startLifetime=.18f
+                        },1);
+                    }
+                }
+                return;
+            }
             if (action.action != EquipmentAction.Shot || action.remaining < .55f) return;
             var ends = action.endpoints;
             var axis = ends != null && ends.Length > 0 ? ends[0]-action.position : Vector3.up;
@@ -204,7 +229,12 @@ namespace DeadlyJenga.Presentation
                 if(path.sqrMagnitude<.0001f) continue;
                 float duration=Mathf.Clamp(path.magnitude/100f,.03f,.22f);
                 burstParticles.Emit(new ParticleSystem.EmitParams {position=origin,velocity=path/duration,
-                    startColor=tint,startSize=(action.kind is EquipmentKind.WaferDouble or EquipmentKind.CherryTwistBonbon)?.031f:.057f,startLifetime=duration},1);
+                    startColor=action.kind switch
+                    {
+                        EquipmentKind.MelonRush => new Color(.009f,.004f,.009f),
+                        EquipmentKind.BreakTimeAR => new Color(.28f,.068f,.012f),
+                        _ => tint
+                    },startSize=(action.kind is EquipmentKind.MelonRush or EquipmentKind.WaferDouble or EquipmentKind.CherryTwistBonbon)?.031f:.057f,startLifetime=duration},1);
             }
         }
 

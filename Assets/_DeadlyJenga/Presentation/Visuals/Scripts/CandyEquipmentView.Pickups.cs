@@ -558,6 +558,10 @@ namespace DeadlyJenga.Presentation
                 foreach(var part in parts)
                 {
                     Vector3 candyOffset = Vector3.zero;
+                    if (view.kind==EquipmentKind.CherryMetalFlintlock && part.mesh.name.StartsWith("Cherry charge")) continue;
+                    if (rounds>=0 && view.kind==EquipmentKind.MelonRush &&
+                        part.mesh.name.StartsWith("Seed ") && int.TryParse(part.mesh.name.Split(' ')[1],out int seed) &&
+                        seed<=14-rounds) continue;
                     if (rounds>=0 && view.kind==EquipmentKind.DinerDashLong &&
                         part.mesh.name.StartsWith("Gumball ") && int.TryParse(part.mesh.name.Split(' ')[1],out var number) &&
                         number<=23-rounds) continue;

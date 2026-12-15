@@ -67,7 +67,10 @@ namespace DeadlyJenga.Core
             new EquipmentSpecification{name="MAPLE WAFFLE SIX", magazine=6, reloadSeconds=1.8f, damage=42, cooldown=.58f, range=60, radius=.035f, push=2},
             new EquipmentSpecification{name="DINER DASH LONG", magazine=23, reloadSeconds=1.6f, damage=13, cooldown=.167f, range=40, radius=.035f, push=1, automatic=true, spread=.025f, twoHanded=true, backHolster=true},
             new EquipmentSpecification{name="BANANA SPLIT", magazine=3, reloadSeconds=2.2f, damage=40, cooldown=1.25f, range=35, radius=.12f, push=3, projectileSpeed=18, blastRadius=2},
-            new EquipmentSpecification{name="CHERRY TWIST BONBON", magazine=2, reloadSeconds=1.4f, damage=8, pellets=8, cooldown=.4f, range=18, radius=.025f, push=2, spread=.11f}
+            new EquipmentSpecification{name="CHERRY TWIST BONBON", magazine=2, reloadSeconds=1.4f, damage=8, pellets=8, cooldown=.4f, range=18, radius=.025f, push=2, spread=.11f},
+            new EquipmentSpecification{name="BREAK TIME AR", magazine=24, reloadSeconds=2.08f, damage=14, cooldown=.125f, range=50, radius=.035f, push=1, automatic=true, spread=.018f, twoHanded=true, backHolster=true},
+            new EquipmentSpecification{name="CHERRY METAL FLINTLOCK", magazine=1, reloadSeconds=2.08f, damage=65, cooldown=.75f, range=55, radius=.04f, push=3},
+            new EquipmentSpecification{name="MELON RUSH", magazine=14, reloadSeconds=3, damage=11, cooldown=.1f, range=40, radius=.035f, push=1, automatic=true, spread=.025f, twoHanded=true, backHolster=true}
         };
         public static EquipmentSpecification Get(EquipmentKind kind)=>All[Mathf.Clamp((int)kind,0,All.Length-1)];
     }

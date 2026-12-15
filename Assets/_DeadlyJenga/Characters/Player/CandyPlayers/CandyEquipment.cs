@@ -366,6 +366,7 @@ namespace DeadlyJenga.CandyPlayers
                         EquipmentKind.Chainsaw when state.shotgun=>new Vector3(0,0,.78f),
                         EquipmentKind.NeedleDrill=>new Vector3(0,.145f,.693f),
                         EquipmentKind.MapleWaffleSix or EquipmentKind.DinerDashLong or EquipmentKind.BananaSplit or EquipmentKind.CherryTwistBonbon or
+                        EquipmentKind.BreakTimeAR or EquipmentKind.CherryMetalFlintlock or EquipmentKind.MelonRush or
                         EquipmentKind.MidnightMintLMG or EquipmentKind.JawbreakerLMG or EquipmentKind.WaferDouble or EquipmentKind.CherryColaReserve or EquipmentKind.CompactSidearm=>new Vector3(0,.145f,.653f),
                         EquipmentKind.StockPistol=>CandyWeaponVisual.StockPistolMuzzle,
                         EquipmentKind.DualUzi=>new Vector3(0,.12f,.51f),
@@ -595,6 +596,15 @@ namespace DeadlyJenga.CandyPlayers
             if (!motor.IsVR && !motor.externallyDriven)
                 pose = DesktopMeleeCarry(pose, state);
             pose=PresentedRecoil(pose,state,state.leftHanded);
+            if (state.kind == EquipmentKind.MelonRush && state.reloadRemaining > 0 && !motor.IsVR)
+            {
+                float phase = 1 - state.reloadRemaining / EquipmentSpecifications.Get(state.kind).reloadSeconds;
+                float eat = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.025f,.215f,phase)) *
+                    (1 - Mathf.SmoothStep(0,1,Mathf.InverseLerp(.665f,.96f,phase)));
+                var bite = CandyWeaponVisual.MelonBitePose(frame,phase,state.leftHanded);
+                pose.position = Vector3.Lerp(pose.position,bite.position,eat);
+                pose.rotation = Quaternion.Slerp(pose.rotation,bite.rotation,eat);
+            }
             bool cosmeticMove=(pose.position-gripPose.position).sqrMagnitude>.000001f||
                 Mathf.Abs(Quaternion.Dot(pose.rotation,gripPose.rotation))<.99999f;
             if(cosmeticMove&&Local&&IsShoulderLauncher(state.kind)&&!UsesTrackedGrenadeGrip(state.kind)&&avatar.viewCamera)

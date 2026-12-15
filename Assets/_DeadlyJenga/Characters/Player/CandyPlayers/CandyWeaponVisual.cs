@@ -139,6 +139,9 @@ namespace DeadlyJenga.CandyPlayers
 
         static PistolContact PrimaryContact(EquipmentKind kind) => kind switch
         {
+            EquipmentKind.BreakTimeAR => new(-.018f, -.004f, .043f, .048f, .35f, .055f, .088f),
+            EquipmentKind.CherryMetalFlintlock => new(-.003f, .076f, .032f, .035f, .38f, .061f, .17f),
+            EquipmentKind.MelonRush => new(-.052f, .004f, .04f, .044f, .35f, .016f, .104f),
             EquipmentKind.Blaster => new(-.067f, .030f, .054f, .045f, .25f, -.021f, .128f),
             EquipmentKind.SheriffHammer => new(-.104f, -.045f, .055f, .047f, .34f, -.044f, .111f),
             EquipmentKind.DualRifle => new(-.074f, -.032f, .061f, .046f, .33f, -.023f, .103f),
@@ -319,6 +322,8 @@ namespace DeadlyJenga.CandyPlayers
 
             var grip = kind switch
             {
+                EquipmentKind.BreakTimeAR => new PistolContact(.084f, .40f, .055f, .061f, 0),
+                EquipmentKind.MelonRush => new PistolContact(.029f, .297f, .057f, .060f, 0),
                 EquipmentKind.RocketLauncher => new PistolContact(-.060f, RocketSupportDepth, .037f, .052f, 0),
                 EquipmentKind.GrenadeLauncher => new PistolContact(-.039f, GrenadeSupportDepth, .037f, .052f, 0),
                 EquipmentKind.DualRifle => new PistolContact(-.094f, RifleSupportDepth, .031f, .033f, 0),
@@ -628,7 +633,7 @@ namespace DeadlyJenga.CandyPlayers
             barrel=null;barrelInitialized=false;
             var root=new GameObject("Visual - "+value).transform;root.SetParent(parent,false);
             var dark=new Color(.065f,.09f,.15f);var cyan=new Color(.1f,.95f,1);var gold=new Color(1,.65f,.12f);
-            if (value >= EquipmentKind.MapleWaffleSix && value <= EquipmentKind.CherryTwistBonbon)
+            if (value >= EquipmentKind.MapleWaffleSix && value <= EquipmentKind.MelonRush)
                 TryBuildReviewedWeapon(root, value, value.ToString(), SugarParts(value));
             else if (value == EquipmentKind.PretzelPinwheel)
                 TryBuildReviewedWeapon(MakeFeedAssembly(root), value, value.ToString(), new[] { "Praline disc" });
