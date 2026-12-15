@@ -197,17 +197,13 @@ namespace DeadlyJenga.CandyPlayers
             for (int s=-1;s<=1;s+=2)
             {
                 if (pink) Drop(b,s*.233f,.098f,.039f,.096f,.098f,.041f,.016f*s);
-                else
-                {
-                    Drop(b,s*.223f,.105f,-.032f,.142f,.145f,.092f,.019f*s);
-                    Drop(b,s*.276f,.030f,-.024f,.081f,.065f,.064f);
-                }
+                else Drop(b,s*.223f,.105f,-.032f,.142f,.145f,.092f,.019f*s);
             }
         }
 
         static void SnowCap(Builder b)
         {
-            Drop(b,0,.168f,-.012f,.215f,.145f,.210f,-.043f);
+            Drop(b,-.020f,.186f,-.009f,.195f,.134f,.191f,-.036f);
             Drop(b,-.090f,.253f,-.013f,.118f,.088f,.120f,-.064f);
         }
 
@@ -216,14 +212,14 @@ namespace DeadlyJenga.CandyPlayers
             b.Surface((a,t) => {
                 float f = t*2*Mathf.PI;
                 float r = .195f+.031f*Mathf.Cos(f);
-                return new Vector3(r*Mathf.Sin(a),.123f+.042f*Mathf.Sin(f)+.024f*Mathf.Sin(a),r*Mathf.Cos(a));
+                return new Vector3(r*Mathf.Sin(a),.135f+.042f*Mathf.Sin(f)+.024f*Mathf.Sin(a),r*Mathf.Cos(a));
             },14,40);
             Drop(b,-.194f,.296f,-.019f,.072f,.075f,.072f);
         }
 
         static void Carrot(Builder b)
         {
-            b.Tube(t => new Vector3(.040f*t*t,-.023f+.029f*t*t,.172f+.199f*t),
+            b.Tube(t => new Vector3(.066f*t*t,-.013f+.025f*t*t,.172f+.199f*t),
                 t => .057f*Mathf.Pow(1-t,.73f),24,20);
         }
 
@@ -231,8 +227,8 @@ namespace DeadlyJenga.CandyPlayers
         {
             for (int j=-3;j<=3;j++)
             {
-                float x = j*.037f;
-                float y = -.119f+.0058f*j*j;
+                float x = j*.036f;
+                float y = -.093f+.0049f*j*j;
                 float z = .217f*Mathf.Sqrt(1-(x*x+y*y)/.049f);
                 Drop(b,x,y,z,.014f,.015f,.014f);
             }
@@ -268,8 +264,7 @@ namespace DeadlyJenga.CandyPlayers
         static void PuppyEars(Builder b)
         {
             Drop(b,-.230f,.003f,-.002f,.081f,.172f,.091f,.037f,-.28f);
-            Drop(b,.241f,.064f,.000f,.099f,.111f,.087f,-.079f,-.12f);
-            Drop(b,.194f,.124f,-.014f,.082f,.068f,.084f);
+            Drop(b,.243f,.069f,.000f,.101f,.125f,.089f,-.084f,-.05f);
         }
 
         static void PuppyTongue(Builder b)
@@ -277,8 +272,8 @@ namespace DeadlyJenga.CandyPlayers
             b.Surface((a,t) => {
                 float h = -Mathf.Cos(Mathf.PI*t);
                 float r = Mathf.Sin(Mathf.PI*t);
-                return new Vector3(.026f-.018f*h+.045f*r*Mathf.Sin(a),
-                    -.135f+.058f*h,.232f-.023f*h-.022f*h*h+.020f*r*Mathf.Cos(a));
+                return new Vector3(.020f-.018f*h+.041f*r*Mathf.Sin(a),
+                    -.116f+.047f*h,.240f-.026f*h-.026f*h*h+.020f*r*Mathf.Cos(a));
             },20,20);
         }
 
@@ -294,8 +289,10 @@ namespace DeadlyJenga.CandyPlayers
         static void Trunk(Builder b)
         {
             b.Tube(t => new Vector3(.114f*t*t,-.031f-.181f*Mathf.Sin(t*2.66f),
-                .163f+.221f*(1-Mathf.Pow(1-t,1.45f))),t => .079f-.040f*t+.010f*Mathf.Pow(t,8),36,20);
-            Drop(b,.114f,-.114f,.384f,.051f,.032f,.051f);
+                .147f+.237f*(1-Mathf.Pow(1-t,1.45f))),t => {
+                float tip = Mathf.InverseLerp(.89f,1,t);
+                return (.079f-.040f*t+.009f*Mathf.Pow(t,8))*Mathf.Sqrt(1-tip*tip);
+            },48,20);
         }
 
         static void Tusks(Builder b)
