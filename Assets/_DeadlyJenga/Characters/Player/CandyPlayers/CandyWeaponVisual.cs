@@ -38,7 +38,7 @@ namespace DeadlyJenga.CandyPlayers
         internal static bool MeleeMount(EquipmentKind kind,bool left,out Vector3 palm,out Quaternion mount)
         {
             float side=left?1:-1;
-            palm=ShaftPalm(ShaftRadius(kind));
+            palm=ShaftPalm(ShaftRadius(kind), ModelScale(kind, 1));
             switch(kind)
             {
                 case EquipmentKind.LaserAxe:
@@ -144,18 +144,28 @@ namespace DeadlyJenga.CandyPlayers
 
         static PistolContact PrimaryContact(EquipmentKind kind) => kind switch
         {
-            EquipmentKind.BreakTimeAR => new(-.018f, -.004f, .043f, .048f, .35f, .055f, .088f),
-            EquipmentKind.CherryMetalFlintlock => new(-.003f, .076f, .032f, .035f, .38f, .061f, .17f),
-            EquipmentKind.MelonRush => new(-.052f, .004f, .04f, .044f, .35f, .016f, .104f),
-            EquipmentKind.Blaster => new(-.067f, .030f, .054f, .045f, .25f, -.021f, .128f),
-            EquipmentKind.SheriffHammer => new(-.104f, -.045f, .055f, .047f, .34f, -.044f, .111f),
+            EquipmentKind.MidnightMintLMG => new(.012f, .043f, .025f, .033f, .29f, .058f, .107f),
+            EquipmentKind.JawbreakerLMG => new(.026f, -.012f, .023f, .032f, .42f, .052f, .061f),
+            EquipmentKind.WaferDouble => new(.064f, .165f, .031f, .032f, .58f, .077f, .205f),
+            EquipmentKind.CherryColaReserve => new(.021f, .091f, .030f, .035f, .22f, .056f, .149f),
+            EquipmentKind.PretzelPinwheel => new(-.058f, -.145f, .036f, .033f, .15f),
+            EquipmentKind.MapleWaffleSix => new(-.064f, .163f, .037f, .050f, .46f, -.009f, .251f),
+            EquipmentKind.DinerDashLong => new(-.038f, .070f, .036f, .042f, .34f, .055f, .168f),
+            EquipmentKind.BananaSplit => new(-.075f, .145f, .033f, .041f, .39f, -.037f, .246f),
+            EquipmentKind.CherryTwistBonbon => new(-.045f, .298f, .030f, .047f, .45f, .033f, .416f),
+            EquipmentKind.BreakTimeAR => new(-.018f, -.004f, .053f, .048f, .35f, .055f, .146f),
+            EquipmentKind.CherryMetalFlintlock => new(-.003f, .066f, .033f, .042f, .38f, .058f, .166f),
+            EquipmentKind.MelonRush => new(-.052f, .004f, .04f, .044f, .35f, -.012f, .105f),
+            EquipmentKind.Blaster => new(-.067f, .012f, .041f, .051f, .37f, -.006f, .108f),
+            EquipmentKind.SheriffHammer => new(-.095f, -.033f, .050f, .051f, .34f, -.080f, .101f),
             EquipmentKind.DualRifle => new(-.074f, -.032f, .061f, .046f, .33f, -.023f, .103f),
-            EquipmentKind.GrenadeLauncher => new(-.052f, 0, .037f, .052f, 0, -.029f, .076f),
+            EquipmentKind.GrenadeLauncher => new(-.031f, -.057f, .043f, .042f, .32f, .055f, .060f),
             EquipmentKind.RocketLauncher =>
                 new(-.082f, 0, .037f, .052f, 0, -.029f, .089f),
-            EquipmentKind.DualUzi => new(-.082f, -.006f, .050f, .055f, 0, -.022f, .120f),
+            EquipmentKind.DualUzi => new(-.033f, -.006f, .050f, .053f, 0, .014f, .086f),
             EquipmentKind.NeedleDrill => new(-.087f, -.052f, .058f, .049f, .37f, .003f, .083f),
-            EquipmentKind.StockPistol or EquipmentKind.CompactSidearm => new(-.055f, -.022f, .055f, .048f, .30f, .023f, .124f),
+            EquipmentKind.CompactSidearm => new(-.055f, -.022f, .059f, .061f, .30f, .008f, .121f),
+            EquipmentKind.StockPistol => new(-.055f, -.022f, .055f, .048f, .30f, .023f, .124f),
             EquipmentKind.Chainsaw => new(-.101f, -.014f, .047f, .056f, 0, -.072f, .068f),
             _ => default
         };
@@ -163,9 +173,13 @@ namespace DeadlyJenga.CandyPlayers
         static Pose ContactWrist(PistolContact grip, bool left)
         {
             float side = left ? -1 : 1;
-            float knuckleDepth = grip.center.z + grip.depth - .035f;
-            if (grip.trigger.z > 0) knuckleDepth = Mathf.Max(knuckleDepth, grip.trigger.z - .054f);
-            return new Pose(new Vector3(side * (grip.width + .014f), grip.center.y - .010f, knuckleDepth - .050f),
+            // The mesh is scaled down, but finger lengths are in avatar space.
+            float knuckleDepth = grip.center.z + grip.depth - .028f;
+            if (grip.trigger.z > 0) knuckleDepth = Mathf.Max(knuckleDepth, grip.trigger.z - .072f);
+            float height = grip.center.y;
+            if (grip.trigger.z > 0)
+                height = Mathf.Clamp(grip.trigger.y - .041f, height - .025f, height + .060f);
+            return new Pose(new Vector3(side * (grip.width + .018f), height, knuckleDepth - .05f/HandheldScale),
                 Quaternion.Euler(0, 0, -side * 86));
         }
 
@@ -174,45 +188,62 @@ namespace DeadlyJenga.CandyPlayers
             float side = left ? -1 : 1;
             var inverse = Quaternion.Inverse(wrist.rotation);
             var rest = CandyHandSkeleton.Rest(left, .30f);
+            var origin = wrist.position * HandheldScale;
+            var center = grip.center * HandheldScale;
             var hand = rest;
             for (int finger = 1; finger < 5; finger++)
             {
                 int root = finger * 4;
-                Vector3 p = wrist.position + wrist.rotation * rest.Joint(root);
+                Vector3 p = origin + wrist.rotation * rest.Joint(root);
                 float first = FingerLength(rest, root);
                 float second = FingerLength(rest, root + 1);
                 float third = FingerLength(rest, root + 2);
                 if (finger == 1 && grip.trigger.z > 0)
                 {
-                    // Enter the guard from the side, and stop at the finger's natural reach.
-                    var tip = grip.trigger + new Vector3(pressed ? side * .006f : p.x,
-                        pressed ? 0 : .022f, pressed ? 0 : .010f);
-                    var entry = new Vector3(p.x, tip.y, tip.z - .016f);
-                    var approach = entry - p;
-                    Vector3 knuckle = p + (approach.sqrMagnitude > .000001f ? approach.normalized : Vector3.forward) * first;
+                    var tip = grip.trigger * HandheldScale + (pressed
+                        ? new Vector3(side * .007f, 0, .007f)
+                        : new Vector3(p.x, .014f, .009f));
+                    var delta = tip - p;
+                    var axis = delta.normalized;
+                    var outward = Vector3.ProjectOnPlane(pressed ? Vector3.right * side : Vector3.down, axis);
+                    if (outward.sqrMagnitude < .001f) outward = Vector3.ProjectOnPlane(Vector3.forward, axis);
+                    float cosine = Mathf.Clamp((delta.magnitude - second) / (first + third), 0, 1);
+                    Vector3 knuckle = p + (axis*cosine + outward.normalized*Mathf.Sqrt(1-cosine*cosine))*first;
                     var towardTip = tip - knuckle;
                     float reach = Mathf.Clamp(towardTip.magnitude, Mathf.Abs(second - third) + .001f, second + third - .001f);
                     var along = towardTip.sqrMagnitude > .000001f ? towardTip.normalized : Vector3.forward;
-                    var bend = Vector3.ProjectOnPlane(Vector3.forward, along);
+                    var bend = Vector3.ProjectOnPlane(outward, along);
                     if (bend.sqrMagnitude < .01f) bend = Vector3.ProjectOnPlane(Vector3.down, along);
                     float run = (second * second - third * third + reach * reach) / (2 * reach);
                     Vector3 middle = knuckle + along * run + bend.normalized * Mathf.Sqrt(Mathf.Max(0, second * second - run * run));
-                    hand.SetJoint(root + 1, inverse * (knuckle - wrist.position));
-                    hand.SetJoint(root + 2, inverse * (middle - wrist.position));
-                    hand.SetJoint(root + 3, inverse * (knuckle + along * reach - wrist.position));
+                    hand.SetJoint(root + 1, inverse * (knuckle - origin));
+                    hand.SetJoint(root + 2, inverse * (middle - origin));
+                    hand.SetJoint(root + 3, inverse * (knuckle + along * reach - origin));
                     continue;
                 }
 
                 // Stay on the outside of the grip until the finger reaches its front corner.
-                float front = grip.center.z + (p.y - grip.center.y) * grip.rake + grip.depth + .008f;
+                float front = center.z + (p.y - center.y) * grip.rake + grip.depth * HandheldScale + .009f;
                 for (int joint = 0; joint < 3; joint++)
                 {
                     float length = joint == 0 ? first : joint == 1 ? second : third;
                     float forward = Mathf.Clamp(front - p.z, 0, length);
+                    if (joint == 2 && side * p.x < grip.width * HandheldScale * .4f)
+                        forward = -.28f * length;
                     float inward = Mathf.Sqrt(Mathf.Max(0, length * length - forward * forward));
                     p += Vector3.forward * forward + new Vector3(-side * .98f, -.199f, 0) * inward;
-                    hand.SetJoint(root + joint + 1, inverse * (p - wrist.position));
+                    hand.SetJoint(root + joint + 1, inverse * (p - origin));
                 }
+            }
+            // Bring the thumb around the back edge, opposing the curled fingers.
+            Vector3 thumb = origin + wrist.rotation * rest.Joint(0);
+            float rear = center.z + (thumb.y-center.y)*grip.rake - grip.depth*HandheldScale - .008f;
+            for (int i = 0; i < 3; i++)
+            {
+                float length = FingerLength(rest, i);
+                float back = Mathf.Clamp(rear - thumb.z, -length, length);
+                thumb += new Vector3(-side*Mathf.Sqrt(Mathf.Max(0,length*length-back*back)), 0, back);
+                hand.SetJoint(i+1, inverse * (thumb-origin));
             }
             return hand;
         }
@@ -230,14 +261,16 @@ namespace DeadlyJenga.CandyPlayers
         const float ShaftStartAngle = -43f * Mathf.Deg2Rad;
         static float ShaftClearance(float radius) => (radius + .007f) / .94f;
         static Vector3 ShaftRadial(float angle) => new(0, Mathf.Cos(angle), Mathf.Sin(angle));
-        static Vector3 ShaftPalm(float radius) =>
+        static Vector3 ShaftPalm(float radius, float ratio = HandheldScale) =>
+            AvatarPalm(radius * ratio) / ratio;
+        static Vector3 AvatarPalm(float radius) =>
             new Vector3(0, -.004f, .05f) - ShaftRadial(ShaftStartAngle) * ShaftClearance(radius);
 
         static CandyHandSkeleton ShaftFingers(bool left, float radius, bool pressed = false)
         {
             var rest = CandyHandSkeleton.Rest(left, .86f);
             var hand = rest;
-            var center = ShaftPalm(radius);
+            var center = AvatarPalm(radius);
             float clearance = ShaftClearance(radius);
             for (int finger = 1; finger < 5; finger++)
             {
@@ -272,7 +305,7 @@ namespace DeadlyJenga.CandyPlayers
             Vector3 center, Quaternion rotation, float radius, bool pressed = false)
         {
             PlaceContact(ref hand, weapon, new Pose(center - rotation * ShaftPalm(radius), rotation), scale);
-            hand.skeleton = ShaftFingers(left, radius, pressed);
+            hand.skeleton = ShaftFingers(left, radius * HandheldScale, pressed);
         }
 
         internal static bool TryPrimaryContact(ref CandyHandPose hand, Pose weapon, EquipmentKind kind,
@@ -325,12 +358,28 @@ namespace DeadlyJenga.CandyPlayers
                 return true;
             }
 
+            // Cradle the horizontal fore-end from below. The wrist rolls in opposite directions on each side.
+            var cradle = kind switch
+            {
+                EquipmentKind.MidnightMintLMG => new Vector3(.042f, .122f, .411f),
+                EquipmentKind.JawbreakerLMG => new Vector3(.045f, .122f, .388f),
+                EquipmentKind.WaferDouble => new Vector3(.044f, .114f, .432f),
+                EquipmentKind.CherryColaReserve => new Vector3(.054f, .120f, .334f),
+                _ => Vector3.zero
+            };
+            if (cradle.x > 0)
+            {
+                var roll = Quaternion.Euler(0, left ? 90 : -90, 180);
+                ShaftContact(ref hand, weapon, left, scale, new Vector3(0, cradle.y, cradle.z), roll, cradle.x);
+                return true;
+            }
             var grip = kind switch
             {
-                EquipmentKind.BreakTimeAR => new PistolContact(.084f, .40f, .055f, .061f, 0),
-                EquipmentKind.MelonRush => new PistolContact(.029f, .297f, .057f, .060f, 0),
+                EquipmentKind.DinerDashLong => new PistolContact(.052f, .309f, .031f, .035f, .32f),
+                EquipmentKind.BreakTimeAR => new PistolContact(.006f, .265f, .050f, .054f, -.40f),
+                EquipmentKind.MelonRush => new PistolContact(.041f, .295f, .054f, .053f, 0),
                 EquipmentKind.RocketLauncher => new PistolContact(-.060f, RocketSupportDepth, .037f, .052f, 0),
-                EquipmentKind.GrenadeLauncher => new PistolContact(-.039f, GrenadeSupportDepth, .037f, .052f, 0),
+                EquipmentKind.GrenadeLauncher => new PistolContact(.047f, GrenadeSupportDepth-.035f, .043f, .040f, .19f),
                 EquipmentKind.DualRifle => new PistolContact(-.094f, RifleSupportDepth, .031f, .033f, 0),
                 _ => default
             };
@@ -341,12 +390,17 @@ namespace DeadlyJenga.CandyPlayers
             return true;
         }
 
-        internal static CandyHandSkeleton ShaftGrip(EquipmentKind kind, bool left) => ShaftFingers(left, ShaftRadius(kind));
+        internal static CandyHandSkeleton ShaftGrip(EquipmentKind kind, bool left) => ShaftFingers(left, ShaftRadius(kind) * ModelScale(kind, 1));
 
         static float ShaftRadius(EquipmentKind kind) => kind switch
         {
             EquipmentKind.LaserAxe => AxeWrapRadius,
             EquipmentKind.SawStaff => .037f,
+            EquipmentKind.MacaronMaul => .039f,
+            EquipmentKind.GlazeChain => .037f,
+            EquipmentKind.GeodePop => .034f,
+            EquipmentKind.FudgeTwins => .028f,
+            EquipmentKind.HoneyHavoc => .035f,
             EquipmentKind.BarbedBat => .030f,
             EquipmentKind.MurderSword => .032f,
             EquipmentKind.Dagger => .034f,

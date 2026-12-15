@@ -752,6 +752,14 @@ namespace DeadlyJenga.CandyPlayers
                     if (supportLeft) frame.left = support; else frame.right = support;
                     return;
                 }
+                if (state.kind == EquipmentKind.WaferDouble && state.reloadRemaining > 0)
+                {
+                    float phase = 1 - Mathf.Clamp01(state.reloadRemaining / EquipmentSpecifications.Get(state.kind).reloadSeconds);
+                    var hinge = new Vector3(0,.13f,.34f) * CandyWeaponVisual.ModelScale(state.kind,Scale);
+                    var open = Quaternion.Euler(Mathf.Sin(phase*Mathf.PI)*31,0,0);
+                    weapon.position += weapon.rotation * (hinge - open * hinge);
+                    weapon.rotation *= open;
+                }
                 var freePosition=support.position;
                 if(!CandyWeaponVisual.TrySupportContact(ref support,weapon,state.kind,supportLeft,Scale))return;
                 if(motor.IsVR&&(support.position-freePosition).sqrMagnitude>.30f*.30f*Scale*Scale)return;

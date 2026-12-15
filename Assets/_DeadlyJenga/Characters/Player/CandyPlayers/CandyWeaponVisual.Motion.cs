@@ -290,7 +290,7 @@ namespace DeadlyJenga.CandyPlayers
                 if (left) frame.left = support; else frame.right = support;
                 return;
             }
-            if (kind == EquipmentKind.MelonRush) return;
+            if (kind is EquipmentKind.MelonRush or EquipmentKind.WaferDouble) return;
             bool secondary = kind == EquipmentKind.DualUzi && phase >= .49f;
             var assembly = secondary ? pairedFeed : feed;
             bool energy = kind == EquipmentKind.WristLaser || kind == EquipmentKind.LaserAxe;
