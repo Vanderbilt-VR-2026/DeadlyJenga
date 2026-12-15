@@ -98,7 +98,7 @@ namespace DeadlyJenga.DevTools.Editor
             var cam=new GameObject("Review").AddComponent<Camera>();
             cam.enabled=false;
             cam.farClipPlane=600;
-            var target=new RenderTexture(1120,630,24);
+            var target=new RenderTexture(1120,630,24){antiAliasing=2};
             cam.targetTexture=target;
             var pixel=new Texture2D(1120,630,TextureFormat.RGB24,false);
             void View(string name,Vector3 at,Vector3 aim)
@@ -113,7 +113,36 @@ namespace DeadlyJenga.DevTools.Editor
             View("arrival",p.viewCamera.transform.position,p.viewCamera.transform.position+Vector3.forward);
             View("square",new Vector3(-18,13,-21),new Vector3(-16,6,12));
             View("midway",new Vector3(-15,14,-88),new Vector3(-24,8,-55));
-            View("overview",new Vector3(105,138,-151),Vector3.zero);
+            View("overview",new Vector3(-79,112,-134),Vector3.zero);
+            var keyboard=UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>();
+            void Key(bool down)
+            {
+                UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,down?
+                    new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.E):
+                    new UnityEngine.InputSystem.LowLevel.KeyboardState());
+            }
+            var guest=city.transform.Find("Guest");
+            var fountain=city.GetComponentsInChildren<Transform>().First(s=>s.name.EndsWith("|tap"));
+            p.Teleport(fountain.position-fountain.forward*.48f+Vector3.up*.09f,fountain.rotation);
+            Physics.SyncTransforms();
+            yield return null;yield return null;
+            Key(true);yield return null;yield return null;Key(false);yield return null;
+            bool action=guest&&guest.gameObject.activeSelf&&p.InputSuspended;
+            Log("Activity via E "+action+" "+(guest?guest.position.ToString():"no guest"));
+            if(action)View("activity",fountain.position+fountain.right*2+Vector3.up*1.4f,fountain.position+Vector3.up*.95f);
+            if(p.InputSuspended){Key(true);yield return null;yield return null;Key(false);yield return null;}
+            ok&=action&&!p.InputSuspended;
+            p.Teleport(city.SafeSpawnPoint(),Quaternion.identity);
+            Physics.SyncTransforms();
+            for(int i=0;i<8;i++)yield return null;
+            Key(true);yield return null;yield return null;Key(false);yield return null;
+            bool car=p.InputSuspended;
+            if(car){Key(true);yield return null;yield return null;Key(false);yield return null;}
+            Log("Drive entry and exit "+car+" / "+!p.InputSuspended);
+            ok&=car&&!p.InputSuspended;
+            UnityEngine.InputSystem.InputSystem.RemoveDevice(keyboard);
+            p.Teleport(city.SafeSpawnPoint(),Quaternion.identity);
+            for(int i=0;i<8;i++)yield return null;
             cam.targetTexture=null;target.Release();Object.Destroy(target);Object.Destroy(pixel);Object.Destroy(cam.gameObject);
             p.externallyDriven=true;
             var before=p.transform.position;
@@ -148,7 +177,12 @@ namespace DeadlyJenga.DevTools.Editor
             for(int i=0;i<60;i++)yield return null;
             bool back=Entry()&&Services.Session==null&&Services.World==null;
             Log("Home return "+back);
-            if(ok&&walk&&vault&&climb&&back)SessionState.SetInt(Key+"Exit",0);
+            if(ok&&walk&&vault&&climb&&back)
+            {
+                Log("PASS Home, Cloud City, population, tap, car, movement, vault, climb and exit");
+                SessionState.SetInt(Key+"Exit",0);
+            }
+            else Log("FAIL Cloud City. Review the individual results above.");
         }
     }
 }

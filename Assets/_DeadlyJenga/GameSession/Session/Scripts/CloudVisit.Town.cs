@@ -36,7 +36,7 @@ namespace DeadlyJenga.CastlePrototype
             public Transform body;
             public Vector3[] track;
             public float[] yaw;
-            public Vector3 destination;
+            public Vector3 destination,position;
         }
         readonly List<Resident> residents=new List<Resident>();
         readonly Candy[,] species=new Candy[18,2];
@@ -46,6 +46,8 @@ namespace DeadlyJenga.CastlePrototype
         readonly List<Transform> stations=new List<Transform>();
         Transform focus,station;
         bool engaged;
+        Transform shown;
+        bool wasEngaged;
         Vector3 returnPoint;
         Quaternion returnFacing;
         float nextTick;
@@ -72,6 +74,7 @@ namespace DeadlyJenga.CastlePrototype
                 c.body=obj.transform;
                 c.body.SetParent(transform,false);
                 c.body.SetPositionAndRotation(Point(r),Quaternion.Euler(0,r.ReadSingle(),0));
+                c.position=c.body.position;
                 c.radius=r.ReadSingle(); c.speed=r.ReadSingle();
                 c.body.localScale=Vector3.one*r.ReadSingle();
                 c.stride=r.ReadSingle();
@@ -226,23 +229,26 @@ namespace DeadlyJenga.CastlePrototype
                 {
                     var delta=socket.position-player.position;
                     float d=delta.sqrMagnitude;
-                    if(d<best && Vector3.Dot(delta,ActiveCamera.transform.forward)>-.1f)
+                    if(d<best && Vector3.Dot(delta,ActiveCamera.transform.forward)>-.1f &&
+                        !Physics.Linecast(ActiveCamera.transform.position,socket.position+Vector3.up*.52f,1<<Layers.Surface,QueryTriggerInteraction.Ignore))
                     {best=d;station=socket;}
                 }
             }
-            bool pressed=Keyboard.current?.eKey.wasPressedThisFrame==true||
+            bool pressed=xrSelect||Keyboard.current?.eKey.wasPressedThisFrame==true||
                 Gamepad.current?.buttonWest.wasPressedThisFrame==true||Player.SelectPressed;
             if(station && pressed)
             {
                 engaged=!engaged;
                 if(engaged)
                 {
+                    focus.SetParent(station,false);
                     if(station.name.EndsWith("|drive"))car=station.parent;
                     returnPoint=player.position;returnFacing=player.rotation;
                     Player.InputSuspended=true;
                 }
                 else
                 {
+                    focus.SetParent(transform,false);
                     if(car)
                     {
                         returnPoint=station.position;
@@ -257,10 +263,12 @@ namespace DeadlyJenga.CastlePrototype
             else if(engaged)
             {
                 string k=station.name.Split('|')[1];
-                float down=k=="sit"||k=="sleep"||k=="boat"||k=="cup"||k=="wheel"||k=="pony"?.55f:0;
+                float down=k=="sit"||k=="sleep"||k=="tea"||k=="piano"||k=="fondue"||k=="boat"||k=="cup"||k=="wheel"||k=="pony"?.69f:0;
                 player.SetPositionAndRotation(station.position-Vector3.up*down,station.rotation);
             }
-            focus.name=engaged?"Activity • Leave":station?"Activity • "+station.name.Split('|')[0]:"Activity";
+            if(shown==station&&wasEngaged==engaged)return;
+            shown=station;wasEngaged=engaged;
+            focus.name=car?"Activity • Exit car":engaged?"Activity • Leave":station?"Activity • "+station.name.Split('|')[0]:"Activity";
         }
         bool Advance(Resident c,float dt)
         {
@@ -303,7 +311,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 if(c==other)continue;
                 float r=c.radius+other.radius;
-                var pos=other.body.position;
+                var pos=other.position;
                 if((point-pos).sqrMagnitude<r*r&&(point-pos).sqrMagnitude<(from-pos).sqrMagnitude)
                 {blocked=true;break;}
             }
@@ -314,7 +322,7 @@ namespace DeadlyJenga.CastlePrototype
             }
             c.blocked=0;
             c.step+=(point-from).magnitude/Mathf.Max(.12f,c.stride);
-            c.body.position=point;
+            c.position=point;c.body.position=point;
             return true;
         }
     }

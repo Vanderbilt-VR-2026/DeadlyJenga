@@ -190,10 +190,20 @@ namespace DeadlyJenga.CastlePrototype
             Player.InputSuspended=false;
             Player.Place(spawn,Quaternion.identity);
         }
+        bool triggerDown,menuDown;
+        bool xrSelect;
+        static bool Button(UnityEngine.XR.XRNode hand,UnityEngine.XR.InputFeatureUsage<bool> usage)
+            => UnityEngine.XR.InputDevices.GetDeviceAtXRNode(hand).TryGetFeatureValue(usage,out bool held)&&held;
         void LateUpdate()
         {
             if(leaving)return;
-            if(Keyboard.current?.escapeKey.wasPressedThisFrame==true||Gamepad.current?.startButton.wasPressedThisFrame==true||Player?.MenuPressed==true)
+            bool trigger=IsVR&&(Button(UnityEngine.XR.XRNode.LeftHand,UnityEngine.XR.CommonUsages.triggerButton)||
+                Button(UnityEngine.XR.XRNode.RightHand,UnityEngine.XR.CommonUsages.triggerButton));
+            bool menu=IsVR&&Button(UnityEngine.XR.XRNode.LeftHand,UnityEngine.XR.CommonUsages.menuButton);
+            xrSelect=trigger&&!triggerDown;
+            bool close=menu&&!menuDown;
+            triggerDown=trigger;menuDown=menu;
+            if(close||Keyboard.current?.escapeKey.wasPressedThisFrame==true||Gamepad.current?.startButton.wasPressedThisFrame==true||Player?.MenuPressed==true)
             { Leave();return; }
             if(Player==null)return;
             float frame=(Time.time-started)%24*4;

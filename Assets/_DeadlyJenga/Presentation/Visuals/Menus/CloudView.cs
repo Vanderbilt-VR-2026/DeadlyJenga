@@ -9,7 +9,8 @@ using UnityEngine.UI;
 
 namespace DeadlyJenga.Presentation
 {
-    sealed class CloudView : MonoBehaviour
+    [DefaultExecutionOrder(310)]
+    sealed partial class CloudView : MonoBehaviour
     {
         readonly List<Mesh> parcels=new List<Mesh>();
         Material glaze,sky;
@@ -67,6 +68,7 @@ namespace DeadlyJenga.Presentation
                 if(f.GetComponent<MeshRenderer>())continue;
                 var renderer=f.gameObject.AddComponent<MeshRenderer>();
                 renderer.sharedMaterial=glaze;
+                if(f.name.Contains("Interior")||f.name.Contains(" | Near")||f.name.Contains("Ground floor")||f.name.Contains("Upper floor"))rooms.Add(renderer);
                 if(f.name.StartsWith("Resident "))
                 {
                     voices.Add(new Voice{actor=f.transform,last=f.transform.position,visual=renderer,
@@ -104,6 +106,7 @@ namespace DeadlyJenga.Presentation
             }
             activity=transform.Find("Activity");
             if(!activity)foreach(Transform t in transform)if(t.name.StartsWith("Activity •"))activity=t;
+            LoadActions();
             var canvas=new GameObject("Visitor hint",typeof(RectTransform),typeof(Canvas)).GetComponent<Canvas>();
             canvas.renderMode=RenderMode.WorldSpace;
             canvas.worldCamera=eye;
@@ -145,10 +148,13 @@ namespace DeadlyJenga.Presentation
                 else if(speed<=.1f&&speaker.isPlaying)speaker.Stop();
             }
         }
+        readonly List<MeshRenderer> rooms=new List<MeshRenderer>();
         void Refresh()
         {
             if(!eye)return;
             var pos=eye.transform.position;
+            foreach(var room in rooms)
+                room.enabled=room.bounds.SqrDistance(pos)<(room.enabled?45*45:40*40);
             hint.text=activity&&activity.name.Length>8?(Services.Session.IsVR?"Select":"E / X")+"   "+activity.name.Substring(11):
                 Time.timeSinceLevelLoad<28?"Cloud City    •    Esc / Menu to return":"";
             foreach(var v in voices)

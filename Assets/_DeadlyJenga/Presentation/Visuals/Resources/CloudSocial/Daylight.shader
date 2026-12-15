@@ -25,6 +25,7 @@ Shader "CloudSocial/Daylight"
     float light=saturate(dot(d,normalize(float3(-.5,.7,-.35))));
     float3 c=lerp(float3(1,.82,.81),float3(.15,.6,1),smoothstep(-.12,.32,d.y));
     c=lerp(c,float3(.036,.21,.75),smoothstep(.25,1,d.y));
+    c=lerp(c,float3(.29,.54,.91),smoothstep(.04,.68,-d.y));
     return half4(c+float3(1,.76,.55)*(pow(light,22)*.55+pow(light,1500)*4),1);
    }
    ENDHLSL
