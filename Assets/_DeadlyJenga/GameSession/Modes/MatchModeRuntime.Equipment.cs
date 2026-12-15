@@ -171,6 +171,9 @@ namespace DeadlyJenga.Modes
             kind >= EquipmentKind.Speed && kind <= EquipmentKind.Dagger ||
             kind >= EquipmentKind.MapleWaffleSix && kind <= EquipmentKind.HoneyHavoc;
 
+        static bool IsWorldWeapon(EquipmentKind kind) =>
+            kind >= EquipmentKind.Blaster && SupportsWorldEquipment(kind);
+
         public int RegisterPickup(IEquipmentPickupSource source)
         {
             if(!Authority||source==null||!SupportsWorldEquipment(source.Kind)||!Finite(source.Position)||(float.IsNaN(source.Duration)||float.IsInfinity(source.Duration)))return 0;
@@ -230,8 +233,8 @@ namespace DeadlyJenga.Modes
             StopArsenalTrigger(id);thrustSeen.Remove(id);
             sheriffDrops.Remove(id);
             var mover=actor.gameObject.GetComponent<IMovementState>();
-            bool drawOnPickup=swap&&!actor.IsBot&&pickup.kind>=EquipmentKind.Blaster&&
-                pickup.kind<=EquipmentKind.Dagger&&pickup.kind!=EquipmentKind.PoweredArmor&&
+            bool drawOnPickup=swap&&!actor.IsBot&&IsWorldWeapon(pickup.kind)&&
+                pickup.kind!=EquipmentKind.PoweredArmor&&
                 !(MysteryActive&&pickup.kind==EquipmentKind.SheriffHammer)&&!simulation.CarriesFlag(id)&&
                 (mover==null||!mover.Climbing&&!mover.Vaulting);
             // A pickup draws the new weapon when permitted and puts the other category away.
