@@ -48,6 +48,7 @@ namespace DeadlyJenga.Presentation
             eye=Services.Session.ActiveCamera;
             eye.clearFlags=CameraClearFlags.Skybox;
             sky=new Material(Resources.Load<Shader>("CloudSocial/Daylight"));
+            sky.SetTexture("_SkyTex",Resources.Load<Texture2D>("CloudSocial/Apricot"));
             RenderSettings.skybox=sky;
             RenderSettings.ambientMode=AmbientMode.Trilight;
             RenderSettings.ambientSkyColor=new Color(.71f,.83f,1);

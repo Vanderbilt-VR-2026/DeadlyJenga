@@ -1,0 +1,54 @@
+fileFormatVersion: 2
+guid: b10eb415e1f7409681ecd778abc0f454
+TextureImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 13
+  mipmaps:
+    mipMapMode: 0
+    enableMipMap: 1
+    sRGBTexture: 1
+  isReadable: 0
+  streamingMipmaps: 0
+  ignoreMipmapLimit: 1
+  maxTextureSize: 8192
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 2
+    aniso: 1
+    mipBias: 0
+    wrapU: 0
+    wrapV: 1
+    wrapW: 1
+  npotScale: 0
+  alphaSource: 0
+  textureType: 0
+  textureShape: 1
+  platformSettings:
+  - serializedVersion: 4
+    buildTarget: DefaultTexturePlatform
+    maxTextureSize: 8192
+    textureFormat: -1
+    textureCompression: 2
+    compressionQuality: 50
+    overridden: 0
+  - serializedVersion: 4
+    buildTarget: Standalone
+    maxTextureSize: 8192
+    textureFormat: 25
+    textureCompression: 2
+    compressionQuality: 50
+    overridden: 1
+  - serializedVersion: 4
+    buildTarget: Android
+    maxTextureSize: 8192
+    textureFormat: 51
+    textureCompression: 1
+    compressionQuality: 50
+    overridden: 1
+  spriteSheet:
+    serializedVersion: 2
+    sprites: []
+  userData:
+  assetBundleName:
+  assetBundleVariant:

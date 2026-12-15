@@ -95,7 +95,11 @@ namespace DeadlyJenga.DevTools.Editor
             var shader=Resources.Load<Shader>("CloudSocial/Confection");
             int audio=city.GetComponentsInChildren<AudioSource>().Count(a=>a.clip);
             Log($"Residents {npcs}, renderers {renderers.Length}, audio {audio}, player {p.transform.position}, grounded {p.Grounded}");
-            bool ok=npcs==227&&renderers.Length>1550&&audio>=20&&shader&&!ShaderUtil.ShaderHasError(shader)&&p.Grounded;
+            var sky=RenderSettings.skybox;
+            var panorama=sky&&sky.HasProperty("_SkyTex") ? sky.GetTexture("_SkyTex") as Texture2D : null;
+            bool skyReady=panorama&&panorama.width==8192&&panorama.height==4096&&!ShaderUtil.ShaderHasError(sky.shader);
+            Log($"8K sky {skyReady} {panorama?.width}x{panorama?.height} {panorama?.format}");
+            bool ok=skyReady&&npcs==227&&renderers.Length>1550&&audio>=20&&shader&&!ShaderUtil.ShaderHasError(shader)&&p.Grounded;
             var cam=new GameObject("Review").AddComponent<Camera>();
             cam.enabled=false;
             cam.farClipPlane=600;
@@ -113,6 +117,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             View("arrival",p.viewCamera.transform.position,p.viewCamera.transform.position+Vector3.forward);
             View("square",new Vector3(-18,13,-21),new Vector3(-16,6,12));
+            View("sky",new Vector3(-18,15,-24),new Vector3(-15,23,15));
+            View("sun",new Vector3(29,24,23),new Vector3(-10,41,-5));
             View("midway",new Vector3(-15,14,-88),new Vector3(-24,8,-55));
             View("overview",new Vector3(-79,112,-134),Vector3.zero);
             var settings=InputSystem.settings;

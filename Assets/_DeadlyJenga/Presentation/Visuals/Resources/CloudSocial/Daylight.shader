@@ -1,5 +1,6 @@
 Shader "CloudSocial/Daylight"
 {
+ Properties { _SkyTex ("Apricot sky", 2D) = "white" {} }
  SubShader
  {
   Tags { "Queue"="Background" "RenderType"="Background" "PreviewType"="Skybox" }
@@ -7,9 +8,13 @@ Shader "CloudSocial/Daylight"
   Pass
   {
    HLSLPROGRAM
+   #pragma multi_compile_instancing
+   #pragma target 3.0
    #pragma vertex Vert
    #pragma fragment Frag
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+   TEXTURE2D(_SkyTex);
+   SAMPLER(sampler_SkyTex);
    struct V { float3 p:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
    struct O { float4 p:SV_POSITION; float3 d:TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
    O Vert(V v)
@@ -22,11 +27,13 @@ Shader "CloudSocial/Daylight"
    half4 Frag(O o):SV_Target
    {
     float3 d=normalize(o.d);
-    float light=saturate(dot(d,normalize(float3(-.5,.7,-.35))));
-    float3 c=lerp(float3(1,.82,.81),float3(.15,.6,1),smoothstep(-.12,.32,d.y));
-    c=lerp(c,float3(.036,.21,.75),smoothstep(.25,1,d.y));
-    c=lerp(c,float3(.29,.54,.91),smoothstep(.04,.68,-d.y));
-    return half4(c+float3(1,.76,.55)*(pow(light,22)*.55+pow(light,1500)*4),1);
+    float longitude=atan2(d.x,abs(d.x)+abs(d.z)<1e-7 ? 1.0 : d.z);
+    float2 uv=0.5+float2(longitude/(2*PI),asin(clamp(d.y,-1.0,1.0))/PI);
+    // Keep the panorama wrap from selecting a blurry mip along the seam.
+    float2 gx=ddx(uv), gy=ddy(uv);
+    gx.x-=round(gx.x);
+    gy.x-=round(gy.x);
+    return half4(SAMPLE_TEXTURE2D_GRAD(_SkyTex,sampler_SkyTex,uv,gx,gy).rgb,1);
    }
    ENDHLSL
   }
