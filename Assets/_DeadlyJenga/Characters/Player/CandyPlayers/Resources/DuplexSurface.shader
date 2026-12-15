@@ -88,13 +88,14 @@ Shader "DeadlyJenga/DuplexSurface"
                     float bite = smoothstep(.207, .247, _BitePhase - station * .1);
                     float grow = smoothstep(.69, .823, _BitePhase - saturate(u/4) * .113);
                     float cut = bite * (1 - grow);
-                    float floorY = .044 + .026 * pow(abs((p.z - .143) / .216), 2);
+                    float arc = saturate(abs((p.z - .143) / .216));
+                    float floorY = .044 + .057 * arc * arc + .036 * pow(arc, 8);
                     float tooth = .003 * cos(33*d + 14*p.x);
-                    float edge = floorY + .007 + .079*d*d + tooth + .005 * abs(p.x)*16;
+                    float edge = min(.165, floorY + .006 + .107*d*d + tooth + .005 * abs(p.x)*16);
                     float depth = saturate((p.y - floorY) / (.165 - floorY));
-                    input.positionOS.y = lerp(p.y, lerp(floorY, edge, depth), cut);
+                    input.positionOS.y = lerp(p.y, min(p.y, lerp(floorY, edge, depth)), cut);
                     input.positionOS.x *= 1 - cut * .17;
-                    float slope = 1.84*d - 1.15*sin(33*d + 14*p.x);
+                    float slope = 2.49*d - 1.15*sin(33*d + 14*p.x);
                     input.normalOS = normalize(lerp(input.normalOS, float3(.1*sign(p.x),1,-slope),
                         cut * saturate(input.normalOS.y)));
                     input.color.rgb = lerp(input.color.rgb, half3(1,.26,.19), cut*depth);
@@ -226,6 +227,8 @@ Shader "DeadlyJenga/DuplexSurface"
                 #else
                     if (input.finish.w >= 9.5)
                     {
+                        // Interpolation can move a constant material code by a fraction of an ULP.
+                        input.finish.w = round(input.finish.w);
                         float3 p = input.positionOS;
                         float2 uv = p.zy + p.x * float2(.37,.71);
                         if (input.finish.w == 10)

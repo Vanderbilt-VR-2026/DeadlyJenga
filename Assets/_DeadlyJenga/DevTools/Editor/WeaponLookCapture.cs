@@ -126,6 +126,53 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.ExitPlaymode();
         }
 
+        static void CheckSelector()
+        {
+            var menu = Object.FindFirstObjectByType<CastleWorldMenu>(FindObjectsInactive.Include);
+            Check(menu, "Player tablet exists");
+            if (!menu) return;
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            object Read(string field) => typeof(CastleWorldMenu).GetField(field, flags).GetValue(menu);
+            var slots = (Array)Read("tabletWheelSlotButtons");
+            var wheel = (Transform)Read("tabletDeveloperWeapons");
+            var actions = ((IEnumerable)Read("tabletActions")).Cast<object>();
+            T Field<T>(object item,string key) => (T)item.GetType().GetField(key).GetValue(item);
+            UnityEngine.UI.Button Button(object item) => Field<UnityEngine.UI.Button>(item,"Button");
+            var items = slots.Cast<object>().ToArray();
+            Check(items.Length == EquipmentSpecifications.All.Length - 1, "Tablet covers every kind except None");
+            var visible = new HashSet<object>();
+            void Inspect()
+            {
+                var cells = items.Where(item => Button(item).gameObject.activeSelf).ToArray();
+                var positions = cells.Select(item => Field<Vector2>(item,"BasePosition")).ToArray();
+                Check(positions.Distinct().Count() == positions.Length && positions.All(p => p.y >= -110 && p.y <= 170),
+                    "No overlapping or overflowing weapon rows");
+                visible.UnionWith(cells);
+            }
+            Inspect();
+            foreach (var next in actions.Where(item => Button(item).transform.parent == wheel &&
+                         Field<Func<string>>(item,"Title")() == "Next"))
+            {
+                float x = Field<Vector2>(next,"BasePosition").x;
+                string field = x < 100 ? "rangedPage" : "meleePage";
+                var previous = actions.Single(item => Button(item).transform.parent == wheel &&
+                    Field<Func<string>>(item,"Title")() == "Previous" &&
+                    Mathf.Abs(Field<Vector2>(item,"BasePosition").x - (x - 236)) < 1);
+                int start = (int)Read(field);
+                Field<Action>(previous,"Select")();
+                Check((int)Read(field) != start, field + " wraps backwards");
+                Field<Action>(next,"Select")();
+                Check((int)Read(field) == start, field + " returns to start");
+                for (int i=0; i<items.Length; i++)
+                {
+                    Field<Action>(next,"Select")();
+                    Inspect();
+                    if ((int)Read(field) == start) break;
+                }
+            }
+            Check(visible.Count == items.Length, "Every tablet weapon or power is reachable");
+        }
+
         static IEnumerator Capture()
         {
             var session = Object.FindFirstObjectByType<CastlePlaySession>();
@@ -176,6 +223,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var kinds = Enum.GetValues(typeof(EquipmentKind)).Cast<EquipmentKind>()
                     .Where(kind => kind >= EquipmentKind.Blaster && kind != EquipmentKind.FlyingHand);
                 bool focused = SessionState.GetBool(Key + "Focused", false);
+                if (focused) CheckSelector();
                 if (focused)
                     kinds = new[] { EquipmentKind.DualUzi, EquipmentKind.MelonRush, EquipmentKind.BreakTimeAR,
                         EquipmentKind.MapleWaffleSix, EquipmentKind.JawbreakerLMG };
@@ -310,7 +358,21 @@ namespace DeadlyJenga.DevTools.Editor
                         var state = runtime.EquipmentFor(runtime.LocalActorId);
                         if (state.reloadRemaining > 0)
                         {
-                            yield return new WaitForSeconds(spec.reloadSeconds * .45f);
+                            if (focused && kind == EquipmentKind.MelonRush)
+                            {
+                                foreach (float fraction in new[] { .28f, .48f })
+                                {
+                                    float deadline = Time.realtimeSinceStartup + 6;
+                                    while (Time.realtimeSinceStartup < deadline &&
+                                        runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > spec.reloadSeconds * (1-fraction))
+                                        yield return null;
+                                    var fruit = BoundsOf(model.gameObject);
+                                    close.transform.position = fruit.center + (front + side * .22f + Vector3.up * .18f).normalized * distance;
+                                    close.transform.LookAt(fruit.center);
+                                    Shoot(close, rt, pixels, kind + "-bite-" + Mathf.RoundToInt(fraction*100) + ".jpg");
+                                }
+                            }
+                            else yield return new WaitForSeconds(spec.reloadSeconds * .45f);
                             if (focused)
                             {
                                 var current = BoundsOf(model.gameObject);

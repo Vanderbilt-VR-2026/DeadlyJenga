@@ -601,11 +601,27 @@ namespace DeadlyJenga.CandyPlayers
             for (int i=0; i<14; i++)
             {
                 int bite = i<2 ? 4 : i<6 ? 3 : i<8 ? 2 : i<12 ? 1 : 0;
-                bool visible = (i>=spent && phase<.22f+.1f*bite) || phase>.81f+.026f*bite;
+                // Keep each seed pair attached until its own bite, then grow it back with the flesh.
+                float eat = Ease(.202f + .1f*bite, .222f + .1f*bite, phase);
+                float refill = Ease(.799f + .028f*bite, .832f + .028f*bite, phase);
+                float size = Mathf.Max(i>=spent ? 1-eat : 0, refill);
+                bool visible = size > .001f;
                 var pair = sugarPieces[i];
                 if (pair.gameObject.activeSelf != visible) pair.gameObject.SetActive(visible);
+                if (!visible) continue;
+                // The imported section origin is shared, so scale around the seed center.
+                var center = SeedCenters[i];
+                pair.localScale = new Vector3(1, size, size);
+                pair.localPosition = center * (1-size);
             }
         }
+
+        static readonly Vector3[] SeedCenters = {
+            new(0,.140f,.321f), new(0,.112f,.296f), new(0,.090f,.255f), new(0,.148f,.241f),
+            new(0,.075f,.203f), new(0,.128f,.202f), new(0,.120f,.144f), new(0,.070f,.144f),
+            new(0,.128f,.086f), new(0,.075f,.086f), new(0,.148f,.047f), new(0,.089f,.033f),
+            new(0,.111f,-.008f), new(0,.139f,-.033f)
+        };
 
         internal static Pose MelonBitePose(CandyAvatarFrame frame, float phase, bool left)
         {
@@ -615,7 +631,7 @@ namespace DeadlyJenga.CandyPlayers
             float chew = Mathf.Floor(cycle) + Ease(.15f,.85f,Mathf.Repeat(cycle,1));
             float bite = Mathf.Pow(Mathf.Abs(Mathf.Cos(cycle*Mathf.PI)),4);
             turn *= Quaternion.Euler((left ? -1 : 1)*3*Mathf.Sin(cycle*Mathf.PI),0,9*(1-bite));
-            var mouth = frame.head + yaw * new Vector3(0,-.210f+.036f*bite,.264f-.045f*bite) * frame.scale;
+            var mouth = frame.head + yaw * new Vector3(0,-.229f+.038f*bite,.337f-.062f*bite) * frame.scale;
             var fruit = new Vector3(0,.165f,-.03f+.086f*chew);
             return new Pose(mouth - turn * fruit * ModelScale(EquipmentKind.MelonRush,frame.scale),turn);
         }
