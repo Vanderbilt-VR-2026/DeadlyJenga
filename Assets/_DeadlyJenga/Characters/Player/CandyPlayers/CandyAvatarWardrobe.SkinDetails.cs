@@ -50,7 +50,7 @@ namespace DeadlyJenga.CandyPlayers
                     Mold("peach ear inset", new Color32(255,151,117,255), b => RabbitEars(b,true));
                     Mold("rabbit cheeks", new Color32(255,235,201,255), RabbitCheeks);
                     Mold("rabbit nose", new Color32(198,77,83,255), RabbitNose);
-                    Mold("cocoa eyes", new Color32(48,21,18,255), b => SoftEyes(b,true,false));
+                    Mold("cocoa eyes and smile", new Color32(61,27,25,255), RabbitExpression);
                     Mold("rabbit glints", Color.white, b => SoftEyes(b,true,true));
                     Mold("bunny teeth", Color.white, RabbitTeeth);
                     break;
@@ -196,7 +196,12 @@ namespace DeadlyJenga.CandyPlayers
             {
                 var eye = rabbit ? new Vector3(s*.093f,.038f,.194f) : new Vector3(s*.104f,.022f,.190f);
                 if (!shine)
-                    b.Sphere(eye,new Vector3(.036f,.042f,.026f));
+                    b.Surface((a,t) =>
+                    {
+                        float r = Mathf.Sin(Mathf.PI*t);
+                        return eye + new Vector3(.036f*r*Mathf.Sin(a),
+                            -.042f*Mathf.Cos(Mathf.PI*t),.026f*r*Mathf.Cos(a));
+                    },16,24);
                 else
                 {
                     b.Sphere(eye+new Vector3(-.010f,.014f,.023f),Vector3.one*.009f);
@@ -205,14 +210,34 @@ namespace DeadlyJenga.CandyPlayers
             }
         }
 
+        static void RabbitExpression(Builder b)
+        {
+            SoftEyes(b,true,false);
+            // Trace both arcs along the cream surface so the mouth meets the teeth.
+            for (int s = -1; s <= 1; s+=2)
+            {
+                Vector3 Arc(float t)
+                {
+                    float u = .46f*t;
+                    float y = -.083f-.016f*Mathf.Sin(Mathf.PI*t)+.008f*t;
+                    float v = (y-CheekHeight(u))/.053f;
+                    float z = .200f-.051f*u*u+.060f*Mathf.Sqrt(1-u*u-v*v);
+                    return new Vector3(s*.125f*u,y,z);
+                }
+                b.Tube(Arc,t => .0048f,18);
+                b.Sphere(Arc(1),Vector3.one*.0048f);
+            }
+        }
+
+        static float CheekHeight(float u) => -.080f+.019f*Mathf.Exp(-25*u*u)+.022f*u*u;
+
         static void RabbitCheeks(Builder b)
         {
             b.Surface((a,t) =>
             {
                 float u = -Mathf.Cos(Mathf.PI*t);
                 float r = Mathf.Sin(Mathf.PI*t);
-                float split = Mathf.Exp(-25*u*u);
-                float y = -.080f+.019f*split+.022f*u*u;
+                float y = CheekHeight(u);
                 return new Vector3(.125f*u,y+.053f*r*Mathf.Cos(a),
                     .200f-.051f*u*u+.060f*r*Mathf.Sin(a));
             },36,24);
@@ -259,7 +284,7 @@ namespace DeadlyJenga.CandyPlayers
                     float y = -Mathf.Cos(Mathf.PI*t);
                     float r = Mathf.Pow(Mathf.Abs(Mathf.Sin(Mathf.PI*t)),.51f);
                     return new Vector3(s*.0145f+.014f*r*Mathf.Sin(a),
-                        -.119f+.022f*y,.236f+.011f*r*Mathf.Cos(a));
+                        -.115f+.020f*y,.241f+.010f*r*Mathf.Cos(a));
                 },16,16);
             }
         }
