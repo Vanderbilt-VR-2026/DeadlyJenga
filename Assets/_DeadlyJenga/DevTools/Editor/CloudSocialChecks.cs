@@ -115,7 +115,7 @@ namespace DeadlyJenga.DevTools.Editor
             View("midway",new Vector3(-15,14,-88),new Vector3(-24,8,-55));
             View("overview",new Vector3(-79,112,-134),Vector3.zero);
             var keyboard=UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>();
-            void Key(bool down)
+            void SendUse(bool down)
             {
                 UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,down?
                     new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.E):
@@ -126,18 +126,18 @@ namespace DeadlyJenga.DevTools.Editor
             p.Teleport(fountain.position-fountain.forward*.48f+Vector3.up*.09f,fountain.rotation);
             Physics.SyncTransforms();
             yield return null;yield return null;
-            Key(true);yield return null;yield return null;Key(false);yield return null;
+            SendUse(true);yield return null;yield return null;SendUse(false);yield return null;
             bool action=guest&&guest.gameObject.activeSelf&&p.InputSuspended;
             Log("Activity via E "+action+" "+(guest?guest.position.ToString():"no guest"));
             if(action)View("activity",fountain.position+fountain.right*2+Vector3.up*1.4f,fountain.position+Vector3.up*.95f);
-            if(p.InputSuspended){Key(true);yield return null;yield return null;Key(false);yield return null;}
+            if(p.InputSuspended){SendUse(true);yield return null;yield return null;SendUse(false);yield return null;}
             ok&=action&&!p.InputSuspended;
             p.Teleport(city.SafeSpawnPoint(),Quaternion.identity);
             Physics.SyncTransforms();
             for(int i=0;i<8;i++)yield return null;
-            Key(true);yield return null;yield return null;Key(false);yield return null;
+            SendUse(true);yield return null;yield return null;SendUse(false);yield return null;
             bool car=p.InputSuspended;
-            if(car){Key(true);yield return null;yield return null;Key(false);yield return null;}
+            if(car){SendUse(true);yield return null;yield return null;SendUse(false);yield return null;}
             Log("Drive entry and exit "+car+" / "+!p.InputSuspended);
             ok&=car&&!p.InputSuspended;
             UnityEngine.InputSystem.InputSystem.RemoveDevice(keyboard);
