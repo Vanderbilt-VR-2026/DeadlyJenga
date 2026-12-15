@@ -80,8 +80,8 @@ namespace DeadlyJenga.CandyPlayers
                 if (!renderer) continue;
                 if (renderer.name == "Attachment - Mohawk")
                 {
-                    renderer.sharedMaterial = CandyHairMeshes.Glaze(rig.style ? rig.style.material : rig.bodyRenderer.sharedMaterial);
-                    CandyHairMeshes.ApplyShade(renderer, cosmeticTint ??= new MaterialPropertyBlock(),
+                    renderer.sharedMaterial = rig.DefaultSurface();
+                    CandyHairMeshes.ApplyShade(rig, renderer, cosmeticTint ??= new MaterialPropertyBlock(),
                         CandyCosmeticShade.PlayerShade(primary,appearance.hairShade));
                     continue;
                 }

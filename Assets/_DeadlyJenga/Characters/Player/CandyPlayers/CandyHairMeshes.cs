@@ -9,15 +9,10 @@ namespace DeadlyJenga.CandyPlayers
         static readonly Dictionary<AvatarHair, Mesh> hair = new Dictionary<AvatarHair, Mesh>();
         static readonly Dictionary<AvatarHair, Mesh> ties = new Dictionary<AvatarHair, Mesh>();
         static Mesh mohawk;
-        static Material glaze, tieGlaze;
+        static Material glaze;
 
         public static Material Glaze(Material fallback) =>
-            glaze ? glaze : glaze = CreateGlaze("Hard candy hair", Color.white, fallback);
-        public static Material TieGlaze(Material fallback) =>
-            tieGlaze ? tieGlaze : tieGlaze = CreateGlaze("Strawberry candy ties", new Color(.70f, .20f, .28f), fallback);
-        public static bool IsHairMaterial(Material material) => glaze && material == glaze;
-        public static bool IsTieMaterial(Material material) => tieGlaze && material == tieGlaze;
-
+            glaze ? glaze : glaze = CreateGlaze("Hard candy trim", Color.white, fallback);
         public static Color PlayerShade(Color player, AvatarHairShade shade)
         {
             if (shade == AvatarHairShade.Match) return player;
@@ -79,11 +74,11 @@ namespace DeadlyJenga.CandyPlayers
             return new Color(Mathf.Clamp01(rgb.r), Mathf.Clamp01(rgb.g), Mathf.Clamp01(rgb.b)).gamma;
         }
 
-        public static void ApplyShade(Renderer renderer, MaterialPropertyBlock block, Color shade)
+        public static void ApplyShade(CandyPlayerRig rig, Renderer renderer, MaterialPropertyBlock block, Color shade)
         {
             block.Clear();
             block.SetColor("_BaseColor", shade);
-            block.SetColor("_EmissionColor", shade.linear * .035f);
+            block.SetFloat("_Smoothness", rig.style ? rig.style.smoothness : .78f);
             renderer.SetPropertyBlock(block);
         }
 
@@ -208,10 +203,14 @@ namespace DeadlyJenga.CandyPlayers
                 float temple = Mathf.Pow(Mathf.Abs(Mathf.Sin(angle)), 7f);
                 float edge = 1.48f - .25f * Mathf.Max(0, front) + .37f * Mathf.Max(0, -front) - .30f * temple;
                 float phi = edge * t;
-                float lift = crew ? .084f * Mathf.Pow(Mathf.Max(0, front), 2f) *
-                    Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * t)), 1.5f) : .003f * Mathf.Sin(angle * 23f) * t;
                 Vector3 point = HeadSurface(angle, phi, .235f, crew ? .252f : .235f);
-                point.y += lift;
+                if (crew)
+                {
+                    // Flatten the crown into a short, gently swept brush.
+                    float brush = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.078f, .229f, point.y));
+                    point.y = Mathf.Lerp(point.y, .272f + .065f * point.z + .035f * point.x, brush);
+                    point.x += .012f * brush;
+                }
                 return point;
             });
         }
@@ -230,8 +229,14 @@ namespace DeadlyJenga.CandyPlayers
                 float groove = Flow(comb * (pompadour ? 7f : 8f), t) * .008f;
                 Vector3 point = HeadSurface(angle, edge * t, .241f + groove, .251f + groove);
                 float crest = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * t)), 1.35f) * frontWeight;
-                point.y += crest * (pompadour ? .146f : .050f) * (1f + .22f * side);
-                point.z += crest * (pompadour ? .045f : .008f);
+                if (pompadour)
+                {
+                    // Round the rolled forelock across the part instead of pinching it at the peak.
+                    float roll = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-.045f, .104f, point.z));
+                    crest = roll * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.025f, .18f, point.y));
+                }
+                point.y += crest * (pompadour ? .132f : .050f) * (1f + .22f * side);
+                point.z += crest * (pompadour ? .067f : .008f);
                 point.x += crest * (pompadour ? .025f : .044f);
                 return point;
             });

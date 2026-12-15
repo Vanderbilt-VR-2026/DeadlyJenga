@@ -292,7 +292,13 @@ namespace DeadlyJenga.DevTools.Editor
                 var looks = Enum.GetValues(typeof(AvatarHair)).Cast<AvatarHair>().Where(h => h != AvatarHair.None)
                     .Select(h => new AvatarAppearance { hair = h }).ToArray();
                 Debug.Log("Hair order " + string.Join(", ", looks.Select(l => l.hair)));
-                Sheet("hair", looks, true);
+                void CheckHair(int i)
+                {
+                    var hair = rig.GetComponentsInChildren<Renderer>().Single(r => r.name == "Visual - hair " + looks[i].hair);
+                    if (hair.sharedMaterial != rig.headRenderer.sharedMaterial)
+                        throw new InvalidOperationException("Hair surface differs from head on " + looks[i].hair);
+                }
+                Sheet("hair", looks, true, CheckHair);
                 rear = true;
                 Sheet("hair-back", looks, true);
                 rear = false;
@@ -304,6 +310,33 @@ namespace DeadlyJenga.DevTools.Editor
                 });
                 Sheet("hair-mix", looks.Select(l => new AvatarAppearance { skin = AvatarSkin.Fox,
                     hair = l.hair, eyewear = AvatarEyewear.Round }).ToArray(), true);
+                var wardrobe = rig.GetComponent<CandyAvatarWardrobe>();
+                var recolor = typeof(CandyAvatarWardrobe).GetMethod("ApplyColors",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                var foxColor = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/Fox").bodyMaterials[0].GetColor("_BaseColor");
+                var block = new MaterialPropertyBlock();
+                foreach (var look in looks.Append(new AvatarAppearance { accessories = AvatarAccessory.Mohawk }))
+                {
+                    Show(new AvatarAppearance { skin = AvatarSkin.Fox, hair = look.hair, accessories = look.accessories }, true);
+                    string label = look.hair == AvatarHair.None ? "Attachment - Mohawk" : "Visual - hair " + look.hair;
+                    var part = rig.GetComponentsInChildren<Renderer>().Single(r => r.name == label);
+                    var ties = rig.GetComponentsInChildren<Renderer>().SingleOrDefault(r => r.name == "Visual - hair ties");
+                    if ((look.hair == AvatarHair.TwinTails || look.hair == AvatarHair.Braids) && !ties)
+                        throw new InvalidOperationException("Missing ties for " + label);
+                    foreach (var team in new Color?[] { null, Color.red, Color.cyan, null })
+                    {
+                        recolor.Invoke(wardrobe, new object[] { rig, team });
+                        part.GetPropertyBlock(block);
+                        if (block.GetColor("_BaseColor") != (team ?? foxColor) || rig.CosmeticAccent != foxColor ||
+                            part.sharedMaterial.shader.name != "DeadlyJenga/Avatar/FruitGlaze")
+                            throw new InvalidOperationException("Hair finish or team color mismatch on " + label);
+                        if (!ties) continue;
+                        ties.GetPropertyBlock(block);
+                        if (ties.sharedMaterial != part.sharedMaterial || block.GetColor("_BaseColor") != new Color(.70f, .20f, .28f))
+                            throw new InvalidOperationException("Hair ties changed on " + label);
+                    }
+                }
+                Debug.Log("PASS Fox hair and mohawk through red, cyan and restore");
                 Debug.Log($"PASS Wardrobe hair sheets for {looks.Length} styles");
                 Cleanup();
                 yield break;
