@@ -28,7 +28,7 @@ namespace DeadlyJenga.CandyPlayers
         {
             "Rounded Spiker receiver", "Prismatic power cell", "Crystal 1", "Crystal 2", "Crystal 3", "Crystal 4", "Crystal 5"
         };
-        static readonly string[] StaffArtParts = { "Weathered branch and mount", "Serrated saw wheel - worn shed steel" };
+        static readonly string[] StaffArtParts = { "Rolled paper stick", "Serrated saw wheel - strawberry candy" };
         static readonly string[] AlienArtParts = { "Crimson Alien Blaster body", "Crimson Alien cooling pose" };
         static readonly string[] SheriffArtParts = { "Cobalt Sheriff and ivory grip", "Sheriff cylinder" };
         static readonly string[] SwordArtParts = { "Garnet Murderer Sword" };

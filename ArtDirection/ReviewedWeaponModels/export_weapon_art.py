@@ -11,7 +11,7 @@ scene.frame_set(scene.frame_start)
 bpy.context.view_layer.update()
 if mode == "launcher":
     root = bpy.data.objects["Forged graphite trigger"].parent
-elif mode == "staff":
+elif mode in {"staff", "candy-staff"}:
     root = bpy.data.objects["Saw Wheel Staff | Natural branch"]
 elif mode == "chaingun":
     root = bpy.data.objects["Stock Chaingun"]
@@ -39,8 +39,20 @@ if mode == "alien":
         if modifier.type == "BEVEL":
             hatch.modifiers.remove(modifier)
     scene.frame_set(scene.frame_start)
-if mode in {"launcher", "staff", "chaingun", "alien", "sheriff", "sword", "rpg", "axe"}:
+if mode in {"launcher", "staff", "candy-staff", "chaingun", "alien", "sheriff", "sword", "rpg", "axe"}:
     for obj in root.children_recursive:
+        if mode == "candy-staff" and obj.type == "CURVE":
+            # The narrow paper seam needs only a few samples per turn at gameplay scale.
+            curve = obj.data
+            line = curve.splines[0]
+            points = [point.co.copy() for point in line.points]
+            samples = points[:-1:5] + [points[-1]]
+            curve.splines.remove(line)
+            line = curve.splines.new("POLY")
+            line.points.add(len(samples) - 1)
+            for point, coordinate in zip(line.points, samples):
+                point.co = coordinate
+            curve.bevel_resolution = 0
         if mode == "axe" and obj.type == "CURVE":
             obj.data.bevel_resolution = min(obj.data.bevel_resolution, 1)
             obj.data.resolution_u = min(obj.data.resolution_u, 4)
@@ -53,6 +65,9 @@ if mode in {"launcher", "staff", "chaingun", "alien", "sheriff", "sword", "rpg",
         if obj.type != "MESH" or obj.hide_render or len(obj.data.polygons) < budget:
             continue
         modifier = obj.modifiers.new("Runtime polygon budget", "DECIMATE")
+        if mode == "candy-staff":
+            modifier.ratio = .09
+            continue
         modifier.ratio = 0.32 if belt else 0.40 if mode == "launcher" else 0.25
     bpy.context.view_layer.update()
 parts = collections.defaultdict(lambda: ({}, []))
@@ -78,10 +93,10 @@ def part_of(obj):
             return 1 + int(name.split()[2].split(".")[0])
         return int(name.startswith("Drum end shield"))
     ancestor = obj
-    if mode in {"staff", "chaingun"}:
+    if mode in {"staff", "candy-staff", "chaingun"}:
         while ancestor and ancestor != root:
             name = ancestor.name
-            if mode == "staff" and name.startswith("Wheel |"):
+            if mode in {"staff", "candy-staff"} and name.startswith("Wheel |"):
                 return 1
             if mode == "chaingun":
                 if name.startswith(("Belt round", "Belt link", "Animated ammunition assembly")):
@@ -257,11 +272,16 @@ def collect(only_part=None, target_part=None):
         frozen_body = mode == "alien" and obj.name == "Detailed alien blaster surface 0" or obj.name in baked_meshes
         mesh = baked_meshes[obj.name] if obj.name in baked_meshes else alien_body if frozen_body else model.to_mesh()
         baked = mesh.color_attributes.get("Baked base color") if obj.name in baked_meshes else None
+        ribbon = mesh.attributes.get("Pulled sugar ribbon") if mode == "candy-staff" else None
+        if ribbon:
+            shader = mesh.materials[0].node_tree.nodes.get("Principled BSDF")
+            ramp = shader.inputs["Base Color"].links[0].from_node.color_ramp
+            roughness = shader.inputs["Roughness"].links[0].from_node.color_ramp
         mesh.calc_loop_triangles()
         transform = matrix @ obj.matrix_world
         normal_transform = transform.to_3x3().inverted_safe().transposed()
         part = part_of(obj) if target_part is None else target_part
-        if mode == "staff" and part == 1:
+        if mode in {"staff", "candy-staff"} and part == 1:
             transform.translation.y -= .88
         if mode == "chaingun" and part == 2:
             transform = bpy.data.objects["Foundry six-barrel rotor"].matrix_world.inverted() @ obj.matrix_world
@@ -273,11 +293,18 @@ def collect(only_part=None, target_part=None):
                                    (triangle.material_index, triangle.loops) for triangle in mesh.loop_triangles)
         for material_index, loops in triangles_to_export:
             material = mesh.materials[material_index]
-            layer, color, finish = surface(material)
+            if ribbon:
+                layer = 0
+            else:
+                layer, color, finish = surface(material)
             if mode == "launcher" and part >= 8:
                 layer, color, finish = 0, (.12, .78, .35, 1), (.1, .66, 1.35, 0)
             vertices, triangles = parts[(part, layer)]
             for loop_index in reversed(loops):
+                if ribbon:
+                    factor = ribbon.data[mesh.loops[loop_index].vertex_index].value
+                    color = tuple(ramp.evaluate(factor))
+                    finish = (0, 1 - roughness.evaluate(factor)[0], 0, 0)
                 if baked:
                     color = (*baked.data[loop_index].color[:3], color[3])
                 point = transform.translation if mode == "alien" and obj.hide_render else transform @ mesh.vertices[mesh.loops[loop_index].vertex_index].co
@@ -304,7 +331,7 @@ elif mode == "alien":
     scene.frame_set(84)
     collect(target_part=1)
 
-assert {part for part, _ in parts} == set(range({"launcher": 14, "spikers": 7, "spikers-right": 7, "staff": 2, "chaingun": 18, "alien": 2, "sheriff": 2, "sword": 1, "rpg": 1, "axe": 1, "shooter": 3, "marshmallow": 1}[mode]))
+assert {part for part, _ in parts} == set(range({"launcher": 14, "spikers": 7, "spikers-right": 7, "staff": 2, "candy-staff": 2, "chaingun": 18, "alien": 2, "sheriff": 2, "sword": 1, "rpg": 1, "axe": 1, "shooter": 3, "marshmallow": 1}[mode]))
 with Path(destination).open("wb") as output:
     output.write(struct.pack("<4sI", b"WART", len(parts)))
     for (part, layer), (vertices, triangles) in sorted(parts.items()):

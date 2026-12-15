@@ -155,7 +155,7 @@ namespace DeadlyJenga.CandyPlayers
             if (kind == EquipmentKind.GrenadeLauncher &&
                 TryBuildReviewedWeapon(root, kind, "SugarCorpsLauncher", SugarCorpsLauncherParts)) return true;
             if (kind == EquipmentKind.SawStaff &&
-                TryBuildReviewedWeapon(root, kind, "ShedSawWheelStaff", StaffArtParts)) return true;
+                TryBuildReviewedWeapon(root, kind, "StrawberryWheelStaff", StaffArtParts)) return true;
             if (kind == EquipmentKind.ChainGun &&
                 TryBuildReviewedWeapon(root, kind, "BlackBrassChaingun", ChaingunArtParts)) return true;
             if (kind == EquipmentKind.RocketLauncher &&
