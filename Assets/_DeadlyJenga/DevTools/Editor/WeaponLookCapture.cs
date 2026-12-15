@@ -298,11 +298,14 @@ namespace DeadlyJenga.DevTools.Editor
                     var held = (IHeldEquipmentRuntime)runtime;
                     var rest = eye.InverseTransformPoint(model.position);
                     var restRotation = Quaternion.Inverse(eye.rotation) * model.rotation;
-                    float travel = 0, tilt = 0;
+                    var pair = focused && kind == EquipmentKind.DualUzi ? player.transform.Find("Visual - paired DualUzi") : null;
+                    var pairRest = pair ? eye.InverseTransformPoint(pair.position) : Vector3.zero;
+                    float travel = 0, tilt = 0, pairTravel = 0;
                     void SampleGrip()
                     {
                         var position = eye.InverseTransformPoint(model.position);
                         travel = Mathf.Max(travel, (rest - position).z);
+                        if (pair) pairTravel = Mathf.Max(pairTravel, (pairRest - eye.InverseTransformPoint(pair.position)).z);
                         tilt = Mathf.Max(tilt, Quaternion.Angle(restRotation, Quaternion.Inverse(eye.rotation) * model.rotation));
                     }
                     bool fired;
@@ -325,6 +328,12 @@ namespace DeadlyJenga.DevTools.Editor
                         Check(fired && stateAfterShot.rounds < spec.magazine, kind + " accepted and spent ammo");
                         File.AppendAllText(Report, $"MOTION {kind} retreat={travel:F5} angle={tilt:F3} rounds={stateAfterShot.rounds}\n");
                         Check(travel > .001f || tilt > .4f, kind + " held model responds to fire");
+                        if (kind == EquipmentKind.DualUzi)
+                        {
+                            File.AppendAllText(Report, $"PAIR retreat={pairTravel:F5} left={stateAfterShot.spikerLeftSpent} right={stateAfterShot.spikerRightSpent}\n");
+                            Check(pair && stateAfterShot.spikerLeftSpent > 0 && stateAfterShot.spikerRightSpent > 0 &&
+                                travel > .001f && pairTravel > .001f, "Both Spikers recoil as their own crystals deplete");
+                        }
                         if (kind != EquipmentKind.DualUzi)
                         {
                             var surface = model.GetComponentsInChildren<MeshRenderer>().First(r => r.sharedMaterial.HasProperty("_CandySpent"));

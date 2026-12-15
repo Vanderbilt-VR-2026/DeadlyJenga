@@ -132,8 +132,11 @@ namespace DeadlyJenga.CandyPlayers
                     (!EquipmentSpecifications.Get(action.kind).melee||action.shotgun))
                 {
                     kickKind=action.kind;
-                    if(visual!=null&&visual.IsPairedShot(action.position))
-                        pairedKickAt=Time.time;
+                    // Both desktop hands can publish the same aim origin. Use the spent crystal bank.
+                    bool secondary = action.kind == EquipmentKind.DualUzi && action.spikerCrystal is >= 1 and <= 10
+                        ? (action.spikerCrystal <= 5) != state.leftHanded
+                        : visual != null && visual.IsPairedShot(action.position);
+                    if (secondary) pairedKickAt=Time.time;
                     else primaryKickAt=Time.time;
                 }
                 if (action.id <= cancelledBashThrough || action.kind != state.kind || action.action != EquipmentAction.Bash || action.remaining < .40f ||
