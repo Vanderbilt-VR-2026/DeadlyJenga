@@ -50,7 +50,7 @@ namespace DeadlyJenga.CandyPlayers
                 case "Ribbon Bow": Bow(hair,fitEars); break;
                 case "Wolf Cut": Wolf(hair); break;
                 case "High Puff": Puff(hair,bands); break;
-                default: throw new ArgumentException(name);
+                default: MoreHair(hair,bands,name); break;
             }
             return studies[key] = (hair.Mesh(key), bands.HasGeometry ? bands.Mesh(name+" ties") : null);
         }

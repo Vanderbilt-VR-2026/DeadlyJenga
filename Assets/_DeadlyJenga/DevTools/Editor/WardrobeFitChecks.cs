@@ -27,6 +27,7 @@ namespace DeadlyJenga.DevTools.Editor
                 SessionState.EraseBool(Key + "SecondTrio");
                 SessionState.EraseBool(Key + "Hair");
                 SessionState.EraseBool(Key + "Studies");
+                SessionState.EraseBool(Key + "MoreHair");
                 SessionState.EraseBool(Key + "Critters");
                 SessionState.EraseBool(Key + "Sampler");
                 int code = SessionState.GetInt(Key + "Exit", 2);
@@ -46,6 +47,12 @@ namespace DeadlyJenga.DevTools.Editor
         {
             SessionState.SetBool(Key + "Critters", true);
             RunBatch();
+        }
+
+        public static void RunMoreHair()
+        {
+            SessionState.SetBool(Key + "MoreHair", true);
+            RunHairStudies();
         }
 
         public static void RunHairStudies()
@@ -272,13 +279,19 @@ namespace DeadlyJenga.DevTools.Editor
                 new(78,207,168,255), new(235,86,122,255), new(182,105,70,255), new(255,98,145,255),
                 new(96,118,230,255), new(172,93,221,255)
             };
-            int index = 0;
-            foreach (var style in CandyAvatarWardrobe.HairStudyNames)
+            bool more = SessionState.GetBool(Key + "MoreHair", false);
+            int index = more ? CandyAvatarWardrobe.HairStudyNames.Length : 0;
+            foreach (var style in more ? CandyAvatarWardrobe.MoreHairNames : CandyAvatarWardrobe.HairStudyNames)
             {
                 string prefix = "HairStudy-" + (++index).ToString("D2") + "-";
                 void Capture(string view, Vector3 offset)
                 {
                     var aim = frame.feet + Vector3.up*1.68f;
+                    if (more && (view == "back" || view == "side"))
+                    {
+                        aim.y -= .115f;
+                        offset *= 1.21f;
+                    }
                     camera.transform.position = aim+offset;
                     camera.transform.LookAt(aim);
                     camera.Render();
@@ -332,7 +345,7 @@ namespace DeadlyJenga.DevTools.Editor
                         if (same != (Color)blue || dark.grayscale>=same.grayscale || light.grayscale<=same.grayscale
                             || Shade(AvatarHairShade.Match)!=same)
                             throw new InvalidOperationException("Shade switch failed " + style);
-                        rig.SetTint(palette[index-1]);
+                        rig.SetTint(palette[(index-1)%palette.Length]);
                         Shade(AvatarHairShade.Dark);
                         Capture("candy",front);
                     }
