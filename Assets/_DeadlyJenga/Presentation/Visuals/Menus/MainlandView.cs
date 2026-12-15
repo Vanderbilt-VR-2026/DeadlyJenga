@@ -252,6 +252,50 @@ namespace DeadlyJenga.Presentation
             site.detail=null;
         }
 
+        struct Clearance
+        {
+            public int batch, start, count;
+            public float bottom;
+        }
+
+        Clearance[][] clearances;
+
+        void ReadClearances()
+        {
+            var source=Resources.Load<TextAsset>("Mainland/Clearance");
+            using var reader=new BinaryReader(new MemoryStream(source.bytes));
+            clearances=new Clearance[city.Count][];
+            for(int i=0;i<city.Count;i++)
+            {
+                var edits=clearances[i]=new Clearance[reader.ReadInt32()];
+                for(int j=0;j<edits.Length;j++)
+                    edits[j]=new Clearance{batch=reader.ReadInt32(),start=reader.ReadInt32(),
+                        count=reader.ReadInt32(),bottom=reader.ReadSingle()};
+            }
+            Resources.UnloadAsset(source);
+        }
+
+        void ClearCeilings(Piece[] pieces,int building)
+        {
+            foreach(var edit in clearances[building])
+            {
+                var points=pieces[edit.batch].points;
+                float low=float.MaxValue,high=float.MinValue;
+                int end=edit.start+edit.count;
+                for(int k=edit.start;k<end;k++)
+                {
+                    low=Mathf.Min(low,points[k].y);
+                    high=Mathf.Max(high,points[k].y);
+                }
+                // Preserve the roof silhouette and gather drapes above their signs.
+                float pivot=edit.bottom%4.8f>4.5f?edit.bottom+.21f:high;
+                if(pivot<=edit.bottom || low>=edit.bottom)continue;
+                float scale=(pivot-edit.bottom)/(pivot-low);
+                for(int k=edit.start;k<end;k++)
+                    if(points[k].y<pivot)points[k].y=pivot+(points[k].y-pivot)*scale;
+            }
+        }
+
         readonly Mesh[] shrubs=new Mesh[4];
         TextAsset planting;
 
@@ -434,6 +478,7 @@ namespace DeadlyJenga.Presentation
             bounce.Apply(false,true);
             lighting=null;
             sugar.SetTexture("_Bounce",bounce);
+            ReadClearances();
             planting=Resources.Load<TextAsset>("Mainland/Planting");
             Streets();
             while(!load.IsCompleted)yield return null;
@@ -477,6 +522,7 @@ namespace DeadlyJenga.Presentation
                 PeakReadMs=Mathf.Max(PeakReadMs,(float)((Time.realtimeSinceStartupAsDouble-begin)*1000));
                 while(!job.IsCompleted)yield return null;
                 if(eye && site.bounds.SqrDistance(eye.transform.position)>51*51)continue;
+                ClearCeilings(job.Result[0],next);
                 var group=site.detail=new GameObject("Furnished interior");
                 group.transform.SetParent(site.root,false);
                 group.SetActive(false);

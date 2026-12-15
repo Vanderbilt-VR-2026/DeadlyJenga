@@ -98,10 +98,11 @@ class Batch:
   v[:,6:]=c
   self.verts.append(v.tobytes());self.indices.append(f+self.n);self.n+=len(w);self.tris+=len(f)
  def end(self):self.flush();return I(len(self.data))+b''.join(self.data)
+clearance=bytearray()
 far=bytearray();plan=bytearray(I(126))
 for i in range(1,127):
  name,L,objs,meshes=pickle.load(open(Path(sys.argv[2])/str(i),'rb'))
- bounds=[];blocks=[];low=Batch();high=Batch(True);glass=Batch(True,True);colors={};items=[]
+ lifts={};bounds=[];blocks=[];low=Batch();high=Batch(True);glass=Batch(True,True);colors={};items=[]
  for col,n,t,c,k,M in objs:
   n=n.split('.')[0]
   v,f=meshes[k]
@@ -117,6 +118,12 @@ for i in range(1,127):
    raw,tri=meshes[k]
    precise,tri=refined(raw,tri,t,max(sz))
    if t=='MESH' and len(raw)==48 and max(sz)<.18:precise,tri=v,f
+   if n in ("Sugar glaze","Pulled satin","Ribbon return"):
+    bottom=round(float((precise@M[:,:3].T+M[:,3])[:,2].min())*256)/256
+    if n=="Sugar glaze" and col=="Skyline" and bottom<4.54+(L-1)*4.8:
+     lifts[len(items)]=4.65+(L-1)*4.8
+    elif n!="Sugar glaze" and "salon" in col and 2.7<bottom%4.8<3.44:
+     lifts[len(items)]=3.44+int(bottom//4.8)*4.8
    items.append((precise@M[:,:3].T+M[:,3],tri,rgb))
   else:
    raw,tri=meshes[k]
@@ -143,9 +150,15 @@ for i in range(1,127):
  b=np.array(bounds);mn=b.min(0);mx=b.max(0)
  nm=name.encode();plan+=I(len(nm))+nm+struct.pack('<i4f',L,*mn[:2],*mx[:2])+I(len(blocks))+b''.join(blocks)
  far+=low.end()
- for part in bake(items):high.add(*part)
+ clearance+=I(len(lifts))
+ for j,part in enumerate(bake(items)):
+  high.add(*part)
+  if j in lifts:
+   n=len(part[0])
+   clearance+=struct.pack("<iiif",len(high.data),high.n-n,n,lifts[j])
  high.flush();glass.flush();high.data.extend(glass.data)
  (R/f'{i:03}.bytes').write_bytes(gzip.compress(high.end(),3,mtime=0))
  print(i,L,len(blocks),low.tris,high.tris,*np.round([*mn,*mx],1),flush=True)
 (R/'District.bytes').write_bytes(gzip.compress(far,3,mtime=0))
 assert (G/'Parcels.bytes').read_bytes()==plan, 'Layout changed'
+(R/'Clearance.bytes').write_bytes(clearance)
