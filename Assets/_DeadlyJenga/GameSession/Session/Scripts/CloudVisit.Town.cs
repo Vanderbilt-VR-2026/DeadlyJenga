@@ -191,7 +191,7 @@ namespace DeadlyJenga.CastlePrototype
             Player.transform.SetPositionAndRotation(car.position+Vector3.up*.58f,car.rotation);
         }
         InputAction use;
-        bool pendingUse;
+        bool pendingUse,useHeld;
         void OnEnable()
         {
             use=new InputAction("Use city station",InputActionType.Button);
@@ -256,7 +256,11 @@ namespace DeadlyJenga.CastlePrototype
                     {best=d;station=socket;}
                 }
             }
-            bool pressed=xrSelect||pendingUse||Player.SelectPressed;
+            bool held=Gamepad.current?.buttonWest.isPressed==true;
+            foreach(var device in InputSystem.devices)
+                if(device is Keyboard keyboard&&keyboard.eKey.isPressed)held=true;
+            bool pressed=xrSelect||(!useHeld&&(pendingUse||held))||(IsVR&&Player.SelectPressed);
+            useHeld=held;
             pendingUse=false;
             if(station && pressed)
             {

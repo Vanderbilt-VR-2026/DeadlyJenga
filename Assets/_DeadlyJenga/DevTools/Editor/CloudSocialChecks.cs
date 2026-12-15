@@ -6,6 +6,7 @@ using DeadlyJenga.Core;
 using DeadlyJenga.CastlePrototype;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.InputSystem;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using Object=UnityEngine.Object;
@@ -51,7 +52,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static IEnumerator Check()
         {
-            var steps=Visit();
+            using var steps=Visit();
             while(true)
             {
                 try
@@ -75,7 +76,7 @@ namespace DeadlyJenga.DevTools.Editor
         }
         static Button Entry()=>Object.FindObjectsByType<Button>(FindObjectsSortMode.None)
             .FirstOrDefault(b=>b.GetComponentInChildren<Text>()?.text=="CLOUD CITY");
-        static IEnumerator Visit()
+        static System.Collections.Generic.IEnumerator<object> Visit()
         {
             for(int i=0;i<45;i++)yield return null;
             var button=Entry();
@@ -114,41 +115,55 @@ namespace DeadlyJenga.DevTools.Editor
             View("square",new Vector3(-18,13,-21),new Vector3(-16,6,12));
             View("midway",new Vector3(-15,14,-88),new Vector3(-24,8,-55));
             View("overview",new Vector3(-79,112,-134),Vector3.zero);
-            var keyboard=UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>();
-            void SendUse(bool down)
+            var settings=InputSystem.settings;
+            var oldBackground=settings.backgroundBehavior;
+            var oldRouting=settings.editorInputBehaviorInPlayMode;
+            Keyboard keyboard=null;
+            try
             {
-                UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,down?
-                    new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.E):
-                    new UnityEngine.InputSystem.LowLevel.KeyboardState());
-                UnityEngine.InputSystem.InputSystem.Update();
-                if(down)
+                settings.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;
+                settings.editorInputBehaviorInPlayMode=InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+                keyboard=InputSystem.AddDevice<Keyboard>();
+                void SendUse(bool down)
                 {
-                    var marker=city.GetComponentsInChildren<Transform>().First(t=>t.name.StartsWith("Activity"));
-                    Log($"Use event {keyboard.eKey.isPressed}, {marker.name}, at {p.transform.position}");
+                    UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,down?
+                        new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.E):
+                        new UnityEngine.InputSystem.LowLevel.KeyboardState());
+                    UnityEngine.InputSystem.InputSystem.Update();
+                    if(down)
+                    {
+                        var marker=city.GetComponentsInChildren<Transform>().First(t=>t.name.StartsWith("Activity"));
+                        Log($"Use event {keyboard.eKey.isPressed}, {marker.name}, at {p.transform.position}");
+                    }
                 }
+                UnityEngine.InputSystem.InputSystem.EnableDevice(keyboard);
+                keyboard.MakeCurrent();
+                var guest=city.transform.Find("Guest");
+                var fountain=city.GetComponentsInChildren<Transform>().First(s=>s.name.EndsWith("|tap"));
+                p.Teleport(fountain.position-fountain.forward*.48f+Vector3.up*.09f,fountain.rotation);
+                Physics.SyncTransforms();
+                yield return null;yield return null;
+                SendUse(true);yield return null;yield return null;SendUse(false);yield return null;
+                bool action=guest&&guest.gameObject.activeSelf&&p.InputSuspended;
+                Log("Activity via E "+action+" "+(guest?guest.position.ToString():"no guest"));
+                if(action)View("activity",fountain.position+fountain.right*2+Vector3.up*1.4f,fountain.position+Vector3.up*.95f);
+                if(p.InputSuspended){SendUse(true);yield return null;yield return null;SendUse(false);yield return null;}
+                ok&=action&&!p.InputSuspended;
+                p.Teleport(city.SafeSpawnPoint(),Quaternion.identity);
+                Physics.SyncTransforms();
+                for(int i=0;i<8;i++)yield return null;
+                SendUse(true);yield return null;yield return null;SendUse(false);yield return null;
+                bool car=p.InputSuspended;
+                if(car){SendUse(true);yield return null;yield return null;SendUse(false);yield return null;}
+                Log("Drive entry and exit "+car+" / "+!p.InputSuspended);
+                ok&=car&&!p.InputSuspended;
             }
-            UnityEngine.InputSystem.InputSystem.EnableDevice(keyboard);
-            keyboard.MakeCurrent();
-            var guest=city.transform.Find("Guest");
-            var fountain=city.GetComponentsInChildren<Transform>().First(s=>s.name.EndsWith("|tap"));
-            p.Teleport(fountain.position-fountain.forward*.48f+Vector3.up*.09f,fountain.rotation);
-            Physics.SyncTransforms();
-            yield return null;yield return null;
-            SendUse(true);yield return null;yield return null;SendUse(false);yield return null;
-            bool action=guest&&guest.gameObject.activeSelf&&p.InputSuspended;
-            Log("Activity via E "+action+" "+(guest?guest.position.ToString():"no guest"));
-            if(action)View("activity",fountain.position+fountain.right*2+Vector3.up*1.4f,fountain.position+Vector3.up*.95f);
-            if(p.InputSuspended){SendUse(true);yield return null;yield return null;SendUse(false);yield return null;}
-            ok&=action&&!p.InputSuspended;
-            p.Teleport(city.SafeSpawnPoint(),Quaternion.identity);
-            Physics.SyncTransforms();
-            for(int i=0;i<8;i++)yield return null;
-            SendUse(true);yield return null;yield return null;SendUse(false);yield return null;
-            bool car=p.InputSuspended;
-            if(car){SendUse(true);yield return null;yield return null;SendUse(false);yield return null;}
-            Log("Drive entry and exit "+car+" / "+!p.InputSuspended);
-            ok&=car&&!p.InputSuspended;
-            UnityEngine.InputSystem.InputSystem.RemoveDevice(keyboard);
+            finally
+            {
+                if(keyboard!=null)InputSystem.RemoveDevice(keyboard);
+                settings.backgroundBehavior=oldBackground;
+                settings.editorInputBehaviorInPlayMode=oldRouting;
+            }
             p.Teleport(city.SafeSpawnPoint(),Quaternion.identity);
             for(int i=0;i<8;i++)yield return null;
             cam.targetTexture=null;target.Release();Object.Destroy(target);Object.Destroy(pixel);Object.Destroy(cam.gameObject);
