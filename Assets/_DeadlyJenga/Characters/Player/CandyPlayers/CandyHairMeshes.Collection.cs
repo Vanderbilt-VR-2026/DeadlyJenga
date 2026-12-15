@@ -70,7 +70,7 @@ namespace DeadlyJenga.CandyPlayers
                 float u=.5f-.5f*Cos(t*PI);
                 var axis=(path(Min(1,u+.001f))-path(Max(0,u-.001f))).normalized;
                 var normal=Vector3.ProjectOnPlane(lateral ? Vector3.forward : Vector3.right,axis).normalized;
-                var cross=Vector3.Cross(axis,normal);
+                var cross=Vector3.Cross(normal,axis);
                 float r=Sin(PI*t)*(1+taper*(1-2*u));
                 return path(u)+.001f*r*(width*Cos(angle)*normal+depth*Sin(angle)*cross);
             },rows,16,false);
@@ -196,9 +196,27 @@ namespace DeadlyJenga.CandyPlayers
                 Mm(117,235,-273),.04f,.034f,.004f,.022f);
         }
 
+        // Turn the hem back inside so the underside reads from every angle.
+        static void Lined(Shape h,Func<float,float,Vector3> surface,int rows,int columns)
+        {
+            int rings=2*rows+1;
+            h.Scalp((a,t)=>
+            {
+                float step=t*rings;
+                float u=Clamp01(Min(step,rings-step)/rows);
+                var p=surface(a,u);
+                if(step>rows+.5f)
+                {
+                    p.x*=.89f;
+                    p.z*=.89f;
+                    p.y-=.013f*u;
+                }
+                return p;
+            },rings,columns,false);
+        }
         static void Mullet(Shape h)
         {
-            h.Scalp((a,t)=>
+            Lined(h,(a,t)=>
             {
                 float f=Cos(a);
                 float rear=SmoothStep(0,1,InverseLerp(.05f,-.55f,f));
@@ -210,7 +228,7 @@ namespace DeadlyJenga.CandyPlayers
                 p.z-=skirt*.089f;
                 p.x+=skirt*.07f*Sin(a);
                 return p;
-            },34,80,false);
+            },34,80);
             for(int i=-1;i<=1;i++)
             {
                 float x=i*78;
@@ -332,7 +350,7 @@ namespace DeadlyJenga.CandyPlayers
 
         static void Waterfall(Shape h)
         {
-            h.Scalp((a,t)=>
+            Lined(h,(a,t)=>
             {
                 float curtain=SmoothStep(0,1,InverseLerp(.79f,.32f,Cos(a)));
                 float phi=Lerp(1.05f,1.56f,curtain)*t;
@@ -343,7 +361,7 @@ namespace DeadlyJenga.CandyPlayers
                 p.x+=drop*(.068f*Sin(a)+.045f*Sin(3*a+7*t));
                 p.z-=drop*.135f;
                 return p;
-            },44,96,false);
+            },44,96);
             for(int s=-1;s<=1;s+=2)
                 h.Sweep(Mm(14*s,198,117),Mm(238*s,178,239),Mm(271*s,-45,35),Mm(285*s,-376,113),
                     .04f,.058f,.008f,.039f,.025f*s);
@@ -380,7 +398,7 @@ namespace DeadlyJenga.CandyPlayers
 
         static void LongCut(Shape h,int cut)
         {
-            h.Scalp((a,t)=>
+            Lined(h,(a,t)=>
             {
                 float x=Sin(a),f=Cos(a);
                 float fringe=cut==0 ? 1.13f+.16f*Sin(2*a) : 1.12f;
@@ -410,7 +428,7 @@ namespace DeadlyJenga.CandyPlayers
                     p.z-=d*(.07f+.036f*pleat);
                 }
                 return p;
-            },56,100,false);
+            },56,100);
         }
 
         static void SidePony(Shape h,Shape ties)
