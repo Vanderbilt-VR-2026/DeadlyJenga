@@ -18,34 +18,40 @@ namespace DeadlyJenga.CandyPlayers
             var study = new CandyStudy();
             study.Tailor(rig,name);
             rig.SetTint(study.tint);
-            void FinishCloth(Color color)
-            {
-                var piece = pieces[pieces.Count-1];
-                piece.renderer.sharedMaterial = rig.DefaultSurface();
-                piece.headgear = true;
-                piece.finish = color;
-            }
             int start = pieces.Count;
             FittedPatch(rig,name+" bodice",Tone.Cream,.022f,"study",
                 (p,n,b)=>b==0 && p.y>.71f);
             if (pieces.Count==start) throw new InvalidOperationException("Missing fitted torso");
-            FinishCloth(study.fabric);
+            FinishCloth(rig,study.fabric);
             if (study.sleeve.a>0)
             {
                 FittedPatch(rig,name+" sleeves",Tone.Cream,.016f,"study",
                     (p,n,b)=>b==2||b==5||(!study.shortSleeves&&(b==3||b==6)));
-                FinishCloth(study.sleeve);
+                FinishCloth(rig,study.sleeve);
             }
             if (study.skirt.a>0)
             {
                 FittedSkirt(rig,name+" skirt",Tone.Cream);
-                FinishCloth(study.skirt);
+                FinishCloth(rig,study.skirt);
             }
             if (study.trousers.a>0)
             {
                 Pants(rig,name+" trousers",Tone.Cream);
-                FinishCloth(study.trousers);
+                FinishCloth(rig,study.trousers);
             }
+            MountTrim(rig,name,study);
+        }
+
+        void FinishCloth(CandyPlayerRig rig,Color color)
+        {
+            var piece = pieces[pieces.Count-1];
+            piece.renderer.sharedMaterial = rig.DefaultSurface();
+            piece.headgear = true;
+            piece.finish = color;
+        }
+
+        void MountTrim(CandyPlayerRig rig,string name,CandyStudy study)
+        {
             // Trim follows the same vertical weight distribution as the underlying torso.
             foreach (var entry in study.parts)
             {
@@ -67,7 +73,7 @@ namespace DeadlyJenga.CandyPlayers
                 skin.localBounds=rig.bodyRenderer.localBounds;
                 skin.updateWhenOffscreen=true;
                 pieces.Add(new Piece{renderer=skin,tone=Tone.Cream});
-                FinishCloth(entry.Key.Item2);
+                FinishCloth(rig,entry.Key.Item2);
             }
             Primary=new Color(-1,-1,-1);
             RefreshPalette(rig);

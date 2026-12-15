@@ -32,6 +32,7 @@ namespace DeadlyJenga.DevTools.Editor
                 SessionState.EraseBool(Key + "Sampler");
                 SessionState.EraseBool(Key + "Accessories");
                 SessionState.EraseBool(Key + "Festival");
+                SessionState.EraseBool(Key + "Tactical");
                 SessionState.EraseBool(Key + "Encore");
                 SessionState.EraseBool(Key + "MoreAccessories");
                 SessionState.EraseBool(Key + "Clothes");
@@ -51,6 +52,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunEncore()
         {
             SessionState.SetBool(Key + "Encore", true);
+            RunCritters();
+        }
+
+        public static void RunTactical()
+        {
+            SessionState.SetBool(Key + "Tactical", true);
             RunCritters();
         }
 
@@ -467,14 +474,16 @@ namespace DeadlyJenga.DevTools.Editor
                 bool clothes = SessionState.GetBool(Key + "Clothes", false);
                 bool more = SessionState.GetBool(Key + "MoreAccessories", false);
                 bool enc = SessionState.GetBool(Key + "Encore", false);
+                bool tac = SessionState.GetBool(Key + "Tactical", false);
                 bool festival = SessionState.GetBool(Key + "Festival", false);
-                var kinds = enc ? CandyAvatarWardrobe.EncoreNames : festival ? CandyAvatarWardrobe.FestivalNames : more ? CandyAvatarWardrobe.MoreAccessoryStudies : clothes ? CandyAvatarWardrobe.ClothingStudies : accessories ? CandyAvatarWardrobe.AccessoryStudies : sampler ? CandyAvatarWardrobe.CandySamplerNames : new[] { "Lime Frog", "Honeybee", "Berry Bat" };
+                var kinds = tac ? CandyAvatarWardrobe.TacticalNames : enc ? CandyAvatarWardrobe.EncoreNames : festival ? CandyAvatarWardrobe.FestivalNames : more ? CandyAvatarWardrobe.MoreAccessoryStudies : clothes ? CandyAvatarWardrobe.ClothingStudies : accessories ? CandyAvatarWardrobe.AccessoryStudies : sampler ? CandyAvatarWardrobe.CandySamplerNames : new[] { "Lime Frog", "Honeybee", "Berry Bat" };
                 foreach (string kind in kinds)
                 {
                     if (rig.TryGetComponent<CandyAvatarDetail>(out var detail)) detail.enabled = false;
                     rig.SetAppearance(default);
                     var model = rig.GetComponent<CandyAvatarWardrobe>();
                     if (enc) model.PreviewEncore(rig,kind);
+                    else if (tac) model.PreviewTactical(rig,kind);
                     else if (festival) model.PreviewFestival(rig,kind);
                     else if (more) model.PreviewMoreAccessory(rig,kind);
                     else if (clothes) model.PreviewClothingStudy(rig,kind);
@@ -500,7 +509,21 @@ namespace DeadlyJenga.DevTools.Editor
                         File.WriteAllBytes(ProjectPath.Report("Critter-" + kind.Replace(" ","") + "-" + angle + ".png"),photo.EncodeToPNG());
                         RenderTexture.active = old;
                     }
-                    if (festival || enc)
+                    if (tac)
+                    {
+                        int item=Array.IndexOf(kinds,kind);
+                        bool head=item>=10 && item<17;
+                        var kit=rig.GetComponentsInChildren<Renderer>().Where(p=>p.name.StartsWith("Visual - "+kind+" ")).ToArray();
+                        if (kit.Length<2 || kit.Any(p=>head ? p.transform.parent!=rig.AppearanceBone(1) :
+                            !(p is SkinnedMeshRenderer skin) || !skin.sharedMesh || skin.sharedMesh.vertexCount==0 ||
+                            skin.sharedMesh.boneWeights.Any(w=>Mathf.Abs(w.weight0+w.weight1+w.weight2+w.weight3-1)>.001f)))
+                            throw new InvalidOperationException("Invalid tactical mount on "+kind);
+                        Snap("front",1.23f,new Vector3(.33f,.09f,2.82f));
+                        Snap("side",1.24f,new Vector3(-2.52f,.16f,1.21f));
+                        Snap("rear",1.24f,new Vector3(.45f,.18f,-2.8f));
+                        Snap("face",head ? 1.66f : item==1 ? .875f : 1.07f,head ? new Vector3(.39f,.1f,1.70f) : new Vector3(.42f,.1f,item>=17 ? -2.38f : 2.20f));
+                    }
+                    else if (festival || enc)
                     {
                         var parts = rig.GetComponentsInChildren<MeshFilter>()
                             .Where(m => m.name.StartsWith("Visual - " + kind + " ")).ToArray();
