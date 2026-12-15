@@ -377,7 +377,7 @@ namespace DeadlyJenga.Presentation
             }
             var mesh=shrubs[variant]=new Mesh{name="Flowering mint"};
             mesh.SetVertices(v);mesh.SetColors(c);mesh.SetTriangles(f,0);
-            if(index>=0 && part.normals==null)mesh.RecalculateNormals();
+            mesh.RecalculateNormals();
             mesh.UploadMeshData(true);
             live.Add(mesh);
             return mesh;
