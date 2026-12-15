@@ -38,9 +38,6 @@ namespace DeadlyJenga.CandyPlayers
                     Mold("licorice nose", new Color32(51,24,31,255), FoxNose);
                     break;
                 case AvatarSkin.Gingerbread:
-                    Mold("cherry crown", new Color32(243,23,55,255),
-                        b => b.Sphere(new Vector3(-.062f,.275f,.014f),new Vector3(.077f,.071f,.077f)));
-                    Mold("chocolate stem", new Color32(84,36,19,255), CherryStem);
                     Mold("vanilla icing", new Color32(255,242,213,255), GingerbreadIcing);
                     Mold("cherry bow", new Color32(244,29,52,255), CherryBow, 0);
                     Mold("waist icing", new Color32(255,242,213,255), WaistIcing, 0);
@@ -101,8 +98,11 @@ namespace DeadlyJenga.CandyPlayers
                     float u = .5f-.5f*Mathf.Cos(Mathf.PI*t);
                     float r = Mathf.Sin(Mathf.PI*t)*(1.42f-1.12f*u);
                     float y = -.064f-.038f*Mathf.Sin(u*Mathf.PI)+.102f*u*u*u;
+                    // Compress each cross-section towards its own upper contour.
+                    float top = y + .078f*r;
+                    float height = .078f*r*(1f-Mathf.Cos(a));
                     return new Vector3(s*(-.017f+.266f*u),
-                        y+.078f*r*Mathf.Cos(a),.200f-.117f*u*u+s*.069f*r*Mathf.Sin(a));
+                        top-.80f*height,.200f-.117f*u*u+s*.069f*r*Mathf.Sin(a));
                 },36,24);
             }
         }
@@ -169,26 +169,8 @@ namespace DeadlyJenga.CandyPlayers
             },128,12);
         }
 
-        static void CherryStem(Builder b)
-        {
-            Vector3 Stem(float t) => new Vector3(-.062f+.092f*t*t,.324f+.136f*t-.046f*t*t,.014f-.033f*t);
-            b.Tube(Stem,t => .009f+.003f*t,16);
-            b.Sphere(Stem(1),Vector3.one*.012f);
-        }
-
         static void GingerbreadIcing(Builder b)
         {
-            // The lower lip rolls into the cookie, with a long drip at one temple.
-            b.Surface((a,t) =>
-            {
-                float x = Mathf.Sin(a);
-                float edge = .88f+.12f*Mathf.Cos(5*a)+.12f*x
-                    +.47f*Mathf.Exp(-14*(1-Mathf.Cos(a-1.12f)));
-                float angle = edge*(1-t);
-                float r = .239f-.035f*Mathf.Exp(-42*t);
-                return new Vector3(x*r*Mathf.Sin(angle),r*Mathf.Cos(angle),
-                    Mathf.Cos(a)*r*Mathf.Sin(angle));
-            },24,80);
             // Keep the entire line at the surface of the head, including the ends.
             void Pipe(Func<float,Vector2> path, float width)
             {
@@ -220,31 +202,66 @@ namespace DeadlyJenga.CandyPlayers
             }
         }
 
+        // All three layers share the same swept smile line around the cheeks.
+        static float EmberLip(float x) => -.102f+.047f*x*x;
+
         static void EmberMuzzle(Builder b)
         {
-            b.Surface((a,t) =>
+            Jaw(false);
+            Jaw(true);
+
+            void Jaw(bool lower)
             {
-                float x = -Mathf.Cos(t*Mathf.PI);
-                float r = Mathf.Pow(Mathf.Abs(Mathf.Sin(t*Mathf.PI)),.65f);
-                return new Vector3(.166f*x,-.062f+.033f*x*x+.074f*r*Mathf.Cos(a),
-                    .219f-.067f*x*x+.134f*r*Mathf.Sin(a));
-            },32,28);
-            b.Sphere(new Vector3(0,-.151f,.192f),new Vector3(.137f,.052f,.128f));
+                b.Surface((a,t) =>
+                {
+                    float x = -Mathf.Cos(t*Mathf.PI);
+                    float r = Mathf.Pow(Mathf.Abs(Mathf.Sin(t*Mathf.PI)),.80f);
+                    float v = Mathf.Cos(a);
+                    float front = Mathf.Sin(a);
+                    float y = EmberLip(x);
+                    if (lower)
+                        y += -.036f + (v > 0 ? .028f : .049f)*v*r;
+                    else
+                    {
+                        float ridge = Mathf.Exp(-20f*(Mathf.Abs(x)-.46f)*(Mathf.Abs(x)-.46f));
+                        y += .032f + (v > 0 ? .081f+.024f*ridge : .034f)*v*r;
+                    }
+                    float depth = Mathf.Sign(front)*Mathf.Pow(Mathf.Abs(front),.72f);
+                    return new Vector3((lower ? .149f : .173f)*x,y,
+                        .192f-.040f*x*x+(lower ? .114f : .139f)*r*depth);
+                },40,32);
+            }
         }
 
         static void Fangs(Builder b)
         {
             for (int s = -1; s <= 1; s += 2)
-                b.Tube(t => new Vector3(s*(.103f+.029f*t-.045f*t*t),-.057f-.143f*t,.258f+.106f*t-.078f*t*t),
-                    t => .026f*(1-t*t)+.002f,20,16);
+            {
+                // Start inside the upper lip, hook inwards past the chin.
+                Vector3 Center(float t) => new Vector3(s*(.105f-.027f*t*t),
+                    -.058f-.131f*t,.271f+.119f*t-.093f*t*t);
+                b.Tube(Center,t => .028f*(1-t*t)+.002f,24,18);
+                b.Sphere(Center(1),Vector3.one*.002f);
+            }
         }
 
         static void EmberMouth(Builder b)
         {
-            b.Sphere(new Vector3(0,-.123f,.201f),new Vector3(.148f,.026f,.136f));
+            b.Surface((a,t) =>
+            {
+                float x = -Mathf.Cos(t*Mathf.PI);
+                float r = Mathf.Sin(t*Mathf.PI);
+                return new Vector3(.155f*x, EmberLip(x)-.006f+.026f*r*Mathf.Cos(a),
+                    .192f-.040f*x*x+.118f*r*Mathf.Sin(a));
+            },32,24);
             for (int s = -1; s <= 1; s += 2)
-                b.Tube(t => new Vector3(s*(.048f+.048f*t),-.052f+.032f*t,.343f-.044f*t),
-                    t => .004f+.011f*Mathf.Sin(Mathf.PI*t),16);
+                b.Surface((a,t) =>
+                {
+                    float x = -Mathf.Cos(t*Mathf.PI);
+                    float r = Mathf.Sin(t*Mathf.PI);
+                    return new Vector3(s*(.072f+.024f*x),-.032f+.012f*x+.013f*r*Mathf.Cos(a),
+                        .303f-.016f*x+s*.012f*r*Mathf.Sin(a));
+                },18,16);
         }
 
         static void FireCrest(Builder b)
