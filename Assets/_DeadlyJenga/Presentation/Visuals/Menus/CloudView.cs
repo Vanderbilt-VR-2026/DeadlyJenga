@@ -83,6 +83,7 @@ namespace DeadlyJenga.Presentation
                 }
                 else if(f.name=="Hole Shot"||f.name=="Split Decision"||f.name=="Roller Bonbon")
                 {
+                    if(f.TryGetComponent<BoxCollider>(out var body))cars.Add(body);
                     var motor=Speaker(f.transform.position,4,.24f);
                     motor.transform.SetParent(f.transform,true);
                     motor.clip=Resources.Load<AudioClip>("CloudSocial/"+f.name);
@@ -187,6 +188,7 @@ namespace DeadlyJenga.Presentation
         }
         void OnDestroy()
         {
+            ClearStudioLight();
             EndActivity();
             foreach(var m in parcels)Destroy(m);
             foreach(var mat in skylineMaterials)Destroy(mat);

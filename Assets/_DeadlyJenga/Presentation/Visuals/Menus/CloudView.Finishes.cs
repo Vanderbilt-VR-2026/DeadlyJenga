@@ -3,6 +3,9 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using DeadlyJenga.Core;
 
 namespace DeadlyJenga.Presentation
 {
@@ -51,11 +54,77 @@ namespace DeadlyJenga.Presentation
             Resources.UnloadAsset(data);
             BuildShore();
             LightWindows();
+            StudioLight();
+        }
+
+        readonly List<BoxCollider> cars=new List<BoxCollider>(3);
+        readonly Vector4[] shadows=new Vector4[3];
+        void TrackCars()
+        {
+            if(!glaze||cars.Count!=shadows.Length)return;
+            for(int i=0;i<cars.Count;i++)
+            {
+                var t=cars[i].transform;
+                Vector3 p=t.position;
+                Vector3 axis=t.forward/(cars[i].size.z*.65f);
+                shadows[i]=new Vector4(p.x,p.z,axis.x,axis.z);
+            }
+            glaze.SetVectorArray("_Axles",shadows);
+        }
+
+        VolumeProfile cityGrade;
+        UniversalAdditionalCameraData cameraSettings;
+        AntialiasingMode oldAntialiasing;
+        AntialiasingQuality oldQuality;
+        bool oldPost;
+
+        void StudioLight()
+        {
+            if(!eye||Application.isMobilePlatform||Services.Session.IsVR)return;
+            cameraSettings=eye.GetUniversalAdditionalCameraData();
+            oldPost=cameraSettings.renderPostProcessing;
+            oldAntialiasing=cameraSettings.antialiasing;
+            oldQuality=cameraSettings.antialiasingQuality;
+            cameraSettings.renderPostProcessing=true;
+            cameraSettings.antialiasing=AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            cameraSettings.antialiasingQuality=AntialiasingQuality.High;
+            var volume=new GameObject("Apricot daylight").AddComponent<Volume>();
+            volume.transform.SetParent(transform,false);
+            volume.isGlobal=true;
+            volume.priority=6;
+            cityGrade=ScriptableObject.CreateInstance<VolumeProfile>();
+            volume.sharedProfile=cityGrade;
+            var bloom=cityGrade.Add<Bloom>();
+            bloom.threshold.Override(.89f);
+            bloom.intensity.Override(.21f);
+            bloom.scatter.Override(.57f);
+            bloom.clamp.Override(2);
+            var color=cityGrade.Add<ColorAdjustments>();
+            color.contrast.Override(9);
+            color.saturation.Override(-5);
+            color.postExposure.Override(-.12f);
+            var vignette=cityGrade.Add<Vignette>();
+            vignette.intensity.Override(.135f);
+            vignette.smoothness.Override(.43f);
+        }
+
+        void ClearStudioLight()
+        {
+            if(cameraSettings)
+            {
+                cameraSettings.renderPostProcessing=oldPost;
+                cameraSettings.antialiasing=oldAntialiasing;
+                cameraSettings.antialiasingQuality=oldQuality;
+            }
+            if(!cityGrade)return;
+            foreach(var component in cityGrade.components)Destroy(component);
+            Destroy(cityGrade);
         }
 
         void LightWindows()
         {
             glaze.SetTexture("_Terrace",Resources.Load<Texture2D>("CloudSocial/Terrace"));
+            glaze.SetTexture("_Relief",Resources.Load<Texture2D>("CloudSocial/Marzipan"));
             glaze.SetTexture("_Panels",Resources.Load<Texture2D>("CloudSocial/Panels"));
             var data=Resources.Load<TextAsset>("CloudSocial/Wicks");
             var origins=new float[data.bytes.Length/4];

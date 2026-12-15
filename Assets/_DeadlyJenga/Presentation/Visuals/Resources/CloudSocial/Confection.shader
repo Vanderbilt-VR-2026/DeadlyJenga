@@ -4,6 +4,7 @@ Shader "CloudSocial/Confection"
  {
   _SkyTex("Apricot sky",2D)="white" {}
   _Terrace("Street lighting",2D)="black" {}
+  _Relief("Architectural lighting",2D)="black" {}
   _Panels("District reflections",2D)="black" {}
  }
  SubShader
@@ -22,8 +23,10 @@ Shader "CloudSocial/Confection"
    #pragma multi_compile_fragment _ _SHADOWS_SOFT
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
    float4 _ReadingLight;
+   float4 _Axles[3];
    TEXTURE2D(_SkyTex); SAMPLER(sampler_SkyTex);
    TEXTURE2D(_Terrace); SAMPLER(sampler_Terrace);
+   TEXTURE2D(_Relief); SAMPLER(sampler_Relief);
    TEXTURE2D(_Panels); SAMPLER(sampler_Panels);
    struct Input { float3 p:POSITION; float3 n:NORMAL; float4 c:COLOR; float2 finish:TEXCOORD1; UNITY_VERTEX_INPUT_INSTANCE_ID };
    struct Output { float4 pos:SV_POSITION; float3 world:TEXCOORD0; float3 normal:TEXCOORD1; float4 tint:COLOR; float2 finish:TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO };
@@ -65,6 +68,19 @@ Shader "CloudSocial/Confection"
     return lerp(sky,sky*(1-town.a)+town.rgb*.83,facing);
    }
 
+   // 64 horizontal slices of baked occlusion, lantern spill and visibility toward the sun.
+   float3 sliceLighting(float2 uv,float index)
+   {
+    float2 offset=float2(fmod(index,8),floor(index*.125));
+    return SAMPLE_TEXTURE2D_LOD(_Relief,sampler_Relief,(offset+uv)*.125,0).rgb;
+   }
+   float3 architecturalLight(float3 p)
+   {
+    float layer=clamp(p.y*3-.5,0,62.999);
+    float2 uv=clamp(.5+p.xz*.005,.001,.999);
+    float3 samples=lerp(sliceLighting(uv,floor(layer)),sliceLighting(uv,floor(layer)+1),frac(layer));
+    return samples*(1-smoothstep(19,21,p.y))*(1-smoothstep(96,99,max(abs(p.x),abs(p.z))));
+   }
    float3 temper(float3 c)
    {
     float3 bright=max(c-.68,0);
@@ -112,14 +128,22 @@ Shader "CloudSocial/Confection"
      float2 side=abs(local);
      float seam=max(side.x,side.y);
      float aa=clamp(fwidth(seam),.003,.14);
-     float fade=1-smoothstep(.06,.14,aa);
+     float fade=(1-smoothstep(.06,.14,aa))*(1-smoothstep(8,25,dist));
      float lineMask=smoothstep(.488-aa,.488+aa,seam)*fade;
-     float slope=smoothstep(.435-aa,.48+aa,seam)*fade;
+     float slope=smoothstep(.435-aa,.48+aa,seam)*fade*.75;
      float2 bevel=sign(local)*step(side.yx,side);
      N=normalize(N+float3(bevel.x-bevel.y,0,bevel.x+bevel.y)*.22*slope*ground);
      float tone=hash31(float3(floor(tile),1))-.5;
      tileShade=1+ground*(tone*.113-.46*lineMask+.08*crumb);
-     contact*=1-ground*.79*saturate(bake.r*1.75);
+     contact*=1-ground*.72*saturate(bake.r*1.75);
+     [unroll] for(int j=0;j<3;j++)
+     {
+      float2 delta=p.xz-_Axles[j].xy;
+      float2 axis=_Axles[j].zw;
+      float2 along=float2(dot(delta,axis),dot(delta,axis.yx*float2(-1,1))*1.66);
+      float amount=saturate(1-dot(along,along));
+      contact*=1-.78*amount*amount*ground*step(.01,dot(axis,axis));
+     }
      gloss=lerp(gloss,.69+.19*tone,ground);
     }
     if(finish==5)
@@ -145,6 +169,10 @@ Shader "CloudSocial/Confection"
     float nl=saturate(dot(N,L));
     float3 bounce=lerp(float3(.245,.132,.155),float3(.37,.465,.655),saturate(N.y*.5+.5));
     float visibility=min(sun.shadowAttenuation,1-ground*bake.g*.92);
+    float3 relief=architecturalLight(p+N*.46);
+    contact*=1-.48*smoothstep(.13,.83,relief.r);
+    float occlusion=relief.b*(1-ground);
+    visibility*=1-.70*occlusion;
     float3 key=sun.color*visibility;
     float3 color=base*tileShade*(bounce*contact+key*nl*.81*lerp(.46,1,contact));
     float edge=pow(1-saturate(dot(N,V)),4);
@@ -155,6 +183,7 @@ Shader "CloudSocial/Confection"
     if(finish==1 || finish==2 || finish==4 || finish==5 || ground>.1)
     {
      env=district(R,p,finish==4?1.15:(finish==1?2:3.7));
+     if(finish==5)env=lerp(env,float3(.54,.32,.19),.28);
      float band=smoothstep(.04,.17,R.y)*(1-smoothstep(.18,.36,R.y));
      if(finish==1)
      {
@@ -162,7 +191,7 @@ Shader "CloudSocial/Confection"
       color=.34*color+metal*contact;
       color+=float3(1,.77,.36)*pow(saturate(dot(R,normalize(float3(-.8,.3,-.5)))),148)*2;
      }
-     if(finish==4)color=lerp(color,env*contact,.42+.38*edge);
+     if(finish==4)color=lerp(color*float3(.62,.8,1),env*contact,.25+.42*edge);
      if(finish==2)
      {
       float flutes=sin((p.x+p.z+R.x*.13)*22)*.095;
@@ -176,6 +205,8 @@ Shader "CloudSocial/Confection"
     color+=key*spec*gloss*.65+env*edge*gloss*.42*contact;
     float3 lamp=_ReadingLight.xyz-i.world;
     color+=_ReadingLight.w*float3(1,.53,.12)*base*max(0,1-dot(lamp,lamp)*.17);
+    float warmth=relief.g*(1-smoothstep(2.5,4.5,dist)*.15);
+    color+=float3(1,.37,.085)*warmth*(.24+base*1.45)*contact;
     color=temper(color);
     color=lerp(color,float3(.56,.73,.94),min(.83,1-exp(-.0000025*dist*dist)));
     return half4(color,1);

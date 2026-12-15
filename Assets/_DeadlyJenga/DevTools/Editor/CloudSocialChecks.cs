@@ -6,6 +6,7 @@ using DeadlyJenga.Core;
 using DeadlyJenga.CastlePrototype;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.InputSystem;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -158,21 +159,29 @@ namespace DeadlyJenga.DevTools.Editor
             var glaze=renderers.First(r=>r.sharedMaterial&&r.sharedMaterial.shader==shader).sharedMaterial;
             bool lighting=lights&&lights.GetComponent<MeshFilter>().sharedMesh.vertexCount==1884*4
                 &&!ShaderUtil.ShaderHasError(lights.sharedMaterial.shader)
+                &&glaze.GetTexture("_Relief")?.width==4096
                 &&glaze.GetTexture("_Panels")?.width==2048&&glaze.GetTexture("_Terrace")?.width==2048;
             Log($"Street lighting and reflections {lighting}");
             ok&=lighting;
             var cam=new GameObject("Review").AddComponent<Camera>();
             cam.enabled=false;
             cam.farClipPlane=600;
-            var target=new RenderTexture(1120,630,24){antiAliasing=2};
+            var live=p.viewCamera.GetUniversalAdditionalCameraData();
+            var review=cam.GetUniversalAdditionalCameraData();
+            review.renderPostProcessing=live.renderPostProcessing;
+            review.antialiasing=live.antialiasing;
+            review.antialiasingQuality=live.antialiasingQuality;
+            Log($"Desktop camera post {live.renderPostProcessing}, edges {live.antialiasing}");
+            ok&=live.renderPostProcessing&&live.antialiasing==AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            var target=new RenderTexture(1600,900,24);
             cam.targetTexture=target;
-            var pixel=new Texture2D(1120,630,TextureFormat.RGB24,false);
+            var pixel=new Texture2D(target.width,target.height,TextureFormat.RGB24,false);
             void View(string name,Vector3 at,Vector3 aim)
             {
                 cam.transform.SetPositionAndRotation(at,Quaternion.LookRotation(aim-at));
                 var old=RenderTexture.active;
                 cam.Render();RenderTexture.active=target;
-                pixel.ReadPixels(new Rect(0,0,1120,630),0,0);
+                pixel.ReadPixels(new Rect(0,0,target.width,target.height),0,0);
                 RenderTexture.active=old;
                 File.WriteAllBytes(ProjectPath.Report("City-"+name+".png"),pixel.EncodeToPNG());
             }
@@ -281,8 +290,10 @@ namespace DeadlyJenga.DevTools.Editor
             View("glasshouse",new Vector3(38,11,30),new Vector3(61,8,56));
             View("shopfront",new Vector3(-6,4.6f,2),new Vector3(3,6.1f,5));
             View("canal",new Vector3(33,5,-22),new Vector3(26,1,-4));
-            View("homes",new Vector3(-63,7,2),new Vector3(-84,5,15));
+            View("homes",new Vector3(-54,13,-8),new Vector3(-84,6,8));
             View("factory",new Vector3(42,10,-7),new Vector3(68,8,-32));
+            View("peppermint",new Vector3(-17,7.1f,-25),new Vector3(-16,11,5));
+            View("sea",new Vector3(-44,6,-34),new Vector3(-55,1,-5));
             View("overview",new Vector3(-79,112,-134),Vector3.zero);
             var settings=InputSystem.settings;
             var oldBackground=settings.backgroundBehavior;
