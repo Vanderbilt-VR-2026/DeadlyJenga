@@ -310,6 +310,12 @@ namespace DeadlyJenga.DevTools.Editor
                 });
                 Sheet("hair-mix", looks.Select(l => new AvatarAppearance { skin = AvatarSkin.Fox,
                     hair = l.hair, eyewear = AvatarEyewear.Round }).ToArray(), true);
+                Sheet("hair-wide", looks, true, i =>
+                {
+                    var aim = feet + Vector3.up * 1.58f;
+                    camera.transform.position = aim + new Vector3(-1.52f, .24f, -1.98f);
+                    camera.transform.LookAt(aim);
+                });
                 var wardrobe = rig.GetComponent<CandyAvatarWardrobe>();
                 var recolor = typeof(CandyAvatarWardrobe).GetMethod("ApplyColors",
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);

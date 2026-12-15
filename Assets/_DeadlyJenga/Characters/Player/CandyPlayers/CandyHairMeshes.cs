@@ -375,7 +375,10 @@ namespace DeadlyJenga.CandyPlayers
             shape.Scalp((angle, t) =>
             {
                 float front = Mathf.Cos(angle);
-                float phi = (afro ? 1.65f : 1.56f) * t + t * (.14f * Mathf.Max(0f, -front) - .08f * Mathf.Max(0f, front));
+                // Keep the central hairline above the rims and taper into the temples.
+                float brow = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.15f, .82f, front));
+                float edge = (afro ? 1.65f : 1.56f) + .14f * Mathf.Max(0f, -front);
+                float phi = (edge - (afro ? .45f : .40f) * brow) * t;
                 Vector3 direction = Polar(angle, phi);
                 float bump = 0;
                 for (int i = 0; i < centers.Length; i++)
@@ -389,6 +392,9 @@ namespace DeadlyJenga.CandyPlayers
                 float rim = Mathf.SmoothStep(.41f, 1f, t);
                 float radius = (afro ? .280f : .245f) + (afro ? .053f : .034f) * profile - rim * .026f;
                 float height = (afro ? .321f : .268f) + (afro ? .050f : .043f) * profile;
+                // Roll the wide lower edge back into the scalp.
+                float tuck = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.88f, 1f, t));
+                radius = Mathf.Lerp(radius, .237f, tuck);
                 return V(direction.x * radius, direction.y * height + .021f, direction.z * radius - .014f);
             }, 46, 96);
         }
