@@ -8,8 +8,10 @@ namespace DeadlyJenga.CandyPlayers
     public sealed partial class CandyAvatarWardrobe
     {
 #if UNITY_EDITOR
+        internal bool Ember { get; set; }
         internal bool PreviewOriginalArt { get; set; }
 #else
+        const bool Ember = false;
         const bool PreviewOriginalArt = false;
 #endif
 
@@ -18,7 +20,8 @@ namespace DeadlyJenga.CandyPlayers
             AvatarSkin.Fox => label is "Vanilla cheek" or "Fox ear" or "Toast ear insert" or "Fox nose" or "Caramel brush tail" or "Dipped tail tip",
             AvatarSkin.Gingerbread => label is "Piped smile" or "Icing eyebrow" or "Gumdrop button",
             AvatarSkin.Dragon => label is "Swept amber horn" or "Cherry wing membrane" or "Jade wing edge" or "Tapered jade wing rib"
-                or "Back-swept crown spike" or "Secondary cheek horn",
+                || Ember && (label is "Back-swept crown spike" or "Secondary cheek horn"
+                    or "Jade snout" or "Dragon lower jaw" or "Dragon nostril" or "Vanilla fang"),
             _ => false
         };
 
@@ -39,13 +42,21 @@ namespace DeadlyJenga.CandyPlayers
                         b => b.Sphere(new Vector3(-.062f,.275f,.014f),new Vector3(.077f,.071f,.077f)));
                     Mold("chocolate stem", new Color32(84,36,19,255), CherryStem);
                     Mold("vanilla icing", new Color32(255,242,213,255), GingerbreadIcing);
-                    Mold("cherry heart", new Color32(244,41,64,255), CandyHeart, 0);
+                    Mold("cherry bow", new Color32(244,29,52,255), CherryBow, 0);
+                    Mold("waist icing", new Color32(255,242,213,255), WaistIcing, 0);
                     Mold("lemon drop", new Color32(255,197,55,255), b => Button(b,.997f), 0);
                     Mold("mint drop", new Color32(43,217,166,255), b => Button(b,.869f), 0);
                     break;
                 case AvatarSkin.Dragon:
-                    Mold("fire crest", new Color32(255,73,26,255), FireCrest);
-                    Mold("honey horns", new Color32(255,201,102,255), DragonHorns);
+                    if (Ember)
+                    {
+                        Mold("fire crest", new Color32(255,73,26,255), FireCrest);
+                        Mold("ember horns", new Color32(255,226,138,255), DragonHorns);
+                        Mold("ember muzzle", Color.clear, EmberMuzzle);
+                        Mold("ember teeth", new Color32(255,242,213,255), Fangs);
+                        Mold("ember mouth", new Color32(66,20,23,255), EmberMouth);
+                    }
+                    else Mold("honey horns", new Color32(255,201,102,255), JadeHorns);
                     Mold("dragon sail", new Color32(176,52,70,255), b => DragonWings(b,false), 0);
                     Mold("dragon spar", Color.clear, b => DragonWings(b,true), 0);
                     break;
@@ -82,17 +93,18 @@ namespace DeadlyJenga.CandyPlayers
 
         static void FoxMuzzle(Builder b)
         {
-            // A single curved mask with a low saddle under the nose.
-            b.Surface((angle,t) =>
+            // Paired cream cheeks with a centre part and lifted tips.
+            for (int s = -1; s <= 1; s += 2)
             {
-                float u = -Mathf.Cos(t*Mathf.PI);
-                float radius = Mathf.Sin(t*Mathf.PI);
-                float cheek = 1f - Mathf.Exp(-10f*u*u);
-                float y = -.081f + .054f*u*u;
-                float z = .187f - .093f*u*u;
-                return new Vector3(.245f*u, y + .056f*Mathf.Pow(u,6) + (.061f + .023f*cheek)*radius*Mathf.Cos(angle),
-                    z + .067f*radius*Mathf.Sin(angle));
-            }, 44, 28);
+                b.Surface((a,t) =>
+                {
+                    float u = .5f-.5f*Mathf.Cos(Mathf.PI*t);
+                    float r = Mathf.Sin(Mathf.PI*t)*(1.42f-1.12f*u);
+                    float y = -.064f-.038f*Mathf.Sin(u*Mathf.PI)+.102f*u*u*u;
+                    return new Vector3(s*(-.017f+.266f*u),
+                        y+.078f*r*Mathf.Cos(a),.200f-.117f*u*u+s*.069f*r*Mathf.Sin(a));
+                },36,24);
+            }
         }
 
         static void FoxEars(Builder b, bool inset)
@@ -131,18 +143,26 @@ namespace DeadlyJenga.CandyPlayers
             b.Sphere(new Vector3(0,y,.174f),new Vector3(.038f,.038f,.034f));
         }
 
-        static void CandyHeart(Builder b)
+        static void CherryBow(Builder b)
         {
-            // A single domed gumdrop, with a shallow cleft and a softly tapered base.
-            b.Surface((a,t) =>
+            for (int s = -1; s <= 1; s += 2)
+                b.Surface((a,t) =>
+                {
+                    float u = .5f-.5f*Mathf.Cos(Mathf.PI*t);
+                    float r = Mathf.Sin(t*Mathf.PI)*(.31f+1.26f*u);
+                    return new Vector3(s*(.006f+.123f*u),1.135f+.012f*u+.062f*r*Mathf.Cos(a),
+                        .182f-.029f*u*u+s*.033f*r*Mathf.Sin(a));
+                },22,18);
+            b.Sphere(new Vector3(0,1.135f,.196f),new Vector3(.037f,.038f,.033f));
+        }
+
+        static void WaistIcing(Builder b)
+        {
+            b.Tube(t =>
             {
-                float x = -Mathf.Cos(t*Mathf.PI);
-                float radius = Mathf.Sin(t*Mathf.PI);
-                float cleft = Mathf.Exp(-16*x*x);
-                float top = Mathf.Max(0,Mathf.Cos(a));
-                float y = .024f*x*x + .049f*radius*Mathf.Cos(a) - .021f*cleft*top*top;
-                return new Vector3(.061f*x,1.114f+y,.175f+.037f*radius*Mathf.Sin(a));
-            },32,24);
+                float a = 2*Mathf.PI*t;
+                return new Vector3(.195f*Mathf.Sin(a),.935f+.021f*Mathf.Cos(8*a),.168f*Mathf.Cos(a));
+            }, _ => .011f,128);
         }
 
         static void CherryStem(Builder b)
@@ -177,9 +197,50 @@ namespace DeadlyJenga.CandyPlayers
                 b.Sphere(Point(0),Vector3.one*width);
                 b.Sphere(Point(1),Vector3.one*width);
             }
-            Pipe(t => new Vector2(.148f*(t-.5f),-.039f-.133f*t*(1-t)),.0095f);
+            Pipe(t => new Vector2(.216f*(t-.5f),-.022f-.276f*t*(1-t)+.011f*t),.015f);
             for (int s = -1; s <= 1; s += 2)
-                Pipe(t => new Vector2(s*(.063f+.046f*t),.108f+.022f*t*(1-t)-.008f*t),.0065f);
+            {
+                Pipe(t => new Vector2(s*(.044f+.088f*t),.096f+.069f*t*(1-t)-.017f*t+.007f*s),.015f);
+                Pipe(t => new Vector2(s*(.094f+.028f*t),-.015f-.016f*t+.005f*s),.012f);
+            }
+        }
+
+        static void JadeHorns(Builder b)
+        {
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Vector3 Center(float t) => new Vector3(s*(.133f+.239f*t-.135f*t*t),
+                    .127f+.195f*t+.079f*t*t,-.047f-.148f*t*t);
+                b.Tube(Center,t => .070f*(1f-t*t)+.004f,32,20);
+                b.Sphere(Center(1),Vector3.one*.004f);
+            }
+        }
+
+        static void EmberMuzzle(Builder b)
+        {
+            b.Surface((a,t) =>
+            {
+                float x = -Mathf.Cos(t*Mathf.PI);
+                float r = Mathf.Pow(Mathf.Abs(Mathf.Sin(t*Mathf.PI)),.65f);
+                return new Vector3(.166f*x,-.062f+.033f*x*x+.074f*r*Mathf.Cos(a),
+                    .219f-.067f*x*x+.134f*r*Mathf.Sin(a));
+            },32,28);
+            b.Sphere(new Vector3(0,-.151f,.192f),new Vector3(.137f,.052f,.128f));
+        }
+
+        static void Fangs(Builder b)
+        {
+            for (int s = -1; s <= 1; s += 2)
+                b.Tube(t => new Vector3(s*(.108f+.017f*t-.039f*t*t),-.087f-.113f*t,.278f+.043f*t-.037f*t*t),
+                    t => .028f*(1-t*t)+.002f,16,14);
+        }
+
+        static void EmberMouth(Builder b)
+        {
+            b.Sphere(new Vector3(0,-.123f,.201f),new Vector3(.148f,.026f,.136f));
+            for (int s = -1; s <= 1; s += 2)
+                b.Tube(t => new Vector3(s*(.048f+.048f*t),-.052f+.032f*t,.343f-.044f*t),
+                    t => .004f+.011f*Mathf.Sin(Mathf.PI*t),16);
         }
 
         static void FireCrest(Builder b)

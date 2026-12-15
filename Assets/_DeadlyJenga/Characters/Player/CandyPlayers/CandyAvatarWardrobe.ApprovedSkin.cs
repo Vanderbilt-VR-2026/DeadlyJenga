@@ -30,7 +30,7 @@ namespace DeadlyJenga.CandyPlayers
             if (appearance.skin == AvatarSkin.Default || appearance.poweredArmor) return false;
             approvedOriginal = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + appearance.skin);
             if (!approvedOriginal) return false;
-            skinPrimary = approvedOriginal.bodyMaterials[0].GetColor("_BaseColor");
+            skinPrimary = Ember ? (Color)new Color32(255,161,22,255) : approvedOriginal.bodyMaterials[0].GetColor("_BaseColor");
             skinDetail = rig.GetComponent<CandyAvatarDetail>();
             baseSkinHead = skinDetail ? skinDetail.FullHeadMesh : rig.headRenderer.sharedMesh;
             baseSkinBodyMaterials = rig.bodyRenderer.sharedMaterials;
@@ -198,13 +198,15 @@ namespace DeadlyJenga.CandyPlayers
             // Approved team assets already contain their authored finish. Otherwise
             // keep the skin's original finish and apply team color to the main body.
             ClearApprovedOverrides(renderer, materials.Length);
+            if (Ember) team ??= skinPrimary;
             if (!team.HasValue || appliedSkin != approvedOriginal) return;
             var main = approvedOriginal.bodyMaterials[0];
             for (int slot = 0; slot < materials.Length; slot++)
             {
-                if (materials[slot] != main) continue;
+                bool belly = Ember && materials[slot] && materials[slot].name.StartsWith("Lime belly");
+                if (materials[slot] != main && !belly) continue;
                 properties.Clear();
-                properties.SetColor("_BaseColor", team.Value);
+                properties.SetColor("_BaseColor", belly ? (Color)new Color32(255,224,125,255) : team.Value);
                 renderer.SetPropertyBlock(properties, slot);
             }
         }

@@ -128,7 +128,10 @@ namespace DeadlyJenga.DevTools.Editor
                 rig.SetColor(7);
                 if (!rig.TryGetComponent<CandyAvatarWardrobe>(out var wardrobe))
                     wardrobe = rig.gameObject.AddComponent<CandyAvatarWardrobe>();
-                originalArt.SetValue(wardrobe, pass == 0);
+                originalArt.SetValue(wardrobe, pass == 0 && id != AvatarSkin.Dragon);
+                typeof(CandyAvatarWardrobe).GetProperty("Ember",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .SetValue(wardrobe, id == AvatarSkin.Dragon && pass == 1);
                 var skin = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + id);
                 var measurements = new System.Text.StringBuilder();
                 foreach (var p in skin.parts)
