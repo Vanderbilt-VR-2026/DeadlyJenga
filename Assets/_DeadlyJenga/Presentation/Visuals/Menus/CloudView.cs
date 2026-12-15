@@ -63,6 +63,7 @@ namespace DeadlyJenga.Presentation
             light.shadows=LightShadows.Soft;
             light.shadowBias=.025f;
             RenderSettings.sun=light;
+            BuildKingdom();
             glaze=new Material(Resources.Load<Shader>("CloudSocial/Confection"));
             foreach(var f in GetComponentsInChildren<MeshFilter>())
             {
@@ -182,6 +183,7 @@ namespace DeadlyJenga.Presentation
         {
             EndActivity();
             foreach(var m in parcels)Destroy(m);
+            foreach(var mat in skylineMaterials)Destroy(mat);
             if(glaze)Destroy(glaze);
             if(sky)Destroy(sky);
         }

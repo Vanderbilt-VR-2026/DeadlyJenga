@@ -115,6 +115,37 @@ namespace DeadlyJenga.DevTools.Editor
                 RenderTexture.active=old;
                 File.WriteAllBytes(ProjectPath.Report("City-"+name+".png"),pixel.EncodeToPNG());
             }
+            var heights=GameObject.Find("Bonbon Heights");
+            if(!heights){Log("Missing kingdom");yield break;}
+            var layers=heights.GetComponentsInChildren<MeshRenderer>();
+            var carView=heights.transform.Find("Berry tram");
+            var mist=heights.transform.Find("Passing mist");
+            var carStart=carView.position;
+            var mistStart=mist.position;
+            var skylineAim=heights.transform.position+Vector3.up*20;
+            View("kingdom-arrival",p.viewCamera.transform.position,skylineAim);
+            void LookAcross(string label,float x,float z)
+            {
+                var at=new Vector3(x,2.8f,z);
+                if(Physics.Raycast(new Vector3(x,35,z),Vector3.down,out var hit,40,~0,QueryTriggerInteraction.Ignore))
+                    at=hit.point+Vector3.up*1.6f;
+                Log($"Kingdom {label} at {at} over {hit.collider?.name}");
+                View("kingdom-"+label,at,skylineAim);
+            }
+            LookAcross("west",-75,46);
+            LookAcross("north",-21,83);
+            LookAcross("east",52,60);
+            cam.fieldOfView=28;
+            View("kingdom-detail",new Vector3(-26,15,32),skylineAim);
+            cam.fieldOfView=60;
+            yield return new WaitForSeconds(.6f);
+            bool animated=(carStart-carView.position).sqrMagnitude>.00001f&&(mistStart-mist.position).sqrMagnitude>.000001f;
+            int art=layers.Count(r=>r.sharedMaterial.mainTexture is Texture2D t&&t.width>=2048);
+            bool intact=layers.Length==7&&art==4&&animated&&layers.All(r=>!ShaderUtil.ShaderHasError(r.sharedMaterial.shader)
+                &&Vector3.Distance(p.viewCamera.transform.position,r.bounds.center)+r.bounds.extents.magnitude<p.viewCamera.farClipPlane)
+                &&heights.GetComponentsInChildren<Collider>().Length==0;
+            Log($"Kingdom ready {intact}, layers {layers.Length}, strips {art}, animated {animated}");
+            ok&=intact;
             View("arrival",p.viewCamera.transform.position,p.viewCamera.transform.position+Vector3.forward);
             View("square",new Vector3(-18,13,-21),new Vector3(-16,6,12));
             View("sky",new Vector3(-18,15,-24),new Vector3(-15,23,15));
