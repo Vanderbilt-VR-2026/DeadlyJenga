@@ -29,7 +29,7 @@ namespace DeadlyJenga.CandyPlayers
             rig = target;
             const AvatarAccessory feline = AvatarAccessory.PantherHead | AvatarAccessory.PantherClaws | AvatarAccessory.PantherTail;
             var requested = accessories & feline;
-            if (requested == applied && pieces.Count > 0) return;
+            if (requested == applied && (requested == 0 || pieces.Count > 0)) return;
             Clear(); applied = requested;
             if (requested == 0) { enabled = false; return; }
             enabled = true; EnsureMaterials(rig.bodyRenderer.sharedMaterial);
@@ -159,6 +159,7 @@ namespace DeadlyJenga.CandyPlayers
             foreach(var r in pieces)if(r){r.gameObject.SetActive(false);Destroy(r.gameObject);}pieces.Clear();concealed.Clear();
             if(tail){tail.gameObject.SetActive(false);Destroy(tail.gameObject);}tail=null;
             if(rig&&originalBody){ResetCoat(rig.bodyRenderer,originalBody);ResetCoat(rig.headRenderer,originalHead);rig.bodyRenderer.sharedMaterial=originalBody;rig.headRenderer.sharedMaterial=originalHead;}
+            originalBody = originalHead = null;
         }
         static void EnsureMaterials(Material source)
         {

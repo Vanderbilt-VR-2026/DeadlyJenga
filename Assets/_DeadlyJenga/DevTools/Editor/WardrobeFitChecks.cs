@@ -52,8 +52,40 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.ExitPlaymode();
         }
 
+        [Serializable]
+        sealed class Catalog
+        {
+            public AvatarAppearance[] skins, hair, headgear, eyewear, back, extras;
+        }
+
+        static void CheckCatalog()
+        {
+            var avatar = Services.Session.Player.gameObject.GetComponent<CandyPlayerAvatar>();
+            var data = JsonUtility.FromJson<Catalog>(Resources.Load<TextAsset>("WardrobeCatalog").text);
+            var items = data.hair.Concat(data.headgear).Concat(data.eyewear).Concat(data.back).Concat(data.extras)
+                .Where(item => item.clothing == 0 && !item.poweredArmor).ToArray();
+            int fitted = 0, covered = 0;
+            foreach (var skin in data.skins)
+            foreach (var item in items)
+            {
+                var look = item;
+                look.skin = skin.skin;
+                var fit = avatar.EvaluateAppearance(look);
+                var got = fit.effective;
+                if (got.skin != skin.skin || got.poweredArmor || got.clothing != 0)
+                    throw new InvalidOperationException("Invalid resolved skin " + skin.skin);
+                if (item.hair == got.hair && item.eyewear == got.eyewear && got.accessories == item.accessories)
+                    ++fitted;
+                else if (skin.skin == AvatarSkin.Default || string.IsNullOrEmpty(fit.reason))
+                    throw new InvalidOperationException("Unexpected hidden item " + item.accessories + " on " + skin.skin);
+                else ++covered;
+            }
+            Debug.Log($"PASS Wardrobe resolver {data.skins.Length} looks x {items.Length} items, {fitted} fitted and {covered} covered");
+        }
+
         static void Review()
         {
+            CheckCatalog();
             var prefab = Resources.Load<CandyPlayerRig>("CandyPlayerVisual");
             var rig = Object.Instantiate(prefab);
             var camera = new GameObject(Key).AddComponent<Camera>();
@@ -75,12 +107,13 @@ namespace DeadlyJenga.DevTools.Editor
             frame.left.skeleton = CandyHandSkeleton.Rest(true, .32f);
             frame.right.skeleton = CandyHandSkeleton.Rest(false, .32f);
             rig.SetColor(7);
+            bool rear = false;
             void Show(AvatarAppearance look, bool face = false)
             {
                 rig.SetAppearance(look);
                 rig.ApplyFrame(frame, true, 1f / 60);
                 var aim = feet + Vector3.up * (face ? 1.62f : 1.09f);
-                camera.transform.position = aim + new Vector3(.25f, .09f, 1) * (face ? 1.63f : 3.91f);
+                camera.transform.position = aim + new Vector3(.25f, .09f, rear ? -1 : 1) * (face ? 1.63f : 3.91f);
                 camera.transform.LookAt(aim);
                 foreach (var r in rig.GetComponentsInChildren<Renderer>())
                     if (!float.IsFinite(r.bounds.center.x) || r.sharedMaterials.Any(m => !m || !m.shader.isSupported))
@@ -126,6 +159,12 @@ namespace DeadlyJenga.DevTools.Editor
             Sheet("fitted", skins.Select(s => new AvatarAppearance { skin = s, hair = AvatarHair.SidePart,
                 eyewear = AvatarEyewear.Round, accessories = AvatarAccessory.AngelWings,
                 hairShade = AvatarHairShade.Dark }).ToArray(), true);
+            var back = new[] { AvatarAccessory.Cape, AvatarAccessory.AngelWings,
+                AvatarAccessory.DragonWings, AvatarAccessory.ButterflyWings };
+            rear = true;
+            Sheet("back", new[] { AvatarSkin.Default, AvatarSkin.Penguin, AvatarSkin.Snowman, AvatarSkin.Axolotl }
+                .SelectMany(s => back.Select(id => new AvatarAppearance { skin = s, accessories = id })).ToArray(), false);
+            rear = false;
             var ward = rig.GetComponent<CandyAvatarWardrobe>();
             var mounts = rig.GetComponent<CandyAvatarAttachments>();
             var refresh = typeof(CandyAvatarWardrobe).GetMethod("RefreshApprovedSkin",
@@ -146,7 +185,12 @@ namespace DeadlyJenga.DevTools.Editor
                 if (effective.hair != 0 && !rig.GetComponentsInChildren<Renderer>().Any(r => r.name == "Visual - hair Bob"))
                     throw new InvalidOperationException("Missing hair " + id);
                 var signature = rig.CosmeticAccent;
-                if (rig.bodyRenderer.sharedMaterial.shader.name.EndsWith("/FruitGlaze")) glazed++;
+                var surface = rig.bodyRenderer.sharedMaterial;
+                if (surface.shader.name.EndsWith("/FruitGlaze")) glazed++;
+                if (surface != skin.bodyMaterials[0] && surface.name != skin.bodyMaterials[0].name + " glaze")
+                    throw new InvalidOperationException("Stale material after skin swap " + id + " " + surface.name);
+                if (id == AvatarSkin.Penguin)
+                    Debug.Log($"Wardrobe surface {surface.name} shader {surface.shader.name}, queue {surface.renderQueue}");
                 var team = new Color(.83f,.12f,.36f);
                 refresh.Invoke(ward, new object[] { rig, team });
                 var tint = new MaterialPropertyBlock();

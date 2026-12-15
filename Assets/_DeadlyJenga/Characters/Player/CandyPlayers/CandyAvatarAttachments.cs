@@ -23,13 +23,16 @@ namespace DeadlyJenga.CandyPlayers
             value=CandyWardrobeCompatibility.Resolve(value).effective;
             if(rig.headRenderer)rig.headRenderer.enabled=(value.accessories&CandyHeadgearMeshes.SculptedHeads)==0;
             if(!wardrobe)wardrobe=GetComponent<CandyAvatarWardrobe>();if(!wardrobe)wardrobe=gameObject.AddComponent<CandyAvatarWardrobe>();
+            // Release the previous coat before the next skin takes its material snapshot.
+            if (!jaguar) TryGetComponent(out jaguar);
+            if (jaguar && (value.accessories & AvatarAccessory.PantherHead) == 0)
+                jaguar.Apply(rig, AvatarAccessory.None);
             wardrobe.Apply(rig,value);
             if (!mushroom) TryGetComponent(out mushroom);
             bool showMushroom=value.skin==AvatarSkin.MushroomSprite&&!value.poweredArmor&&!wardrobe.UsesApprovedSkin;
             if(!mushroom&&showMushroom)mushroom=gameObject.AddComponent<CandyMushroomAppearance>();
             if(mushroom)mushroom.Apply(rig,showMushroom,(value.accessories&CandyHeadgearMeshes.ReplacementHeads)!=0);
             const AvatarAccessory feline=AvatarAccessory.PantherHead|AvatarAccessory.PantherClaws|AvatarAccessory.PantherTail;
-            if (!jaguar) TryGetComponent(out jaguar);
             if(!jaguar&&(value.accessories&feline)!=0)jaguar=gameObject.AddComponent<CandyJaguarAppearance>();
             if(jaguar)jaguar.Apply(rig,value.accessories);
             if(renderers!=null&&appearance.skin==value.skin&&appearance.accessories==value.accessories)

@@ -604,7 +604,7 @@ namespace DeadlyJenga.CastlePrototype
             var accessory=(AvatarAccessory)(1u<<index);
             for(int i=0;i<wardrobeItems.Length;i++)
             {
-                foreach(var item in wardrobeItems[i])
+                foreach(var item in AvailableItems(i))
                 {
                     if(item.accessory!=accessory)continue;
                     EquipWardrobeItem((WardrobeSlot)i,item);

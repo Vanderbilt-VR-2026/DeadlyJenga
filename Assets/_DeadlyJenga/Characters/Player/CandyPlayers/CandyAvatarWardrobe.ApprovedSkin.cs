@@ -164,6 +164,14 @@ namespace DeadlyJenga.CandyPlayers
 
         static readonly Dictionary<Material, Material> glazes = new();
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetGlazes()
+        {
+            foreach (var entry in glazes)
+                if (entry.Value && entry.Value != entry.Key) Destroy(entry.Value);
+            glazes.Clear();
+        }
+
         Material[] Surfaces(CandyPlayerRig rig, Material[] source)
         {
             if (appearance.skin is AvatarSkin.DeepSeaDiver or AvatarSkin.Astronaut or AvatarSkin.CrystalKnight
@@ -178,7 +186,8 @@ namespace DeadlyJenga.CandyPlayers
                     finish = m;
                     if (m.shader.name is "Universal Render Pipeline/Complex Lit" or "Universal Render Pipeline/Lit"
                         && m.renderQueue <= 2000 && m.GetFloat("_Metallic") < .25f &&
-                        !m.GetTexture("_BaseMap") && !m.GetTexture("_BumpMap") && !m.IsKeywordEnabled("_EMISSION")
+                        (!m.GetTexture("_BaseMap") || m.GetTexture("_BaseMap") == Texture2D.whiteTexture) &&
+                        !m.IsKeywordEnabled("_NORMALMAP") && !m.IsKeywordEnabled("_EMISSION")
                         && !m.IsKeywordEnabled("_ALPHATEST_ON") && m.GetFloat("_Cull") == 2)
                     {
                         finish = new Material(rig.DefaultSurface()) { name = m.name + " glaze",

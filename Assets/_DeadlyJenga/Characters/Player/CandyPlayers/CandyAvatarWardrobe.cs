@@ -70,6 +70,7 @@ namespace DeadlyJenga.CandyPlayers
             BuildExpandedClothes(rig);
             foreach (var (accessory, design) in CandyHeadgearMeshes.Accessories)
                 if ((value.accessories & accessory) != 0) AddHeadgear(rig, design);
+            BuildInlays(rig);
             BatchPieces(rig);
             var fit = CandySkinFit.Face(approvedOriginal);
             foreach (var piece in pieces)
@@ -211,6 +212,11 @@ namespace DeadlyJenga.CandyPlayers
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = go.GetComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
+            if (approvedOriginal)
+            {
+                go.transform.localPosition = Vector3.up * .028f;
+                go.transform.localScale = new Vector3(1.035f, .965f, 1.035f);
+            }
             pieces.Add(new Piece { renderer = renderer, tone = tone, bone = 1 });
         }
         void Hair(CandyPlayerRig rig,AvatarHair hair)
@@ -301,7 +307,7 @@ namespace DeadlyJenga.CandyPlayers
                                 break;
                             case AvatarEyewear.Heart:
                                 u = .087f * x * x * x;
-                                v = .005f * (13 * y + 5 * Mathf.Cos(2*a) - 2 * Mathf.Cos(3*a - Mathf.PI/2) - Mathf.Cos(4*a));
+                                v = .005f * (13 * y + 5 * Mathf.Cos(2*a) + 2 * Mathf.Sin(3*a) - Mathf.Cos(4*a));
                                 break;
                             case AvatarEyewear.Aviator:
                                 u *= 1 + .12f * y; v = .070f * y - .011f * side * x - .008f;

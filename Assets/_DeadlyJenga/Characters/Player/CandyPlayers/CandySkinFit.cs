@@ -37,13 +37,13 @@ namespace DeadlyJenga.CandyPlayers
                     AvatarAccessory.Halo | AvatarAccessory.UnicornHorn | AvatarAccessory.Mohawk |
                     AvatarAccessory.PartyHat | AvatarAccessory.RobotAntenna;
 
-            if (sealedHead || skin is AvatarSkin.CyclopsMonster or AvatarSkin.CandyCorn)
+            if (sealedHead || skin is AvatarSkin.CyclopsMonster or AvatarSkin.CandyCorn or AvatarSkin.HeadlessHorseman or AvatarSkin.Snake)
             {
                 look.eyewear = AvatarEyewear.None;
                 look.accessories &= ~AvatarAccessory.Glasses;
             }
             if (skin is not (AvatarSkin.Gingerbread or AvatarSkin.Ghost or AvatarSkin.Mummy or AvatarSkin.Frankenstein
-                or AvatarSkin.Axolotl or AvatarSkin.RagDoll or AvatarSkin.Witch or AvatarSkin.Vampire or AvatarSkin.DiscoAlien))
+                or AvatarSkin.Axolotl or AvatarSkin.RagDoll or AvatarSkin.DiscoAlien))
                 look.accessories &= ~AvatarAccessory.LongNose;
         }
 
