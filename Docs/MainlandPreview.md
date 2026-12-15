@@ -19,3 +19,5 @@ Run irradiance.py with the same arguments as floors.py and surfaces.py with only
 Run planting.py with the same arguments as floors.py to export four planter anchors per building. The close tier shares four flowering mint meshes across all 504 planters. Street markings and curb inlays use the road mesh and add no collision.
 
 Clearance.bytes indexes close mesh vertex ranges by batch. Always regenerate with pack.py when geometry changes. These corrections gather low curtain ends and flatten the hidden underside of roof domes without editing structure, stairs or colliders.
+
+Run pack.py with the two standard arguments and --district or --decor to rebuild only distant streets or surface tags from matching source meshes. Full packing also writes both. The desktop route samples ten buildings and a view down the hotel boulevard. Carpet stitching, inlaid tile, paneled ceilings and enamel skies use the actual tagged Blender surfaces. The shader limits each building to its own baked floors.

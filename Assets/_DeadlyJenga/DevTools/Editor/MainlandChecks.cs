@@ -86,6 +86,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             try
             {
+                if(number==3)
+                    Shot("boulevard",new Vector3(0,2.6f,front-6),new Vector3(40,4,front+6),66);
                 Shot("street",new Vector3(5,2.4f,front-9),new Vector3(0,number==3?8:4,-7),number==3?86:71);
                 Shot("inside",new Vector3(.6f,1.6f,front+6.7f),new Vector3(-2,1.55f,2),73);
             }
@@ -147,7 +149,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             Log("126 ground entrance sweeps clear");
             var times=new System.Collections.Generic.List<float>();
-            foreach(int id in new[]{0,2,27,75,125})
+            foreach(int id in new[]{0,2,27,75,125,8,41,54,89,109})
             {
                 var t=city.Building(id);
                 float front=sizes[id].yMin;

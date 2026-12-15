@@ -98,13 +98,44 @@ class Batch:
   v[:,6:]=c
   self.verts.append(v.tobytes());self.indices.append(f+self.n);self.n+=len(w);self.tris+=len(f)
  def end(self):self.flush();return I(len(self.data))+b''.join(self.data)
+def exterior(col,n):
+ if col.startswith('Level'):
+  return n in ('Rear wall','Side bay','Side wall','Side header','Shopfront','Central light','Walkable floor','Lintel','Porcelain column','Transom','Frieze','Cornice','Mullion','Glazing bar','Ribbon awning','Scallop','Window box','Lip','Sunburst arch')
+ return n not in ('Berries','Flute','Filament','Porcelain chime','Street paver','Diamond','Ribbon')
+
+def facade(low,col,n,t,c,rgb,w,f,lo,hi,sz):
+ if t=='FONT' and col!='Signature entrance':return
+ if c[3]<.4:rgb=(99,174,192,255)
+ if t=='MESH' and len(w)==8:
+  if max(sz)<.34:return
+  # Collapse shallow panels to one face. Keep the relief of deep cornices.
+  if min(sz)<.065 and sorted(sz)[1]>.14:
+   w,f=pane(lo,hi)
+ elif t!='FONT':
+  if max(sz)<.4 and n!='Marquee pearl':return
+  if col!='Skyline' and n not in ('Pistachio topiary','Opal globe','Glazed planter','Scallop','Marquee pearl'):
+   w,f=box(lo,hi)
+  elif n=='Marquee pearl':
+   r=sz.max()*.5
+   w=(lo+hi)*.5+np.array([[-r,0,0],[0,0,r],[r,0,0],[0,0,-r]])
+   f=np.array([[0,1,2],[0,2,3]])
+  elif len(w)>350:
+   w,f=box(lo,hi)
+ low.add(w,f,rgb)
+
+decor_only='--decor' in sys.argv
+decor=bytearray()
+patterns={'Promenade runner':1,'Enamel sky':2,'Rear wall':3,'Side wall':3,'Walkable floor':4,'Roof deck':4,'Pavement':5}
+district_only='--district' in sys.argv
 clearance=bytearray()
 far=bytearray();plan=bytearray(I(126))
 for i in range(1,127):
  name,L,objs,meshes=pickle.load(open(Path(sys.argv[2])/str(i),'rb'))
- lifts={};bounds=[];blocks=[];low=Batch();high=Batch(True);glass=Batch(True,True);colors={};items=[]
+ marks={};lifts={};bounds=[];blocks=[];low=Batch();high=Batch(True);glass=Batch(True,True);colors={};items=[]
  for col,n,t,c,k,M in objs:
   n=n.split('.')[0]
+  visible=exterior(col,n)
+  if district_only and not visible:continue
   v,f=meshes[k]
   if t=='MESH':
    if len(v)==48:v,f=box(v.min(0),v.max(0))
@@ -114,6 +145,8 @@ for i in range(1,127):
   bounds.extend((lo,hi))
   if c not in colors:colors[c]=tuple(round(min(1,max(0,x))**(1/2.2)*255) for x in c[:3])+(255,)
   rgb=colors[c]
+  if visible and not decor_only:facade(low,col,n,t,c,rgb,w,f,lo,hi,sz)
+  if district_only:continue
   if c[3]>.4:
    raw,tri=meshes[k]
    precise,tri=refined(raw,tri,t,max(sz))
@@ -124,6 +157,7 @@ for i in range(1,127):
      lifts[len(items)]=4.65+(L-1)*4.8
     elif n!="Sugar glaze" and "salon" in col and 2.7<bottom%4.8<3.44:
      lifts[len(items)]=3.44+int(bottom//4.8)*4.8
+   if n in patterns:marks[len(items)]=patterns[n]
    items.append((precise@M[:,:3].T+M[:,3],tri,rgb))
   else:
    raw,tri=meshes[k]
@@ -137,19 +171,22 @@ for i in range(1,127):
   if structural and hi[2]>.01 or ('Level' in col and not 'structure' in col and sz[2]>.47 and min(sz[:2])>.45 and max(sz[:2])<5 and lo[2]%4.8<.35 and abs(lo[0]+hi[0])>3.5):
    if n=='Balustrade':lo=lo.copy();lo[2]-=1
    blocks.append(struct.pack('<6f',*((lo+hi)*.5)[[0,2,1]],*(hi-lo)[[0,2,1]]))
-  if (structural and 'Suite' not in n) or n in ('Corner pier','Cornice','Mullion','Stair tread') or (col in ('Skyline','Signature entrance','Promenade','Facade details') and max(sz)>1.4 and sorted(sz)[1]>.3) or (not col.startswith('Level') and max(sz)>2.8) or (t=='MESH' and sz.prod()>2):
-   if c[3]<.4:rgb=(99,174,192,255)
-   if t=='FONT':continue
-   if (col in ('Skyline','Signature entrance') and t=='MESH' and max(sz)>.7):
-    pass
-   elif len(w)>8 or n=='Stair tread':
-    if n=='Stair tread':continue
-    if min(sz)<.10 or max(sz)<1:continue
-    w,f=box(lo,hi)
-   low.add(w,f,rgb)
+ if district_only:
+  far+=low.end()
+  print(i,low.tris,flush=True)
+  continue
  b=np.array(bounds);mn=b.min(0);mx=b.max(0)
  nm=name.encode();plan+=I(len(nm))+nm+struct.pack('<i4f',L,*mn[:2],*mx[:2])+I(len(blocks))+b''.join(blocks)
  far+=low.end()
+ decor+=I(len(marks))
+ batch=start=0
+ for j,(w,_,_) in enumerate(items):
+  if start+len(w)>24000:batch+=1;start=0
+  if j in marks:decor+=struct.pack('<iiii',batch,start,len(w),marks[j])
+  start+=len(w)
+ if decor_only:
+  print(i,len(marks),flush=True)
+  continue
  clearance+=I(len(lifts))
  for j,part in enumerate(bake(items)):
   high.add(*part)
@@ -159,6 +196,8 @@ for i in range(1,127):
  high.flush();glass.flush();high.data.extend(glass.data)
  (R/f'{i:03}.bytes').write_bytes(gzip.compress(high.end(),3,mtime=0))
  print(i,L,len(blocks),low.tris,high.tris,*np.round([*mn,*mx],1),flush=True)
-(R/'District.bytes').write_bytes(gzip.compress(far,3,mtime=0))
+if not decor_only:(R/'District.bytes').write_bytes(gzip.compress(far,3,mtime=0))
+if district_only:sys.exit(0)
 assert (G/'Parcels.bytes').read_bytes()==plan, 'Layout changed'
-(R/'Clearance.bytes').write_bytes(clearance)
+(R/'Decor.bytes').write_bytes(decor)
+if not decor_only:(R/'Clearance.bytes').write_bytes(clearance)

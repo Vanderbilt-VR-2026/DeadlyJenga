@@ -194,7 +194,7 @@ namespace DeadlyJenga.Presentation
                         if(count==1)
                         {
                             part.normals[k]=new Vector3(raw[pos]-127,raw[pos+1]-127,raw[pos+2]-127)*(1f/127f);
-                            part.lighting[k]=new Vector2(raw[pos+3]/255f,1);
+                            part.lighting[k]=new Vector2(raw[pos+3]/255f,0);
                             pos+=4;
                         }
                     }
@@ -229,6 +229,7 @@ namespace DeadlyJenga.Presentation
             {
                 var props=floorProps;
                 props.SetFloat("_FirstFloor",floorIndex[index]);
+                props.SetFloat("_FloorEnd",index+1<floorIndex.Length?floorIndex[index+1]:178);
                 renderer.SetPropertyBlock(props);
             }
             renderer.shadowCastingMode=desktop && !part.window && parent!=transform ? ShadowCastingMode.TwoSided : ShadowCastingMode.Off;
@@ -250,6 +251,33 @@ namespace DeadlyJenga.Presentation
             site.loaded=false;
             Destroy(site.detail);
             site.detail=null;
+        }
+
+        int[][] decoration;
+
+        void ReadDecoration()
+        {
+            var source=Resources.Load<TextAsset>("Mainland/Decor");
+            using var reader=new BinaryReader(new MemoryStream(source.bytes));
+            decoration=new int[city.Count][];
+            for(int i=0;i<city.Count;i++)
+            {
+                int[] spans=decoration[i]=new int[reader.ReadInt32()*4];
+                for(int j=0;j<spans.Length;j++)spans[j]=reader.ReadInt32();
+            }
+            Resources.UnloadAsset(source);
+        }
+
+        void DressRooms(Piece[] pieces,int building)
+        {
+            var spans=decoration[building];
+            for(int j=0;j<spans.Length;j+=4)
+            {
+                var part=pieces[spans[j]];
+                int start=spans[j+1],end=start+spans[j+2];
+                if(end>part.vertices)throw new InvalidDataException("Decor out of range");
+                for(int k=start;k<end;k++)part.lighting[k].y=spans[j+3];
+            }
         }
 
         struct Clearance
@@ -479,6 +507,7 @@ namespace DeadlyJenga.Presentation
             lighting=null;
             sugar.SetTexture("_Bounce",bounce);
             ReadClearances();
+            ReadDecoration();
             planting=Resources.Load<TextAsset>("Mainland/Planting");
             Streets();
             while(!load.IsCompleted)yield return null;
@@ -523,6 +552,7 @@ namespace DeadlyJenga.Presentation
                 while(!job.IsCompleted)yield return null;
                 if(eye && site.bounds.SqrDistance(eye.transform.position)>51*51)continue;
                 ClearCeilings(job.Result[0],next);
+                DressRooms(job.Result[0],next);
                 var group=site.detail=new GameObject("Furnished interior");
                 group.transform.SetParent(site.root,false);
                 group.SetActive(false);
