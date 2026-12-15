@@ -57,6 +57,7 @@ namespace DeadlyJenga.CandyPlayers
                 if(value.poweredArmor) { if (!BuildFittedSuit(rig)) BuildArmor(rig); }
                 else {BuildSkin(rig);BuildExpandedSkin(rig);}
             }
+            if (approvedOriginal) BuildSkinDetails(rig);
             BuildHair(rig);
             int eyewearStart = pieces.Count;
             BuildGlasses(rig);
