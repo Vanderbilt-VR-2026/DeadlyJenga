@@ -17,6 +17,7 @@ namespace DeadlyJenga.Presentation
             public Vector3[] points;
             public Color32[] colors;
             public int[] indices;
+            public int vertices, elements;
         }
         class Site
         {
@@ -34,10 +35,14 @@ namespace DeadlyJenga.Presentation
         public float PeakUploadMs {get;private set;}
         public bool Detailed(int i)=>sites[i].detail && sites[i].detail.activeSelf;
 
-        static Piece[][] Decode(byte[] bytes,int count)
+        readonly MemoryStream scratch=new MemoryStream(4*1024*1024);
+        readonly List<Piece> buffers=new List<Piece>();
+
+        Piece[][] Decode(byte[] bytes,int count)
         {
             using var stream=new GZipStream(new MemoryStream(bytes),CompressionMode.Decompress);
-            using var data=new MemoryStream();
+            var data=count==1?scratch:new MemoryStream();
+            data.SetLength(0);
             stream.CopyTo(data);
             var raw=data.GetBuffer();
             int pos=0;
@@ -50,7 +55,17 @@ namespace DeadlyJenga.Presentation
                 for(int j=0;j<parts.Length;j++)
                 {
                     int n=Word(), m=Word();
-                    var part=parts[j]=new Piece{points=new Vector3[n],colors=new Color32[n],indices=new int[m]};
+                    if(count==1 && buffers.Count<=j)buffers.Add(new Piece());
+                    var part=parts[j]=count==1?buffers[j]:new Piece();
+                    if(part.points==null||part.points.Length<n)
+                    {
+                        int capacity=count==1?Math.Max(n,24000):n;
+                        part.points=new Vector3[capacity];
+                        part.colors=new Color32[capacity];
+                    }
+                    if(part.indices==null||part.indices.Length<m)part.indices=new int[count==1?Math.Max(m,130000):m];
+                    part.vertices=n;
+                    part.elements=m;
                     for(int k=0;k<n;k++)
                     {
                         part.points[k]=new Vector3(Axis(),Axis(),Axis());
@@ -67,7 +82,10 @@ namespace DeadlyJenga.Presentation
         void Upload(Transform parent,Piece part)
         {
             double start=Time.realtimeSinceStartupAsDouble;
-            var mesh=new Mesh {name="Sugar shell",vertices=part.points,colors32=part.colors,triangles=part.indices};
+            var mesh=new Mesh {name="Sugar shell"};
+            mesh.SetVertices(part.points,0,part.vertices);
+            mesh.SetColors(part.colors,0,part.vertices);
+            mesh.SetTriangles(part.indices,0,part.elements,0);
             mesh.UploadMeshData(true);
             live.Add(mesh);
             var go=new GameObject("Batch");
@@ -111,20 +129,21 @@ namespace DeadlyJenga.Presentation
             var cream=new Color32(255,224,162,255);
             Tile(0,-.045f,0,580,620,new Color32(94,66,87,255));
             var roads=new HashSet<int>();
-            foreach(var s in sites)
+            for(int i=0;i<sites.Length;i++)
             {
+                var s=sites[i];
                 var p=s.bounds.center;
                 Tile(p.x,-.028f,p.z,s.bounds.size.x+3,s.bounds.size.z+2,new Color32(218,161,133,255));
-                float z=s.root.TransformPoint(0,0,city.Footprint(Array.IndexOf(sites,s)).yMin-6.5f).z;
+                float z=s.root.TransformPoint(0,0,city.Footprint(i).yMin-6.5f).z;
                 if(!roads.Add(Mathf.RoundToInt(z)))continue;
                 Tile(0,-.036f,z,578,9,new Color32(66,62,85,255));
                 for(int x=-285;x<286;x+=6)Tile(x,-.019f,z,3,.14f,cream);
                 foreach(int side in new[]{-1,1})Tile(0,-.018f,z+side*4,578,.18f,cream);
             }
-            Upload(transform,new Piece{points=v.ToArray(),colors=c.ToArray(),indices=f.ToArray()});
+            Upload(transform,new Piece{vertices=v.Count,elements=f.Count,points=v.ToArray(),colors=c.ToArray(),indices=f.ToArray()});
         }
 
-        static Task<Piece[][]> Read(TextAsset source,int n)
+        Task<Piece[][]> Read(TextAsset source,int n)
         {
             byte[] bytes=source.bytes;
             Resources.UnloadAsset(source);
@@ -181,21 +200,24 @@ namespace DeadlyJenga.Presentation
                         if(d<best){best=d;next=i;}
                     }
                 }
-                if(!waiting)Ready=true;
+                if(!waiting && !Ready){Ready=true;PeakUploadMs=0;}
                 if(next<0){yield return null;continue;}
                 var site=sites[next];
                 var request=Resources.LoadAsync<TextAsset>("Mainland/"+(next+1).ToString("000"));
                 yield return request;
                 var job=Read((TextAsset)request.asset,1);
                 while(!job.IsCompleted)yield return null;
+                if(eye && site.bounds.SqrDistance(eye.transform.position)>51*51)continue;
                 var group=site.detail=new GameObject("Furnished interior");
                 group.transform.SetParent(site.root,false);
                 group.SetActive(false);
                 foreach(var part in job.Result[0])
                 {
+                    if(eye && site.bounds.SqrDistance(eye.transform.position)>51*51)break;
                     Upload(group.transform,part);
                     yield return null;
                 }
+                if(group.transform.childCount!=job.Result[0].Length){Release(site);continue;}
                 site.loaded=true;
                 if(site.bounds.SqrDistance(point)<24*24){site.proxy.SetActive(false);group.SetActive(true);}
                 yield return null;

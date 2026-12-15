@@ -133,6 +133,35 @@ namespace DeadlyJenga.DevTools.Editor
             }
             times.Sort();
             Log($"Scripted approach frames {times.Count} p50 {times[times.Count/2]:F2} p95 {times[times.Count*95/100]:F2} max {times.Last():F2} ms, peak single mesh upload {view.PeakUploadMs:F2} ms");
+            times.Clear();
+            const int target=2;
+            var building=city.Building(target);
+            float approach=sizes[target].yMin-6;
+            float sign=building.position.x*building.right.x>0?-1:1;
+            motor.Teleport(building.TransformPoint(sign*72,.08f,approach),building.rotation);
+            for(int frame=0;frame<100;frame++)yield return null;
+            if(view.Detailed(target))throw new Exception("Expected distant shell");
+            float readyAt=-1;
+            for(int frame=0;frame<=540;frame++)
+            {
+                float meters=72-frame*(72f/540);
+                motor.Teleport(building.TransformPoint(sign*meters,.08f,approach),building.rotation);
+                yield return null;
+                times.Add(Time.unscaledDeltaTime*1000);
+                if(view.Detailed(target)&&readyAt<0)readyAt=meters;
+            }
+            if(readyAt<1)throw new Exception("Late interior");
+            for(int frame=0;frame<360 && building.InverseTransformPoint(motor.transform.position).z< -6;frame++)
+            {
+                motor.Simulate(Vector2.up,false,1/60f);
+                yield return null;
+                times.Add(Time.unscaledDeltaTime*1000);
+            }
+            float inside=building.InverseTransformPoint(motor.transform.position).z;
+            times.Sort();
+            Log($"Street and motor walk {times.Count} frames, detail active at {readyAt:F1} m along street, ended at local Z {inside:F1}, p50 {times[times.Count/2]:F2} p95 {times[times.Count*95/100]:F2} max {times.Last():F2} ms");
+            if(inside< -8||!view.Detailed(target))throw new Exception("Motor entry");
+
             city.SetMenu(true);
             for(int i=0;i<60;i++)yield return null;
             if(!Entry()||Services.Session!=null||Services.World!=null)throw new Exception("Return");
