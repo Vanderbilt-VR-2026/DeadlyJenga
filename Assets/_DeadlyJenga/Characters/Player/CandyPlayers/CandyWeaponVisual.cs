@@ -365,6 +365,7 @@ namespace DeadlyJenga.CandyPlayers
                 EquipmentKind.JawbreakerLMG => new Vector3(.045f, .122f, .388f),
                 EquipmentKind.WaferDouble => new Vector3(.044f, .114f, .432f),
                 EquipmentKind.CherryColaReserve => new Vector3(.054f, .120f, .334f),
+                EquipmentKind.MelonRush => new Vector3(.035f, .145f, .422f),
                 _ => Vector3.zero
             };
             if (cradle.x > 0)
@@ -377,7 +378,6 @@ namespace DeadlyJenga.CandyPlayers
             {
                 EquipmentKind.DinerDashLong => new PistolContact(.052f, .309f, .031f, .035f, .32f),
                 EquipmentKind.BreakTimeAR => new PistolContact(.006f, .265f, .050f, .054f, -.40f),
-                EquipmentKind.MelonRush => new PistolContact(.041f, .295f, .054f, .053f, 0),
                 EquipmentKind.RocketLauncher => new PistolContact(-.060f, RocketSupportDepth, .037f, .052f, 0),
                 EquipmentKind.GrenadeLauncher => new PistolContact(.047f, GrenadeSupportDepth-.035f, .043f, .040f, .19f),
                 EquipmentKind.DualRifle => new PistolContact(-.094f, RifleSupportDepth, .031f, .033f, 0),

@@ -314,7 +314,9 @@ namespace DeadlyJenga.DevTools.Editor
                             if (focused)
                             {
                                 var current = BoundsOf(model.gameObject);
-                                close.transform.position = current.center + (side + front * .18f + Vector3.up * .28f).normalized * distance;
+                                close.transform.position = current.center + (kind == EquipmentKind.MelonRush
+                                    ? front + side * .18f + Vector3.up * .22f
+                                    : side + front * .18f + Vector3.up * .28f).normalized * distance;
                                 close.transform.LookAt(current.center);
                                 Shoot(close, rt, pixels, kind + "-9-reload-detail.jpg");
                             }

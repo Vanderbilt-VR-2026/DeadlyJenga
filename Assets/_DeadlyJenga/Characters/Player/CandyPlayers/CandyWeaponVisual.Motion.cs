@@ -615,7 +615,7 @@ namespace DeadlyJenga.CandyPlayers
             float chew = Mathf.Floor(cycle) + Ease(.15f,.85f,Mathf.Repeat(cycle,1));
             float bite = Mathf.Pow(Mathf.Abs(Mathf.Cos(cycle*Mathf.PI)),4);
             turn *= Quaternion.Euler((left ? -1 : 1)*3*Mathf.Sin(cycle*Mathf.PI),0,9*(1-bite));
-            var mouth = frame.head + yaw * new Vector3(0,-.145f+.058f*bite,.146f-.045f*bite) * frame.scale;
+            var mouth = frame.head + yaw * new Vector3(0,-.210f+.036f*bite,.264f-.045f*bite) * frame.scale;
             var fruit = new Vector3(0,.165f,-.03f+.086f*chew);
             return new Pose(mouth - turn * fruit * ModelScale(EquipmentKind.MelonRush,frame.scale),turn);
         }
