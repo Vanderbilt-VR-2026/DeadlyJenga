@@ -43,12 +43,24 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator Check()
         {
             for (int i = 0; i < 60; i++) yield return null;
-            try
+            var review = Review();
+            while (true)
             {
-                Review();
-                SessionState.SetInt(Key + "Exit", 0);
+                try
+                {
+                    if (!review.MoveNext())
+                    {
+                        SessionState.SetInt(Key + "Exit", 0);
+                        break;
+                    }
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(e);
+                    break;
+                }
+                yield return review.Current;
             }
-            catch (Exception e) { Debug.LogException(e); }
             EditorApplication.ExitPlaymode();
         }
 
@@ -83,11 +95,12 @@ namespace DeadlyJenga.DevTools.Editor
             Debug.Log($"PASS Wardrobe resolver {data.skins.Length} looks x {items.Length} items, {fitted} fitted and {covered} covered");
         }
 
-        static void ReviewTen(CandyPlayerRig rig, Camera camera, CandyAvatarFrame rest)
+        static IEnumerator ReviewTen(CandyPlayerRig rig, Camera camera, CandyAvatarFrame rest)
         {
             var ids = new[] { AvatarSkin.Gingerbread, AvatarSkin.Fox, AvatarSkin.Penguin, AvatarSkin.Axolotl,
                 AvatarSkin.Rabbit, AvatarSkin.Cat, AvatarSkin.Koala, AvatarSkin.Snowman, AvatarSkin.Pineapple, AvatarSkin.Dragon };
             var old = camera.targetTexture;
+            if (rig.TryGetComponent<CandyAvatarDetail>(out var detail)) detail.enabled = false;
             var target = RenderTexture.GetTemporary(432, 480, 24);
             var pixels = new Texture2D(432,480,TextureFormat.RGB24,false);
             var strip = new Texture2D(432*6,480*4,TextureFormat.RGB24,false);
@@ -113,9 +126,13 @@ namespace DeadlyJenga.DevTools.Editor
                 File.WriteAllText(ProjectPath.Report("Fit-" + id + ".txt"), measurements.ToString());
                 rig.SetAppearance(new AvatarAppearance { skin = id });
                 for (int i = 0; i < 30; i++) rig.ApplyFrame(rest,true,1f/60);
+                RenderTexture.active = null;
+                yield return null;
                 Capture(rest.feet + Vector3.up * 1.43f, new Vector3(.51f,.12f,2.23f));
                 File.WriteAllBytes(ProjectPath.Report("Fit-" + id + ".png"), pixels.EncodeToPNG());
                 Vector3 origin = rest.feet;
+                float previous = 0;
+                float legChange = 0;
                 for (int i = 0; i < 120; ++i)
                 {
                     float t = i/60f;
@@ -130,10 +147,17 @@ namespace DeadlyJenga.DevTools.Editor
                     sample.right.position += delta;
                     rig.ApplyFrame(sample,jump == 0,1f/60);
                     if (i % 5 != 4) continue;
+                    // Unity updates skinned vertices once per rendered frame. Rigid attachments move immediately.
+                    RenderTexture.active = null;
+                    yield return null;
                     int n = i/5;
                     Capture(origin + Vector3.up*1.25f,new Vector3(1.5f,.15f,4.3f));
+                    float step = rig.AppearanceBone(10).position.y - rig.AppearanceBone(13).position.y;
+                    legChange = Mathf.Max(legChange, Mathf.Abs(step - previous));
+                    previous = step;
                     strip.SetPixels32(n%6*432,(3-n/6)*480,432,480,pixels.GetPixels32());
                 }
+                if (legChange < .01f) throw new InvalidOperationException("Missing stride " + id);
                 File.WriteAllBytes(ProjectPath.Report("Fit-run-" + id + ".png"),strip.EncodeToPNG());
             }
             camera.targetTexture = old;
@@ -144,7 +168,7 @@ namespace DeadlyJenga.DevTools.Editor
             Debug.Log("PASS Wardrobe ten skin portraits and 240 motion samples");
         }
 
-        static void Review()
+        static IEnumerator Review()
         {
             CheckCatalog();
             var prefab = Resources.Load<CandyPlayerRig>("CandyPlayerVisual");
@@ -303,7 +327,8 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (checkedSkins != 57 || glazed == 0) throw new InvalidOperationException($"Skins {checkedSkins} glaze {glazed}");
             Debug.Log($"PASS Wardrobe fitted geometry and fallback team accents on {checkedSkins} approved skins, {glazed} glazed bodies");
-            ReviewTen(rig, camera, frame);
+            var sequence = ReviewTen(rig, camera, frame);
+            while (sequence.MoveNext()) yield return sequence.Current;
             RenderTexture.active = old;
             camera.targetTexture = null;
             RenderTexture.ReleaseTemporary(target);
