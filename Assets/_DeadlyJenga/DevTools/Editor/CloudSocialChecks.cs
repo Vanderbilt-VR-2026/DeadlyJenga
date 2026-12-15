@@ -140,10 +140,19 @@ namespace DeadlyJenga.DevTools.Editor
             cam.fieldOfView=28;
             View("kingdom-detail",new Vector3(-26,15,32),skylineAim);
             cam.fieldOfView=60;
-            yield return new WaitForSeconds(.6f);
-            bool animated=(carStart-carView.position).sqrMagnitude>.00001f&&(mistStart-mist.position).sqrMagnitude>.000001f;
+            float tramTravel=0,mistTravel=0;
+            for(int sample=0;sample<8;sample++)
+            {
+                yield return new WaitForSeconds(.1f);
+                tramTravel=Mathf.Max(tramTravel,Vector3.Distance(carStart,carView.position));
+                mistTravel=Mathf.Max(mistTravel,Vector3.Distance(mistStart,mist.position));
+            }
+            bool animated=tramTravel>.05f&&mistTravel>.01f;
+            var banks=layers.Where(r=>r.sharedMaterial.mainTexture?.name=="Cumulus").ToArray();
+            bool clouds=banks.Length==2&&banks.All(r=>r.GetComponent<MeshFilter>().sharedMesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord0));
+            Log($"Tram displacement {tramTravel}, mist {mistTravel}, cloud UVs {clouds}");
             int art=layers.Count(r=>r.sharedMaterial.shader.name=="CloudSocial/Kingdom"&&r.sharedMaterial.mainTexture is Texture2D t&&t.width>=2048);
-            bool intact=layers.Count(r=>r.sharedMaterial.mainTexture?.name=="Cumulus")==2&&layers.Length==7&&art==4&&animated&&layers.All(r=>!ShaderUtil.ShaderHasError(r.sharedMaterial.shader)
+            bool intact=clouds&&layers.Length==7&&art==4&&animated&&layers.All(r=>!ShaderUtil.ShaderHasError(r.sharedMaterial.shader)
                 &&Vector3.Distance(p.viewCamera.transform.position,r.bounds.center)+r.bounds.extents.magnitude<p.viewCamera.farClipPlane)
                 &&heights.GetComponentsInChildren<Collider>().Length==0;
             Log($"Kingdom ready {intact}, layers {layers.Length}, strips {art}, animated {animated}");

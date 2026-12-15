@@ -149,7 +149,7 @@ namespace DeadlyJenga.Presentation
             var tangent=Rail(u+.05f,v+trackHeight[k+1]-trackHeight[k])-position;
             tram.localRotation=Quaternion.FromToRotation(Vector3.right,tangent.normalized);
             tram.localScale=Vector3.one*(1.13f-u*.63f);
-            drift.localPosition=new Vector3(1.5f*Mathf.Sin(time*.084f),.35f*Mathf.Sin(time*.19f),0);
+            drift.localPosition=new Vector3(1.5f*Mathf.Sin(time*.084f),.35f*Mathf.Sin(time*.19f),.6f*Mathf.Cos(time*.084f));
         }
 
         sealed class SkylineShape
@@ -167,8 +167,9 @@ namespace DeadlyJenga.Presentation
             public Mesh Bake()
             {
                 var m=new Mesh{name="Bonbon Heights"};
+                m.SetVertices(points);
                 if(uvs.Count!=0)m.SetUVs(0,uvs);
-                m.SetVertices(points);m.SetNormals(normals);m.SetColors(tint);m.SetTriangles(indices,0);
+                m.SetNormals(normals);m.SetColors(tint);m.SetTriangles(indices,0);
                 return m;
             }
             int puffIndex;
