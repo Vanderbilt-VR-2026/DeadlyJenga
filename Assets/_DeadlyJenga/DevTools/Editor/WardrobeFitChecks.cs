@@ -27,11 +27,18 @@ namespace DeadlyJenga.DevTools.Editor
                 SessionState.EraseBool(Key + "SecondTrio");
                 SessionState.EraseBool(Key + "Hair");
                 SessionState.EraseBool(Key + "Critters");
+                SessionState.EraseBool(Key + "Sampler");
                 int code = SessionState.GetInt(Key + "Exit", 2);
                 if (SessionState.GetString("DJWarm.id", "") != "")
                     File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
                 else EditorApplication.Exit(code);
             };
+        }
+
+        public static void RunCandySampler()
+        {
+            SessionState.SetBool(Key + "Sampler", true);
+            RunCritters();
         }
 
         public static void RunCritters()
@@ -301,12 +308,15 @@ namespace DeadlyJenga.DevTools.Editor
                 var portrait = RenderTexture.GetTemporary(576, 672, 24);
                 camera.targetTexture = portrait;
                 var photo = new Texture2D(576,672,TextureFormat.RGB24,false);
-                foreach (string kind in new[] { "Lime Frog", "Honeybee", "Berry Bat" })
+                bool sampler = SessionState.GetBool(Key + "Sampler", false);
+                var kinds = sampler ? CandyAvatarWardrobe.CandySamplerNames : new[] { "Lime Frog", "Honeybee", "Berry Bat" };
+                foreach (string kind in kinds)
                 {
                     if (rig.TryGetComponent<CandyAvatarDetail>(out var detail)) detail.enabled = false;
                     rig.SetAppearance(default);
                     var model = rig.GetComponent<CandyAvatarWardrobe>();
-                    model.PreviewCandyCritter(rig,kind);
+                    if (sampler) model.PreviewCandySampler(rig,kind);
+                    else model.PreviewCandyCritter(rig,kind);
                     foreach (var part in rig.GetComponentsInChildren<Renderer>())
                     {
                         part.gameObject.layer = layer;
@@ -326,10 +336,10 @@ namespace DeadlyJenga.DevTools.Editor
                         File.WriteAllBytes(ProjectPath.Report("Critter-" + kind.Replace(" ","") + "-" + angle + ".png"),photo.EncodeToPNG());
                         RenderTexture.active = old;
                     }
-                    Snap("front",1.394f,new Vector3(.33f,.12f,2.28f));
+                    Snap("front",1.394f,new Vector3(.33f,.12f,sampler ? 2.43f : 2.28f));
                     Snap("side",1.38f,new Vector3(-1.98f,.20f,1.30f));
                     Snap("rear",1.35f,new Vector3(.58f,.21f,-2.46f));
-                    Snap("face",1.665f,new Vector3(.13f,.06f,1.36f));
+                    Snap("face",1.665f,new Vector3(.13f,.06f,sampler ? 1.47f : 1.36f));
                     Snap("full",1.02f,new Vector3(.74f,.12f,3.87f));
                     Debug.Log("PASS Wardrobe preview " + kind + " on " + rig.headRenderer.sharedMaterial.shader.name);
                     rig.gameObject.SetActive(false);
