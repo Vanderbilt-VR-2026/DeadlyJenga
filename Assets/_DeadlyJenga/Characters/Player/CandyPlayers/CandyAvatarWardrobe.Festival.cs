@@ -112,7 +112,7 @@ namespace DeadlyJenga.CandyPlayers
             void ToastGhostLook()
             {
                 tint=Butter;
-                SoftBlock(Toast,V(0,0,0),240,228,210);
+                SoftBlock(Toast,V(0,0,-19),240,228,218);
                 Oval(Toast,V(0,155,0),277,122,171);
                 SoftBlock(Milk,V(0,0,121),209,201,109);
                 Oval(Milk,V(0,151,141),244,96,84);
@@ -143,7 +143,12 @@ namespace DeadlyJenga.CandyPlayers
                 {
                     float a=i*PI/5;
                     foreach(int s in Sides)
-                        Line(Butter,t=>V((165+95*t)*Sin(a+s*t),854+385*t,(165+95*t)*Cos(a+s*t)),8,Torso);
+                        Line(Butter,t=>{
+                            float h=894+315*t;
+                            float u=Acos((1052-h)/223)/PI;
+                            float r=(212+106*(u-.5f))*Pow(Sin(PI*u),.22f);
+                            return V(r*Sin(a+s*t),h,r*Cos(a+s*t));
+                        },8,Torso);
                 }
                 Collar(Body,49);
             }
@@ -173,7 +178,8 @@ namespace DeadlyJenga.CandyPlayers
                 tint=C(0xff5392);
                 foreach(int s in Sides)
                 {
-                    Line(Sky,t=>V(s*(193+151*t),0,0),27,1,96);
+                    Line(Sky,t=>V(s*(191+158*t),0,0),39,1,91);
+                    for(int i=-1;i<=1;i++) Oval(Sky,V(s*360,75*i,0),74,55,69,-s*i*31);
                     Paint(Gold,b=>b.Ring(V(s*.24f,0,0),.052f,.014f,Quaternion.Euler(0,90,0)),1);
                 }
                 for(int i=0;i<6;i++)
@@ -194,8 +200,8 @@ namespace DeadlyJenga.CandyPlayers
                 Disc(C(0x99441c),V(0,177,0),210,55);
                 foreach(int s in Sides)
                     Line(C(0x99441c),t=>V(s*119,166-(s>0?92:55)*t,154+41*t),26);
-                ButtonEyes(225);
-                Oval(Cocoa,V(0,-42,236),34,16,10);
+                ButtonEyes(221);
+                Oval(Cocoa,V(0,-42,243),34,16,10);
                 for(int i=0;i<5;i++)
                 {
                     float a=i*2*PI/5;
@@ -213,7 +219,7 @@ namespace DeadlyJenga.CandyPlayers
                 tint=C(0xe32251);
                 Disc(Body,V(0,0,0),226,246);
                 foreach(int s in Sides) Disc(Ice,V(0,s*224,0),238,22);
-                Loop(Navy,V(0,251,4),62,16,1,90);
+                Loop(Navy,V(0,246,4),62,16,1,90);
                 Line(Milk,t=>V(119+116*t,235+153*t,37),21);
                 Line(Rose,t=>V(119+116*t+17*Cos(8*PI*t),235+153*t-12*Cos(8*PI*t),37+20*Sin(8*PI*t)),7);
                 Oval(Milk,V(0,9,218),142,143,28);
@@ -239,16 +245,17 @@ namespace DeadlyJenga.CandyPlayers
             void MallowMeltLook()
             {
                 tint=Milk;
-                SoftBlock(Body,V(0,0,0),228,219,211,1,.55f);
-                SoftBlock(Cocoa,V(0,170,0),238,88,220);
+                SoftBlock(Body,V(0,0,0),228,223,227,1,.55f);
+                SoftBlock(Cocoa,V(0,170,0),238,88,237);
                 for(int i=0;i<9;i++)
                 {
                     float x=(i-4)*48;
-                    Line(Cocoa,t=>V(x,151-(51+33*Sin(i*4))*t,205-47*Pow(x/208,4)),25);
+                    float length=49+27*Sin(i*4);
+                    Oval(Cocoa,V(x,121-length*.31f,220-35*Pow(x/208,4)),27,length*.69f,21);
                 }
-                ButtonEyes(210);
-                Oval(Rose,V(0,-48,214),49,31,9);
-                foreach(int s in Sides) Oval(Rose,V(146*s,-24,194),28,13,14);
+                ButtonEyes(226);
+                Oval(Rose,V(0,-48,228),49,31,9);
+                foreach(int s in Sides) Oval(Rose,V(146*s,-24,212),28,13,14);
                 Collar(Toast);
                 SoftBlock(Cocoa,V(0,1080,156),97,89,23,Torso);
                 foreach(int s in Sides)
@@ -319,11 +326,14 @@ namespace DeadlyJenga.CandyPlayers
             {
                 tint=Violet;
                 Oval(Navy,V(0,0,94),205,206,137);
-                Line(Butter,t=>V(-17+168*Cos(1.07f+4.12f*t),166*Sin(1.07f+4.12f*t),136),13);
-                Oval(Butter,V(-129,0,148),78,154,45);
+                Line(Butter,t=>{
+                    float q=(t-.5f)*PI*1.09f;
+                    return V(-9-124*Cos(q),151*Sin(q),203-34*Sin(q)*Sin(q));
+                },23);
+                Oval(Butter,V(-107,0,195),65,133,51);
                 foreach(int s in Sides)
-                    Line(Milk,t=>V(34+54*s+32*(2*t-1),8-18*Sin(t*PI),230-19*(s+1)),7);
-                TinyStar(V(126,121,146),52,Gold,1);
+                    Line(Milk,t=>V(66+50*s+26*(2*t-1),1-18*Sin(t*PI),234-17*(s+1)),8);
+                TinyStar(V(91,88,192),57,Gold,1);
                 Collar(Butter);
                 TinyStar(V(0,1099,178),91,Butter,Torso);
             }
@@ -363,7 +373,8 @@ namespace DeadlyJenga.CandyPlayers
                 for(int i=-2;i<=2;i++)
                 {
                     float a=i*.47f;
-                    Line(i%2==0?Sky:Rose,t=>V((163+142*t)*Sin(a),(181+(172-30*Abs(i))*t)*Cos(a),-87*t),67,1,4);
+                    float rise=185-23*Abs(i);
+                    Line(i%2==0?Sky:Rose,t=>V((163+153*t)*Sin(a),(181+rise*t)*Cos(a),-67*t),67,1,9);
                 }
                 SoftBlock(Grape,V(0,7,167),209,85,71);
                 SoftBlock(Ink,V(0,7,190),195,70,58);
@@ -379,13 +390,13 @@ namespace DeadlyJenga.CandyPlayers
             void PocketArcadeLook()
             {
                 tint=Mint;
-                SoftBlock(Body,V(0,0,0),235,232,188);
-                SoftBlock(Navy,V(0,47,167),205,143,61);
-                SoftBlock(C(0x16444c),V(0,47,197),176,117,40);
-                foreach(int s in Sides) SoftBlock(Lime,V(s*78,68,238),15,38,9);
-                SoftBlock(Lime,V(0,9,237),37,9,9);
-                foreach(int s in Sides) Dot(s>0?Rose:Gold,V(-121+s*38,-136,181),24);
-                foreach(int i in new[]{0,1}) SoftBlock(Navy,V(111,-136,179),i==0?53:16,i==0?16:53,16);
+                SoftBlock(Body,V(0,0,0),235,232,226);
+                SoftBlock(Navy,V(0,47,187),205,143,61);
+                SoftBlock(C(0x16444c),V(0,47,217),176,117,40);
+                foreach(int s in Sides) SoftBlock(Lime,V(s*78,68,258),15,38,9);
+                SoftBlock(Lime,V(0,9,257),37,9,9);
+                foreach(int s in Sides) Dot(s>0?Rose:Gold,V(-121+s*38,-136,217),24);
+                foreach(int i in new[]{0,1}) SoftBlock(Navy,V(111,-136,225),i==0?53:16,i==0?16:53,16);
                 Collar(Navy);
                 SoftBlock(Navy,V(0,1080,151),110,74,39,Torso);
                 for(int i=-2;i<=2;i++) SoftBlock(Mint,V(31*i,1080,189),7,37,6,Torso);
@@ -480,9 +491,9 @@ namespace DeadlyJenga.CandyPlayers
                 {
                     float r=278+37*j;
                     Paint(j==0?Lemon:j==1?Tangerine:Berry,
-                        b=>b.Ring(Vector3.zero,.001f*r,.019f,Quaternion.Euler(76,0,-24)),1);
+                        b=>b.Ring(Vector3.zero,.001f*r,.019f,Quaternion.AngleAxis(-26,Vector3.forward)*Quaternion.Euler(88,0,0)),1);
                 }
-                foreach(int s in Sides) Oval(Lemon,V(75*s,62,208),40,12,11,s*19);
+                TinyStar(V(68,99,200),44,Lemon,1);
                 Collar(Tangerine);
                 Loop(Berry,V(0,1090,166),81,21,Torso);
                 Loop(Gold,V(0,1090,183),59,10,Torso);
