@@ -20,38 +20,17 @@ namespace DeadlyJenga.CandyPlayers
         internal Color Signature(Color player)
         {
             if (appearance.poweredArmor || appearance.skin == AvatarSkin.Default) return player;
-            if (approvedOriginal) return skinAccent;
-            return appearance.skin == AvatarSkin.Vampire ? new Color(.78f,.04f,.16f) : ExpandedSkinColor(appearance.skin);
+            return NaturalColor(player);
         }
 
-        Color skinAccent;
-
-        // Read the original palette once. Team variants must never supply the personal accent.
-        static Color Accent(WardrobeSkinAsset skin)
-        {
-            var primary = skin.bodyMaterials[0];
-            Color best = primary.color;
-            float score = 0;
-            foreach (var part in skin.parts)
-            foreach (var material in part.materials)
-            {
-                if (!material || material == primary || !material.HasProperty("_BaseColor")) continue;
-                Color color = material.GetColor("_BaseColor");
-                Color.RGBToHSV(color, out _, out float saturation, out float brightness);
-                float weight = saturation * brightness;
-                if (weight <= score) continue;
-                score = weight;
-                best = color;
-            }
-            return best;
-        }
+        Color skinPrimary;
 
         bool TryUseApprovedSkin(CandyPlayerRig rig)
         {
             if (appearance.skin == AvatarSkin.Default || appearance.poweredArmor) return false;
             approvedOriginal = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + appearance.skin);
             if (!approvedOriginal) return false;
-            skinAccent = Accent(approvedOriginal);
+            skinPrimary = approvedOriginal.bodyMaterials[0].GetColor("_BaseColor");
             skinDetail = rig.GetComponent<CandyAvatarDetail>();
             baseSkinHead = skinDetail ? skinDetail.FullHeadMesh : rig.headRenderer.sharedMesh;
             baseSkinBodyMaterials = rig.bodyRenderer.sharedMaterials;

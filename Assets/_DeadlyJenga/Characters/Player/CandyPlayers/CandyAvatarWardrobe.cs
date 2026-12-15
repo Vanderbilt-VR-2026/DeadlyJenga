@@ -19,8 +19,8 @@ namespace DeadlyJenga.CandyPlayers
         float armorAssemblyStarted = float.NegativeInfinity;
         Mesh originalBody;
         static readonly Dictionary<Mesh,Mesh> snowBodies=new Dictionary<Mesh,Mesh>();
-        Color lastTeam;
-        Color lastPlayerColor;
+        internal Color Primary { get; private set; }
+
         bool lastTeamed;
         public Transform LeftPalmEmitter {get;private set;}
         public Transform RightPalmEmitter {get;private set;}
@@ -39,7 +39,7 @@ namespace DeadlyJenga.CandyPlayers
                 if (appearance.hairShade != value.hairShade)
                 {
                     appearance = value;
-                    lastTeam = new Color(-1f,-1f,-1f);
+                    Primary = new Color(-1f,-1f,-1f);
                     RefreshPalette(rig);
                 }
                 return;
@@ -77,7 +77,7 @@ namespace DeadlyJenga.CandyPlayers
                 if (piece.eyewear) fit.Apply(piece.renderer.transform);
             armorAssemblyStarted = assembling ? Time.time : float.NegativeInfinity;
             if (assembling) AnimateArmorAssembly(0);
-            lastTeam=new Color(-1,-1,-1);RefreshPalette(rig);
+            Primary=new Color(-1,-1,-1);RefreshPalette(rig);
         }
         void LateUpdate()
         {
@@ -591,21 +591,40 @@ namespace DeadlyJenga.CandyPlayers
             using var measurement = PalettePoseMarker.Auto();
             properties??=new MaterialPropertyBlock();
             bool teamed=actor!=null&&actor.Team>=0&&rules is ModeActorRuleView view&&(view.mode==GameModeKind.Demo&&view.teamCount>=2||view.mode==GameModeKind.CaptureFlag||view.mode==GameModeKind.TeamTickets||view.mode==GameModeKind.BlockControl||view.mode==GameModeKind.Vip);
-            if (approvedOriginal)
+            ApplyColors(rig, teamed ? actor.Color : (Color?)null);
+        }
+
+        Color NaturalColor(Color player)
+        {
+            if (approvedOriginal) return skinPrimary;
+            if (appearance.skin > AvatarSkin.Vampire) return ExpandedSkinColor(appearance.skin);
+            return appearance.skin switch
             {
-                RefreshApprovedSkin(rig, teamed ? actor.Color : (Color?)null);
-            }
-            Color primary=teamed?actor.Color:appearance.skin>AvatarSkin.Vampire?ExpandedSkinColor(appearance.skin):appearance.skin==AvatarSkin.Snowman||appearance.skin==AvatarSkin.Vampire?Color.white:appearance.skin==AvatarSkin.Frankenstein||appearance.skin==AvatarSkin.Witch?new Color(.34f,.73f,.30f):appearance.skin==AvatarSkin.Penguin||appearance.skin==AvatarSkin.JackOLantern?new Color(.025f,.03f,.05f):rig.BaseAppearanceColor;
-            var playerColor = rig.BaseAppearanceColor;
-            if(primary==lastTeam&&teamed==lastTeamed&&playerColor==lastPlayerColor)return;
-            lastTeam=primary;lastTeamed=teamed;lastPlayerColor=playerColor;
+                AvatarSkin.Snowman or AvatarSkin.Vampire => Color.white,
+                AvatarSkin.Frankenstein or AvatarSkin.Witch => new Color(.34f,.73f,.30f),
+                AvatarSkin.Penguin or AvatarSkin.JackOLantern => new Color(.025f,.03f,.05f),
+                _ => player
+            };
+        }
+
+        void ApplyColors(CandyPlayerRig rig, Color? team)
+        {
+            bool teamed = team.HasValue;
+            if (approvedOriginal) RefreshApprovedSkin(rig, team);
+            Color primary = team ?? NaturalColor(rig.BaseAppearanceColor);
+            Color playerColor = appearance.poweredArmor ? rig.BaseAppearanceColor : primary;
+            if (primary == Primary && teamed == lastTeamed) return;
+            Primary = primary;
+            lastTeamed = teamed;
             bool useShade = appearance.hairShade != AvatarHairShade.Original;
             Color shade = useShade ? CandyCosmeticShade.PlayerShade(playerColor, appearance.hairShade) : default;
             bool poweredArmor = appearance.poweredArmor;
-            Color armorNormal = teamed ? actor.Color : playerColor;
+            Color armorNormal = team ?? playerColor;
             Color armorDark = poweredArmor ? CandyCosmeticShade.PlayerShade(armorNormal, AvatarHairShade.Dark) : default;
             Color armorLight = poweredArmor ? CandyCosmeticShade.PlayerShade(armorNormal, AvatarHairShade.Light) : default;
             if (!approvedOriginal) rig.ApplyBodyPalette(teamed&&appearance.skin==AvatarSkin.Penguin?primary*.10f:primary);
+            if (TryGetComponent<CandyAvatarAttachments>(out var mounts))
+                mounts.TintAttachments(rig, primary);
             foreach(var p in pieces)
             {
                 if(!p.renderer)continue;
@@ -656,7 +675,7 @@ namespace DeadlyJenga.CandyPlayers
             switch(tone){case Tone.Green:return skinTeam?primary:new Color(.16f,.55f,.08f);case Tone.Primary:return appearance.skin==AvatarSkin.Penguin&&!teamed?Color.white:primary;
                 case Tone.Dark:return teamed?primary*.16f:new Color(.035f,.035f,.05f);
                 case Tone.White:return skinTeam?primary:Color.white;
-                case Tone.Hair:return CandyCosmeticShade.PlayerShade(lastPlayerColor,appearance.hairShade);
+                case Tone.Hair:return CandyCosmeticShade.PlayerShade(primary,appearance.hairShade);
                 case Tone.Black:return skinTeam&&(appearance.skin==AvatarSkin.Penguin||appearance.skin==AvatarSkin.Witch||appearance.skin==AvatarSkin.Vampire)?primary*.10f:new Color(.018f,.02f,.027f);
                 case Tone.Orange:return skinTeam&&(appearance.skin==AvatarSkin.JackOLantern||appearance.skin==AvatarSkin.Witch)?primary:new Color(1,.30f,.035f);
                 case Tone.Cream:return new Color(1,.92f,.78f);case Tone.Yellow:return new Color(1,.77f,.07f);case Tone.Blue:return new Color(.32f,.75f,1);

@@ -119,13 +119,14 @@ namespace DeadlyJenga.DevTools.Editor
                     if (!float.IsFinite(r.bounds.center.x) || r.sharedMaterials.Any(m => !m || !m.shader.isSupported))
                         throw new InvalidOperationException("Invalid renderer " + look.skin + "/" + r.name);
             }
-            void Sheet(string name, AvatarAppearance[] looks, bool face)
+            void Sheet(string name, AvatarAppearance[] looks, bool face, Action<int> afterPose = null)
             {
                 int rows = (looks.Length + 7) / 8;
                 var sheet = new Texture2D(288 * 8, 360 * rows, TextureFormat.RGB24, false);
                 for (int i = 0; i < looks.Length; i++)
                 {
                     Show(looks[i], face);
+                    afterPose?.Invoke(i);
                     camera.Render();
                     RenderTexture.active = target;
                     pixels.ReadPixels(new Rect(0, 0, 288, 360), 0, 0);
@@ -177,8 +178,30 @@ namespace DeadlyJenga.DevTools.Editor
             if (resolved.Appearance.accessories != 0) throw new InvalidOperationException("Cape intersects tail");
             var ward = rig.GetComponent<CandyAvatarWardrobe>();
             var mounts = rig.GetComponent<CandyAvatarAttachments>();
-            var refresh = typeof(CandyAvatarWardrobe).GetMethod("RefreshApprovedSkin",
+            var refresh = typeof(CandyAvatarWardrobe).GetMethod("ApplyColors",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            void CheckPigment(string label, Color expected)
+            {
+                var part = rig.GetComponentsInChildren<Renderer>().Single(r => r.name == label);
+                var block = new MaterialPropertyBlock();
+                part.GetPropertyBlock(block);
+                if (block.GetColor("_BaseColor") != expected)
+                    throw new InvalidOperationException($"Wrong {label} pigment on {mounts.Appearance.skin}, expected {expected}");
+            }
+            var fox = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/Fox").bodyMaterials[0].GetColor("_BaseColor");
+            var colors = new Color?[] { null, new Color(.94f,.082f,.19f), new Color(.04f,.66f,.83f), null };
+            Sheet("fox-colors", Enumerable.Range(0, 8).Select(i => new AvatarAppearance { skin = AvatarSkin.Fox,
+                hair = i < 4 ? AvatarHair.Bob : AvatarHair.None,
+                accessories = i < 4 ? AvatarAccessory.None : AvatarAccessory.Mohawk | AvatarAccessory.AngelWings
+            }).ToArray(), true, i =>
+            {
+                var team = colors[i % 4];
+                refresh.Invoke(ward, new object[] { rig, team });
+                CheckPigment(i < 4 ? "Visual - hair Bob" : "Attachment - Mohawk", team ?? fox);
+                if (i >= 4) CheckPigment("Attachment - AngelWings", team ?? fox);
+                if (rig.CosmeticAccent != fox) throw new InvalidOperationException("Equipment lost Fox color");
+            });
+            Debug.Log("PASS Wardrobe Fox body, hair, mohawk and wing pigment through two team colors and restore");
             int checkedSkins = 0, glazed = 0;
             foreach (var id in skins)
             {
@@ -195,6 +218,9 @@ namespace DeadlyJenga.DevTools.Editor
                 if (effective.hair != 0 && !rig.GetComponentsInChildren<Renderer>().Any(r => r.name == "Visual - hair Bob"))
                     throw new InvalidOperationException("Missing hair " + id);
                 var signature = rig.CosmeticAccent;
+                if (signature != skin.bodyMaterials[0].GetColor("_BaseColor"))
+                    throw new InvalidOperationException("Signature differs from native body " + id);
+                if (effective.hair != 0) CheckPigment("Visual - hair Bob", signature);
                 var surface = rig.bodyRenderer.sharedMaterial;
                 if (surface.shader.name.EndsWith("/FruitGlaze")) glazed++;
                 if (surface != skin.bodyMaterials[0] && surface.name != skin.bodyMaterials[0].name + " glaze")
@@ -203,12 +229,14 @@ namespace DeadlyJenga.DevTools.Editor
                     Debug.Log($"Wardrobe surface {surface.name} shader {surface.shader.name}, queue {surface.renderQueue}");
                 var team = new Color(.83f,.12f,.36f);
                 refresh.Invoke(ward, new object[] { rig, team });
+                if (effective.hair != 0) CheckPigment("Visual - hair Bob", team);
                 var tint = new MaterialPropertyBlock();
                 rig.bodyRenderer.GetPropertyBlock(tint, 0);
                 if (signature != rig.CosmeticAccent || tint.GetColor("_BaseColor") != team)
                     throw new InvalidOperationException("Palette channels crossed " + id);
                 refresh.Invoke(ward, new object[] { rig, null });
                 rig.bodyRenderer.GetPropertyBlock(tint, 0);
+                if (effective.hair != 0) CheckPigment("Visual - hair Bob", signature);
                 if (!tint.isEmpty) throw new InvalidOperationException("Team tint persisted " + id);
                 checkedSkins++;
             }

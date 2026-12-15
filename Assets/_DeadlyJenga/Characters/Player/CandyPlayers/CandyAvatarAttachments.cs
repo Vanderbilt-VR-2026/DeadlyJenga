@@ -63,13 +63,18 @@ namespace DeadlyJenga.CandyPlayers
         {
             if (!rig.bodyRenderer) return;
             if (wardrobe) wardrobe.RefreshPalette(rig);
+            TintAttachments(rig, wardrobe ? wardrobe.Primary : rig.BaseAppearanceColor);
+        }
+
+        internal void TintAttachments(CandyPlayerRig rig, Color primary)
+        {
             bool useShade = appearance.hairShade != AvatarHairShade.Original;
-            Color shade = useShade ? CandyCosmeticShade.PlayerShade(rig.BaseAppearanceColor,appearance.hairShade) : default;
+            Color shade = useShade ? CandyCosmeticShade.PlayerShade(primary,appearance.hairShade) : default;
             if (jaguar) jaguar.Tint(useShade ? shade : (Color?)null);
             if (renderers == null) return;
             var original = new MaterialPropertyBlock();
             if (!UsesApprovedSkin) rig.bodyRenderer.GetPropertyBlock(original);
-            else original.SetColor("_BaseColor", Signature(rig.BaseAppearanceColor));
+            original.SetColor("_BaseColor", primary);
             foreach (var renderer in renderers)
             {
                 if (!renderer) continue;
@@ -77,7 +82,7 @@ namespace DeadlyJenga.CandyPlayers
                 {
                     renderer.sharedMaterial = CandyHairMeshes.Glaze(rig.style ? rig.style.material : rig.bodyRenderer.sharedMaterial);
                     CandyHairMeshes.ApplyShade(renderer, cosmeticTint ??= new MaterialPropertyBlock(),
-                        CandyCosmeticShade.PlayerShade(rig.BaseAppearanceColor,appearance.hairShade));
+                        CandyCosmeticShade.PlayerShade(primary,appearance.hairShade));
                     continue;
                 }
                 renderer.sharedMaterial = rig.DefaultSurface();
