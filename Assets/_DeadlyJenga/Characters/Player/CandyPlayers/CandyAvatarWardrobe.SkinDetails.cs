@@ -7,6 +7,13 @@ namespace DeadlyJenga.CandyPlayers
 {
     public sealed partial class CandyAvatarWardrobe
     {
+#if UNITY_EDITOR
+        // WardrobeFitChecks can put the original and revised art through exactly the same poses.
+        internal bool PreviewOriginalArt { get; set; }
+#else
+        const bool PreviewOriginalArt = false;
+#endif
+
         // Head-local inlays share one cached mesh per finish and follow the existing head scale.
         void BuildSkinDetails(CandyPlayerRig rig)
         {

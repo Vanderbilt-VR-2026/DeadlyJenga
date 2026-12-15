@@ -100,13 +100,20 @@ namespace DeadlyJenga.DevTools.Editor
             var ids = new[] { AvatarSkin.Gingerbread, AvatarSkin.Fox, AvatarSkin.Penguin, AvatarSkin.Axolotl,
                 AvatarSkin.Rabbit, AvatarSkin.Cat, AvatarSkin.Koala, AvatarSkin.Snowman, AvatarSkin.Pineapple, AvatarSkin.Dragon };
             var old = camera.targetTexture;
-            if (rig.TryGetComponent<CandyAvatarDetail>(out var detail)) detail.enabled = false;
-            var target = RenderTexture.GetTemporary(432, 480, 24);
+            rig.gameObject.SetActive(false);
+            var prefab = Resources.Load<CandyPlayerRig>("CandyPlayerVisual");
+            var originalArt = typeof(CandyAvatarWardrobe).GetProperty("PreviewOriginalArt",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            const int reviewLayer = 30;
+            camera.cullingMask = 1 << reviewLayer;
+            var target = new RenderTexture(432, 480, 24);
+            target.Create();
             var pixels = new Texture2D(432,480,TextureFormat.RGB24,false);
             var strip = new Texture2D(432*6,480*4,TextureFormat.RGB24,false);
             camera.targetTexture = target;
             void Capture(Vector3 focus, Vector3 offset)
             {
+                camera.clearFlags = CameraClearFlags.SolidColor;
                 camera.transform.position = focus + offset;
                 camera.transform.LookAt(focus);
                 camera.Render();
@@ -114,7 +121,15 @@ namespace DeadlyJenga.DevTools.Editor
                 pixels.ReadPixels(new Rect(0,0,432,480),0,0);
             }
             foreach (var id in ids)
+            for (int pass = 0; pass < 2; pass++)
             {
+                string prefix = pass == 0 ? "Fit-before-" : "Fit-";
+                rig = Object.Instantiate(prefab);
+                if (rig.TryGetComponent<CandyAvatarDetail>(out var detail)) detail.enabled = false;
+                rig.SetColor(7);
+                if (!rig.TryGetComponent<CandyAvatarWardrobe>(out var wardrobe))
+                    wardrobe = rig.gameObject.AddComponent<CandyAvatarWardrobe>();
+                originalArt.SetValue(wardrobe, pass == 0);
                 var skin = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + id);
                 var measurements = new System.Text.StringBuilder();
                 foreach (var p in skin.parts)
@@ -125,11 +140,12 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 File.WriteAllText(ProjectPath.Report("Fit-" + id + ".txt"), measurements.ToString());
                 rig.SetAppearance(new AvatarAppearance { skin = id });
+                foreach (var part in rig.GetComponentsInChildren<Renderer>()) part.gameObject.layer = reviewLayer;
                 for (int i = 0; i < 30; i++) rig.ApplyFrame(rest,true,1f/60);
                 RenderTexture.active = null;
                 yield return null;
                 Capture(rest.feet + Vector3.up * 1.43f, new Vector3(.51f,.12f,2.23f));
-                File.WriteAllBytes(ProjectPath.Report("Fit-" + id + ".png"), pixels.EncodeToPNG());
+                File.WriteAllBytes(ProjectPath.Report(prefix + id + ".png"), pixels.EncodeToPNG());
                 Vector3 origin = rest.feet;
                 float previous = 0;
                 float legChange = 0;
@@ -158,14 +174,17 @@ namespace DeadlyJenga.DevTools.Editor
                     strip.SetPixels32(n%6*432,(3-n/6)*480,432,480,pixels.GetPixels32());
                 }
                 if (legChange < .01f) throw new InvalidOperationException("Missing stride " + id);
-                File.WriteAllBytes(ProjectPath.Report("Fit-run-" + id + ".png"),strip.EncodeToPNG());
+                File.WriteAllBytes(ProjectPath.Report(prefix + "run-" + id + ".png"),strip.EncodeToPNG());
+                rig.gameObject.SetActive(false);
+                Object.Destroy(rig.gameObject);
             }
             camera.targetTexture = old;
             RenderTexture.active = old;
-            RenderTexture.ReleaseTemporary(target);
+            target.Release();
+            Object.Destroy(target);
             Object.Destroy(strip);
             Object.Destroy(pixels);
-            Debug.Log("PASS Wardrobe ten skin portraits and 240 motion samples");
+            Debug.Log("PASS Wardrobe ten paired skin portraits and 480 motion samples");
         }
 
         static IEnumerator Review()

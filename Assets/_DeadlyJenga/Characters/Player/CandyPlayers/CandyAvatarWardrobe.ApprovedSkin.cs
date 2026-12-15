@@ -97,7 +97,7 @@ namespace DeadlyJenga.CandyPlayers
                     if (skinDetail) skinDetail.SetWardrobeMeshes(rig.bodyRenderer.sharedMesh, rig.headRenderer.sharedMesh);
                     foreach (var part in skin.parts)
                     {
-                        if (part.label == "Piped smile" && appearance.skin is AvatarSkin.Snowman or AvatarSkin.Gingerbread)
+                        if (!PreviewOriginalArt && part.label == "Piped smile" && appearance.skin is AvatarSkin.Snowman or AvatarSkin.Gingerbread)
                             continue;
                         var piece = new GameObject(part.label);
                         var pose = piece.transform;
@@ -133,7 +133,7 @@ namespace DeadlyJenga.CandyPlayers
                 {
                     if (!renderer) continue;
                     ApplyApprovedTeamTint(renderer, part.materials, team);
-                    FinishDetail(renderer, part.label);
+                    if (!PreviewOriginalArt) FinishDetail(renderer, part.label);
                 }
             }
 
