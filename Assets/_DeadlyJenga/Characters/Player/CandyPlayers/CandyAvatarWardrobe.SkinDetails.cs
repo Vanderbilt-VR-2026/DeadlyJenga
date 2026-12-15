@@ -158,11 +158,15 @@ namespace DeadlyJenga.CandyPlayers
 
         static void WaistIcing(Builder b)
         {
-            b.Tube(t =>
+            // A deeper oval cross-section seats the bead inside the tapered waist.
+            b.Surface((a,t) =>
             {
-                float a = 2*Mathf.PI*t;
-                return new Vector3(.195f*Mathf.Sin(a),.935f+.021f*Mathf.Cos(8*a),.168f*Mathf.Cos(a));
-            }, _ => .011f,128);
+                float u = 2*Mathf.PI*t;
+                float depth = .028f*Mathf.Sin(a);
+                float wave = .020f*Mathf.Cos(8*u);
+                return new Vector3((.166f+depth+.27f*wave)*Mathf.Sin(u),
+                    .931f+wave+.011f*Mathf.Cos(a),(.148f+depth)*Mathf.Cos(u));
+            },128,12);
         }
 
         static void CherryStem(Builder b)
@@ -231,8 +235,8 @@ namespace DeadlyJenga.CandyPlayers
         static void Fangs(Builder b)
         {
             for (int s = -1; s <= 1; s += 2)
-                b.Tube(t => new Vector3(s*(.108f+.017f*t-.039f*t*t),-.087f-.113f*t,.278f+.043f*t-.037f*t*t),
-                    t => .028f*(1-t*t)+.002f,16,14);
+                b.Tube(t => new Vector3(s*(.103f+.029f*t-.045f*t*t),-.057f-.143f*t,.258f+.106f*t-.078f*t*t),
+                    t => .026f*(1-t*t)+.002f,20,16);
         }
 
         static void EmberMouth(Builder b)
