@@ -36,6 +36,17 @@ namespace DeadlyJenga.CandyPlayers
                 or "Piped smile" or "Swept retriever cheek fur",
             AvatarSkin.Elephant => label is "Elephant fan ear" or "Pink ear lining" or "Tiny vanilla tusk"
                 or "Swept candy detail" or "Rounded trunk tip",
+            AvatarSkin.HoneyBear => label is "Rounded bear ear" or "Golden ear center" or "Rounded candy muzzle"
+                or "Licorice nose" or "Piped smile",
+            AvatarSkin.Reindeer => label is "Reindeer antler beam" or "Antler front branch" or "Antler outside branch"
+                or "Vanilla reindeer muzzle" or "Candied cherry nose" or "Piped smile",
+            AvatarSkin.Squirrel => label is "Squirrel ear" or "Molded squirrel cheek" or "Caramel nose" or "Vanilla front teeth",
+            AvatarSkin.Otter => label is "Small otter ear" or "Latte cheek" or "Rounded candy muzzle"
+                or "Licorice nose" or "Piped smile",
+            AvatarSkin.Lion => label is "Sculpted candied mane" or "Swept side mane curl" or "Rounded candy muzzle"
+                or "Licorice nose" or "Piped smile",
+            AvatarSkin.Walrus => label is "Broad whiskered walrus cheek" or "Downturned vanilla walrus tusk"
+                or "Walrus whisker dot" or "Small glossy walrus nose",
             _ => false
         };
 
@@ -46,6 +57,43 @@ namespace DeadlyJenga.CandyPlayers
             var cocoa = new Color32(52,29,44,255);
             switch (appearance.skin)
             {
+                case AvatarSkin.HoneyBear:
+                    Mold("honey bear rounds", Color.clear, b => RoundEars(b,false,false));
+                    Mold("honey bear centers", new Color32(255,187,61,255), b => RoundEars(b,true,false));
+                    Mold("honey spill", new Color32(255,145,10,255), HoneySpill);
+                    Mold("honey bear biscuit", new Color32(255,212,127,255), b => Biscuit(b,.133f,.081f,false));
+                    Mold("honey bear grin", cocoa, b => Biscuit(b,.133f,.081f,true));
+                    break;
+                case AvatarSkin.Reindeer:
+                    Mold("caramel antlers", new Color32(189,113,52,255), CaramelAntlers);
+                    Mold("deer cream", vanilla, b => Biscuit(b,.125f,.074f,false));
+                    Mold("deer grin", cocoa, b => Biscuit(b,.125f,.074f,true,true));
+                    Mold("deer cherry", new Color32(244,32,56,255), b => Drop(b,0,-.030f,.256f,.075f,.066f,.066f));
+                    break;
+                case AvatarSkin.Squirrel:
+                    Mold("maple ears", Color.clear, b => MapleEars(b,false));
+                    Mold("maple insets", new Color32(255,183,114,255), b => MapleEars(b,true));
+                    Mold("maple cheeks", new Color32(255,222,166,255), b => Cheeks(b,.080f,-.064f,.167f,.088f,.071f));
+                    Mold("maple grin", cocoa, MapleGrin);
+                    Mold("maple teeth", vanilla, MapleTeeth);
+                    break;
+                case AvatarSkin.Otter:
+                    Mold("otter buttons", Color.clear, b => RoundEars(b,false,true));
+                    Mold("otter cups", new Color32(210,133,106,255), b => RoundEars(b,true,true));
+                    Mold("otter bib", vanilla, b => Biscuit(b,.172f,.083f,false));
+                    Mold("otter dimples", cocoa, b => Biscuit(b,.172f,.083f,true));
+                    break;
+                case AvatarSkin.Lion:
+                    Mold("lion sunburst", new Color32(184,75,23,255), SunMane);
+                    Mold("lion rounds", Color.clear, LionRounds);
+                    Mold("lion cream", vanilla, b => Cheeks(b,.048f,-.066f,.181f,.077f,.061f));
+                    Mold("lion nose", cocoa, b => Drop(b,0,-.035f,.232f,.050f,.038f,.024f,0,.43f));
+                    break;
+                case AvatarSkin.Walrus:
+                    Mold("walrus sweep", new Color32(255,220,164,255), WalrusSweep);
+                    Mold("walrus ivory", vanilla, WalrusIvory);
+                    Mold("walrus button", new Color32(54,45,65,255), b => Drop(b,0,-.032f,.248f,.058f,.036f,.028f,0,.20f));
+                    break;
                 case AvatarSkin.Cat:
                     Mold("kitten peaks", Color.clear, b => KittenEars(b,false));
                     Mold("kitten velvet", berry, b => KittenEars(b,true));
@@ -153,6 +201,143 @@ namespace DeadlyJenga.CandyPlayers
                 p.finish = color;
                 p.renderer.sharedMaterial = rig.DefaultSurface();
             }
+        }
+
+        static void RoundEars(Builder b,bool inset,bool otter)
+        {
+            for (int s=-1;s<=1;s+=2)
+            {
+                float x = s*(otter ? .192f : .166f);
+                float y = otter ? .089f : .157f;
+                float r = otter ? .066f : .101f;
+                if (inset) Drop(b,x,y,r*.44f,r*.64f,r*.64f,r*.22f);
+                else Drop(b,x,y,-.013f,r,r,r*.69f);
+            }
+        }
+
+        static void HoneySpill(Builder b)
+        {
+            Drop(b,.155f,.219f,.016f,.081f,.047f,.064f,-.014f);
+            Drip(.121f,.102f,.024f);
+            Drip(.186f,.145f,.017f);
+
+            void Drip(float x,float end,float radius)
+            {
+                b.Tube(t => new Vector3(x,Mathf.Lerp(.220f,end,t),.055f+.021f*t),
+                    t => radius*(1.3f-.59f*Mathf.Sin(Mathf.PI*t)),16,14);
+                Drop(b,x,end,.076f,radius*1.3f,radius*1.4f,radius*1.3f);
+            }
+        }
+
+        static void Biscuit(Builder b,float width,float height,bool details,bool cherry=false)
+        {
+            if (!details)
+            {
+                Drop(b,0,-.064f,.178f,width,height,.080f);
+                return;
+            }
+
+            // Place the smile and dimples on the same ellipsoid as the muzzle.
+            Vector3 Face(float u,float v) => new Vector3(width*u,-.064f+height*v,
+                .178f+.080f*Mathf.Sqrt(1-u*u-v*v));
+            if (!cherry) Drop(b,0,-.034f,.249f,.048f,.031f,.023f,0,.28f);
+            Vector3 Smile(float t)
+            {
+                float x = 2*t-1;
+                return Face(.49f*x,-.42f+.29f*x*x);
+            }
+            b.Tube(Smile,t => .006f,24);
+            for (int s=-1;s<=1;s+=2)
+            {
+                b.Sphere(Smile(s<0 ? 0 : 1),Vector3.one*.006f);
+                if (width < .16f) continue;
+                b.Sphere(Face(.56f*s,.18f),Vector3.one*.008f);
+                b.Sphere(Face(.72f*s,.09f),Vector3.one*.007f);
+                b.Sphere(Face(.64f*s,-.064f),Vector3.one*.007f);
+            }
+        }
+
+        static void CaramelAntlers(Builder b)
+        {
+            for (int s=-1;s<=1;s+=2)
+            {
+                Vector3 Beam(float t) => new Vector3(s*(.107f+.145f*t+.024f*Mathf.Sin(Mathf.PI*t)),
+                    .151f+.304f*t,-.040f-.054f*t);
+                b.Tube(Beam,t => .038f-.018f*t,22,14);
+                Drop(b,s*.252f,.455f,-.094f,.020f,.022f,.020f);
+                Branch(Beam(.42f),-.048f,.123f);
+                Branch(Beam(.61f),.110f,.087f);
+                void Branch(Vector3 start,float dx,float dy)
+                {
+                    Vector3 Tip(float t) => start+new Vector3(s*dx*Mathf.Sin(t*1.45f),dy*t,.019f*t);
+                    b.Tube(Tip,t => .027f-.009f*t,14,12);
+                    Vector3 tip = Tip(1);
+                    Drop(b,tip.x,tip.y,tip.z,.018f,.019f,.018f);
+                }
+            }
+        }
+
+        static void MapleEars(Builder b,bool inset)
+        {
+            for (int s=-1;s<=1;s+=2)
+            {
+                if (inset) Drop(b,s*.142f,.198f,.036f,.035f,.065f,.020f,s*.012f,-.25f);
+                else Drop(b,s*.137f,.195f,-.011f,.067f,.118f,.063f,s*.023f,-.35f);
+            }
+        }
+
+        static void MapleGrin(Builder b)
+        {
+            Drop(b,0,-.046f,.216f,.038f,.025f,.024f,0,.32f);
+            Drop(b,0,-.085f,.204f,.065f,.032f,.020f);
+            b.Tube(t => new Vector3(0,-.046f-.035f*t,.221f),t => .006f,8);
+        }
+
+        static void MapleTeeth(Builder b)
+        {
+            for (int s=-1;s<=1;s+=2)
+                b.Surface((a,t) => {
+                    float h = -Mathf.Cos(t*Mathf.PI);
+                    float r = Mathf.Sqrt(Mathf.Max(0,Mathf.Sin(t*Mathf.PI)));
+                    return new Vector3(s*.023f+.021f*r*Mathf.Sin(a),-.108f+.029f*h,
+                        .212f+.016f*r*Mathf.Cos(a)+.005f*h);
+                },14,16);
+        }
+
+        static void SunMane(Builder b)
+        {
+            // One scalloped ring keeps the curls joined behind the head.
+            b.Surface((a,t) => {
+                float u = t*2*Mathf.PI;
+                float wave = .022f*Mathf.Cos(10*u+.47f*Mathf.Sin(a));
+                float r = .216f+(.105f+wave)*Mathf.Cos(a);
+                return new Vector3(r*Mathf.Cos(u),.032f+.90f*r*Mathf.Sin(u),-.047f-.124f*Mathf.Sin(a));
+            },100,20);
+        }
+
+        static void LionRounds(Builder b)
+        {
+            for (int s=-1;s<=1;s+=2)
+                Drop(b,.163f*s,.154f,.055f,.066f,.065f,.056f);
+        }
+
+        static void WalrusSweep(Builder b)
+        {
+            for (int s=-1;s<=1;s+=2)
+                b.Surface((a,t) => {
+                    float h = -Mathf.Cos(Mathf.PI*t);
+                    float u = .5f+.5f*s*h;
+                    float r = Mathf.Sin(Mathf.PI*t)*(1.41f-.91f*u);
+                    return new Vector3(.091f*h+s*.081f,-.059f-.088f*u*u+.059f*r*Mathf.Cos(a),
+                        .199f-.051f*u*u+.055f*r*Mathf.Sin(a));
+                },24,20);
+        }
+
+        static void WalrusIvory(Builder b)
+        {
+            for (int s=-1;s<=1;s+=2)
+                b.Tube(t => new Vector3(s*(.102f+.025f*t-.046f*t*t),-.079f-.201f*t,
+                    .171f+.078f*t-.020f*Mathf.Sin(t*Mathf.PI)),t => .035f*Mathf.Pow(1-t,.61f),22,16);
         }
 
         static void Drop(Builder b, float x, float y, float z, float width, float height,
