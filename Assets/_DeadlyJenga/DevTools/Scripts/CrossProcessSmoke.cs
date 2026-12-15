@@ -282,8 +282,8 @@ namespace DeadlyJenga.CastlePrototype
                     if (!renderer || !renderer.enabled || !renderer.sharedMesh || appearance.Appearance.skin != look ||
                         row.team < 0 || row.team != view.Team) return false;
                     if (look != AvatarSkin.EmberDragon) return true;
-                    if (renderer.sharedMaterials.Length > 1) renderer.GetPropertyBlock(props, 0);
-                    else renderer.GetPropertyBlock(props);
+                    renderer.GetPropertyBlock(props, 0);
+                    if (props.isEmpty) renderer.GetPropertyBlock(props);
                     var tint = props.GetColor("_BaseColor");
                     detail += $", surface={tint}, expected={row.color}";
                     return Vector4.Distance(tint, row.color) < .025f;
