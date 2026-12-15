@@ -8,7 +8,9 @@ namespace DeadlyJenga.Presentation
 {
     sealed partial class CloudView
     {
-        static bool ReplacedCloud(string label)=>label.StartsWith("Marshmallow fringe")||label.Contains("Far cloud sea");
+        static bool ReplacedCloud(string label)=>
+            label.StartsWith("Marshmallow fringe")||label.Contains("Far cloud sea")||
+            (label.StartsWith("Billows ")&&(label.Contains("Sunlit cream")||label.Contains("Chantilly")));
 
         void FinishCity(MeshFilter[] filters)
         {
