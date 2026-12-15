@@ -26,11 +26,18 @@ namespace DeadlyJenga.DevTools.Editor
                 SessionState.SetBool(Key, false);
                 SessionState.EraseBool(Key + "SecondTrio");
                 SessionState.EraseBool(Key + "SixSkins");
+                SessionState.EraseBool(Key + "NextSix");
                 int code = SessionState.GetInt(Key + "Exit", 2);
                 if (SessionState.GetString("DJWarm.id", "") != "")
                     File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
                 else EditorApplication.Exit(code);
             };
+        }
+
+        public static void RunNextSix()
+        {
+            SessionState.SetBool(Key + "NextSix", true);
+            RunBatch();
         }
 
         public static void RunSixSkins()
@@ -128,7 +135,10 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new InvalidOperationException("Dragon appearance round trip failed " + choice);
             }
             Debug.Log("PASS Wardrobe green and Ember JSON and survivor packet round trips");
-            var ids = SessionState.GetBool(Key + "SixSkins", false)
+            var ids = SessionState.GetBool(Key + "NextSix", false)
+                ? new[] { AvatarSkin.HoneyBear, AvatarSkin.Reindeer, AvatarSkin.Squirrel,
+                    AvatarSkin.Otter, AvatarSkin.Lion, AvatarSkin.Walrus }
+                : SessionState.GetBool(Key + "SixSkins", false)
                 ? new[] { AvatarSkin.Cat, AvatarSkin.Koala, AvatarSkin.Snowman, AvatarSkin.Pineapple,
                     AvatarSkin.GoldenRetriever, AvatarSkin.Elephant }
                 : SessionState.GetBool(Key + "SecondTrio", false)
