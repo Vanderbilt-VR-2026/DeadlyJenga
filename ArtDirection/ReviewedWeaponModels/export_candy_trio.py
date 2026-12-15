@@ -24,6 +24,9 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from weapon_faces import check_faces
+
 source, destination = map(Path, sys.argv[sys.argv.index("--") + 1:])
 models = [
     ("Duo/Break Time/Break Time Rig","BreakTimeAR",2.708,.303,.177),
@@ -62,7 +65,7 @@ for index, (name, resource, tip, height, scale) in enumerate(models):
             obj.data.bevel_resolution=min(1,obj.data.bevel_resolution)
         elif len(obj.data.polygons)>65 and not pulp:
             mod=obj.modifiers.new("Runtime budget","DECIMATE")
-            mod.ratio=min(.45,max(.006,(85 if index==0 else 240)/len(obj.data.polygons)))
+            mod.ratio=min(.45,max(.006,(113 if index==0 else 340)/len(obj.data.polygons)))
         model = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
         mesh = model.to_mesh()
         mesh.calc_loop_triangles()
@@ -78,7 +81,13 @@ for index, (name, resource, tip, height, scale) in enumerate(models):
             shader = mat.node_tree.nodes.get("Principled BSDF") if mat and mat.use_nodes else None
             color = shader.inputs["Base Color"].default_value[:] if shader else (.4,.4,.4,1)
             finish = (shader.inputs["Metallic"].default_value, 1-shader.inputs["Roughness"].default_value, 0, 0) if shader else (0,.5,0,0)
-            if mat: color=(*mat.diffuse_color[:3],1)
+            if mat and (not shader or shader.inputs["Base Color"].is_linked):
+                color=(*mat.diffuse_color[:3],1)
+            tag=0
+            if pulp: tag=12
+            elif mat and mat.name.startswith("Strawberry sugar jelly"): tag=13
+            elif index==0 and part==1 and obj.name.startswith(("Moulded chocolate","Raised centre","Coin emboss")): tag=18
+            finish=(*finish[:3],tag)
             for loop in (reversed(tri.loops) if flip else tri.loops):
                 p = matrix @ mesh.vertices[mesh.loops[loop].vertex_index].co
                 n = (normal_matrix @ mesh.corner_normals[loop].vector).normalized()
@@ -103,4 +112,5 @@ for index, (name, resource, tip, height, scale) in enumerate(models):
     if index == 1:
         path = destination / (resource+".bytes")
         path.write_bytes(cherry(path.read_bytes()))
+    check_faces(destination / (resource+".bytes"), repair=True)
     print("EXPORTED",name,[(p,len(v),len(i)) for p,(v,i) in pieces.items()],flush=True)

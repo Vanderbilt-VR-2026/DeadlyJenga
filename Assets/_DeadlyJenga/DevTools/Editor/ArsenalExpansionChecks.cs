@@ -1502,7 +1502,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var actions = runtime.Frame.equipmentActions.Where(a => a.id > before && a.kind == EquipmentKind.BarbedBat).ToArray();
                 var shift = Vector3.Distance(previousPalm.position, currentPalm.position);
                 File.AppendAllText(Report, $"XR actual muzzle {equipment.MuzzlePose.position:F3}, {equipment.MuzzlePose.rotation * Vector3.forward:F3}; actions {string.Join(", ", actions.Select(action => action.action + "@" + action.position.ToString("F3")))}" + Environment.NewLine);
-                File.AppendAllText(Report, $"Wrist-only sweep moved {shift:F3}m and rotated {Quaternion.Angle(previousPalm.rotation,currentPalm.rotation):F1}° (actions={actions.Length}).\n");
+                File.AppendAllText(Report, $"Wrist-only sweep moved {shift:F3}m and rotated {Quaternion.Angle(previousPalm.rotation,currentPalm.rotation):F1}Ã‚Â° (actions={actions.Length}).\n");
                 Check(equipment && equipment.Equipment.drawn && shift < .11f &&
                     actions.Count(a => a.action == EquipmentAction.Shot) == 1 &&
                     actions.All(a => a.action != EquipmentAction.Impact) &&
@@ -1673,7 +1673,16 @@ namespace DeadlyJenga.DevTools.Editor
                     if (visual && kind==EquipmentKind.MelonRush)
                     {
                         Check(Quaternion.Angle(visual.Find("Animated ammunition assembly").localRotation,Quaternion.identity)>100,"Lid open");
-                        Check(!visual.Find("Bite 1").gameObject.activeSelf && visual.Find("Bite 5").gameObject.activeSelf,"Partial reload bites");
+                        var properties = new MaterialPropertyBlock();
+                        for (int i=1; i<=5; i++)
+                        {
+                            var pulp = visual.Find("Bite "+i).GetComponentInChildren<MeshRenderer>();
+                            Check(pulp && pulp.enabled && pulp.sharedMaterial.HasProperty("_BitePhase"),
+                                "Continuous pulp surface "+i);
+                            pulp.GetPropertyBlock(properties);
+                            float bitePhase = properties.GetFloat("_BitePhase");
+                            Check(bitePhase >= .24f && bitePhase < .607f, "Partial reload bites "+i);
+                        }
                     }
                 }
                 else if (kind==EquipmentKind.DinerDashLong)
@@ -1814,6 +1823,14 @@ namespace DeadlyJenga.DevTools.Editor
                 var primary = active.leftHanded ? hands.left : hands.right;
                 var secondary = active.leftHanded ? hands.right : hands.left;
                 TraceHeld(runtime,player,item,$"primarySkeleton={primary.skeletonTracked} secondarySkeleton={secondary.skeletonTracked} separation={Vector3.Distance(primary.position,secondary.position):F3}");
+                if (item >= EquipmentKind.MidnightMintLMG && item <= EquipmentKind.HoneyHavoc)
+                {
+                    Check(EquipmentModelData.Parts.TryGetValue(item,out var models) && models.Length > 0 &&
+                        models.All(x => x.mesh && x.mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color) &&
+                            x.mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord0) &&
+                            x.material && x.material.shader && x.material.shader.isSupported &&
+                            !UnityEditor.ShaderUtil.ShaderHasError(x.material.shader)),item+" color, finish and supported shader");
+                }
                 Check(active.kind == item && active.drawn && (primary.skeletonTracked || item == EquipmentKind.PoweredArmor),item+" equipped and posed");
                 if (EquipmentSpecifications.Get(item).twoHanded || item is EquipmentKind.DualUzi or EquipmentKind.BearKnuckles or EquipmentKind.FudgeTwins)
                     Check(secondary.skeletonTracked && Vector3.Distance(primary.position,secondary.position)>.065f,item+" support hand");

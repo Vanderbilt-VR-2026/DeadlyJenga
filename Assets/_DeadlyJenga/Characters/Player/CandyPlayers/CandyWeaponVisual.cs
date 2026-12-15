@@ -539,6 +539,7 @@ namespace DeadlyJenga.CandyPlayers
                 lastDrillRounds = -1;
                 feed = root.Find(FeedAssembly);
                 sugarRounds = -1;
+                candySurfaces = null;
                 brawlSwingAt = float.NegativeInfinity;
                 links = null;
                 if (kind == EquipmentKind.GlazeChain)

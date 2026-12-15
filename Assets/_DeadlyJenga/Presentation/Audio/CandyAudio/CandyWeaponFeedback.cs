@@ -133,7 +133,7 @@ namespace DeadlyJenga.CandyAudio
             {
                 if(CandyWeaponImpacts.VisibleToAnyCamera(item.position,90))
                 {
-                    var start=item.kind==EquipmentKind.StockPistol?CandyArsenalEffects.SnapToMuzzle(runtime,item):item.position;
+                    var start=CandyArsenalEffects.SnapToMuzzle(runtime,item);
                     trails.Fire(start,item.endpoints,item.shotgun,item.kind,CandyWeaponImpacts.SidearmOwnerColor(runtime,item));
                 }
             }

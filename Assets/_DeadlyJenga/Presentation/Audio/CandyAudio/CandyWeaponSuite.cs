@@ -172,7 +172,7 @@ namespace DeadlyJenga.CandyAudio
         {
             var sound = Cue(weapon, cue);
             if (sound == null) return false;
-            engine.PlayCue(sound, position, 1, owner);
+            engine.PlayCue(sound, position, cue is "swing" or "hit-player" or "hit-block" ? 1.3f : 1f, owner);
             return true;
         }
 
@@ -284,6 +284,7 @@ namespace DeadlyJenga.CandyAudio
 
             bool fire = cue == "fire";
             bool swing = cue == "swing";
+            bool melee = swing || cue is "hit-player" or "hit-block";
             bool explosion = weapon is "rpg" or "sugar-corps" or "storm-axe-bolt" && cue == "impact";
             var made = new CandyAudioCue
             {
@@ -293,13 +294,13 @@ namespace DeadlyJenga.CandyAudio
                 variants = takes.ToArray(),
                 bus = CandyBus.Character,
                 // Q21: gunfire, swings and hits were too quiet and faded out too close, so distant fights went unheard.
-                volume = fire ? 1f : swing ? .8f : explosion ? .95f : .9f,
+                volume = fire || melee ? 1f : explosion ? .95f : .9f,
                 pitch = new Vector2(.98f, 1.02f),
                 loop = cue.EndsWith("-loop", System.StringComparison.Ordinal) || cue == "player-crackle",
                 cooldown = weapon == "chaingun" ? .045f : weapon == "wrist-laser" && cue == "impact" ? .3f : .03f,
                 maxVoices = weapon == "chaingun" ? 3 : 6,
-                priority = explosion ? 30 : fire ? 45 : 70,
-                minDistance = explosion ? 6 : fire ? 6 : swing ? 2 : 3,
+                priority = explosion ? 30 : fire ? 45 : melee ? 48 : 70,
+                minDistance = explosion ? 6 : fire ? 6 : melee ? 4 : 3,
                 maxDistance = explosion ? 160 : fire ? 150 : swing ? 35 : 90
             };
             if (weapon == "water-pistol" && fire) made.volume = 1f;

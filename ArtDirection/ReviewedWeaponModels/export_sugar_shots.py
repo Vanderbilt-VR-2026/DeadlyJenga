@@ -5,6 +5,9 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from weapon_faces import check_faces
+
 source, destination = map(Path, sys.argv[sys.argv.index("--") + 1:])
 models = [
     ("A","MapleWaffleSix",2.22,.53,.147),
@@ -28,12 +31,12 @@ for index, (name, resource, tip, height, scale) in enumerate(models):
             obj.data.bevel_resolution = min(1, obj.data.bevel_resolution)
         if obj.type == "MESH" and len(obj.data.polygons)>60:
             mod = obj.modifiers.new("Game detail", "DECIMATE")
-            mod.ratio = min(.36, max(.025, 220/len(obj.data.polygons)))
+            mod.ratio = min(.36, max(.025, 315/len(obj.data.polygons)))
         if obj.type == "CURVE":
             obj.data.resolution_u = min(3,obj.data.resolution_u)
         if index in (1,2) and obj.type in {"CURVE","MESH"} and not obj.name.startswith(("Assorted","Glass globe","Gelato scoop")):
             reduced = obj.modifiers.new("Reduce molded detail", "DECIMATE")
-            reduced.ratio = .24 if index == 2 else .52
+            reduced.ratio = .38 if index == 2 else .64
         model = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
         mesh = model.to_mesh()
         mesh.calc_loop_triangles()
@@ -61,7 +64,16 @@ for index, (name, resource, tip, height, scale) in enumerate(models):
             shader = mat.node_tree.nodes.get("Principled BSDF") if mat and mat.use_nodes else None
             color = shader.inputs["Base Color"].default_value[:] if shader else (.4,.4,.4,1)
             finish = (shader.inputs["Metallic"].default_value, 1-shader.inputs["Roughness"].default_value, 0, 0) if shader else (0,.5,0,0)
-            for loop in reversed(tri.loops):
+            tag = 0
+            if mat and mat.name.startswith(("Golden waffle crust","Toasted cone")):
+                color=(*mat.diffuse_color[:3],1)
+                tag=11
+            if index == 0 and obj.name.startswith("Toffee end stamp"):
+                tag=50 + int(obj.name.split(".")[-1] if "." in obj.name else 0) % 6
+            if index == 3 and obj.name.startswith("Glossy muzzle lip"):
+                tag=16 + int("." in obj.name)
+            finish=(*finish[:3],tag)
+            for loop in tri.loops:
                 p = matrix @ mesh.vertices[mesh.loops[loop].vertex_index].co
                 n = (normal_matrix @ mesh.corner_normals[loop].vector).normalized()
                 if glass: color=(.64,.86,1,.15)
@@ -76,4 +88,5 @@ for index, (name, resource, tip, height, scale) in enumerate(models):
             out.write(struct.pack("<BBII",part,glass,len(vertices),len(indices)))
             out.writelines(vertices)
             out.write(struct.pack(f"<{len(indices)}I", *indices))
+    check_faces(destination / (resource+".bytes"), repair=True)
     print("EXPORTED",name,[(p,len(v),len(i)) for p,(v,i) in pieces.items()],flush=True)

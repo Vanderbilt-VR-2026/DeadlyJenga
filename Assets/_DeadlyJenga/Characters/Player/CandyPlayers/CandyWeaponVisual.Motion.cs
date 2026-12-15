@@ -598,15 +598,6 @@ namespace DeadlyJenga.CandyPlayers
 
             float open = Ease(.01f,.18f,phase) - Ease(.76f,.96f,phase);
             TurnCandyPart(assembly, new Vector3(0,.174f,.385f), 133 * open);
-            for (int i=0; i<5; i++)
-            {
-                var slice = sugarPieces[14+i];
-                float fill = 1 - Ease(.218f+.10f*i,.246f+.10f*i,phase)
-                    + Ease(.71f+.026f*i,.82f+.026f*i,phase);
-                slice.localScale = new Vector3(1,fill,1);
-                slice.localPosition = Vector3.up * (.044f * (1-fill));
-                if (slice.gameObject.activeSelf != (fill>0)) slice.gameObject.SetActive(fill>0);
-            }
             for (int i=0; i<14; i++)
             {
                 int bite = i<2 ? 4 : i<6 ? 3 : i<8 ? 2 : i<12 ? 1 : 0;
@@ -620,9 +611,11 @@ namespace DeadlyJenga.CandyPlayers
         {
             var yaw = Quaternion.Euler(0,frame.headRotation.eulerAngles.y,0);
             var turn = yaw * Quaternion.Euler(0,left ? 90 : -90,0);
-            float chew = Mathf.Clamp((phase-.233f)*10,0,4);
-            float bite = Mathf.Pow(Mathf.Abs(Mathf.Cos(chew*Mathf.PI)),4);
-            var mouth = frame.head + yaw * new Vector3(0,-.132f+.027f*bite,.119f) * frame.scale;
+            float cycle = Mathf.Clamp((phase-.233f)*10,0,4);
+            float chew = Mathf.Floor(cycle) + Ease(.15f,.85f,Mathf.Repeat(cycle,1));
+            float bite = Mathf.Pow(Mathf.Abs(Mathf.Cos(cycle*Mathf.PI)),4);
+            turn *= Quaternion.Euler((left ? -1 : 1)*3*Mathf.Sin(cycle*Mathf.PI),0,9*(1-bite));
+            var mouth = frame.head + yaw * new Vector3(0,-.145f+.058f*bite,.146f-.045f*bite) * frame.scale;
             var fruit = new Vector3(0,.165f,-.03f+.086f*chew);
             return new Pose(mouth - turn * fruit * ModelScale(EquipmentKind.MelonRush,frame.scale),turn);
         }
@@ -711,6 +704,36 @@ namespace DeadlyJenga.CandyPlayers
             _ => new Vector3(0,.137f,.108f)
         };
 
+        static readonly int CandySpent = Shader.PropertyToID("_CandySpent");
+        static readonly int BitePhase = Shader.PropertyToID("_BitePhase");
+        MaterialPropertyBlock candyProperties;
+        MeshRenderer[] candySurfaces;
+        float previousSpent, previousBite;
+
+        void PresentCandyFill(EquipmentState state, int capacity, float phase)
+        {
+            if (capacity <= 0) return;
+            float spent = state.magazineInitialized ? Mathf.Clamp01(1 - state.rounds / (float)capacity) : 0;
+            float bite = kind == EquipmentKind.MelonRush ? phase : 0;
+            if (phase > 0) spent *= 1 - Ease(.45f,.80f,phase);
+            if (candySurfaces == null)
+            {
+                candySurfaces = root.GetComponentsInChildren<MeshRenderer>(true);
+                candyProperties ??= new MaterialPropertyBlock();
+            }
+            else if (spent == previousSpent && bite == previousBite) return;
+            previousSpent = spent;
+            previousBite = bite;
+            foreach (var surface in candySurfaces)
+            {
+                if (!surface || surface.sharedMaterial != duplexCoating) continue;
+                surface.GetPropertyBlock(candyProperties);
+                candyProperties.SetFloat(CandySpent,spent);
+                candyProperties.SetFloat(BitePhase,bite);
+                surface.SetPropertyBlock(candyProperties);
+            }
+        }
+
         void PresentFeed(Transform assembly, EquipmentState state, bool left, bool secondary)
         {
             if (!assembly || kind >= EquipmentKind.MacaronMaul && kind <= EquipmentKind.HoneyHavoc) return;
@@ -718,6 +741,8 @@ namespace DeadlyJenga.CandyPlayers
             bool reloading = kind != EquipmentKind.ChainGun && state.drawn && state.reloadRemaining > 0 &&
                 spec.reloadSeconds > 0 && (!spec.melee || state.shotgun);
             float phase = reloading ? 1 - Mathf.Clamp01(state.reloadRemaining / spec.reloadSeconds) : 0;
+            if (kind >= EquipmentKind.MidnightMintLMG && kind <= EquipmentKind.MelonRush && !secondary)
+                PresentCandyFill(state,spec.magazine,phase);
             if (kind >= EquipmentKind.MapleWaffleSix && kind <= EquipmentKind.MelonRush)
             {
                 PresentSugar(assembly,state,phase);

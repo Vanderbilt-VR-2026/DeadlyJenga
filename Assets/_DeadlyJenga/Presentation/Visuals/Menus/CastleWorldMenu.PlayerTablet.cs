@@ -104,7 +104,8 @@ namespace DeadlyJenga.CastlePrototype
         float tabletRefreshAt;
         RectTransform tabletDeveloperGrid, tabletDeveloperWeapons;
         bool tabletWeaponsOpen;
-        int tabletWeaponCategory, tabletWeaponOffset;
+        const int WeaponsPerPage = 10;
+        int rangedPage, meleePage;
         EquipmentKind tabletWeaponSelected = EquipmentKind.Blaster;
         bool tabletGiveAll, tabletRepeat;
         Text tabletSelectedWeaponTitle, tabletSelectedWeaponStats;
@@ -132,7 +133,7 @@ namespace DeadlyJenga.CastlePrototype
             var nav = TabletRoot("Player tablet tabs");
             tabletNav = nav;
 
-            tabletDevBackButton = TabletControl(tabletTabs, nav, () => "◄", new Vector2(-485, 316), new Vector2(56, 56),
+            tabletDevBackButton = TabletControl(tabletTabs, nav, () => "â—„", new Vector2(-485, 316), new Vector2(56, 56),
                 OnDeveloperBackClicked, allowed: IsDevBackButtonActive, font: 28, accent: TabletPanel);
             tabletDevBackButton.Button.image.sprite = JuicyCircleSprite;
             tabletDevBackButton.Button.image.type = Image.Type.Simple;
@@ -144,7 +145,7 @@ namespace DeadlyJenga.CastlePrototype
             devTab.Button.image.sprite = null;
             devTab.Button.image.type = Image.Type.Simple;
 
-            var close = TabletControl(tabletTabs,nav,()=>"✕",new(450,316),new(58,58),()=>session.SetMenu(false),accent:JuicyRed,font:34);
+            var close = TabletControl(tabletTabs,nav,()=>"âœ•",new(450,316),new(58,58),()=>session.SetMenu(false),accent:JuicyRed,font:34);
             close.Button.image.sprite = JuicyCircleSprite;
             close.Button.image.type = Image.Type.Simple;
 
@@ -430,7 +431,7 @@ namespace DeadlyJenga.CastlePrototype
             if (comfortSliderTitle)
                 comfortSliderTitle.text = isSnap ? "SNAP ANGLE FINE TUNING" : "TURN SPEED FINE TUNING";
             if (comfortSliderValueText)
-                comfortSliderValueText.text = isSnap ? $"<color=#52ffc6>{val:0}°</color>" : $"<color=#52ffc6>{val:0}°/s</color>";
+                comfortSliderValueText.text = isSnap ? $"<color=#52ffc6>{val:0}Â°</color>" : $"<color=#52ffc6>{val:0}Â°/s</color>";
         }
 
         void BuildTabletComfort(RectTransform page)
@@ -519,21 +520,21 @@ namespace DeadlyJenga.CastlePrototype
                 () => SetTabletArClimb(true), () => ArClimb, () => true, TabletCoral, font: 22).Button.name = "Climb & Vault AR Climb";
 
             // Bottom Row (y = -277):
-            // Left: Speed / Snap Angle Traversal with stacked ▲ / ▼ buttons to the right
+            // Left: Speed / Snap Angle Traversal with stacked â–² / â–¼ buttons to the right
             TabletControl(tabletActions, comfortMainGroup, () => Settings?.TurnLabel == "Snap"
-                ? $"Snap angle  {Settings.SnapAngle:0}°" : Settings?.TurnLabel == "PhysicalOnly"
-                ? "Physical turning" : $"Turn speed  {Settings?.SmoothTurnSpeed:0}°/s",
+                ? $"Snap angle  {Settings.SnapAngle:0}Â°" : Settings?.TurnLabel == "PhysicalOnly"
+                ? "Physical turning" : $"Turn speed  {Settings?.SmoothTurnSpeed:0}Â°/s",
                 new Vector2(-310, -277), new Vector2(300, 64),
                 () => OpenComfortSlider(),
                 allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 22);
 
-            // Stacked directly to the right: ▲ (up) directly above ▼ (down)
-            TabletControl(tabletActions, comfortMainGroup, () => "▲", new Vector2(-125, -261), new Vector2(50, 30),
+            // Stacked directly to the right: â–² (up) directly above â–¼ (down)
+            TabletControl(tabletActions, comfortMainGroup, () => "â–²", new Vector2(-125, -261), new Vector2(50, 30),
                 () => StepTurnPreset(true), allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 18);
 
-            TabletControl(tabletActions, comfortMainGroup, () => "▼", new Vector2(-125, -293), new Vector2(50, 30),
+            TabletControl(tabletActions, comfortMainGroup, () => "â–¼", new Vector2(-125, -293), new Vector2(50, 30),
                 () => StepTurnPreset(false), allowed: () => Settings != null && Settings.TurnLabel != "PhysicalOnly",
                 accent: TabletCoral, font: 18);
 
@@ -613,20 +614,20 @@ namespace DeadlyJenga.CastlePrototype
             TabletRule(comfortSliderGroup, Vector2.zero, new Vector2(990, 580), new Color(.12f, .05f, .18f, .98f),true);
 
             comfortSliderTitle = TabletText(comfortSliderGroup, "TURN SPEED FINE TUNING", new Vector2(0, 215), new Vector2(900, 50), 38);
-            comfortSliderValueText = TabletText(comfortSliderGroup, "120°/s", new Vector2(0, 140), new Vector2(700, 68), 58);
+            comfortSliderValueText = TabletText(comfortSliderGroup, "120Â°/s", new Vector2(0, 140), new Vector2(700, 68), 58);
             comfortSliderValueText.supportRichText = true;
 
             // 1-degree & 10-degree step buttons
-            TabletControl(tabletActions, comfortSliderGroup, () => "-10°", new Vector2(-300, 55), new Vector2(130, 58),
+            TabletControl(tabletActions, comfortSliderGroup, () => "-10Â°", new Vector2(-300, 55), new Vector2(130, 58),
                 () => AdjustComfortValue(-10f), font: 24, accent: TabletCoral);
 
-            TabletControl(tabletActions, comfortSliderGroup, () => "-1°", new Vector2(-110, 55), new Vector2(120, 58),
+            TabletControl(tabletActions, comfortSliderGroup, () => "-1Â°", new Vector2(-110, 55), new Vector2(120, 58),
                 () => AdjustComfortValue(-1f), font: 24, accent: TabletCoral);
 
-            TabletControl(tabletActions, comfortSliderGroup, () => "+1°", new Vector2(110, 55), new Vector2(120, 58),
+            TabletControl(tabletActions, comfortSliderGroup, () => "+1Â°", new Vector2(110, 55), new Vector2(120, 58),
                 () => AdjustComfortValue(1f), font: 24, accent: TabletCoral);
 
-            TabletControl(tabletActions, comfortSliderGroup, () => "+10°", new Vector2(300, 55), new Vector2(130, 58),
+            TabletControl(tabletActions, comfortSliderGroup, () => "+10Â°", new Vector2(300, 55), new Vector2(130, 58),
                 () => AdjustComfortValue(10f), font: 24, accent: TabletCoral);
 
             // Preset shortcut row
@@ -634,7 +635,7 @@ namespace DeadlyJenga.CastlePrototype
             for (int i = 0; i < presets.Length; i++)
             {
                 float p = presets[i];
-                TabletControl(tabletActions, comfortSliderGroup, () => $"{p:0}°", new Vector2(-390 + i * 130, -25), new Vector2(115, 52),
+                TabletControl(tabletActions, comfortSliderGroup, () => $"{p:0}Â°", new Vector2(-390 + i * 130, -25), new Vector2(115, 52),
                     () => {
                         if (Settings?.TurnLabel == "Snap") ApplyTabletSnapAngle(Mathf.Clamp(p, 15f, 90f));
                         else ApplyTabletSmoothSpeed(p);
@@ -648,17 +649,17 @@ namespace DeadlyJenga.CastlePrototype
             }
 
             // Scrub step buttons
-            TabletControl(tabletActions, comfortSliderGroup, () => "<< MIN 15°", new Vector2(-280, -100), new Vector2(165, 52),
+            TabletControl(tabletActions, comfortSliderGroup, () => "<< MIN 15Â°", new Vector2(-280, -100), new Vector2(165, 52),
                 () => {
                     if (Settings?.TurnLabel == "Snap") ApplyTabletSnapAngle(15f);
                     else ApplyTabletSmoothSpeed(15f);
                     UpdateComfortSliderUI();
                 }, font: 20, accent: TabletPanel);
 
-            TabletControl(tabletActions, comfortSliderGroup, () => "-25°", new Vector2(-95, -100), new Vector2(125, 52),
+            TabletControl(tabletActions, comfortSliderGroup, () => "-25Â°", new Vector2(-95, -100), new Vector2(125, 52),
                 () => AdjustComfortValue(-25f), font: 20, accent: TabletPanel);
 
-            TabletControl(tabletActions, comfortSliderGroup, () => "+25°", new Vector2(95, -100), new Vector2(125, 52),
+            TabletControl(tabletActions, comfortSliderGroup, () => "+25Â°", new Vector2(95, -100), new Vector2(125, 52),
                 () => AdjustComfortValue(25f), font: 20, accent: TabletPanel);
 
             TabletControl(tabletActions, comfortSliderGroup, () => "MAX >>", new Vector2(280, -100), new Vector2(165, 52),
@@ -669,7 +670,7 @@ namespace DeadlyJenga.CastlePrototype
                 }, font: 20, accent: TabletPanel);
 
             // Back / Done Button
-            TabletControl(tabletActions, comfortSliderGroup, () => "◄ Done", new Vector2(0, -195), new Vector2(440, 64),
+            TabletControl(tabletActions, comfortSliderGroup, () => "â—„ Done", new Vector2(0, -195), new Vector2(440, 64),
                 CloseComfortSlider, accent: CandyHudVisuals.Mint, font: 28);
 
             comfortSliderGroup.gameObject.SetActive(false);
@@ -886,55 +887,55 @@ namespace DeadlyJenga.CastlePrototype
             tabletWheelSlotPictures = new RawImage[totalSlots];
             int slotIdx = 0;
 
-            // Keep the existing three groups visible with readable, aligned choices.
-            Vector2 rangedCenter = new Vector2(420, -218);
-            for (int i = 0; i < rangedItems.Length; i++)
+            void BuildGroup(EquipmentKind[] items, float center, bool ranged)
             {
-                var kind = rangedItems[i];
-                Vector2 pos = new Vector2(-402 + (i % 2) * 184, 160 - (i / 2) * Mathf.Min(60, 362 / Mathf.Max(1,(rangedItems.Length-1)/2)));
-                string name = CleanWeaponSlotName(kind);
-                int cur = slotIdx++;
-                var slot = TabletControl(tabletActions, tabletDeveloperWeapons, () => name,
-                    pos, new Vector2(176, Mathf.Min(54, 352 / Mathf.Max(1,(rangedItems.Length-1)/2))), () => SelectWeaponKind(kind),
-                    selected: () => tabletWeaponSelected == kind, font: 16);
-                slot.Label.resizeTextForBestFit = true;
-                slot.Label.resizeTextMinSize = 15;
-                slot.Label.resizeTextMaxSize = 16;
-                slot.Label.rectTransform.anchoredPosition = new Vector2(28, 0);
-                slot.Label.rectTransform.sizeDelta = new Vector2(112, 49);
-                var pic = TabletPicture((RectTransform)slot.Button.transform, null, new Vector2(-57, 0), new Vector2(52, 46));
-                tabletWheelSlotButtons[cur] = slot;
-                tabletWheelSlotPictures[cur] = pic;
-                SetPictureSprite(pic, CandyWeaponIcons.Get(kind), kind);
+                int pages = Mathf.Max(1, (items.Length + WeaponsPerPage - 1) / WeaponsPerPage);
+                int Page() => ranged ? rangedPage : meleePage;
+                void ChangePage(int delta)
+                {
+                    int next = (Page() + delta + pages) % pages;
+                    if (ranged) rangedPage = next;
+                    else meleePage = next;
+                    RefreshWeaponPages();
+                }
+                for (int i = 0; i < items.Length; i++)
+                {
+                    int cell = i % WeaponsPerPage;
+                    var kind = items[i];
+                    string title = CleanWeaponSlotName(kind);
+                    var pos = new Vector2(center - 92 + (cell % 2) * 184, 161 - (cell / 2) * 61);
+                    var slot = TabletControl(tabletActions, tabletDeveloperWeapons, () => title,
+                        pos, new Vector2(176, 54), () => SelectWeaponKind(kind),
+                        selected: () => tabletWeaponSelected == kind, font: 16);
+                    slot.Label.resizeTextForBestFit = true;
+                    slot.Label.resizeTextMinSize = 13;
+                    slot.Label.resizeTextMaxSize = 16;
+                    slot.Label.rectTransform.anchoredPosition = new Vector2(28, 0);
+                    slot.Label.rectTransform.sizeDelta = new Vector2(112, 48);
+                    var pic = TabletPicture((RectTransform)slot.Button.transform, null, new Vector2(-57, 0), new Vector2(50, 44));
+                    tabletWheelSlotButtons[slotIdx] = slot;
+                    tabletWheelSlotPictures[slotIdx++] = pic;
+                    SetPictureSprite(pic, CandyWeaponIcons.Get(kind), kind);
+                }
+                if (pages == 1) return;
+                TabletControl(tabletActions, tabletDeveloperWeapons, () => "Previous",
+                    new Vector2(center - 118, -144), new Vector2(122, 42), () => ChangePage(-1), font: 17);
+                TabletControl(tabletActions, tabletDeveloperWeapons, () => $"{Page()+1} / {pages}",
+                    new Vector2(center, -144), new Vector2(98, 42), () => ChangePage(1), font: 17, accent: TabletPanel);
+                TabletControl(tabletActions, tabletDeveloperWeapons, () => "Next",
+                    new Vector2(center + 118, -144), new Vector2(122, 42), () => ChangePage(1), font: 17);
             }
+            BuildGroup(rangedItems, -310, true);
+            BuildGroup(meleeItems, 66, false);
+            RefreshWeaponPages();
 
             TabletControl(tabletActions, tabletDeveloperWeapons, () => tabletGiveAll ? "Target: everyone" : "Target: myself",
-                rangedCenter, new Vector2(210, 40), () => {
+                new Vector2(420, -218), new Vector2(210, 40), () => {
                     tabletGiveAll = !tabletGiveAll;
                     if (!tabletGiveAll) tabletRepeat = false;
                 }, font: 17, accent: TabletPanel);
 
             Vector2 meleeCenter = new Vector2(-430, -214);
-            for (int i = 0; i < meleeItems.Length; i++)
-            {
-                var kind = meleeItems[i];
-                Vector2 pos = new Vector2(-26 + (i % 2) * 184, 154 - (i / 2) * 74);
-                string name = CleanWeaponSlotName(kind);
-                int cur = slotIdx++;
-                var slot = TabletControl(tabletActions, tabletDeveloperWeapons, () => name,
-                    pos, new Vector2(176, 66), () => SelectWeaponKind(kind),
-                    selected: () => tabletWeaponSelected == kind, font: 16);
-                slot.Label.resizeTextForBestFit = true;
-                slot.Label.resizeTextMinSize = 15;
-                slot.Label.resizeTextMaxSize = 16;
-                slot.Label.rectTransform.anchoredPosition = new Vector2(28, 0);
-                slot.Label.rectTransform.sizeDelta = new Vector2(112, 56);
-                var pic = TabletPicture((RectTransform)slot.Button.transform, null, new Vector2(-57, 0), new Vector2(52, 46));
-                tabletWheelSlotButtons[cur] = slot;
-                tabletWheelSlotPictures[cur] = pic;
-                SetPictureSprite(pic, CandyWeaponIcons.Get(kind), kind);
-            }
-
             var centerBtn = TabletControl(tabletActions, tabletDeveloperWeapons, () => "",
                 meleeCenter, new Vector2(96, 60), GiveSelectedWeapon, font: 11, accent: TabletPanel);
             tabletCenterWeaponPicture = TabletPicture((RectTransform)centerBtn.Button.transform, null, Vector2.zero, new Vector2(80, 48));
@@ -971,7 +972,7 @@ namespace DeadlyJenga.CastlePrototype
             tabletSelectedWeaponStats = TabletText(tabletDeveloperWeapons, "", new Vector2(-95, -230), new Vector2(540, 30), 15);
 
             // Bottom Merged Row: Back to Developer Tools
-            TabletControl(tabletActions, tabletDeveloperWeapons, () => "◄ Back to Developer Tools",
+            TabletControl(tabletActions, tabletDeveloperWeapons, () => "â—„ Back to Developer Tools",
                 new Vector2(0, -287), new Vector2(980, 48), CloseWeaponWheel, accent: TabletPanel, font: 24);
         }
 
@@ -980,6 +981,17 @@ namespace DeadlyJenga.CastlePrototype
             tabletWeaponSelected = kind;
             SetPictureSprite(tabletCenterWeaponPicture, CandyWeaponIcons.Get(tabletWeaponSelected), tabletWeaponSelected);
             RefreshWeaponWheelStats();
+        }
+
+        void RefreshWeaponPages()
+        {
+            int slot = 0;
+            for (int group = 0; group < 2; group++)
+            {
+                int page = group == 0 ? rangedPage : meleePage;
+                for (int i = 0; i < WheelGroups[group].Length; i++)
+                    tabletWheelSlotButtons[slot++].Button.gameObject.SetActive(i / WeaponsPerPage == page);
+            }
         }
 
         void OpenWeaponWheel()
@@ -1070,7 +1082,7 @@ namespace DeadlyJenga.CastlePrototype
             string rate = $"Rate: {1f/Mathf.Max(0.05f, spec.cooldown):0.0}/s";
             if (kind == EquipmentKind.ChainGun)
                 return $"Damage: {spec.damage:0}   Range: {spec.range:0}m\nHeat only, cools on release   {rate}";
-            string mag = spec.magazine > 0 ? spec.magazine.ToString() : "∞";
+            string mag = spec.magazine > 0 ? spec.magazine.ToString() : "âˆž";
             return $"Damage: {spec.damage:0}   Range: {spec.range:0}m\nMag: {mag}   {rate}";
         }
 
@@ -1135,7 +1147,7 @@ namespace DeadlyJenga.CastlePrototype
             {
                 tile.ToolTile=true;tile.Button.image.sprite=ToolTileSprite;tile.Button.image.type=Image.Type.Simple;
                 tile.Label.rectTransform.anchoredPosition=new Vector2(29,0);tile.Label.rectTransform.sizeDelta=new Vector2(184,82);
-                var chevron=TabletText((RectTransform)tile.Button.transform,"›",new(133,0),new(32,64),40);
+                var chevron=TabletText((RectTransform)tile.Button.transform,"â€º",new(133,0),new(32,64),40);
                 chevron.color=CandyHudVisuals.Mint;chevron.raycastTarget=false;
             }
         }
@@ -1357,7 +1369,7 @@ namespace DeadlyJenga.CastlePrototype
                         allowed?TabletCream:CandyHudVisuals.Muted;
                 }
 
-                string title=(selected&&!isTab?"✓ ":"")+control.Title();
+                string title=(selected&&!isTab?"âœ“ ":"")+control.Title();
                 if(control.Label.text!=title) control.Label.text=title;
                 if(!hover||!pressed)continue;
                 control.Select();
@@ -1376,21 +1388,21 @@ namespace DeadlyJenga.CastlePrototype
                 leftController.enabled=rightController.enabled=true;
                 leftController.texture=keyboardArt;
                 rightController.texture=mouseArt;
-                leftControllerHelp.text=ColorActions("WASD  ·  Move\nShift  ·  Sprint\nSpace  ·  Jump / hold to climb");
-                rightControllerHelp.text=ColorActions("Mouse  ·  Look\nLeft click  ·  Use weapon\nEsc  ·  Open menu");
+                leftControllerHelp.text=ColorActions("WASD  Â·  Move\nShift  Â·  Sprint\nSpace  Â·  Jump / hold to climb");
+                rightControllerHelp.text=ColorActions("Mouse  Â·  Look\nLeft click  Â·  Use weapon\nEsc  Â·  Open menu");
                 return;
             }
             bool left=ControllerPose(camera,true,out _,out _),right=ControllerPose(camera,false,out _,out _);
             bool tracked=session.Player?.HasHandTracking==true;
             tabletInputLayout.text=left&&right
-                ?"Two controllers  ·  "+(DominantLeft?"Left":"Right")+" dominant"
+                ?"Two controllers  Â·  "+(DominantLeft?"Left":"Right")+" dominant"
                 :left||right?(left?"Left":"Right")+" controller"+(tracked?" + tracked hand":""):
                 tracked?"Hand tracking":"Waiting for tracking";
             leftInputTitle.text="LEFT HAND"; rightInputTitle.text="RIGHT HAND";
             bool reference=!left&&!right&&!tracked;
             leftController.enabled=left||reference;
             rightController.enabled=right||reference;
-            if(reference)tabletInputLayout.text="Controller reference · waiting for tracking";
+            if(reference)tabletInputLayout.text="Controller reference Â· waiting for tracking";
             leftController.texture=leftTouchArt;
             rightController.texture=rightTouchArt;
             leftControllerHelp.text=ColorActions(TabletControllerHelp(true,left||reference,right||reference,tracked));
@@ -1402,12 +1414,12 @@ namespace DeadlyJenga.CastlePrototype
         {
             string Tint(string part)
             {
-                int dot=part.IndexOf('·');
+                int dot=part.IndexOf('Â·');
                 if(dot<0)return part;
                 string action=part.Substring(dot+1).Trim();
                 string color=action.StartsWith("Move")?"7CF5C8":action.StartsWith("Look")?"7CC4FF":action.StartsWith("Jump")?"FFE066":
                     action.StartsWith("Sprint")?"FF8A80":action.Contains("menu")||action.StartsWith("Menu")?"C9A7FF":action.Contains("weapon")?"FF9AD5":null;
-                return color==null?part:"<color=#"+color+"><b>"+part.Substring(0,dot).TrimEnd()+"</b></color>  ·  "+action;
+                return color==null?part:"<color=#"+color+"><b>"+part.Substring(0,dot).TrimEnd()+"</b></color>  Â·  "+action;
             }
             var lines=help.Split('\n');
             for(int i=0;i<lines.Length;i++)
@@ -1422,10 +1434,10 @@ namespace DeadlyJenga.CastlePrototype
         string TabletControllerHelp(bool left,bool present,bool other,bool tracked)
         {
             if(!present)return tracked?"Tracked hand\nPinch to select":"Controller inactive";
-            if(!other)return "Stick · Move\nGrip + stick · Look\n"+(left?"X · Jump  /  Y · Menu":"A · Jump  /  Grip + B · Menu");
-            string roles=left==DominantLeft?"Stick · Look\n"+(left?"X":"A")+" · Jump\nTrigger · Use weapon":
-                "Stick · Move\nStick click · Sprint";
-            return left?roles+"\nY · Open menu":roles;
+            if(!other)return "Stick Â· Move\nGrip + stick Â· Look\n"+(left?"X Â· Jump  /  Y Â· Menu":"A Â· Jump  /  Grip + B Â· Menu");
+            string roles=left==DominantLeft?"Stick Â· Look\n"+(left?"X":"A")+" Â· Jump\nTrigger Â· Use weapon":
+                "Stick Â· Move\nStick click Â· Sprint";
+            return left?roles+"\nY Â· Open menu":roles;
         }
     }
 }

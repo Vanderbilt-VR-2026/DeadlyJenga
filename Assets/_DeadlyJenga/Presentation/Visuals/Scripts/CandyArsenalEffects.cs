@@ -190,13 +190,15 @@ namespace DeadlyJenga.Presentation
             if (action.action == EquipmentAction.Impact)
             {
                 Spike(action.position,tint);
-                if (action.kind >= EquipmentKind.BreakTimeAR && CandyWeaponImpacts.VisibleToAnyCamera(action.position,90))
+                if (CandyWeaponImpacts.VisibleToAnyCamera(action.position,90))
                 {
                     var crumb = action.kind switch
                     {
                         EquipmentKind.MelonRush => new Color(.46f,1,.09f),
                         EquipmentKind.BreakTimeAR => new Color(.38f,.12f,.035f),
-                        _ => new Color(1,.64f,.72f)
+                        EquipmentKind.WaferDouble or EquipmentKind.MapleWaffleSix => new Color(1,.72f,.31f),
+                        EquipmentKind.MidnightMintLMG => new Color(.66f,1,.91f),
+                        _ => Color.Lerp(tint,Color.white,.48f)
                     };
                     if (burstParticles.isStopped) burstParticles.Play();
                     for (int i=0; i<7; i++)
@@ -218,10 +220,25 @@ namespace DeadlyJenga.Presentation
                     if (shot.owner==action.actor && shot.kind==action.kind && shot.rocketCandyVariant==action.rocketCandyVariant)
                         axis=shot.velocity;
             var orientation=Quaternion.LookRotation(axis.sqrMagnitude>.0001f?axis:Vector3.up);
-            var origin=action.position;
+            var origin=SnapToMuzzle(effectsRuntime,action);
             if (action.kind==EquipmentKind.CherryTwistBonbon)
                 origin+=orientation*Vector3.up*(action.rocketCandyVariant==0?.014f:-.014f);
-            EmitMuzzle(origin,orientation,tint,.095f,6,action.id,true);
+            float size = action.kind switch
+            {
+                EquipmentKind.CherryMetalFlintlock => .26f,
+                EquipmentKind.WaferDouble or EquipmentKind.CherryTwistBonbon => .21f,
+                EquipmentKind.BananaSplit or EquipmentKind.MapleWaffleSix => .18f,
+                EquipmentKind.MelonRush or EquipmentKind.DinerDashLong => .115f,
+                _ => .146f
+            };
+            EmitMuzzle(origin,orientation,tint,size,size>.17f?12:7,action.id,true);
+            var forward = orientation * Vector3.forward;
+            var cloud = Color.Lerp(tint,Color.white,.74f);
+            cloud.a = .34f;
+            burstParticles.Emit(new ParticleSystem.EmitParams {
+                position=origin+forward*size*.26f, velocity=forward*.55f+Vector3.up*.36f,
+                startSize=size*.64f, startLifetime=size*1.22f, startColor=cloud
+            },1);
             if (ends == null) return;
             foreach (var end in ends)
             {

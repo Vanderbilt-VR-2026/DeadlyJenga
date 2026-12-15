@@ -5,6 +5,9 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from weapon_faces import check_faces
+
 source, destination = map(Path, sys.argv[sys.argv.index("--") + 1:])
 models = [
     ("Midnight Mint LMG", "MidnightMintLMG", 3.61, .33),
@@ -30,10 +33,10 @@ for index, (name, resource, tip, height) in enumerate(models):
             obj.data.resolution_u = 1
         if obj.type == "MESH" and len(obj.data.polygons) > 60:
             mod = obj.modifiers.new("Gameplay mesh budget", "DECIMATE")
-            mod.ratio = .10 if index == 2 else .20
+            mod.ratio = .32 if index == 2 else .29
         if index == 2 and obj.type in {"CURVE","MESH"}:
             budget = obj.modifiers.new("Wafer relief reduction", "DECIMATE")
-            budget.ratio = .16
+            budget.ratio = .24
         model = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
         mesh = model.to_mesh()
         mesh.calc_loop_triangles()
@@ -58,7 +61,18 @@ for index, (name, resource, tip, height) in enumerate(models):
             shader = mat.node_tree.nodes.get("Principled BSDF") if mat and mat.use_nodes else None
             color = shader.inputs["Base Color"].default_value[:] if shader else (.4,.4,.4,1)
             finish = (shader.inputs["Metallic"].default_value, 1-shader.inputs["Roughness"].default_value, 0, 0) if shader else (0,.5,0,0)
-            for loop in reversed(tri.loops):
+            # finish.w is a material detail code in DuplexSurface.
+            n = obj.name.lower()
+            tag = 0
+            if mat and mat.name.startswith("Speckled jawbreaker"): tag = 10
+            if mat and mat.name.startswith(("Golden rolled wafer", "Wafer toasted")): tag = 11
+            if index == 0 and "spun peppermint" in n: tag = 14
+            if index == 1 and n.startswith(("jawbreaker bead", "pulled sugar bead seam")):
+                tag = 30 + int(n.rsplit(".",1)[1] if "." in n else 0) % 14
+            if index == 3 and "fizz trapped" in n: tag = 15
+            if index == 2 and "meniscus" in n: tag = 16 + int("." in n)
+            finish = (*finish[:3],tag)
+            for loop in tri.loops:
                 p = matrix @ mesh.vertices[mesh.loops[loop].vertex_index].co
                 n = (normal_matrix @ mesh.corner_normals[loop].vector).normalized()
                 if index >= 3:
@@ -76,4 +90,5 @@ for index, (name, resource, tip, height) in enumerate(models):
             out.write(struct.pack("<BBII",part,0,len(vertices),len(indices)))
             out.writelines(vertices)
             out.write(struct.pack(f"<{len(indices)}I", *indices))
+    check_faces(destination / (resource+".bytes"), repair=True)
     print("EXPORTED",name,[(p,len(v),len(i)) for p,(v,i) in pieces.items()],flush=True)

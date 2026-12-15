@@ -3,6 +3,9 @@ import bpy,sys,struct,math
 from pathlib import Path
 from mathutils import Vector,Matrix
 from collections import defaultdict
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from weapon_faces import check_faces
+
 source,destination=map(Path,sys.argv[sys.argv.index('--')+1:])
 source=source.resolve();destination=destination.resolve()
 destination.mkdir(parents=True,exist_ok=True)
@@ -74,6 +77,7 @@ for batch,file in enumerate(['StudioFour','BearAndHoney']):
             out.write(struct.pack("<BBII",part,glass,len(vertices),len(indices)))
             out.writelines(vertices)
             out.write(struct.pack(f"<{len(indices)}I", *indices))
+    check_faces(destination / (resource+".bytes"), repair=True)
     print("EXPORTED",name,[(p,len(v),len(i)) for p,(v,i) in pieces.items()],flush=True)
     for o in scene.objects:
         if o.type in ('MESH','CURVE','FONT'):o.hide_render=o not in tree
