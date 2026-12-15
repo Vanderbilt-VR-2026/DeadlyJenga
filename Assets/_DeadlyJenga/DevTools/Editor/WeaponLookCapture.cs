@@ -61,8 +61,12 @@ namespace DeadlyJenga.DevTools.Editor
             };
         }
 
-        public static void Run()
+        public static void Run() => StartCapture(false);
+        public static void RunFidelity() => StartCapture(true);
+
+        static void StartCapture(bool focused)
         {
+            SessionState.SetBool(Key + "Focused", focused);
             for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
                 if (UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).isDirty)
                     throw new InvalidOperationException("Save edited scenes first.");
@@ -171,6 +175,10 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var kinds = Enum.GetValues(typeof(EquipmentKind)).Cast<EquipmentKind>()
                     .Where(kind => kind >= EquipmentKind.Blaster && kind != EquipmentKind.FlyingHand);
+                bool focused = SessionState.GetBool(Key + "Focused", false);
+                if (focused)
+                    kinds = new[] { EquipmentKind.DualUzi, EquipmentKind.MelonRush, EquipmentKind.BreakTimeAR,
+                        EquipmentKind.MapleWaffleSix, EquipmentKind.JawbreakerLMG };
                 foreach (var kind in kinds)
                 {
                     index++;
@@ -245,7 +253,7 @@ namespace DeadlyJenga.DevTools.Editor
                     {
                         fired = held.RequestEquipmentTrigger(true, aim);
                         float holdUntil = Time.time + spec.charge + .25f;
-                        while (Time.time < holdUntil) { held.RequestEquipmentTrigger(true, aim); yield return new WaitForSeconds(.06f); }
+                        while (Time.time < holdUntil) { fired |= held.RequestEquipmentTrigger(true, aim); yield return new WaitForSeconds(.06f); }
                     }
                     else fired = runtime.RequestEquipmentAttack(aim);
                     yield return new WaitForSeconds(.06f);
@@ -291,7 +299,7 @@ namespace DeadlyJenga.DevTools.Editor
 
                     if (spec.magazine > 0 && spec.reloadSeconds > 0)
                     {
-                        float reloadDeadline = Time.time + 3f;
+                        float reloadDeadline = Time.time + (focused ? 12f : 3f);
                         while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining <= 0 && Time.time < reloadDeadline)
                         {
                             if (spec.charge > 0 || spec.automatic) held.RequestEquipmentTrigger(true, aim);
@@ -303,12 +311,19 @@ namespace DeadlyJenga.DevTools.Editor
                         if (state.reloadRemaining > 0)
                         {
                             yield return new WaitForSeconds(spec.reloadSeconds * .45f);
+                            if (focused)
+                            {
+                                var current = BoundsOf(model.gameObject);
+                                close.transform.position = current.center + (side + front * .18f + Vector3.up * .28f).normalized * distance;
+                                close.transform.LookAt(current.center);
+                                Shoot(close, rt, pixels, kind + "-9-reload-detail.jpg");
+                            }
                             close.transform.position = body.center + (front * 1f + side * .45f + Vector3.up * .2f).normalized *
                                 (body.extents.magnitude / Mathf.Sin(close.fieldOfView * Mathf.Deg2Rad * .5f));
                             close.transform.LookAt(body.center);
                             Shoot(close, rt, pixels, kind + "-9-reload.jpg");
                         }
-                        else File.AppendAllText(Report, $"  {kind} did not reach a reload within 3 s\n");
+                        else File.AppendAllText(Report, $"  {kind} did not reach a reload before timeout\n");
                     }
                     yield return null;
                 }
@@ -416,8 +431,21 @@ namespace DeadlyJenga.DevTools.Editor
                     (c.transform.position - camera.transform.position).sqrMagnitude < 36)
                 .Select(c => c.gameObject).ToList();
             foreach (var tablet in tablets) tablet.SetActive(false);
+            // Previous grants leave overlapping drop auras at the player. Only mask them during held shots.
+            var hidden = new System.Collections.Generic.List<Renderer>();
             try
             {
+                if (!file.EndsWith("-world-pickup.jpg"))
+                    foreach (var root in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None))
+                    {
+                        if (!root.name.StartsWith("Visual - ") || !root.name.EndsWith(" pickup")) continue;
+                        foreach (var part in root.GetComponentsInChildren<Renderer>())
+                        {
+                            if (part.forceRenderingOff) continue;
+                            hidden.Add(part);
+                            part.forceRenderingOff = true;
+                        }
+                    }
                 camera.targetTexture = rt;
                 camera.Render();
                 // A full-screen UI image draws white texture tinted by its material, blended over the picture.
@@ -434,6 +462,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
+                foreach (var part in hidden) if (part) part.forceRenderingOff = false;
                 camera.targetTexture = oldTarget;
                 RenderTexture.active = oldActive;
                 foreach (var tablet in tablets) if (tablet) tablet.SetActive(true);
