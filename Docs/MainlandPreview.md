@@ -21,3 +21,5 @@ Run planting.py with the same arguments as floors.py to export four planter anch
 Clearance.bytes indexes close mesh vertex ranges by batch. Always regenerate with pack.py when geometry changes. These corrections gather low curtain ends and flatten the hidden underside of roof domes without editing structure, stairs or colliders.
 
 Run pack.py with the two standard arguments and --district or --decor to rebuild only distant streets or surface tags from matching source meshes. Full packing also writes both. The desktop route samples ten buildings and a view down the hotel boulevard. Carpet stitching, inlaid tile, paneled ceilings and enamel skies use the actual tagged Blender surfaces. The shader limits each building to its own baked floors.
+
+The loaded interiors add one mesh per venue with eight fixture families at the 178 original Main hoop centers. Far glazing uses simulated room depth, shelving and lights. The physical room geometry takes over with the rest of the close model.

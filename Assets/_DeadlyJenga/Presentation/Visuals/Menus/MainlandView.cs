@@ -12,7 +12,7 @@ using UnityEngine.Rendering.Universal;
 
 namespace DeadlyJenga.Presentation
 {
-    public sealed class MainlandView : MonoBehaviour, IMainlandWarmup
+    public sealed partial class MainlandView : MonoBehaviour, IMainlandWarmup
     {
         UniversalRenderPipelineAsset mainlandPipeline;
         RenderPipelineAsset previousPipeline;
@@ -569,6 +569,7 @@ namespace DeadlyJenga.Presentation
                 }
                 if(group.transform.childCount!=job.Result[0].Length){Release(site);continue;}
                 DressPlanters(group.transform,next);
+                HangPendants(group.transform,next);
                 site.loaded=true;
                 if(site.bounds.SqrDistance(point)<24*24){site.proxy.SetActive(false);group.SetActive(true);}
                 yield return null;

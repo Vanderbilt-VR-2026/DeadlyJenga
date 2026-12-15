@@ -212,11 +212,21 @@ Shader "Mainland/Glaze"
     if(i.finish.w>.5)
     {
      float2 bay=float2(i.local.x+i.local.z,i.local.y)/float2(2.5,4.8);
-     float2 pane=frac(bay+float2(.5,0));
-     float blinds=step(.53,frac(bay.y*33));
-     float3 windowLight=lerp(float3(.13,.24,.32),float3(.95,.57,.24),smoothstep(.23,.76,pane.y));
-     result=lerp(windowLight*(.8+.2*blinds),Sky(R,3),.46+.35*grazing);
-     result*=1-.6*Joint(bay,.024);
+     float2 pane=frac(bay);
+     float seed=frac(sin(dot(floor(bay)+floor(unity_ObjectToWorld._m03),float2(42.17,13.71)))*1253);
+     float3 viewer=mul(V,(float3x3)unity_ObjectToWorld);
+     float2 slide=float2(abs(localN.z)>.5?viewer.x:viewer.z,viewer.y);
+     float2 back=frac(bay-slide*float2(.6,.31));
+     float3 glassRoom=lerp(float3(.034,.103,.13),float3(.39,.195,.085),seed);
+     glassRoom*=.45+.85*smoothstep(.05,.82,back.y);
+     float shelf=step(.24,back.y)*step(back.y,.56)*step(.18,back.x)*step(back.x,.82);
+     glassRoom*=1-shelf*(.44+.34*step(.5,frac(back.x*7)));
+     float lightBox=length((back-float2(.5,.73))*float2(.82,2.35));
+     glassRoom+=float3(1,.65,.24)*(1-smoothstep(.035,.185,lightBox))*(.65+seed);
+     glassRoom*=.5+.5*smoothstep(.04,.19,min(pane.x,1-pane.x));
+     float slats=step(.7+.2*seed,pane.y)*smoothstep(.1,.9,frac(bay.y*24));
+     result=lerp(glassRoom,Sky(R,3),.23+.39*grazing)+slats*.1;
+     result*=1-.58*Joint(bay,.016);
     }
     result=lerp(result,float3(6.5,4.2,1.63),i.finish.y);
     float haze=smoothstep(24,360,dist)*.72;
