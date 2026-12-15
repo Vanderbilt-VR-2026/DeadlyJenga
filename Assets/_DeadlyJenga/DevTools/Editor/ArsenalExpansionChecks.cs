@@ -1604,9 +1604,11 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator CheckConfectioneryFive(MatchModeRuntime runtime, CastleSurvivor player)
         {
-            var safeStand = Services.World.SafeSpawnPoint();
-            player.Place(safeStand, Quaternion.identity);
-            yield return new WaitForSeconds(.35f);
+            if (!SessionState.GetBool(Key+"SugarOnly",false))
+            {
+                player.Place(Services.World.SafeSpawnPoint(), Quaternion.identity);
+                yield return new WaitForSeconds(.35f);
+            }
             bool sugar=SessionState.GetBool(Key+"SugarOnly",false);
             bool trio=SessionState.GetBool(Key+"TrioOnly",false);
             var first=trio ? EquipmentKind.BreakTimeAR : sugar ? EquipmentKind.MapleWaffleSix : EquipmentKind.MidnightMintLMG;
@@ -1615,8 +1617,10 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var kind=(EquipmentKind)i;
                 var spec=EquipmentSpecifications.Get(kind);
+                TraceHeld(runtime,player,kind,"before grant");
                 Check(runtime.GiveEquipment(kind),kind+" equips");
                 yield return null;
+                TraceHeld(runtime,player,kind,"after grant");
                 Check(EquipmentModelData.Parts.TryGetValue(kind,out var parts) && parts.Length>0,kind+" has pickup meshes");
                 foreach (string cue in new[]{"fire","flight","impact"})
                     Check(Resources.Load<AudioClip>("CandyAudio/WeaponSuite/"+kind+"_"+cue+"_01")!=null,kind+" "+cue);
@@ -1664,14 +1668,7 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 else if (kind==EquipmentKind.DinerDashLong)
                 {
-                    float until=Time.realtimeSinceStartup+14;
-                    while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining<=0 && Time.realtimeSinceStartup<until)
-                    {
-                        runtime.RequestEquipmentTrigger(true,pose);
-                        yield return null;
-                    }
-                    runtime.RequestEquipmentTrigger(false,pose);
-                    Check(runtime.EquipmentFor(runtime.LocalActorId).rounds==0,"Gumball automatic depletion");
+                    yield return CheckDepletion(runtime,player,kind,14,"Gumball automatic depletion");
                 }
                 else if (kind==EquipmentKind.BananaSplit || kind==EquipmentKind.CherryTwistBonbon)
                 {
@@ -1720,22 +1717,52 @@ namespace DeadlyJenga.DevTools.Editor
                         }
                         if (spec.automatic)
                         {
-                            float until=Time.realtimeSinceStartup+12;
-                            while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining<=0 && Time.realtimeSinceStartup<until)
-                            {
-                                runtime.RequestEquipmentTrigger(true,pose);
-                                yield return null;
-                            }
-                            runtime.RequestEquipmentTrigger(false,pose);
-                            Check(runtime.EquipmentFor(runtime.LocalActorId).rounds==0,kind+" automatic depletion");
+                            yield return CheckDepletion(runtime,player,kind,12,kind+" automatic depletion");
                             yield return new WaitForSeconds(spec.reloadSeconds+.1f);
                             Check(runtime.EquipmentFor(runtime.LocalActorId).rounds==spec.magazine,kind+" empty refill");
                         }
                     }
+                    TraceHeld(runtime,player,kind,"before manual drop");
                     Check(runtime.RequestDropEquipment(),kind+" manual drop");
                     Check(runtime.Frame.pickups.Any(x=>x.kind==kind && x.rounds==spec.magazine),kind+" drop preserves capacity");
                 }
             }
+        }
+
+        static void TraceHeld(MatchModeRuntime runtime, CastleSurvivor player, EquipmentKind expected, string stage)
+        {
+            var state = runtime.EquipmentFor(runtime.LocalActorId);
+            var row = runtime.Frame.players.FirstOrDefault(x => x.id == runtime.LocalActorId);
+            var visual = player.transform.Find("Visual - "+expected);
+            File.AppendAllText(Report, $"STATE {expected} {stage} frame={Time.frameCount} phase={runtime.Frame.phase} " +
+                $"alive={row?.alive}/{player.Alive} deaths={row?.deaths} feet={player.transform.position} " +
+                $"climbing={player.Climbing} vaulting={player.Vaulting} equipped={state.kind} drawn={state.drawn} " +
+                $"left={state.leftHanded} activeModel={visual && visual.gameObject.activeInHierarchy} " +
+                $"rounds={state.rounds} held={state.triggerHeld} reload={state.reloadRemaining:F3} remaining={state.remaining:F2} " +
+                $"builtIn={state.builtIn} roleIssued={state.roleIssued} pickups={runtime.Frame.pickups?.Length}\n");
+        }
+
+        static IEnumerator CheckDepletion(MatchModeRuntime runtime, CastleSurvivor player, EquipmentKind kind, float seconds, string label)
+        {
+            float until = Time.realtimeSinceStartup + seconds;
+            int accepted = 0, rejected = 0;
+            var pose = new Pose(player.ViewPose.position,Quaternion.LookRotation(Vector3.up,Vector3.forward));
+            var state = runtime.EquipmentFor(runtime.LocalActorId);
+            TraceHeld(runtime,player,kind,"before automatic");
+            try
+            {
+                while (state.kind == kind && state.reloadRemaining <= 0 && Time.realtimeSinceStartup < until)
+                {
+                    pose.position = player.ViewPose.position + Vector3.up*.1f;
+                    if (runtime.RequestEquipmentTrigger(true,pose)) accepted++; else rejected++;
+                    yield return null;
+                    state = runtime.EquipmentFor(runtime.LocalActorId);
+                }
+            }
+            finally { runtime.RequestEquipmentTrigger(false,pose); }
+            state = runtime.EquipmentFor(runtime.LocalActorId);
+            TraceHeld(runtime,player,kind,$"after automatic accepted={accepted} rejected={rejected}");
+            Check(state.kind==kind && state.rounds==0,label);
         }
 
         static IEnumerator WaitForHeld(MatchModeRuntime runtime, CastleSurvivor player, EquipmentKind kind)
@@ -1747,6 +1774,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (model && model.gameObject.activeInHierarchy) yield break;
                 yield return null;
             }
+            TraceHeld(runtime,player,kind,"model timeout");
             Check(false,kind+" missing held model, state "+JsonUtility.ToJson(runtime.EquipmentFor(runtime.LocalActorId)));
         }
 
@@ -1756,6 +1784,7 @@ namespace DeadlyJenga.DevTools.Editor
             foreach (EquipmentKind item in Enum.GetValues(typeof(EquipmentKind)))
             {
                 if (item < EquipmentKind.Blaster || item == EquipmentKind.FlyingHand) continue;
+                TraceHeld(runtime,player,item,"before roster grant");
                 Check(runtime.GiveEquipment(item),item+" granted");
                 yield return WaitForHeld(runtime, player, item);
                 yield return new WaitForSeconds(.75f);
@@ -1763,6 +1792,7 @@ namespace DeadlyJenga.DevTools.Editor
                 var active = runtime.EquipmentFor(runtime.LocalActorId);
                 var primary = active.leftHanded ? hands.left : hands.right;
                 var secondary = active.leftHanded ? hands.right : hands.left;
+                TraceHeld(runtime,player,item,$"primarySkeleton={primary.skeletonTracked} secondarySkeleton={secondary.skeletonTracked} separation={Vector3.Distance(primary.position,secondary.position):F3}");
                 Check(active.kind == item && active.drawn && (primary.skeletonTracked || item == EquipmentKind.PoweredArmor),item+" equipped and posed");
                 if (EquipmentSpecifications.Get(item).twoHanded || item is EquipmentKind.DualUzi or EquipmentKind.BearKnuckles or EquipmentKind.FudgeTwins)
                     Check(secondary.skeletonTracked && Vector3.Distance(primary.position,secondary.position)>.065f,item+" support hand");
@@ -1826,12 +1856,13 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator CheckMeleeSix(MatchModeRuntime runtime, CastleSurvivor player, CastleSurvivor target)
         {
-            target.Place(player.transform.position + Vector3.right*8, Quaternion.identity);
             for (int i = 37; i <= 42; i++)
             {
                 var kind = (EquipmentKind)i;
                 var spec = EquipmentSpecifications.Get(kind);
+                TraceHeld(runtime,player,kind,"before melee grant");
                 Check(spec.melee && runtime.GiveEquipment(kind), kind+" equips");
+                TraceHeld(runtime,player,kind,"after melee grant");
                 yield return new WaitForSeconds(.63f);
                 bool pair = kind is EquipmentKind.FudgeTwins or EquipmentKind.BearKnuckles;
                 int expected = kind == EquipmentKind.GlazeChain ? 14 : pair || kind == EquipmentKind.HoneyHavoc ? 2 : 1;
@@ -1880,6 +1911,7 @@ namespace DeadlyJenga.DevTools.Editor
                     Check(runtime.RequestEquipmentAttack(aim) && target.Health<health,"Survivor contact");
                     yield return new WaitForSeconds(.25f);
                 }
+                TraceHeld(runtime,player,kind,"before melee drop");
                 Check(runtime.RequestDropEquipment(),kind+" drops");
                 yield return null;
             }
@@ -1892,9 +1924,27 @@ namespace DeadlyJenga.DevTools.Editor
             Check(session.Player!=null&&session.Modes!=null,"Actual Game initializes");session.SetRole(false);session.SetMenu(false);session.SurvivorBots.AutoFill=false;session.SurvivorBots.Clear();session.HandBots.Clear();if(session.Social!=null)session.Social.VoiceEnabled=false;
             var runtime=session.Modes;var player=session.Survivor();var rules=ModeSimulation.Defaults(GameModeKind.Demo);rules.countdownSeconds=0;rules.healthEnabled=true;rules.deathEnabled=false;rules.fallDamage=false;rules.punchEnabled=true;rules.friendlyFire=true;rules.island=IslandRule.Walkable;runtime.Configure(rules);runtime.StartRound();
             var floor=GameObject.CreatePrimitive(PrimitiveType.Cube);floor.name="Arsenal native collision fixture";floor.layer=Layers.Surface;floor.transform.position=new Vector3(150,9,150);floor.transform.localScale=new Vector3(70,2,70);
-            player.Place(new Vector3(150,10.02f,150),Quaternion.identity);player.InputSuspended=true;
+            bool rosterStand = SessionState.GetBool(Key+"GripOnly",false) || SessionState.GetBool(Key+"MeleeSixOnly",false)
+                || SessionState.GetBool(Key+"SugarOnly",false);
+            var stand = new Vector3(150,10.02f,150);
+            if (rosterStand)
+            {
+                // Stay inside the map from the first physics step. Provide level ground for all four drop directions.
+                var spawn = Services.World.SafeSpawnPoint();
+                floor.transform.localScale = new Vector3(10,.2f,10);
+                floor.transform.position = spawn + Vector3.up*.35f;
+                stand = floor.transform.position + Vector3.up*.12f;
+                File.AppendAllText(Report,$"Map spawn {spawn}, test stand {stand}\n");
+            }
+            player.Place(stand,Quaternion.identity);player.InputSuspended=true;
             var created=session.SurvivorBots.SpawnOne();Check(created,"Target bot spawns");var target=created.GetComponent<CastleSurvivor>();target.GetComponent<CastleBotBrain>().enabled=false;target.InputSuspended=true;
+            if (rosterStand)
+            {
+                target.Place(stand + Vector3.right*3,Quaternion.identity);
+                Physics.SyncTransforms();
+            }
             yield return new WaitForSeconds(.4f);
+            if (rosterStand) TraceHeld(runtime,player,EquipmentKind.None,"settled");
             if (SessionState.GetBool(Key+"GripOnly", false))
             {
                 yield return CheckRoster(runtime,player);
