@@ -167,7 +167,7 @@ Shader "CloudSocial/Confection"
     if(finish==0 && gloss<.6)base*=1+.115*crumb;
     float3 L=sun.direction;
     float nl=saturate(dot(N,L));
-    float3 bounce=lerp(float3(.245,.132,.155),float3(.37,.465,.655),saturate(N.y*.5+.5));
+    float3 bounce=lerp(float3(.245,.132,.155),float3(.395,.47,.64),saturate(N.y*.5+.5));
     float visibility=min(sun.shadowAttenuation,1-ground*bake.g*.92);
     float3 relief=architecturalLight(p+N*.46);
     contact*=1-.48*smoothstep(.13,.83,relief.r);
@@ -187,7 +187,7 @@ Shader "CloudSocial/Confection"
      float band=smoothstep(.04,.17,R.y)*(1-smoothstep(.18,.36,R.y));
      if(finish==1)
      {
-      float3 metal=base*(.16+1.68*env+band*1.32)*lerp(.35,1,smoothstep(-.38,.11,R.y));
+      float3 metal=base*(.16+1.35*env+band*.82)*lerp(.35,1,smoothstep(-.38,.11,R.y));
       color=.34*color+metal*contact;
       color+=float3(1,.77,.36)*pow(saturate(dot(R,normalize(float3(-.8,.3,-.5)))),148)*2;
      }
@@ -200,9 +200,19 @@ Shader "CloudSocial/Confection"
      if(finish==5)color+=env*(.081+.62*edge)+.045*spec;
      else color+=ground*env*(.018+.25*edge)*gloss*contact;
     }
-    if(finish==3)color+=base*2;
+    if(finish==3)color+=base*1.45;
     if(finish==7)color+=base*.29;
     color+=key*spec*gloss*.65+env*edge*gloss*.42*contact;
+    // A fine sugar coat on the curved sweets, with a broad highlight at grazing angles.
+    if(finish==0 && gloss>.51 && ground<.1 && nearField>0)
+    {
+     float frost=clouds(p*32);
+     float glint=smoothstep(.79,.91,frost);
+     float dissolve=1-smoothstep(2,9,dist);
+     color+=glint*dissolve*(.12+edge)*visibility;
+     color+=float3(.13,.075,.05)*(1-nl)*edge*contact;
+     color*=1+(frost-.5)*dissolve*.115;
+    }
     float3 lamp=_ReadingLight.xyz-i.world;
     color+=_ReadingLight.w*float3(1,.53,.12)*base*max(0,1-dot(lamp,lamp)*.17);
     float warmth=relief.g*(1-smoothstep(2.5,4.5,dist)*.15);

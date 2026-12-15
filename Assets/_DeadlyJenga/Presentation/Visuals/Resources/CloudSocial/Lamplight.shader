@@ -31,7 +31,7 @@ Shader "CloudSocial/Lamplight"
    {
     float2 uv=i.halo.xy;
     float r=dot(uv,uv);
-    float heat=exp2(-r*6)*.24+exp2(-r*28)*.61;
+    float heat=exp2(-r*6)*.14+exp2(-r*28)*.46;
     float flare=exp2(-abs(uv.y)*54-r*5)*.095;
     return half4(float3(1,.49,.115)*(heat+flare)*i.halo.z*saturate(1-r),0);
    }

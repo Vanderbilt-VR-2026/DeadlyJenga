@@ -173,7 +173,7 @@ namespace DeadlyJenga.DevTools.Editor
             review.antialiasingQuality=live.antialiasingQuality;
             Log($"Desktop camera post {live.renderPostProcessing}, edges {live.antialiasing}");
             ok&=live.renderPostProcessing&&live.antialiasing==AntialiasingMode.SubpixelMorphologicalAntiAliasing;
-            var target=new RenderTexture(1600,900,24);
+            var target=new RenderTexture(1600,900,24){antiAliasing=4};
             cam.targetTexture=target;
             var pixel=new Texture2D(target.width,target.height,TextureFormat.RGB24,false);
             void View(string name,Vector3 at,Vector3 aim)
@@ -293,7 +293,18 @@ namespace DeadlyJenga.DevTools.Editor
             View("homes",new Vector3(-54,13,-8),new Vector3(-84,6,8));
             View("factory",new Vector3(42,10,-7),new Vector3(68,8,-32));
             View("peppermint",new Vector3(-17,7.1f,-25),new Vector3(-16,11,5));
-            View("sea",new Vector3(-44,6,-34),new Vector3(-55,1,-5));
+            View("sea",new Vector3(-52,9,-17),new Vector3(-57,0,8));
+            var mint=renderers.Where(r=>r.name.StartsWith("Resident 3 ")&&r.enabled)
+                .OrderBy(r=>Vector3.Distance(r.transform.position,p.transform.position)).FirstOrDefault();
+            if(mint)
+            {
+                var center=mint.bounds.center;
+                View("peppermint-resident",center-mint.transform.forward*1.82f+Vector3.up*.12f,center);
+                int count=mint.GetComponent<MeshFilter>().sharedMesh.vertexCount;
+                Log($"Peppermint resident vertices {count}");
+                ok&=count==2708||count==5265;
+            }
+            else ok=false;
             View("overview",new Vector3(-79,112,-134),Vector3.zero);
             var settings=InputSystem.settings;
             var oldBackground=settings.backgroundBehavior;
