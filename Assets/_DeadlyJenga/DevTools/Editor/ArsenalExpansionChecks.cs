@@ -1894,6 +1894,25 @@ namespace DeadlyJenga.DevTools.Editor
 
         static IEnumerator CheckMeleeSix(MatchModeRuntime runtime, CastleSurvivor player, CastleSurvivor target)
         {
+            var engine = CandyAudioEngine.Instance;
+            Check(engine && engine.Listener, "Melee audio listener exists");
+            var sources = engine.GetComponentsInChildren<AudioSource>(true);
+            var heard = new List<string>();
+            int local = runtime.LocalActorId.GetHashCode();
+            void Record(int owner, CandySound sound, AudioClip clip)
+            {
+                if (owner != local || !clip) return;
+                var voice = sources.FirstOrDefault(s => s && s.clip == clip && s.enabled && !s.mute && s.volume > 0);
+                File.AppendAllText(Report, $"VOICE {clip.name} volume={voice?.volume:F3} priority={voice?.priority} loaded={clip.loadState}\n");
+                if (voice) heard.Add(clip.name);
+            }
+            CandyAudioEngine.OneShotPlayed += Record;
+            try { yield return CheckMeleeActions(runtime, player, target, heard); }
+            finally { CandyAudioEngine.OneShotPlayed -= Record; }
+        }
+
+        static IEnumerator CheckMeleeActions(MatchModeRuntime runtime, CastleSurvivor player, CastleSurvivor target, List<string> heard)
+        {
             for (int i = 37; i <= 42; i++)
             {
                 var kind = (EquipmentKind)i;
@@ -1921,11 +1940,15 @@ namespace DeadlyJenga.DevTools.Editor
                 var origin = player.ViewPose.position + Vector3.forward*.4f;
                 var air = new Pose(origin,Quaternion.LookRotation(Vector3.up,Vector3.forward));
                 int sequence = runtime.Frame.equipmentSequence;
+                heard.Clear();
                 Check(runtime.RequestEquipmentAttack(air),kind+" swing");
                 var actions = runtime.Frame.equipmentActions.Where(a=>a.id>sequence && a.kind==kind).ToArray();
                 Check(actions.Count(a=>a.action==EquipmentAction.Shot)==1 && !actions.Any(a=>a.action==EquipmentAction.Impact),kind+" clean miss");
                 Check(!runtime.RequestEquipmentAttack(air),kind+" cooldown");
                 yield return new WaitForSeconds(spec.cooldown+.1f);
+                Check(heard.Count(c=>c.StartsWith(kind+"_swing_")) == 1 &&
+                    !heard.Any(c=>c.StartsWith(kind+"_hit-")), kind+" one swing voice on miss");
+                heard.Clear();
                 var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 cube.layer = Layers.Block;
                 cube.transform.position = origin + Vector3.forward*.68f;
@@ -1940,14 +1963,17 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 finally { cube.SetActive(false); Object.Destroy(cube); }
                 yield return new WaitForSeconds(spec.cooldown+.1f);
+                Check(heard.Any(c=>c.StartsWith(kind+"_hit-block_")), kind+" block contact voice");
                 if (kind == EquipmentKind.HoneyHavoc)
                 {
                     target.Place(player.transform.position+Vector3.forward,Quaternion.identity);
                     Physics.SyncTransforms();
                     float health = target.Health;
                     var aim = new Pose(origin,Quaternion.LookRotation(target.transform.position+Vector3.up*.65f-origin));
+                    heard.Clear();
                     Check(runtime.RequestEquipmentAttack(aim) && target.Health<health,"Survivor contact");
                     yield return new WaitForSeconds(.25f);
+                    Check(heard.Any(c=>c.StartsWith(kind+"_hit-player_")), kind+" player contact voice");
                 }
                 TraceHeld(runtime,player,kind,"before melee drop");
                 Check(runtime.RequestDropEquipment(),kind+" drops");
