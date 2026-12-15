@@ -26,13 +26,68 @@ namespace DeadlyJenga.CandyPlayers
             AvatarSkin.Axolotl => label is "Raspberry gill" or "Pale gill tip" or "Piped smile" or "Candy eye" or "Eye catchlight",
             AvatarSkin.Rabbit => label is "Caramel ear" or "Honey ear inset" or "Vanilla muzzle" or "Burnt sugar nose"
                 or "Toffee smile" or "Burnt sugar eye" or "Eye catchlight",
+            AvatarSkin.Cat => label is "Cat ear" or "Berry cream ear inset" or "Vanilla cat cheek"
+                or "Short molded whisker" or "Berry candy nose" or "Piped smile",
+            AvatarSkin.Koala => label is "Broad koala ear" or "Rose ear cup" or "Rounded ear fringe"
+                or "Soft cheek" or "Tall gumdrop nose",
+            AvatarSkin.Snowman => label is "Piped smile" or "Rounded carrot nose",
+            AvatarSkin.Pineapple => label is "Swept glazed crown leaf" or "Rounded crown base" or "Curved center leaf",
+            AvatarSkin.GoldenRetriever => label is "Hanging puppy ear" or "Rounded candy muzzle" or "Licorice nose"
+                or "Piped smile" or "Swept retriever cheek fur",
+            AvatarSkin.Elephant => label is "Elephant fan ear" or "Pink ear lining" or "Tiny vanilla tusk"
+                or "Swept candy detail" or "Rounded trunk tip",
             _ => false
         };
 
         void BuildSkinDetails(CandyPlayerRig rig)
         {
+            var vanilla = new Color32(255,241,214,255);
+            var berry = new Color32(255,107,139,255);
+            var cocoa = new Color32(52,29,44,255);
             switch (appearance.skin)
             {
+                case AvatarSkin.Cat:
+                    Mold("kitten peaks", Color.clear, b => KittenEars(b,false));
+                    Mold("kitten velvet", berry, b => KittenEars(b,true));
+                    Mold("kitten cream", vanilla, b => Cheeks(b,.049f,-.066f,.187f,.067f,.050f));
+                    Mold("kitten heart", berry, b => {
+                        for (int s=-1;s<=1;s+=2)
+                            Drop(b,.012f*s,-.046f,.239f,.020f,.019f,.015f,.009f*s);
+                    });
+                    Mold("kitten smile", cocoa, KittenSmile);
+                    break;
+                case AvatarSkin.Koala:
+                    Mold("koala cloud", Color.clear, b => KoalaFans(b,false));
+                    Mold("koala cup", new Color32(255,175,183,255), b => KoalaFans(b,true));
+                    Mold("koala cheeks", vanilla, b => Cheeks(b,.061f,-.074f,.165f,.080f,.060f));
+                    Mold("koala drop", cocoa, b => Drop(b,0,-.025f,.213f,.061f,.080f,.047f,0,-.20f));
+                    break;
+                case AvatarSkin.Snowman:
+                    Mold("snow carrot", new Color32(255,120,26,255), Carrot);
+                    Mold("snow grin", cocoa, CoalSmile);
+                    if (appearance.hair == AvatarHair.None && appearance.accessories == 0)
+                    {
+                        Mold("snow cap", new Color32(204,35,65,255), SnowCap);
+                        Mold("snow trim", vanilla, SnowTrim);
+                    }
+                    break;
+                case AvatarSkin.Pineapple:
+                    Mold("lime quiff", new Color32(134,211,49,255), b => FruitLeaves(b,true));
+                    Mold("mint quiff", new Color32(32,163,98,255), b => FruitLeaves(b,false));
+                    break;
+                case AvatarSkin.GoldenRetriever:
+                    Mold("puppy flops", new Color32(185,89,29,255), PuppyEars);
+                    Mold("puppy muzzle", vanilla, b => Cheeks(b,.047f,-.060f,.196f,.087f,.059f));
+                    Mold("puppy nose", cocoa, b => Drop(b,0,-.036f,.248f,.054f,.034f,.026f,0,.32f));
+                    Mold("puppy pant", cocoa, b => Drop(b,0,-.096f,.190f,.077f,.054f,.038f));
+                    Mold("puppy tongue", berry, PuppyTongue);
+                    break;
+                case AvatarSkin.Elephant:
+                    Mold("elephant fan", Color.clear, b => ElephantFans(b,false));
+                    Mold("elephant blush", new Color32(252,155,178,255), b => ElephantFans(b,true));
+                    Mold("elephant curl", Color.clear, Trunk);
+                    Mold("elephant ivory", vanilla, Tusks);
+                    break;
                 case AvatarSkin.Penguin:
                     Mold("penguin chest tufts", Color.clear, b => PenguinDown(b,false), 0);
                     if (rig.ChestBone)
@@ -98,6 +153,156 @@ namespace DeadlyJenga.CandyPlayers
                 p.finish = color;
                 p.renderer.sharedMaterial = rig.DefaultSurface();
             }
+        }
+
+        static void Drop(Builder b, float x, float y, float z, float width, float height,
+            float depth, float lean = 0, float taper = 0)
+        {
+            b.Surface((a,t) => {
+                float h = -Mathf.Cos(Mathf.PI*t);
+                float r = Mathf.Sin(Mathf.PI*t)*(1+taper*h);
+                return new Vector3(x+lean*h+width*r*Mathf.Sin(a),y+height*h,z+depth*r*Mathf.Cos(a));
+            },16,22);
+        }
+
+        static void Cheeks(Builder b,float x,float y,float z,float width,float height)
+        {
+            for (int s=-1;s<=1;s+=2)
+                Drop(b,s*x,y,z,width,height,.054f);
+        }
+
+        static void KittenEars(Builder b,bool pink)
+        {
+            for (int s=-1;s<=1;s+=2)
+            {
+                if (pink) Drop(b,s*.161f,.214f,.061f,.046f,.071f,.019f,.024f*s,-.47f);
+                else Drop(b,s*.154f,.216f,.000f,.083f,.127f,.075f,.043f*s,-.53f);
+            }
+        }
+
+        static void KittenSmile(Builder b)
+        {
+            for (int s=-1;s<=1;s+=2)
+            {
+                b.Tube(t => new Vector3(s*.083f*t,-.055f-.027f*Mathf.Sin(Mathf.PI*t*.84f),
+                    .230f+.005f*Mathf.Sin(Mathf.PI*t)-.012f*t*t*t),t => .006f,16);
+                for (int j=0;j<2;j++)
+                    b.Tube(t => new Vector3(s*(.080f+.103f*t),-.063f-.019f*j+(.031f-.052f*j)*t,
+                        .216f-.056f*t),t => .007f*(1-.88f*t),8);
+            }
+        }
+
+        static void KoalaFans(Builder b,bool pink)
+        {
+            for (int s=-1;s<=1;s+=2)
+            {
+                if (pink) Drop(b,s*.233f,.098f,.039f,.096f,.098f,.041f,.016f*s);
+                else
+                {
+                    Drop(b,s*.223f,.105f,-.032f,.142f,.145f,.092f,.019f*s);
+                    Drop(b,s*.276f,.030f,-.024f,.081f,.065f,.064f);
+                }
+            }
+        }
+
+        static void SnowCap(Builder b)
+        {
+            Drop(b,0,.168f,-.012f,.215f,.145f,.210f,-.043f);
+            Drop(b,-.090f,.253f,-.013f,.118f,.088f,.120f,-.064f);
+        }
+
+        static void SnowTrim(Builder b)
+        {
+            b.Surface((a,t) => {
+                float f = t*2*Mathf.PI;
+                float r = .195f+.031f*Mathf.Cos(f);
+                return new Vector3(r*Mathf.Sin(a),.123f+.042f*Mathf.Sin(f)+.024f*Mathf.Sin(a),r*Mathf.Cos(a));
+            },14,40);
+            Drop(b,-.194f,.296f,-.019f,.072f,.075f,.072f);
+        }
+
+        static void Carrot(Builder b)
+        {
+            b.Tube(t => new Vector3(.040f*t*t,-.023f+.029f*t*t,.172f+.199f*t),
+                t => .057f*Mathf.Pow(1-t,.73f),24,20);
+        }
+
+        static void CoalSmile(Builder b)
+        {
+            for (int j=-3;j<=3;j++)
+            {
+                float x = j*.037f;
+                float y = -.119f+.0058f*j*j;
+                float z = .217f*Mathf.Sqrt(1-(x*x+y*y)/.049f);
+                Drop(b,x,y,z,.014f,.015f,.014f);
+            }
+        }
+
+        static void FruitLeaves(Builder b,bool lime)
+        {
+            if (lime)
+            {
+                Leaf(-.133f,.344f,-.085f,.073f);
+                Leaf(.202f,.260f,.083f,.071f);
+                Leaf(-.086f,.202f,.166f,.059f);
+            }
+            else
+            {
+                Leaf(.096f,.406f,-.115f,.105f);
+                Leaf(-.228f,.233f,.035f,.083f);
+                Leaf(.012f,.286f,.120f,.079f);
+                Leaf(.156f,.236f,-.178f,.087f);
+            }
+
+            void Leaf(float x,float height,float z,float width)
+            {
+                b.Surface((a,t) => {
+                    float h = .5f-.5f*Mathf.Cos(t*Mathf.PI);
+                    float r = width*Mathf.Sin(t*Mathf.PI)*(1.37f-.95f*h);
+                    return new Vector3(x*(.22f+.78f*h*h)+r*Mathf.Sin(a),
+                        .149f+height*h,z*(.36f+.64f*h*h)+r*.77f*Mathf.Cos(a));
+                },18,16);
+            }
+        }
+
+        static void PuppyEars(Builder b)
+        {
+            Drop(b,-.230f,.003f,-.002f,.081f,.172f,.091f,.037f,-.28f);
+            Drop(b,.241f,.064f,.000f,.099f,.111f,.087f,-.079f,-.12f);
+            Drop(b,.194f,.124f,-.014f,.082f,.068f,.084f);
+        }
+
+        static void PuppyTongue(Builder b)
+        {
+            b.Surface((a,t) => {
+                float h = -Mathf.Cos(Mathf.PI*t);
+                float r = Mathf.Sin(Mathf.PI*t);
+                return new Vector3(.026f-.018f*h+.045f*r*Mathf.Sin(a),
+                    -.135f+.058f*h,.232f-.023f*h-.022f*h*h+.020f*r*Mathf.Cos(a));
+            },20,20);
+        }
+
+        static void ElephantFans(Builder b,bool pink)
+        {
+            for (int s=-1;s<=1;s+=2)
+            {
+                if (pink) Drop(b,.250f*s,.019f,.012f,.114f,.147f,.049f,.024f*s,.22f);
+                else Drop(b,.237f*s,.021f,-.051f,.159f,.193f,.089f,.037f*s,.22f);
+            }
+        }
+
+        static void Trunk(Builder b)
+        {
+            b.Tube(t => new Vector3(.114f*t*t,-.031f-.181f*Mathf.Sin(t*2.66f),
+                .163f+.221f*(1-Mathf.Pow(1-t,1.45f))),t => .079f-.040f*t+.010f*Mathf.Pow(t,8),36,20);
+            Drop(b,.114f,-.114f,.384f,.051f,.032f,.051f);
+        }
+
+        static void Tusks(Builder b)
+        {
+            for (int s=-1;s<=1;s+=2)
+                b.Tube(t => new Vector3(s*(.078f+.038f*t),-.083f-.038f*Mathf.Sin(t*3.6f),
+                    .127f+.148f*t),t => .032f*Mathf.Sqrt(1-t),16,14);
         }
 
         static void PenguinDown(Builder b, bool lower)
