@@ -22,9 +22,10 @@ namespace DeadlyJenga.CandyPlayers
             AvatarSkin.Dragon or AvatarSkin.EmberDragon => label is "Swept amber horn" or "Cherry wing membrane" or "Jade wing edge" or "Tapered jade wing rib"
                 || Ember && (label is "Back-swept crown spike" or "Secondary cheek horn"
                     or "Jade snout" or "Dragon lower jaw" or "Dragon nostril" or "Vanilla fang"),
-            AvatarSkin.Penguin => label is "Ivory eye patch" or "Rounded tangerine beak",
-            AvatarSkin.Axolotl => label is "Raspberry gill" or "Pale gill tip" or "Piped smile",
-            AvatarSkin.Rabbit => label is "Caramel ear" or "Honey ear inset",
+            AvatarSkin.Penguin => label == "Rounded tangerine beak",
+            AvatarSkin.Axolotl => label is "Raspberry gill" or "Pale gill tip" or "Piped smile" or "Candy eye" or "Eye catchlight",
+            AvatarSkin.Rabbit => label is "Caramel ear" or "Honey ear inset" or "Vanilla muzzle" or "Burnt sugar nose"
+                or "Toffee smile" or "Burnt sugar eye" or "Eye catchlight",
             _ => false
         };
 
@@ -33,7 +34,6 @@ namespace DeadlyJenga.CandyPlayers
             switch (appearance.skin)
             {
                 case AvatarSkin.Penguin:
-                    Mold("penguin heart", new Color32(255,244,213,255), PenguinMask);
                     Mold("tangerine bill", new Color32(255,144,19,255), PenguinBeak);
                     if (appearance.hair == AvatarHair.None && appearance.accessories == 0)
                         Mold("penguin curl", Color.clear, PenguinCurl);
@@ -41,12 +41,18 @@ namespace DeadlyJenga.CandyPlayers
                 case AvatarSkin.Axolotl:
                     Mold("berry petals", new Color32(240,50,112,255), b => PetalGills(b,false));
                     Mold("sugar petal tips", new Color32(255,169,184,255), b => PetalGills(b,true));
+                    Mold("berry eyes", new Color32(48,23,48,255), b => SoftEyes(b,false,false));
+                    Mold("berry glints", Color.white, b => SoftEyes(b,false,true));
                     Mold("axolotl smile", new Color32(56,18,35,255), AxolotlSmile);
                     break;
                 case AvatarSkin.Rabbit:
                     Mold("lop ears", Color.clear, b => RabbitEars(b,false));
                     Mold("peach ear inset", new Color32(255,151,117,255), b => RabbitEars(b,true));
-                    Mold("bunny teeth", new Color32(255,248,224,255), RabbitTeeth);
+                    Mold("rabbit cheeks", new Color32(255,235,201,255), RabbitCheeks);
+                    Mold("rabbit nose", new Color32(198,77,83,255), RabbitNose);
+                    Mold("cocoa eyes", new Color32(48,21,18,255), b => SoftEyes(b,true,false));
+                    Mold("rabbit glints", Color.white, b => SoftEyes(b,true,true));
+                    Mold("bunny teeth", Color.white, RabbitTeeth);
                     break;
                 case AvatarSkin.Fox:
                     Mold("fox plume", Color.clear, b => Plume(b,false), 0);
@@ -89,39 +95,32 @@ namespace DeadlyJenga.CandyPlayers
             }
         }
 
-        static void PenguinMask(Builder b)
-        {
-            b.Surface((a,t) =>
-            {
-                float x = -Mathf.Cos(t*Mathf.PI);
-                float r = Mathf.Sin(t*Mathf.PI);
-                float lobe = 1f-Mathf.Exp(-12*x*x);
-                float y = .010f+.029f*lobe+.102f*r*Mathf.Cos(a);
-                if (Mathf.Cos(a)>0) y += (.037f*lobe-.024f)*r*Mathf.Cos(a);
-                return new Vector3(.174f*x,y,.181f-.080f*x*x+.054f*r*Mathf.Sin(a));
-            },42,32);
-        }
-
         static void PenguinBeak(Builder b)
         {
+            // A short smiling bill with a raised corner on either side.
             b.Surface((a,t) =>
             {
                 float x = -Mathf.Cos(t*Mathf.PI);
                 float r = Mathf.Sin(t*Mathf.PI);
-                return new Vector3(.084f*x,-.044f+.025f*x*x+.041f*r*Mathf.Cos(a),
-                    .235f-.036f*x*x+.078f*r*Mathf.Sin(a));
-            },26,24);
+                return new Vector3(.077f*x,-.054f+.019f*x*x+.036f*r*Mathf.Cos(a),
+                    .224f-.031f*x*x+.084f*r*Mathf.Sin(a));
+            },28,24);
         }
 
         static void PenguinCurl(Builder b)
         {
-            b.Surface((a,t) =>
+            for (int i = 0; i < 2; ++i)
             {
-                float u = .5f-.5f*Mathf.Cos(t*Mathf.PI);
-                float r = Mathf.Sin(t*Mathf.PI)*(1.4f-1.12f*u);
-                return new Vector3(-.043f+.158f*u*u+.063f*r*Mathf.Sin(a),
-                    .165f+.145f*u+.028f*Mathf.Sin(u*Mathf.PI),-.077f*u+.056f*r*Mathf.Cos(a));
-            },26,20);
+                float size = i == 0 ? 1 : .67f;
+                b.Surface((a,t) =>
+                {
+                    float u = .5f-.5f*Mathf.Cos(t*Mathf.PI);
+                    float r = Mathf.Sin(t*Mathf.PI)*(1.25f-.86f*u)*size;
+                    return new Vector3(.042f-.082f*i+.057f*r*Mathf.Sin(a)-size*.095f*u*u,
+                        .17f+size*(.178f*u+.044f*Mathf.Sin(Mathf.PI*u)),
+                        -.14f*u*u+.066f*r*Mathf.Cos(a));
+                },24,18);
+            }
         }
 
         static void PetalGills(Builder b, bool tip)
@@ -144,16 +143,90 @@ namespace DeadlyJenga.CandyPlayers
             }
         }
 
+        static float SmileHeight(float x)
+        {
+            float u = x/.071f;
+            return -.061f+.025f*u*u;
+        }
+
+        static Mesh DimpledHead(Mesh source)
+        {
+            if (!source || !source.isReadable) return source;
+            string key = "Axolotl smile " + source.GetInstanceID();
+            if (meshes.TryGetValue(key,out var result) && result) return result;
+
+            // Deform only the front of the cloned head in head-bone space.
+            var local = source.bindposes[1];
+            var bind = local.inverse;
+            var points = source.vertices;
+            for (int i = 0; i < points.Length; i++)
+            {
+                var p = local.MultiplyPoint3x4(points[i]);
+                if (p.z < .15f || Mathf.Abs(p.x) > .115f) continue;
+                float x = Mathf.Clamp(p.x,-.071f,.071f);
+                float dx = (p.x-x)/.020f;
+                float dy = (p.y-SmileHeight(x))/.025f;
+                p.z -= .009f*Mathf.Exp(-dx*dx-dy*dy);
+                points[i] = bind.MultiplyPoint3x4(p);
+            }
+            result = Instantiate(source);
+            result.name = key;
+            result.vertices = points;
+            result.RecalculateNormals();
+            meshes[key] = result;
+            return result;
+        }
+
         static void AxolotlSmile(Builder b)
         {
-            Vector3 Smile(float t)
+            // A thin curved inlay, with rounded ends buried at the dimples.
+            b.Surface((a,t) =>
             {
-                float x = 2*t-1;
-                return new Vector3(.073f*x,-.065f+.030f*x*x,.213f-.007f*x*x);
+                float x = -.071f*Mathf.Cos(t*Mathf.PI);
+                float r = Mathf.Sqrt(Mathf.Abs(Mathf.Sin(t*Mathf.PI)));
+                float y = SmileHeight(x)+.008f*r*Mathf.Cos(a);
+                float z = .215f*Mathf.Sqrt(1f-(x*x+y*y)/(.22f*.22f));
+                return new Vector3(x,y,z-.010f+.006f*Mathf.Sin(a));
+            },40,16);
+        }
+
+        static void SoftEyes(Builder b, bool rabbit, bool shine)
+        {
+            for (int s = -1; s <= 1; s+=2)
+            {
+                var eye = rabbit ? new Vector3(s*.093f,.038f,.194f) : new Vector3(s*.104f,.022f,.190f);
+                if (!shine)
+                    b.Sphere(eye,new Vector3(.036f,.042f,.026f));
+                else
+                {
+                    b.Sphere(eye+new Vector3(-.010f,.014f,.023f),Vector3.one*.009f);
+                    b.Sphere(eye+new Vector3(.010f,-.009f,.024f),Vector3.one*.004f);
+                }
             }
-            b.Tube(Smile,t => .008f,24);
-            b.Sphere(Smile(0),Vector3.one*.008f);
-            b.Sphere(Smile(1),Vector3.one*.008f);
+        }
+
+        static void RabbitCheeks(Builder b)
+        {
+            b.Surface((a,t) =>
+            {
+                float u = -Mathf.Cos(Mathf.PI*t);
+                float r = Mathf.Sin(Mathf.PI*t);
+                float split = Mathf.Exp(-25*u*u);
+                float y = -.080f+.019f*split+.022f*u*u;
+                return new Vector3(.125f*u,y+.053f*r*Mathf.Cos(a),
+                    .200f-.051f*u*u+.060f*r*Mathf.Sin(a));
+            },36,24);
+        }
+
+        static void RabbitNose(Builder b)
+        {
+            b.Surface((a,t) =>
+            {
+                float y = -Mathf.Cos(t*Mathf.PI);
+                float r = Mathf.Sin(t*Mathf.PI);
+                return new Vector3(.032f*(1+.45f*y)*r*Mathf.Sin(a),
+                    -.043f+.024f*y,.251f+.019f*r*Mathf.Cos(a));
+            },20,20);
         }
 
         static void RabbitEars(Builder b, bool inner)
@@ -180,7 +253,15 @@ namespace DeadlyJenga.CandyPlayers
         static void RabbitTeeth(Builder b)
         {
             for (int s = -1; s <= 1; s+=2)
-                b.Sphere(new Vector3(s*.019f,-.131f,.241f),new Vector3(.0185f,.032f,.014f));
+            {
+                b.Surface((a,t) =>
+                {
+                    float y = -Mathf.Cos(Mathf.PI*t);
+                    float r = Mathf.Pow(Mathf.Abs(Mathf.Sin(Mathf.PI*t)),.51f);
+                    return new Vector3(s*.0145f+.014f*r*Mathf.Sin(a),
+                        -.119f+.022f*y,.236f+.011f*r*Mathf.Cos(a));
+                },16,16);
+            }
         }
 
         static void Plume(Builder b, bool cream)

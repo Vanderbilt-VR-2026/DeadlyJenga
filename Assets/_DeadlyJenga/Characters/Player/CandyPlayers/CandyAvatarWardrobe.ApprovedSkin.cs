@@ -91,6 +91,8 @@ namespace DeadlyJenga.CandyPlayers
                         skin.bodyMesh.subMeshCount == originalBody.subMeshCount;
                     rig.bodyRenderer.sharedMesh = !skin.bodyMesh || stockBody ? originalBody : skin.bodyMesh;
                     rig.headRenderer.sharedMesh = !skin.headMesh || skin.headMesh.name == "Candy head" ? baseSkinHead : skin.headMesh;
+                    if (!PreviewOriginalArt && appearance.skin == AvatarSkin.Axolotl)
+                        rig.headRenderer.sharedMesh = DimpledHead(rig.headRenderer.sharedMesh);
                     rig.bodyRenderer.sharedMaterials = Surfaces(rig, skin.bodyMaterials);
                     rig.headRenderer.sharedMaterials = Surfaces(rig, skin.headMaterials);
                     var headSize = skin.headScale;
