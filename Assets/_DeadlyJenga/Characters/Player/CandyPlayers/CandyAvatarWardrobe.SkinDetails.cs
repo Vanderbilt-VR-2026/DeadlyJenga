@@ -32,17 +32,17 @@ namespace DeadlyJenga.CandyPlayers
                 case AvatarSkin.Gingerbread:
                     Layer("sugar piping", cream, b =>
                     {
-                        for (int i = 0; i < 25; ++i)
+                        b.Tube(u =>
                         {
-                            float t = (i-12)/12f;
-                            Drop(b,.092f*t,-.072f+.037f*t*t,.012f,.010f);
-                        }
-                        for (int i = -18; i <= 18; i++)
+                            float t = u*2-1;
+                            return FacePoint(.105f*t,-.072f+.041f*t*t);
+                        }, _ => .011f, 28);
+                        b.Tube(u =>
                         {
-                            float a = i * .064f;
+                            float a = (u-.5f)*2.32f;
                             float r = .174f + .009f * Mathf.Cos(10*a);
-                            Drop(b,r*Mathf.Sin(a),r*Mathf.Cos(a),.012f,.010f);
-                        }
+                            return FacePoint(r*Mathf.Sin(a),r*Mathf.Cos(a));
+                        }, _ => .010f, 64);
                         for (int s = -1; s <= 1; s += 2)
                             Drop(b,s*.089f,.107f,.032f,.012f,-s*14);
                     });
@@ -60,7 +60,6 @@ namespace DeadlyJenga.CandyPlayers
                             b.Cone(new Vector3(s*.141f,-.063f,.149f),new Vector3(s*.253f,-.005f,.083f),.055f,.003f,16);
                             b.Cone(new Vector3(s*.137f,-.085f,.139f),new Vector3(s*.236f,-.086f,.089f),.045f,.003f,16);
                             Drop(b,s*.092f,.105f,.030f,.013f,s*18);
-                            b.Sphere(new Vector3(s*.181f,.248f,.015f),new Vector3(.023f,.068f,.012f),Quaternion.Euler(0,0,-s*32));
                         }
                     });
                     Layer("cocoa freckles",cocoa,b =>
@@ -78,15 +77,15 @@ namespace DeadlyJenga.CandyPlayers
                     {
                         b.Sphere(new Vector3(0,-.084f,.265f),new Vector3(.060f,.033f,.066f));
                         for (int s = -1; s <= 1; s += 2)
-                            b.Sphere(new Vector3(.091f*s,-.004f,.217f),new Vector3(.033f,.013f,.008f));
+                            b.Sphere(new Vector3(.091f*s,-.004f,.219f),new Vector3(.033f,.013f,.008f));
                     });
                     Layer("bill seam",cocoa,b =>
-                        b.Sphere(new Vector3(0,-.068f,.294f),new Vector3(.062f,.008f,.058f)));
+                        b.Sphere(new Vector3(0,-.068f,.297f),new Vector3(.064f,.007f,.064f)));
                     if (BareCrown())
                         Layer("blueberry crest",Color.clear,b =>
                         {
                             for (int s = -1; s <= 1; ++s)
-                                b.Sphere(new Vector3(s*.044f,.223f,-.021f),new Vector3(.033f,.074f,.049f),
+                                b.Sphere(new Vector3(s*.044f,.231f,-.021f),new Vector3(.033f,.074f,.049f),
                                     Quaternion.Euler(-26,0,-21-s*26));
                         });
                     break;
@@ -100,9 +99,9 @@ namespace DeadlyJenga.CandyPlayers
                             var root = new Vector3(s*(.266f+.009f*g),.156f-.099f*g,-.028f-.017f*g);
                             for (int j = 0; j < 4; j++)
                             {
-                                float x = .008f + .026f*j;
-                                var center = root + new Vector3(s*x, x*Mathf.Sin(angle),.016f);
-                                b.Sphere(center,new Vector3(.016f,.059f-j*.004f,.017f),Quaternion.Euler(0,0,-s*(42+angle*45)));
+                                float x = .008f + .027f*j;
+                                var center = root + new Vector3(s*x, x*Mathf.Sin(angle),.025f);
+                                b.Sphere(center,new Vector3(.016f,.073f-j*.005f,.017f),Quaternion.Euler(0,0,-s*(42+angle*45)));
                             }
                         }
                     });
@@ -128,12 +127,10 @@ namespace DeadlyJenga.CandyPlayers
                             b.Beam(new Vector3(s*.093f,-.091f,.238f),new Vector3(s*.205f,-.110f,.201f),.005f);
                         }
                     });
-                    Layer("sorbet ear lining",new Color32(255,146,138,255),b =>
+                    Layer("sorbet cheeks",new Color32(255,146,138,255),b =>
                     {
                         for (int s=-1; s<=1; s+=2)
                         {
-                            b.Sphere(new Vector3(s*.174f,.396f,.041f),new Vector3(.040f,.150f,.014f),
-                                Quaternion.Euler(0,0,-s*24));
                             Drop(b,s*.154f,-.032f,.035f,.018f);
                         }
                     });
@@ -148,11 +145,6 @@ namespace DeadlyJenga.CandyPlayers
                             Drop(b,s*.177f,.035f,.046f,.014f,s*21);
                             Drop(b,s*.174f,-.008f,.037f,.012f,s*8);
                         }
-                    });
-                    Layer("strawberry ear centers",new Color32(255,137,173,255),b =>
-                    {
-                        for (int s=-1; s<=1; s+=2)
-                            b.Sphere(new Vector3(s*.153f,.225f,.048f),new Vector3(.031f,.05f,.012f),Quaternion.Euler(0,0,-s*28));
                     });
                     break;
                 case AvatarSkin.Koala:
@@ -181,8 +173,8 @@ namespace DeadlyJenga.CandyPlayers
                     {
                         for (int i=-3; i<=3; ++i)
                         {
-                            float x = i*.031f;
-                            Drop(b,x,-.114f+4.2f*x*x,.013f,.013f);
+                            float x = i*.030f;
+                            Drop(b,x,-.107f+4.8f*x*x,.013f,.013f);
                         }
                     });
                     Layer("frosted berry cheeks",new Color32(255,127,119,255),b =>
@@ -247,11 +239,36 @@ namespace DeadlyJenga.CandyPlayers
             }
         }
 
+        // Reuse the sculpt's own asymmetric insets instead of laying a second shape on top.
+        void FinishDetail(Renderer renderer, string label)
+        {
+            Color? pigment = (appearance.skin, label) switch
+            {
+                (AvatarSkin.Rabbit, "Honey ear inset") => new Color32(255,146,138,255),
+                (AvatarSkin.Cat, "Berry cream ear inset") => new Color32(255,137,173,255),
+                (AvatarSkin.Fox, "Toast ear insert") => new Color32(255,211,153,255),
+                (AvatarSkin.Axolotl, "Pale gill tip") => new Color32(255,174,196,255),
+                _ => null
+            };
+            bool wing = appearance.skin == AvatarSkin.Dragon && label == "Cherry wing membrane";
+            if (!pigment.HasValue && !wing) return;
+            renderer.GetPropertyBlock(properties,0);
+            if (pigment.HasValue) properties.SetColor("_BaseColor",pigment.Value);
+            if (wing)
+            {
+                properties.SetFloat("_Smoothness",.44f);
+                properties.SetFloat("_ClearCoatMask",0);
+            }
+            renderer.SetPropertyBlock(properties,0);
+        }
+
         // Follow the curved surface instead of laying the pattern on a flat plane.
+        static Vector3 FacePoint(float x, float y) =>
+            new Vector3(x,y,.215f * Mathf.Sqrt(Mathf.Max(.001f, 1 - (x*x+y*y)/(.22f*.22f))));
+
         static void Drop(Builder b, float x, float y, float width, float height, float tilt = 0)
         {
-            float z = .215f * Mathf.Sqrt(Mathf.Max(.001f, 1 - (x*x+y*y)/(.22f*.22f)));
-            var normal = new Vector3(x,y,z);
+            var normal = FacePoint(x,y);
             var rotation = Quaternion.FromToRotation(Vector3.forward,normal.normalized) * Quaternion.Euler(0,0,tilt);
             b.Sphere(normal, new Vector3(width,height,.009f),rotation);
         }
