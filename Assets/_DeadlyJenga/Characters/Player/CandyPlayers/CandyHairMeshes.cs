@@ -233,7 +233,8 @@ namespace DeadlyJenga.CandyPlayers
                 {
                     // Round the rolled forelock across the part instead of pinching it at the peak.
                     float roll = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-.045f, .104f, point.z));
-                    crest = roll * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.025f, .18f, point.y));
+                    crest = roll * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.025f, .18f, point.y))
+                        * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1f, .62f, t));
                 }
                 point.y += crest * (pompadour ? .132f : .050f) * (1f + .22f * side);
                 point.z += crest * (pompadour ? .067f : .008f);
@@ -262,7 +263,7 @@ namespace DeadlyJenga.CandyPlayers
                 point.z += run * (longWaves ? -.065f : .032f);
                 point.x += run * side * (longWaves ? .083f + .035f * wave : -.029f);
                 return point;
-            });
+            }, fitRoot: false);
         }
 
         static void Gathered(Shape shape, bool bun)
@@ -289,7 +290,7 @@ namespace DeadlyJenga.CandyPlayers
                     Vector3 direction = Polar(angle, phi);
                     return center + V(direction.x * (.103f + twist), direction.y * (.108f + twist),
                         direction.z * (.109f + twist));
-                });
+                }, fitRoot: false);
                 return;
             }
 
@@ -378,7 +379,7 @@ namespace DeadlyJenga.CandyPlayers
                 // Keep the central hairline above the rims and taper into the temples.
                 float brow = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.15f, .82f, front));
                 float edge = (afro ? 1.65f : 1.56f) + .14f * Mathf.Max(0f, -front);
-                float phi = (edge - (afro ? .45f : .40f) * brow) * t;
+                float phi = (edge - (afro ? .42f : .37f) * brow) * t;
                 Vector3 direction = Polar(angle, phi);
                 float bump = 0;
                 for (int i = 0; i < centers.Length; i++)
@@ -395,6 +396,7 @@ namespace DeadlyJenga.CandyPlayers
                 // Roll the wide lower edge back into the scalp.
                 float tuck = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.88f, 1f, t));
                 radius = Mathf.Lerp(radius, .237f, tuck);
+                height = Mathf.Lerp(height, .255f, tuck);
                 return V(direction.x * radius, direction.y * height + .021f, direction.z * radius - .014f);
             }, 46, 96);
         }
@@ -482,10 +484,11 @@ namespace DeadlyJenga.CandyPlayers
             }
 
 
-            public void Scalp(System.Func<float, float, Vector3> surface, int rows = 28, int columns = 72)
+            public void Scalp(System.Func<float, float, Vector3> surface, int rows = 28, int columns = 72, bool fitRoot = true)
             {
                 int origin = points.Count;
-                for (int row = 0; row <= rows + 1; row++)
+                int lastRow = fitRoot ? rows + 2 : rows + 1;
+                for (int row = 0; row <= lastRow; row++)
                 {
                     int first = points.Count;
                     float t = Mathf.Clamp(row / (float)rows, .001f, 1f);
@@ -493,7 +496,10 @@ namespace DeadlyJenga.CandyPlayers
                     {
                         float u = col / (float)columns;
                         Vector3 position = surface(u * Mathf.PI * 2f, t);
-                        if (row > rows)
+                        // Carry the underside inside narrower skin heads without changing the outer lip.
+                        if (row == rows + 2)
+                            position = position * .64f - Vector3.up * .018f;
+                        else if (row > rows)
                         {
                             position.x *= .91f;
                             position.z *= .91f;
@@ -501,7 +507,7 @@ namespace DeadlyJenga.CandyPlayers
                         }
                         points.Add(position);
                         uv.Add(new Vector2(u, t));
-                        if (row <= rows && col < columns) Quad(origin + row * (columns + 1) + col, columns + 1);
+                        if (row < lastRow && col < columns) Quad(origin + row * (columns + 1) + col, columns + 1);
                     }
                     seams.Add((first, points.Count - 1));
                 }
