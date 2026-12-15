@@ -34,12 +34,6 @@ namespace DeadlyJenga.CandyPlayers
             switch (appearance.skin)
             {
                 case AvatarSkin.Penguin:
-                    Mold("penguin chest tufts", Color.clear, b => PenguinDown(b,false), 0);
-                    if (rig.ChestBone)
-                        pieces[pieces.Count - 1].renderer.transform.SetParent(rig.ChestBone,false);
-                    Mold("penguin flank tufts", Color.clear, b => PenguinDown(b,true), 0);
-                    if (rig.SpineBone)
-                        pieces[pieces.Count - 1].renderer.transform.SetParent(rig.SpineBone,false);
                     Mold("tangerine bill", new Color32(255,144,19,255), PenguinBeak);
                     if (appearance.hair == AvatarHair.None && appearance.accessories == 0)
                         Mold("penguin curl", Color.clear, PenguinCurl);
@@ -97,43 +91,6 @@ namespace DeadlyJenga.CandyPlayers
                 p.headgear = true;
                 p.finish = color;
                 p.renderer.sharedMaterial = rig.DefaultSurface();
-            }
-        }
-
-        static void PenguinDown(Builder b, bool lower)
-        {
-            // Stagger the tufts in height and sweep so the neck stays clear.
-            if (lower)
-            {
-                Feather(1.08f,1.30f,1.038f,.928f,.040f,.030f);
-                Feather(-1.34f,-1.52f,.967f,.872f,.038f,.025f);
-                Feather(2.89f,3.04f,1.045f,.928f,.043f,.024f);
-            }
-            else
-            {
-                Feather(-.24f,-.41f,1.296f,1.19f,.046f,.025f);
-                Feather(1.03f,1.42f,1.305f,1.202f,.047f,.045f);
-                Feather(-.82f,-1.12f,1.206f,1.085f,.048f,.034f);
-                Feather(-2.16f,-2.48f,1.293f,1.167f,.051f,.031f);
-                Feather(2.02f,2.31f,1.217f,1.10f,.042f,.030f);
-            }
-
-            void Feather(float root, float tip, float top, float bottom, float width, float lift)
-            {
-                b.Surface((a,t) =>
-                {
-                    float h = .5f-.5f*Mathf.Cos(Mathf.PI*t);
-                    float angle = Mathf.Lerp(tip,root,h);
-                    float height = Mathf.Lerp(bottom,top,h);
-                    float plume = Mathf.Sin(Mathf.PI*t)*(.57f+.77f*h);
-                    float along = width*plume*Mathf.Sin(a);
-                    float radius = .156f+.055f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(.93f,1.14f,height))
-                        -.059f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.20f,1.31f,height));
-                    radius += lift*(1-h)*(1-h)-.025f*h+.022f*plume*Mathf.Cos(a);
-                    float x = Mathf.Sin(angle);
-                    float z = Mathf.Cos(angle);
-                    return new Vector3(x*radius+z*along,height,.72f*(z*radius-x*along));
-                },16,16);
             }
         }
 

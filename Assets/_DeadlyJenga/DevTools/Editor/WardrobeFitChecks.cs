@@ -25,11 +25,18 @@ namespace DeadlyJenga.DevTools.Editor
                 if (state != PlayModeStateChange.EnteredEditMode) return;
                 SessionState.SetBool(Key, false);
                 SessionState.EraseBool(Key + "SecondTrio");
+                SessionState.EraseBool(Key + "Hair");
                 int code = SessionState.GetInt(Key + "Exit", 2);
                 if (SessionState.GetString("DJWarm.id", "") != "")
                     File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
                 else EditorApplication.Exit(code);
             };
+        }
+
+        public static void RunHair()
+        {
+            SessionState.SetBool(Key + "Hair", true);
+            RunBatch();
         }
 
         public static void RunSecondTrio()
@@ -280,6 +287,27 @@ namespace DeadlyJenga.DevTools.Editor
                 File.WriteAllBytes(ProjectPath.Report("Fit-" + name + ".png"), sheet.EncodeToPNG());
                 Object.Destroy(sheet);
             }
+            if (SessionState.GetBool(Key + "Hair", false))
+            {
+                var looks = Enum.GetValues(typeof(AvatarHair)).Cast<AvatarHair>().Where(h => h != AvatarHair.None)
+                    .Select(h => new AvatarAppearance { hair = h }).ToArray();
+                Debug.Log("Hair order " + string.Join(", ", looks.Select(l => l.hair)));
+                Sheet("hair", looks, true);
+                rear = true;
+                Sheet("hair-back", looks, true);
+                rear = false;
+                Sheet("hair-side", looks, true, i =>
+                {
+                    var aim = feet + Vector3.up * 1.62f;
+                    camera.transform.position = aim + new Vector3(1.60f, .12f, .29f);
+                    camera.transform.LookAt(aim);
+                });
+                Sheet("hair-mix", looks.Select(l => new AvatarAppearance { skin = AvatarSkin.Fox,
+                    hair = l.hair, eyewear = AvatarEyewear.Round }).ToArray(), true);
+                Debug.Log($"PASS Wardrobe hair sheets for {looks.Length} styles");
+                Cleanup();
+                yield break;
+            }
             var skins = (AvatarSkin[])Enum.GetValues(typeof(AvatarSkin));
             foreach (var id in skins)
             {
@@ -391,12 +419,16 @@ namespace DeadlyJenga.DevTools.Editor
             Debug.Log($"PASS Wardrobe fitted geometry and fallback team accents on {checkedSkins} approved skins, {glazed} glazed bodies");
             var sequence = ReviewTrio(rig, camera, frame);
             while (sequence.MoveNext()) yield return sequence.Current;
-            RenderTexture.active = old;
-            camera.targetTexture = null;
-            RenderTexture.ReleaseTemporary(target);
-            Object.Destroy(pixels);
-            Object.Destroy(camera.gameObject);
-            Object.Destroy(rig.gameObject);
+            Cleanup();
+            void Cleanup()
+            {
+                RenderTexture.active = old;
+                camera.targetTexture = null;
+                RenderTexture.ReleaseTemporary(target);
+                Object.Destroy(pixels);
+                Object.Destroy(camera.gameObject);
+                Object.Destroy(rig.gameObject);
+            }
             Debug.Log($"PASS Wardrobe fit sheets for {skins.Length} skin IDs, 15 hair and 15 eyewear IDs, 32 accessory flags");
         }
     }
