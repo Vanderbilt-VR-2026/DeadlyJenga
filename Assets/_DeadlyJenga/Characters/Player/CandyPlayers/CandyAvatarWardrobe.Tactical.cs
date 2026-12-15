@@ -73,12 +73,13 @@ namespace DeadlyJenga.CandyPlayers
                 if(t<.5f)
                 {
                     float a=(t-1f/3)*6*PI;
-                    return V(p.x+s*25*Sin(a),y+(83+lift)*Sin(a),p.z*Cos(a));
+                    return V(p.x+s*25*Sin(a),y+(62+lift*.55f)*Sin(a),p.z*Cos(a)*(1-.19f*Sin(a)));
                 }
                 if(t<5f/6) return V(p.x,y,-p.z);
                 float b=(t-5f/6)*6*PI;
-                float hip=-s*(SizeAt(y).x+lift);
-                return V(Lerp(p.x,hip,Sin(b)),y+width*s*Sin(b),-p.z*Cos(b));
+                float level=y-width*s*Sin(b);
+                float hip=-s*(SizeAt(level).x-11+lift);
+                return V(Lerp(p.x,hip,Sin(b)),level,-Lerp(p.z,182+lift,Sin(b))*Cos(b));
             }
             void Band(Color c,int s,float lift)
             {
