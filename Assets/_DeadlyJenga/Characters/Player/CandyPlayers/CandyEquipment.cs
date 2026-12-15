@@ -854,7 +854,7 @@ namespace DeadlyJenga.CandyPlayers
             if(!avatar||!avatar.Rig)return;visual??=new CandyWeaponVisual(transform,avatar.Rig.style.material,avatar.Rig);
             avatar.Rig.SetAppearance(avatar.EquippedAppearance);
             var state = ReadEquipment(lateEquipment);
-            visual.SetCosmeticColor(avatar.Rig.BaseAppearanceColor);
+            visual.SetCosmeticColor(avatar.Rig.CosmeticAccent);
             visual.Present(state, avatar.RenderedFrame, motor && motor.Alive && motor.WeaponAvailableDuringTraversal(state,state.leftHanded),
                 SlingForEmote(state));
         }

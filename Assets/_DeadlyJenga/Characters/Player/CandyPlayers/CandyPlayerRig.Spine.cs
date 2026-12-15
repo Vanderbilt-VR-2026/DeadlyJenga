@@ -202,14 +202,21 @@ namespace DeadlyJenga.CandyPlayers
         // Scale around the middle of the molded body. The IK anchors above stay in tracking space.
         void ShapeCandyTorso(float landing)
         {
-            float squash = .048f * landing;
-            float stretch = .018f * Mathf.Sin(landing * Mathf.PI) * (1f - landing);
+            var skin = attachments ? attachments.Appearance.skin : AvatarSkin.Default;
+            float softness = skin switch
+            {
+                AvatarSkin.DeepSeaDiver or AvatarSkin.Astronaut or AvatarSkin.NeonRobot or AvatarSkin.CrystalKnight => .2f,
+                AvatarSkin.Snowman or AvatarSkin.Clownfish or AvatarSkin.Pineapple or AvatarSkin.CandyCorn => .55f,
+                _ => 1f
+            };
+            float squash = .048f * landing * softness;
+            float stretch = softness * .018f * Mathf.Sin(landing * Mathf.PI) * (1f - landing);
             float height = 1f - squash + stretch;
             float radius = 1f / Mathf.Sqrt(height);
             var waist = spine.localScale;
             var ribs = chest.localScale;
-            spine.localScale = new Vector3(waist.x * 1.045f * radius, waist.y * height, waist.z * 1.055f * radius);
-            chest.localScale = new Vector3(ribs.x * 1.015f * radius, ribs.y * height, ribs.z * 1.035f * radius);
+            spine.localScale = new Vector3(waist.x * (1f + .045f * softness) * radius, waist.y * height, waist.z * (1f + .055f * softness) * radius);
+            chest.localScale = new Vector3(ribs.x * (1f + .015f * softness) * radius, ribs.y * height, ribs.z * (1f + .035f * softness) * radius);
             spine.localPosition += spine.localRotation * Vector3.up * (.83f * waist.y * (1f - height));
             chest.localPosition += chest.localRotation * Vector3.up * (.83f * ribs.y * (1f - height));
         }

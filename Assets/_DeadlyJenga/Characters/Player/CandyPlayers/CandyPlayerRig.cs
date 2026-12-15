@@ -120,7 +120,7 @@ namespace DeadlyJenga.CandyPlayers
         static Material fruitGlaze;
         static bool glazeLoaded;
 
-        Material DefaultSurface()
+        internal Material DefaultSurface()
         {
             if (!glazeLoaded)
             {
@@ -132,7 +132,7 @@ namespace DeadlyJenga.CandyPlayers
             return fruitGlaze ? fruitGlaze : style.material;
         }
 
-        bool GlazedBody => !attachments || (attachments.Appearance.skin == AvatarSkin.Default &&
+        bool GlazedBody => !attachments || ((attachments.Appearance.skin == AvatarSkin.Default || attachments.UsesApprovedSkin) &&
             !attachments.Appearance.poweredArmor &&
             (attachments.Appearance.accessories & AvatarAccessory.PantherHead) == 0);
 
@@ -182,6 +182,7 @@ namespace DeadlyJenga.CandyPlayers
         }
         public Transform RightPalm=>bones[7];
         public Transform AppearanceBone(int index)=>bones[index];
+        public Color CosmeticAccent => attachments ? attachments.Signature(BaseAppearanceColor) : BaseAppearanceColor;
         public Color BaseAppearanceColor=>hasTint?tint:style?style.ColorAt(colorIndex):Color.white;
         public void ApplyBodyPalette(Color color){colorProperties??=new MaterialPropertyBlock();bodyRenderer.GetPropertyBlock(colorProperties);colorProperties.SetColor("_BaseColor",color);bodyRenderer.SetPropertyBlock(colorProperties);headRenderer.SetPropertyBlock(colorProperties);}
         public int ColorIndex=>colorIndex;

@@ -9,7 +9,7 @@ namespace DeadlyJenga.CandyPlayers
     public sealed partial class CandyAvatarWardrobe : MonoBehaviour
     {
         enum Tone { Primary, Dark, White, Black, Orange, Yellow, Blue, Purple, Red, Brown, Silver, Glow, Armor, Hair, Green, Cream }
-        sealed class Piece { public Renderer renderer; public Tone tone; public int bone; public bool armor, molded, headgear, cosmeticShade; public Color finish; public int materialIndex=-1; }
+        sealed class Piece { public Renderer renderer; public Tone tone; public int bone; public bool armor, molded, headgear, eyewear, cosmeticShade; public Color finish; public int materialIndex=-1; }
         readonly List<Piece> pieces=new List<Piece>();
         static readonly Dictionary<Material,Material> emitterMaterials=new Dictionary<Material,Material>();
         static readonly Dictionary<string,Mesh> meshes=new Dictionary<string,Mesh>();
@@ -19,8 +19,8 @@ namespace DeadlyJenga.CandyPlayers
         float armorAssemblyStarted = float.NegativeInfinity;
         Mesh originalBody;
         static readonly Dictionary<Mesh,Mesh> snowBodies=new Dictionary<Mesh,Mesh>();
-        Color lastTeam;
-        Color lastPlayerColor;
+        internal Color Primary { get; private set; }
+
         bool lastTeamed;
         public Transform LeftPalmEmitter {get;private set;}
         public Transform RightPalmEmitter {get;private set;}
@@ -39,7 +39,7 @@ namespace DeadlyJenga.CandyPlayers
                 if (appearance.hairShade != value.hairShade)
                 {
                     appearance = value;
-                    lastTeam = new Color(-1f,-1f,-1f);
+                    Primary = new Color(-1f,-1f,-1f);
                     RefreshPalette(rig);
                 }
                 return;
@@ -51,26 +51,34 @@ namespace DeadlyJenga.CandyPlayers
             LeftPalmEmitter=RightPalmEmitter=LeftSoleEmitter=RightSoleEmitter=null;
             pieces.Clear();appearance=value;built=true;
             if(!originalBody)originalBody=rig.bodyRenderer.sharedMesh;
-            if (TryUseApprovedSkin(rig))
+            if (!TryUseApprovedSkin(rig))
             {
-                RefreshPalette(rig);
-                return;
+                rig.bodyRenderer.sharedMesh=value.skin==AvatarSkin.Snowman&&!value.poweredArmor?SnowBody(originalBody):originalBody;
+                if(value.poweredArmor) { if (!BuildFittedSuit(rig)) BuildArmor(rig); }
+                else {BuildSkin(rig);BuildExpandedSkin(rig);}
             }
-            rig.bodyRenderer.sharedMesh=value.skin==AvatarSkin.Snowman&&!value.poweredArmor?SnowBody(originalBody):originalBody;
-            if(value.poweredArmor) { if (!BuildFittedSuit(rig)) BuildArmor(rig); }
-            else {BuildSkin(rig);BuildExpandedSkin(rig);}
+            if (approvedOriginal && !PreviewOriginalArt) BuildSkinDetails(rig);
             BuildHair(rig);
             int eyewearStart = pieces.Count;
             BuildGlasses(rig);
-            ShadePiecesSince(eyewearStart);
+            for (int i = eyewearStart; i < pieces.Count; ++i)
+            {
+                var piece = pieces[i];
+                piece.eyewear = true;
+                if (!piece.headgear) piece.cosmeticShade = piece.tone == Tone.Dark;
+            }
             BuildClothes(rig);
             BuildExpandedClothes(rig);
             foreach (var (accessory, design) in CandyHeadgearMeshes.Accessories)
                 if ((value.accessories & accessory) != 0) AddHeadgear(rig, design);
+            BuildInlays(rig);
             BatchPieces(rig);
+            var fit = CandySkinFit.Face(approvedOriginal);
+            foreach (var piece in pieces)
+                if (piece.eyewear) fit.Apply(piece.renderer.transform);
             armorAssemblyStarted = assembling ? Time.time : float.NegativeInfinity;
             if (assembling) AnimateArmorAssembly(0);
-            lastTeam=new Color(-1,-1,-1);RefreshPalette(rig);
+            Primary=new Color(-1,-1,-1);RefreshPalette(rig);
         }
         void LateUpdate()
         {
@@ -205,6 +213,11 @@ namespace DeadlyJenga.CandyPlayers
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = go.GetComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
+            if (approvedOriginal)
+            {
+                go.transform.localPosition = Vector3.up * .028f;
+                go.transform.localScale = new Vector3(1.035f, .965f, 1.035f);
+            }
             pieces.Add(new Piece { renderer = renderer, tone = tone, bone = 1 });
         }
         void Hair(CandyPlayerRig rig,AvatarHair hair)
@@ -248,6 +261,13 @@ namespace DeadlyJenga.CandyPlayers
                 var part = new GameObject("Visual - " + item, typeof(MeshFilter), typeof(MeshRenderer));
                 part.transform.SetParent(rig.AppearanceBone(bone), false);
                 part.transform.localPosition = new Vector3(0, 0, zOffset);
+                if (CandySkinFit.PetiteHat(appearance.skin) &&
+                    item is CandyHeadgearMeshes.Item.Crown or CandyHeadgearMeshes.Item.TopHat or CandyHeadgearMeshes.Item.PartyHat)
+                {
+                    float size = item == CandyHeadgearMeshes.Item.TopHat ? .50f : .62f;
+                    part.transform.localScale = Vector3.one * size;
+                    part.transform.localPosition += Vector3.up * (.214f - .17f * size);
+                }
                 part.GetComponent<MeshFilter>().sharedMesh = mesh;
                 var renderer = part.GetComponent<MeshRenderer>();
                 renderer.sharedMaterial = CandyHairMeshes.Glaze(rig.bodyRenderer.sharedMaterial);
@@ -261,29 +281,80 @@ namespace DeadlyJenga.CandyPlayers
 
         void BuildGlasses(CandyPlayerRig rig)
         {
-            if(appearance.eyewear==0)return;var kind=appearance.eyewear;
-            if (kind == AvatarEyewear.Visor || kind == AvatarEyewear.CyberEye)
+            var kind = appearance.eyewear;
+            bool classic = (appearance.accessories & AvatarAccessory.Glasses) != 0;
+            if (kind == 0 && !classic) return;
+            if (kind is AvatarEyewear.Visor or AvatarEyewear.VRVisor or AvatarEyewear.SkiGoggles or AvatarEyewear.CyberEye)
             {
-                AddHeadgear(rig, kind == AvatarEyewear.Visor ? CandyHeadgearMeshes.Item.Visor :
-                    CandyHeadgearMeshes.Item.CyberEye);
+                AddHeadgear(rig, kind == AvatarEyewear.CyberEye ? CandyHeadgearMeshes.Item.CyberEye :
+                    CandyHeadgearMeshes.Item.Visor);
                 return;
             }
-            if(kind==AvatarEyewear.VRVisor||kind==AvatarEyewear.SkiGoggles)
+            bool mono = kind == AvatarEyewear.Monocle;
+            int first = mono ? 1 : -1;
+            Add(rig, "eyewear " + kind, 1, Tone.Dark, b =>
             {
-                Add(rig,"visor frame",1,Tone.Dark,b=>{for(int i=0;i<12;i++){float a=Mathf.Lerp(-.95f,.95f,i/12f),next=Mathf.Lerp(-.95f,.95f,(i+1)/12f);foreach(float y in new[]{-.045f,.09f})b.Beam(new Vector3(Mathf.Sin(a)*.235f,y,Mathf.Cos(a)*.235f),new Vector3(Mathf.Sin(next)*.235f,y,Mathf.Cos(next)*.235f),.01f);}});
-                Add(rig,"panoramic visor lens",1,Tone.Blue,b=>{for(int i=0;i<12;i++){float a=Mathf.Lerp(-.95f,.95f,i/12f),next=Mathf.Lerp(-.95f,.95f,(i+1)/12f);var from=new Vector3(Mathf.Sin(a)*.235f,0,Mathf.Cos(a)*.235f);var to=new Vector3(Mathf.Sin(next)*.235f,0,Mathf.Cos(next)*.235f);b.Wedge(from+Vector3.up*.085f,to+Vector3.up*.085f,from-Vector3.up*.04f,to-Vector3.up*.04f,.008f);}});
-                return;
-            }
-            Add(rig,"eyewear "+kind,1,Tone.Dark,b=>{for(int s=-1;s<=1;s+=2){if(kind==AvatarEyewear.Monocle&&s==-1)continue;var c=new Vector3(s*.10f,.03f,.223f);
-                if(kind==AvatarEyewear.Square){b.Box(c+Vector3.up*.055f,new Vector3(.15f,.015f,.025f));b.Box(c-Vector3.up*.055f,new Vector3(.15f,.015f,.025f));for(int edge=-1;edge<=1;edge+=2)b.Box(c+Vector3.right*edge*.07f,new Vector3(.015f,.12f,.025f));}
-                else if(kind==AvatarEyewear.Heart){for(int i=0;i<24;i++){float a=i*Mathf.PI/12,aa=(i+1)*Mathf.PI/12;Vector3 Heart(float t)=>new Vector3(Mathf.Pow(Mathf.Sin(t),3)*.075f,(13*Mathf.Cos(t)-5*Mathf.Cos(2*t)-2*Mathf.Cos(3*t)-Mathf.Cos(4*t))*.005f,0);b.Beam(c+Heart(a),c+Heart(aa),.008f);}}
-                else if(kind==AvatarEyewear.Shutter){for(int slat=-2;slat<=2;slat++)b.Beam(c+new Vector3(-.065f,slat*.022f,0),c+new Vector3(.065f,slat*.022f,0),.006f);}
-                else if(kind==AvatarEyewear.Star){for(int i=0;i<5;i++){float a=i*Mathf.PI*.4f,aa=a+Mathf.PI*.8f;b.Beam(c+new Vector3(Mathf.Sin(a),Mathf.Cos(a),0)*.08f,c+new Vector3(Mathf.Sin(aa),Mathf.Cos(aa),0)*.08f,.008f);}}
-                else {b.Ring(c,.071f,.010f,Quaternion.identity);if(kind==AvatarEyewear.CatEye)b.Beam(c+Vector3.right*s*.04f,c+new Vector3(s*.10f,.08f,0),.012f);if(kind==AvatarEyewear.Aviator)b.Ring(c+Vector3.down*.015f,.075f,.008f,Quaternion.identity);}
-                b.Beam(new Vector3(s*.17f,.04f,.21f),new Vector3(s*.22f,.04f,-.06f),.01f);}
-                if(kind!=AvatarEyewear.Monocle)b.Beam(new Vector3(-.03f,.04f,.24f),new Vector3(.03f,.04f,.24f),.01f);
+                for (int side = first; side <= 1; side += 2)
+                {
+                    var loop = new Vector3[60];
+                    for (int i = 0; i < loop.Length; ++i)
+                    {
+                        float a = i * 2 * Mathf.PI / loop.Length;
+                        float x = Mathf.Cos(a), y = Mathf.Sin(a);
+                        float u = x * .081f, v = y * .078f;
+                        switch (kind)
+                        {
+                            case AvatarEyewear.Square:
+                            case AvatarEyewear.Shutter:
+                                u = .084f * Mathf.Sign(x) * Mathf.Sqrt(Mathf.Abs(x));
+                                v = .060f * Mathf.Sign(y) * Mathf.Sqrt(Mathf.Abs(y));
+                                break;
+                            case AvatarEyewear.Star:
+                                float r = .074f + .021f * Mathf.Sin(5 * a);
+                                u = r * x; v = r * y;
+                                break;
+                            case AvatarEyewear.Heart:
+                                u = .087f * x * x * x;
+                                v = .005f * (13 * y + 5 * Mathf.Cos(2*a) + 2 * Mathf.Sin(3*a) - Mathf.Cos(4*a));
+                                break;
+                            case AvatarEyewear.Aviator:
+                                u *= 1 + .12f * y; v = .070f * y - .011f * side * x - .008f;
+                                break;
+                            case AvatarEyewear.CatEye:
+                                u *= 1 + .13f * y; v = .055f * y + .05f * Mathf.Pow(Mathf.Max(0, side*x), 3);
+                                break;
+                            case AvatarEyewear.HalfMoon: v *= y > 0 ? .2f : .86f; break;
+                        }
+                        loop[i] = new Vector3(side*.101f + u, .025f + v, .248f - side*u*.22f);
+                    }
+                    b.Rim(loop, classic ? .016f : kind == AvatarEyewear.Aviator ? .008f : .011f);
+                    if (kind == AvatarEyewear.Shutter)
+                        for (int j = -2; j <= 2; ++j)
+                            b.Beam(new Vector3(side*.021f,.025f+j*.019f,.266f), new Vector3(side*.18f,.025f+j*.019f,.23f),.005f);
+                    if (mono) continue;
+                    var hinge = new Vector3(side*.198f,.026f,.222f);
+                    b.Beam(new Vector3(side*.164f,.026f,.235f), hinge,.01f);
+                    b.Beam(hinge, new Vector3(side*.229f,.026f,.053f),.009f);
+                    b.Beam(new Vector3(side*.229f,.026f,.053f), new Vector3(side*.22f,-.006f,-.068f),.009f);
+                }
+                if (kind == AvatarEyewear.Aviator)
+                    b.Beam(new Vector3(-.08f,.086f,.251f), new Vector3(.08f,.086f,.251f), .005f);
             });
+            Add(rig, "eyewear trim " + kind, 1, Tone.Yellow, b =>
+            {
+                if (!mono)
+                    b.Beam(new Vector3(-.05f,.025f,.259f), new Vector3(.05f,.025f,.259f),.008f);
+                else
+                    b.Beam(new Vector3(.182f,.025f,.23f), new Vector3(.193f,-.132f,.207f),.004f);
+                for (int side = first; side <= 1; side += 2)
+                    b.Sphere(new Vector3(side*.188f,.025f,.232f),Vector3.one*.012f);
+            });
+            if (kind is AvatarEyewear.RoundSunglasses or AvatarEyewear.SafetyGoggles)
+                Add(rig, "eyewear lenses " + kind, 1, kind == AvatarEyewear.SafetyGoggles ? Tone.Blue : Tone.Dark,
+                    b => { for (int s = -1; s <= 1; s += 2)
+                        b.Sphere(new Vector3(s*.101f,.025f,.245f),new Vector3(.08f,.077f,.019f)); });
         }
+
         void BuildClothes(CandyPlayerRig rig)
         {
             var clothes=appearance.clothing;
@@ -521,22 +592,40 @@ namespace DeadlyJenga.CandyPlayers
             using var measurement = PalettePoseMarker.Auto();
             properties??=new MaterialPropertyBlock();
             bool teamed=actor!=null&&actor.Team>=0&&rules is ModeActorRuleView view&&(view.mode==GameModeKind.Demo&&view.teamCount>=2||view.mode==GameModeKind.CaptureFlag||view.mode==GameModeKind.TeamTickets||view.mode==GameModeKind.BlockControl||view.mode==GameModeKind.Vip);
-            if (approvedOriginal)
+            ApplyColors(rig, teamed ? actor.Color : (Color?)null);
+        }
+
+        Color NaturalColor(Color player)
+        {
+            if (approvedOriginal) return skinPrimary;
+            if (appearance.skin > AvatarSkin.Vampire) return ExpandedSkinColor(appearance.skin);
+            return appearance.skin switch
             {
-                RefreshApprovedSkin(rig, teamed ? actor.Color : (Color?)null);
-                return;
-            }
-            Color primary=teamed?actor.Color:appearance.skin>AvatarSkin.Vampire?ExpandedSkinColor(appearance.skin):appearance.skin==AvatarSkin.Snowman||appearance.skin==AvatarSkin.Vampire?Color.white:appearance.skin==AvatarSkin.Frankenstein||appearance.skin==AvatarSkin.Witch?new Color(.34f,.73f,.30f):appearance.skin==AvatarSkin.Penguin||appearance.skin==AvatarSkin.JackOLantern?new Color(.025f,.03f,.05f):rig.BaseAppearanceColor;
-            var playerColor = rig.BaseAppearanceColor;
-            if(primary==lastTeam&&teamed==lastTeamed&&playerColor==lastPlayerColor)return;
-            lastTeam=primary;lastTeamed=teamed;lastPlayerColor=playerColor;
-            bool useShade = appearance.skin == AvatarSkin.Default && appearance.hairShade != AvatarHairShade.Original;
+                AvatarSkin.Snowman or AvatarSkin.Vampire => Color.white,
+                AvatarSkin.Frankenstein or AvatarSkin.Witch => new Color(.34f,.73f,.30f),
+                AvatarSkin.Penguin or AvatarSkin.JackOLantern => new Color(.025f,.03f,.05f),
+                _ => player
+            };
+        }
+
+        void ApplyColors(CandyPlayerRig rig, Color? team)
+        {
+            bool teamed = team.HasValue;
+            if (approvedOriginal) RefreshApprovedSkin(rig, team);
+            Color primary = team ?? NaturalColor(rig.BaseAppearanceColor);
+            Color playerColor = appearance.poweredArmor ? rig.BaseAppearanceColor : primary;
+            if (primary == Primary && teamed == lastTeamed) return;
+            Primary = primary;
+            lastTeamed = teamed;
+            bool useShade = appearance.hairShade != AvatarHairShade.Original;
             Color shade = useShade ? CandyCosmeticShade.PlayerShade(playerColor, appearance.hairShade) : default;
             bool poweredArmor = appearance.poweredArmor;
-            Color armorNormal = teamed ? actor.Color : playerColor;
+            Color armorNormal = team ?? playerColor;
             Color armorDark = poweredArmor ? CandyCosmeticShade.PlayerShade(armorNormal, AvatarHairShade.Dark) : default;
             Color armorLight = poweredArmor ? CandyCosmeticShade.PlayerShade(armorNormal, AvatarHairShade.Light) : default;
-            rig.ApplyBodyPalette(teamed&&appearance.skin==AvatarSkin.Penguin?primary*.10f:primary);
+            if (!approvedOriginal) rig.ApplyBodyPalette(teamed&&appearance.skin==AvatarSkin.Penguin?primary*.10f:primary);
+            if (TryGetComponent<CandyAvatarAttachments>(out var mounts))
+                mounts.TintAttachments(rig, primary);
             foreach(var p in pieces)
             {
                 if(!p.renderer)continue;
@@ -568,9 +657,10 @@ namespace DeadlyJenga.CandyPlayers
                     };
                 }
                 else
-                    color = useShade&&p.cosmeticShade ? shade : p.armor ? ArmorColor(p.tone,primary,teamed) : Color.clear;
+                    color = useShade&&p.cosmeticShade ? shade : p.eyewear && p.tone == Tone.Dark ?
+                        new Color(.055f,.036f,.115f) : p.armor ? ArmorColor(p.tone,primary,teamed) : Color.clear;
                 if(color==Color.clear)color=ColorFor(p.tone,primary,teamed);
-                float smoothness=p.molded?(rig.style?rig.style.smoothness:.78f):
+                float smoothness=p.eyewear ? .89f : p.molded?(rig.style?rig.style.smoothness:.78f):
                     p.tone==Tone.Armor||p.tone==Tone.Silver?.88f:.52f;
                 properties.SetColor("_BaseColor",color);
                 properties.SetFloat("_Metallic",p.armor?material.GetFloat("_Metallic"):p.tone==Tone.Armor?.75f:p.tone==Tone.Silver?.85f:0);
@@ -586,7 +676,7 @@ namespace DeadlyJenga.CandyPlayers
             switch(tone){case Tone.Green:return skinTeam?primary:new Color(.16f,.55f,.08f);case Tone.Primary:return appearance.skin==AvatarSkin.Penguin&&!teamed?Color.white:primary;
                 case Tone.Dark:return teamed?primary*.16f:new Color(.035f,.035f,.05f);
                 case Tone.White:return skinTeam?primary:Color.white;
-                case Tone.Hair:return CandyCosmeticShade.PlayerShade(lastPlayerColor,appearance.hairShade);
+                case Tone.Hair:return CandyCosmeticShade.PlayerShade(primary,appearance.hairShade);
                 case Tone.Black:return skinTeam&&(appearance.skin==AvatarSkin.Penguin||appearance.skin==AvatarSkin.Witch||appearance.skin==AvatarSkin.Vampire)?primary*.10f:new Color(.018f,.02f,.027f);
                 case Tone.Orange:return skinTeam&&(appearance.skin==AvatarSkin.JackOLantern||appearance.skin==AvatarSkin.Witch)?primary:new Color(1,.30f,.035f);
                 case Tone.Cream:return new Color(1,.92f,.78f);case Tone.Yellow:return new Color(1,.77f,.07f);case Tone.Blue:return new Color(.32f,.75f,1);

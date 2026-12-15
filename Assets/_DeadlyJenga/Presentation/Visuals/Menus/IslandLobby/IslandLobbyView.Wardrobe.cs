@@ -36,7 +36,7 @@ namespace DeadlyJenga.CastlePrototype
         }
         static readonly WardrobeItem[][] wardrobeItems=BuildWardrobeItems();
         int wardrobeCategory,wardrobePage;
-        int WardrobePages=>(wardrobeItems[wardrobeCategory].Length+WardrobePageSize-1)/WardrobePageSize;
+        int WardrobePages=>(AvailableItems(wardrobeCategory).Length+WardrobePageSize-1)/WardrobePageSize;
 
         [Serializable]
         sealed class WardrobeCatalog
@@ -477,11 +477,35 @@ namespace DeadlyJenga.CastlePrototype
         IAvatarAppearance AppearanceTarget()=>Player?.gameObject.GetComponent<IAvatarAppearance>()??Player?.gameObject.GetComponentInChildren<IAvatarAppearance>();
 
         Text wardrobePageLabel;
+        WardrobeItem[][] fittedItems;
+        AvatarSkin fittedSkin;
+
+        WardrobeItem[] AvailableItems(int category)
+        {
+            var skin = wardrobeAvatar?.Appearance.skin ?? AvatarSkin.Default;
+            if (category == (int)WardrobeSlot.Skin || skin == AvatarSkin.Default ||
+                wardrobeAvatar is not IAvatarWardrobePreview preview) return wardrobeItems[category];
+            if (fittedItems == null || fittedSkin != skin)
+            {
+                fittedItems = new WardrobeItem[wardrobeItems.Length][];
+                fittedSkin = skin;
+            }
+            if (fittedItems[category] != null) return fittedItems[category];
+            var slot = (WardrobeSlot)category;
+            return fittedItems[category] = wardrobeItems[category].Where(item =>
+            {
+                if (item.clothing != 0 || item.armor) return false;
+                var look = SetItem(new AvatarAppearance { skin = skin }, slot, item, true);
+                return IsEquipped(preview.EvaluateAppearance(look).effective, slot, item);
+            }).ToArray();
+        }
+
         bool CanChooseWardrobeCategory(int category) => wardrobeAvatar != null &&
-            ((WardrobeSlot)category == WardrobeSlot.Skin || wardrobeAvatar.Appearance.skin == AvatarSkin.Default);
+            (category == (int)WardrobeSlot.Skin || wardrobeAvatar.Appearance.skin == AvatarSkin.Default ||
+                (!wardrobeAvatar.Appearance.poweredArmor && category != (int)WardrobeSlot.Outfit && AvailableItems(category).Length > 0));
         bool CanChooseWardrobeItems() => CanChooseWardrobeCategory(wardrobeCategory);
-        bool HasWardrobeItem(int slot)=>CanChooseWardrobeItems()&&wardrobePage*WardrobePageSize+slot<wardrobeItems[wardrobeCategory].Length;
-        WardrobeItem ItemAt(int slot)=>wardrobeItems[wardrobeCategory][wardrobePage*WardrobePageSize+slot];
+        bool HasWardrobeItem(int slot) => CanChooseWardrobeItems() && wardrobePage*WardrobePageSize+slot < AvailableItems(wardrobeCategory).Length;
+        WardrobeItem ItemAt(int slot) => AvailableItems(wardrobeCategory)[wardrobePage*WardrobePageSize+slot];
         string ItemName(int index)
         {
             if(!HasWardrobeItem(index))return "";
@@ -512,7 +536,7 @@ namespace DeadlyJenga.CastlePrototype
         static AvatarAppearance SetItem(AvatarAppearance value,WardrobeSlot slot,WardrobeItem item,bool equip)
         {
             if(slot==WardrobeSlot.Skin){value.skin=(AvatarSkin)item.style;return value;}
-            if (value.skin != AvatarSkin.Default) return value;
+            if (value.skin != AvatarSkin.Default && (item.clothing != 0 || item.armor)) return value;
             if(!equip)
             {
                 value.accessories&=~item.accessory;
@@ -535,7 +559,7 @@ namespace DeadlyJenga.CastlePrototype
             foreach(var other in wardrobeItems[(int)slot])
             {
                 value.accessories&=~other.accessory;
-                value.clothing&=~other.clothing;
+                if (value.skin == AvatarSkin.Default) value.clothing&=~other.clothing;
             }
             value.accessories|=item.accessory;
             value.clothing|=item.clothing;
@@ -563,7 +587,7 @@ namespace DeadlyJenga.CastlePrototype
             RefreshWardrobeLabels();
         }
 
-        bool CanChooseCosmeticShade() => wardrobeAvatar != null && wardrobeAvatar.Appearance.skin == AvatarSkin.Default;
+        bool CanChooseCosmeticShade() => wardrobeAvatar != null && !wardrobeAvatar.Appearance.poweredArmor;
 
         void SetCosmeticShade(AvatarHairShade shade)
         {
@@ -580,7 +604,7 @@ namespace DeadlyJenga.CastlePrototype
             var accessory=(AvatarAccessory)(1u<<index);
             for(int i=0;i<wardrobeItems.Length;i++)
             {
-                foreach(var item in wardrobeItems[i])
+                foreach(var item in AvailableItems(i))
                 {
                     if(item.accessory!=accessory)continue;
                     EquipWardrobeItem((WardrobeSlot)i,item);
@@ -762,6 +786,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             if(wardrobeAvatar==null)return;
             if (!CanChooseWardrobeCategory(wardrobeCategory)) { wardrobeCategory = 0; wardrobePage = 0; }
+            wardrobePage = Mathf.Clamp(wardrobePage, 0, Mathf.Max(0, WardrobePages - 1));
             RefreshWardrobeLayout();
             bool showItems=CanChooseWardrobeItems();
             string page=showItems&&WardrobePages>1?$"{wardrobePage+1} / {WardrobePages}":"";

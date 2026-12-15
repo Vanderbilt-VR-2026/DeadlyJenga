@@ -8,6 +8,7 @@ using UnityEngine;
 using Unity.Profiling;
 using Unity.Profiling.LowLevel.Unsafe;
 using DeadlyJenga.CharacterNetwork;
+using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.Core;
 using DeadlyJenga.CastleSocial;
 using DeadlyJenga.World.Hazards;
@@ -25,6 +26,13 @@ namespace DeadlyJenga.CastlePrototype
         public static void RunPreDemoEditorPeer(string role, string folder, string map, Action<int> completion)
         {
             editorCompletion = completion;
+            if (map == "ember-wardrobe")
+            {
+                editorArguments = new[] { "--dj-smoke=" + role, "--dj-smoke-dir=" + folder,
+                    "--dj-managed-code", "--dj-ember-wardrobe" };
+                Launch();
+                return;
+            }
             editorArguments = new[] { "--dj-smoke=" + role, "--dj-smoke-dir=" + folder, "--dj-managed-code",
                 "--dj-frame-profile", "--dj-frame-profile-match-hold", "--dj-scheduled-observation-map=" + map };
             CrossProcessFrameEvidence.StartExplicit(editorArguments);
@@ -223,9 +231,72 @@ namespace DeadlyJenga.CastlePrototype
             public float roundSeconds;
         }
 
+        IEnumerator CheckEmberWardrobePeer(CastlePlaySession game, bool host)
+        {
+            Require(game.Modes.Frame.rules.mode == GameModeKind.TeamTickets, "Team Elimination is active on both clients");
+            File.AppendAllText(Report, $"Peer {role} PID={System.Diagnostics.Process.GetCurrentProcess().Id}\n");
+            var sequence = new[] { AvatarSkin.Dragon, AvatarSkin.EmberDragon, AvatarSkin.Dragon };
+            string botMarker = Mark("host-wardrobe-bot");
+            if (host)
+            {
+                GameObject bot = null;
+                yield return Until(() =>
+                {
+                    bot = game.SurvivorBots.Members.FirstOrDefault(item =>
+                        item && item.GetComponent<ISocialBot>()?.NetworkId is { Length: > 0 } id &&
+                        game.Modes.Frame.players.Any(row => row.id == id && row.alive && row.team >= 0));
+                    return bot;
+                }, "Host has a live survivor bot with an assigned team", 25);
+                var avatar = bot.GetComponentInChildren<CandyPlayerAvatar>();
+                Require(avatar, "Host bot has its production avatar");
+                File.WriteAllText(botMarker, bot.GetComponent<ISocialBot>().NetworkId);
+                for (int index = 0; index < sequence.Length; index++)
+                {
+                    var look = sequence[index];
+                    avatar.ApplyAppearance(new AvatarAppearance { skin = look });
+                    Require(avatar.Appearance.skin == look, "Host applies " + look);
+                    string ack = Mark("guest-wardrobe-" + index);
+                    yield return Until(() => File.Exists(ack), "Guest confirms " + look + " at step " + index, 30);
+                }
+                yield break;
+            }
+
+            yield return Until(() => File.Exists(botMarker), "Host selects the authoritative wardrobe bot", 25);
+            string botId = File.ReadAllText(botMarker);
+            var props = new MaterialPropertyBlock();
+            for (int index = 0; index < sequence.Length; index++)
+            {
+                var look = sequence[index];
+                string detail = "";
+                yield return Until(() =>
+                {
+                    var view = FindObjectsByType<SurvivorNetworkView>(FindObjectsSortMode.None)
+                        .FirstOrDefault(item => item.ActorId == botId && item.Alive && item.Visual);
+                    if (!view) return false;
+                    var rig = view.Visual.GetComponent<CandyPlayerRig>();
+                    var appearance = view.Visual.GetComponent<CandyAvatarAttachments>();
+                    var row = game.Modes.Frame.players.FirstOrDefault(item => item.id == botId);
+                    if (!rig || !appearance || row == null) return false;
+                    detail = $"observed={appearance.Appearance.skin}, team={row.team}, viewTeam={view.Team}";
+                    var renderer = rig.bodyRenderer;
+                    if (!renderer || !renderer.enabled || !renderer.sharedMesh || appearance.Appearance.skin != look ||
+                        row.team < 0 || row.team != view.Team) return false;
+                    if (look != AvatarSkin.EmberDragon) return true;
+                    renderer.GetPropertyBlock(props, 0);
+                    if (props.isEmpty) renderer.GetPropertyBlock(props);
+                    var tint = props.GetColor("_BaseColor");
+                    detail += $", surface={tint}, expected={row.color}";
+                    return Vector4.Distance(tint, row.color) < .025f;
+                }, "Guest renders " + look + " from the peer packet at step " + index, 25, () => detail);
+                File.AppendAllText(Report, detail + "\n");
+                File.WriteAllText(Mark("guest-wardrobe-" + index), "validated");
+            }
+        }
+
         IEnumerator CheckNearbyLobby()
         {
             bool host=role=="host";
+            bool emberWardrobe = SmokeArguments.Contains("--dj-ember-wardrobe");
             string scheduledMap = ScheduledObservationMap;
             if (scheduledMap != null)
                 Require(ProductionCodeFlow && (host || role == "guest") && PlayApprovedMaps.Contains(scheduledMap),
@@ -325,11 +396,12 @@ namespace DeadlyJenga.CastlePrototype
             if (!host)
                 yield return Until(() => File.Exists(Mark("host-pressed-go")),
                     "Host opens the ready check", 40, LobbyState);
-            yield return Until(() => IslandLobby.Current.CanStart && (host || scheduledMap == null ||
+                yield return Until(() => IslandLobby.Current.CanStart && (host || scheduledMap == null && !emberWardrobe ||
                     IslandLobby.Current.GamePhase is RoomGamePhase.Selected or RoomGamePhase.WaitingReady),
                 "Play's Marina GO button is available for the current ready stage", 35,
                 () => LobbyState()+" | "+room.GetComponent<RoomGameExperience>()?.GameStatus);
-            if (host && scheduledMap != null) IslandLobby.Current.StartPlay("survival", scheduledMap);
+            if (host && emberWardrobe) IslandLobby.Current.StartPlay("teamtickets", "castle");
+            else if (host && scheduledMap != null) IslandLobby.Current.StartPlay("survival", scheduledMap);
             else IslandLobby.Current.StartOrCancel();
             if (host) File.WriteAllText(Mark("host-pressed-go"), "ready");
             const int matchEntryTimeout = 125;
@@ -406,6 +478,11 @@ namespace DeadlyJenga.CastlePrototype
                 localAdmission.scene == otherAdmission.scene && localAdmission.blocks == otherAdmission.blocks &&
                 Mathf.Approximately(localAdmission.roundSeconds, otherAdmission.roundSeconds),
                 $"Both peers match the live managed profile, map, mode, scene, blocks and round length | local={localJson} peer={otherJson}");
+            if (emberWardrobe)
+            {
+                yield return CheckEmberWardrobePeer(game, host);
+                yield break;
+            }
             // Unity's catch-up cap can make a heavy but active simulation run slower than wall time.
             const float stalledClockSeconds = 60f;
             float resultsTimeout = Mathf.Clamp(3f * (rules.roundSeconds + rules.victorySeconds) + 180f, 480f, 2400f);

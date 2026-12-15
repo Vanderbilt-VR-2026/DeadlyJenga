@@ -1,0 +1,339 @@
+using System;
+using DeadlyJenga.Core;
+using UnityEngine;
+using Builder = DeadlyJenga.CandyPlayers.CandyAccessoryMeshes.Builder;
+
+namespace DeadlyJenga.CandyPlayers
+{
+    public sealed partial class CandyAvatarWardrobe
+    {
+#if UNITY_EDITOR
+        internal bool PreviewOriginalArt { get; set; }
+#else
+        const bool PreviewOriginalArt = false;
+#endif
+
+        bool Ember => appearance.skin == AvatarSkin.EmberDragon;
+
+        bool ReplacedPart(string label) => appearance.skin switch
+        {
+            AvatarSkin.Fox => label is "Vanilla cheek" or "Fox ear" or "Toast ear insert" or "Fox nose" or "Caramel brush tail" or "Dipped tail tip",
+            AvatarSkin.Gingerbread => label is "Piped smile" or "Icing eyebrow" or "Gumdrop button",
+            AvatarSkin.Dragon or AvatarSkin.EmberDragon => label is "Swept amber horn" or "Cherry wing membrane" or "Jade wing edge" or "Tapered jade wing rib"
+                || Ember && (label is "Back-swept crown spike" or "Secondary cheek horn"
+                    or "Jade snout" or "Dragon lower jaw" or "Dragon nostril" or "Vanilla fang"),
+            _ => false
+        };
+
+        void BuildSkinDetails(CandyPlayerRig rig)
+        {
+            switch (appearance.skin)
+            {
+                case AvatarSkin.Fox:
+                    Mold("fox plume", Color.clear, b => Plume(b,false), 0);
+                    Mold("cream plume", new Color32(255,239,208,255), b => Plume(b,true), 0);
+                    Mold("vanilla muzzle", new Color32(255,239,208,255), FoxMuzzle);
+                    Mold("fox ear shell", Color.clear, b => FoxEars(b,false));
+                    Mold("toffee ear well", new Color32(147,68,44,255), b => FoxEars(b,true));
+                    Mold("licorice nose", new Color32(51,24,31,255), FoxNose);
+                    break;
+                case AvatarSkin.Gingerbread:
+                    Mold("vanilla icing", new Color32(255,242,213,255), GingerbreadIcing);
+                    Mold("cherry bow", new Color32(244,29,52,255), CherryBow, 0);
+                    Mold("waist icing", new Color32(255,242,213,255), WaistIcing, 0);
+                    Mold("lemon drop", new Color32(255,197,55,255), b => Button(b,.997f), 0);
+                    Mold("mint drop", new Color32(43,217,166,255), b => Button(b,.869f), 0);
+                    break;
+                case AvatarSkin.Dragon:
+                case AvatarSkin.EmberDragon:
+                    if (Ember)
+                    {
+                        Mold("fire crest", new Color32(255,73,26,255), FireCrest);
+                        Mold("ember horns", new Color32(255,226,138,255), DragonHorns);
+                        Mold("ember muzzle", Color.clear, EmberMuzzle);
+                        Mold("ember teeth", new Color32(255,242,213,255), Fangs);
+                        Mold("ember mouth", new Color32(66,20,23,255), EmberMouth);
+                    }
+                    else Mold("honey horns", new Color32(255,201,102,255), JadeHorns);
+                    Mold("dragon sail", new Color32(176,52,70,255), b => DragonWings(b,false), 0);
+                    Mold("dragon spar", Color.clear, b => DragonWings(b,true), 0);
+                    break;
+            }
+
+            void Mold(string name, Color color, Action<Builder> build, int bone = 1)
+            {
+                Add(rig, name, bone, Tone.Cream, build);
+                var p = pieces[pieces.Count - 1];
+                p.headgear = true;
+                p.finish = color;
+                p.renderer.sharedMaterial = rig.DefaultSurface();
+            }
+        }
+
+        static void Plume(Builder b, bool cream)
+        {
+            // A single sweeping curve, split across two finishes at the dip line.
+            float U(float t) => cream ? .63f+.37f*t : .63f*t;
+            Vector3 Center(float t)
+            {
+                float u = U(t);
+                return new Vector3(.045f+.94f*u-.31f*u*u-.32f*u*u*u,
+                    .715f-.23f*u+1.34f*u*u-.47f*u*u*u,-.087f-.40f*u-.04f*Mathf.Sin(u*Mathf.PI));
+            }
+            float Width(float t)
+            {
+                float u = U(t);
+                return .068f*(1-u)+.143f*Mathf.Pow(Mathf.Sin(u*Mathf.PI),2)*(.55f+u)+.005f;
+            }
+            b.Tube(Center,Width,32,24);
+            if (cream) b.Sphere(Center(1),Vector3.one*.005f);
+        }
+
+        static void FoxMuzzle(Builder b)
+        {
+            // Paired cream cheeks with a centre part and lifted tips.
+            for (int s = -1; s <= 1; s += 2)
+            {
+                b.Surface((a,t) =>
+                {
+                    float u = .5f-.5f*Mathf.Cos(Mathf.PI*t);
+                    float r = Mathf.Sin(Mathf.PI*t)*(1.42f-1.12f*u);
+                    float y = -.064f-.038f*Mathf.Sin(u*Mathf.PI)+.102f*u*u*u;
+                    // Compress each cross-section towards its own upper contour.
+                    float top = y + .078f*r;
+                    float height = .078f*r*(1f-Mathf.Cos(a));
+                    return new Vector3(s*(-.017f+.266f*u),
+                        top-.80f*height,.200f-.117f*u*u+s*.069f*r*Mathf.Sin(a));
+                },36,24);
+            }
+        }
+
+        static void FoxEars(Builder b, bool inset)
+        {
+            for (int s = -1; s <= 1; s += 2)
+            {
+                b.Surface((angle,t) =>
+                {
+                    // A rounded triangular ear with a recessed center following the same sweep.
+                    float h = .5f - .5f*Mathf.Cos(t*Mathf.PI);
+                    float u = inset ? .21f + .62f*h : h;
+                    float spread = Mathf.Sin(t*Mathf.PI)*(1.28f-.95f*h);
+                    float x = s*(.122f+.121f*u+.014f*Mathf.Sin(u*Mathf.PI));
+                    float y = .124f+.301f*u;
+                    float z = -.018f-.054f*u*u;
+                    if (inset) z += .056f*Mathf.Sqrt(4*u*(1-u))*(1.28f-.95f*u);
+                    return new Vector3(x+(inset ? .062f:.114f)*spread*Mathf.Sin(angle), y,
+                        z+(inset ? .016f : .057f)*spread*Mathf.Cos(angle));
+                },26,24);
+            }
+        }
+
+        static void FoxNose(Builder b)
+        {
+            b.Surface((angle,t) =>
+            {
+                float y = -Mathf.Cos(t*Mathf.PI);
+                float radius = Mathf.Sin(t*Mathf.PI);
+                return new Vector3(.045f*(1+.36f*y)*radius*Mathf.Sin(angle),
+                    -.053f+.034f*y,.252f+.032f*radius*Mathf.Cos(angle));
+            },18,24);
+        }
+
+        static void Button(Builder b, float y)
+        {
+            b.Sphere(new Vector3(0,y,.174f),new Vector3(.038f,.038f,.034f));
+        }
+
+        static void CherryBow(Builder b)
+        {
+            for (int s = -1; s <= 1; s += 2)
+                b.Surface((a,t) =>
+                {
+                    float u = .5f-.5f*Mathf.Cos(Mathf.PI*t);
+                    float r = Mathf.Sin(t*Mathf.PI)*(.31f+1.26f*u);
+                    return new Vector3(s*(.006f+.123f*u),1.135f+.012f*u+.062f*r*Mathf.Cos(a),
+                        .182f-.029f*u*u+s*.033f*r*Mathf.Sin(a));
+                },22,18);
+            b.Sphere(new Vector3(0,1.135f,.196f),new Vector3(.037f,.038f,.033f));
+        }
+
+        static void WaistIcing(Builder b)
+        {
+            // A deeper oval cross-section seats the bead inside the tapered waist.
+            b.Surface((a,t) =>
+            {
+                float u = 2*Mathf.PI*t;
+                float depth = .028f*Mathf.Sin(a);
+                float wave = .020f*Mathf.Cos(8*u);
+                return new Vector3((.166f+depth+.27f*wave)*Mathf.Sin(u),
+                    .931f+wave+.011f*Mathf.Cos(a),(.148f+depth)*Mathf.Cos(u));
+            },128,12);
+        }
+
+        static void GingerbreadIcing(Builder b)
+        {
+            // Keep the entire line at the surface of the head, including the ends.
+            void Pipe(Func<float,Vector2> path, float width)
+            {
+                Vector3 Point(float t)
+                {
+                    Vector2 p = path(t);
+                    return new Vector3(p.x,p.y,.215f*Mathf.Sqrt(1f - p.sqrMagnitude/(.22f*.22f)));
+                }
+                b.Tube(Point, _ => width, 24);
+                b.Sphere(Point(0),Vector3.one*width);
+                b.Sphere(Point(1),Vector3.one*width);
+            }
+            Pipe(t => new Vector2(.216f*(t-.5f),-.022f-.276f*t*(1-t)+.011f*t),.015f);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Pipe(t => new Vector2(s*(.044f+.088f*t),.096f+.069f*t*(1-t)-.017f*t+.007f*s),.015f);
+                Pipe(t => new Vector2(s*(.094f+.028f*t),-.015f-.016f*t+.005f*s),.012f);
+            }
+        }
+
+        static void JadeHorns(Builder b)
+        {
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Vector3 Center(float t) => new Vector3(s*(.133f+.239f*t-.135f*t*t),
+                    .127f+.195f*t+.079f*t*t,-.047f-.148f*t*t);
+                b.Tube(Center,t => .070f*(1f-t*t)+.004f,32,20);
+                b.Sphere(Center(1),Vector3.one*.004f);
+            }
+        }
+
+        // All three layers share the same swept smile line around the cheeks.
+        static float EmberLip(float x) => -.102f+.047f*x*x;
+
+        static void EmberMuzzle(Builder b)
+        {
+            Jaw(false);
+            Jaw(true);
+
+            void Jaw(bool lower)
+            {
+                b.Surface((a,t) =>
+                {
+                    float x = -Mathf.Cos(t*Mathf.PI);
+                    float r = Mathf.Pow(Mathf.Abs(Mathf.Sin(t*Mathf.PI)),.80f);
+                    float v = Mathf.Cos(a);
+                    float front = Mathf.Sin(a);
+                    float y = EmberLip(x);
+                    if (lower)
+                        y += -.036f + (v > 0 ? .028f : .049f)*v*r;
+                    else
+                    {
+                        float ridge = Mathf.Exp(-20f*(Mathf.Abs(x)-.46f)*(Mathf.Abs(x)-.46f));
+                        y += .032f + (v > 0 ? .081f+.024f*ridge : .034f)*v*r;
+                    }
+                    float depth = Mathf.Sign(front)*Mathf.Pow(Mathf.Abs(front),.72f);
+                    return new Vector3((lower ? .149f : .173f)*x,y,
+                        .192f-.040f*x*x+(lower ? .114f : .139f)*r*depth);
+                },40,32);
+            }
+        }
+
+        static void Fangs(Builder b)
+        {
+            for (int s = -1; s <= 1; s += 2)
+            {
+                // Bury the root in the cheek and emerge through the lower lip edge.
+                Vector3 Center(float t) => new Vector3(s*(.096f+.025f*t-.042f*t*t),
+                    -.034f-.134f*t,.211f+.207f*t-.128f*t*t);
+                b.Tube(Center,t => .024f*(1-t*t)+.002f,24,18);
+                b.Sphere(Center(1),Vector3.one*.002f);
+            }
+        }
+
+        static void EmberMouth(Builder b)
+        {
+            b.Surface((a,t) =>
+            {
+                float x = -Mathf.Cos(t*Mathf.PI);
+                float r = Mathf.Sin(t*Mathf.PI);
+                return new Vector3(.155f*x, EmberLip(x)-.006f+.026f*r*Mathf.Cos(a),
+                    .192f-.040f*x*x+.118f*r*Mathf.Sin(a));
+            },32,24);
+            for (int s = -1; s <= 1; s += 2)
+                b.Surface((a,t) =>
+                {
+                    float x = -Mathf.Cos(t*Mathf.PI);
+                    float r = Mathf.Sin(t*Mathf.PI);
+                    return new Vector3(s*(.072f+.024f*x),-.032f+.012f*x+.013f*r*Mathf.Cos(a),
+                        .303f-.016f*x+s*.012f*r*Mathf.Sin(a));
+                },18,16);
+        }
+
+        static void FireCrest(Builder b)
+        {
+            // Swept flame rising out of the brow and curling down the nape.
+            for (int i = 0; i < 3; i++)
+            {
+                float k = i;
+                b.Surface((a,t) =>
+                {
+                    float u = .5f-.5f*Mathf.Cos(Mathf.PI*t);
+                    float w = Mathf.Sin(Mathf.PI*t)*(1.26f-u)*(1-.16f*k);
+                    return new Vector3(.079f*w*Mathf.Sin(a)+.037f*Mathf.Sin(6*u)*u,
+                        .135f-.061f*k+(.297f-.038f*k)*u,
+                        .071f-.116f*k-.245f*u*u+.099f*w*Mathf.Cos(a));
+                },26,20);
+            }
+        }
+
+        static void DragonHorns(Builder b)
+        {
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Vector3 Center(float t)
+                {
+                    float a = 4.35f*t;
+                    return new Vector3(s*(.136f+.159f*Mathf.Sin(a)+.097f*t),
+                        .108f+.119f*(1-Mathf.Cos(a))+.021f*t,-.064f-.105f*t);
+                }
+                b.Tube(Center,t => .077f*(1-t)+.006f,42,20);
+                b.Sphere(Center(1),Vector3.one*.006f);
+            }
+        }
+
+        static void DragonWings(Builder b, bool rim)
+        {
+            for (int s = -1; s <= 1; s+=2)
+            {
+                Vector3 Edge(float t, bool upper)
+                {
+                    float arc = Mathf.Sin(Mathf.PI*t);
+                    float scallop = Mathf.Abs(Mathf.Sin(3*Mathf.PI*t));
+                    float y = upper ? 1.13f+.33f*t+.208f*arc :
+                        .93f+.53f*t*t+.078f*scallop;
+                    return new Vector3(s*(.115f+.573f*t),y,-.13f-.228f*t-.074f*arc);
+                }
+                if (rim)
+                {
+                    b.Tube(t => Vector3.Lerp(Edge(0,false),Edge(0,true),t), t => .02f, 8);
+                    b.Tube(t => Edge(t,true), t => .037f-.018f*t, 36);
+                    b.Tube(t => Edge(t,false), t => .016f, 60);
+                    b.Sphere(Edge(1,true),Vector3.one*.019f);
+                    for (int i = 1; i <= 2; ++i)
+                    {
+                        float end = i/3f;
+                        b.Tube(t => Vector3.Lerp(Edge(end*.64f,true),Edge(end,false),t)
+                            + new Vector3(s*.019f,0,-.014f)*Mathf.Sin(t*Mathf.PI),
+                            t => .019f-.007f*t,18);
+                    }
+                }
+                else
+                {
+                    // Closed cross-sections keep both faces visible as the dragon turns.
+                    b.Surface((angle,t) =>
+                    {
+                        var point = Vector3.Lerp(Edge(t,false),Edge(t,true),.5f+.5f*Mathf.Cos(angle));
+                        point.z += s*.012f*Mathf.Sin(angle)*Mathf.Min(1,(1-t)*12);
+                        return point;
+                    },60,16);
+                }
+            }
+        }
+    }
+}
