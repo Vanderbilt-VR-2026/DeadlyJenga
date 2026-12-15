@@ -1,0 +1,263 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections;
+using DeadlyJenga.Core;
+using DeadlyJenga.CastlePrototype;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.InputSystem;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using Object=UnityEngine.Object;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    [InitializeOnLoad]
+    public static class CloudSocialChecks
+    {
+        const string Key="CloudSocialCheck";
+        static string Report=>ProjectPath.Report("CloudSocial.txt");
+        static CloudSocialChecks()
+        {
+            EditorApplication.playModeStateChanged+=state=>
+            {
+                if(!SessionState.GetBool(Key,false))return;
+                if(state==PlayModeStateChange.EnteredPlayMode)
+                {
+                    var driver=new GameObject(Key).AddComponent<MayhemMarinaChecksDriver>();
+                    Object.DontDestroyOnLoad(driver.gameObject);
+                    driver.StartCoroutine(Check());
+                }
+                if(state!=PlayModeStateChange.EnteredEditMode)return;
+                SessionState.SetBool(Key,false);
+                int code=SessionState.GetInt(Key+"Exit",2);
+                if(SessionState.GetString("DJWarm.id","")!="")File.WriteAllText("Logs/Warm/exit.txt",code.ToString());
+                else EditorApplication.Exit(code);
+            };
+        }
+        public static void RunBatch()
+        {
+            if(!Application.isBatchMode)throw new InvalidOperationException("Batch only");
+            EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
+            File.WriteAllText(Report,"Home / Cloud City\n");
+            SessionState.SetInt(Key+"Exit",2);
+            SessionState.SetBool(Key,true);
+            EditorApplication.EnterPlaymode();
+        }
+        static void Log(string text)
+        {
+            Debug.Log(text);
+            File.AppendAllText(Report,text+"\n");
+        }
+        static IEnumerator Check()
+        {
+            using var steps=Visit();
+            while(true)
+            {
+                try
+                {
+                    if(!steps.MoveNext())break;
+                }
+                catch(Exception e){Log(e.ToString());break;}
+                yield return steps.Current;
+            }
+            EditorApplication.ExitPlaymode();
+        }
+        sealed class Driver:DeadlyJenga.CastleBots.ICastleSurvivorDriver
+        {
+            public bool climb,jump;
+            public DeadlyJenga.CastleBots.CastleBotCommand ReadCommand(CastleSurvivor motor,float dt)
+            {
+                var command=new DeadlyJenga.CastleBots.CastleBotCommand{move=Vector3.forward,look=Vector3.forward,jump=jump,climbHeld=climb};
+                jump=false;
+                return command;
+            }
+        }
+        static Button Entry()=>Object.FindObjectsByType<Button>(FindObjectsSortMode.None)
+            .FirstOrDefault(b=>b.GetComponentInChildren<Text>()?.text=="CLOUD CITY");
+        static System.Collections.Generic.IEnumerator<object> Visit()
+        {
+            for(int i=0;i<45;i++)yield return null;
+            var button=Entry();
+            if(!button)throw new Exception("Missing Home entry");
+            Log("Button present. Interactable "+button.interactable);
+            button.onClick.Invoke();
+            float start=Time.realtimeSinceStartup;
+            while(Services.Session?.Player==null&&Time.realtimeSinceStartup-start<125)yield return null;
+            var city=Object.FindFirstObjectByType<CloudVisit>();
+            if(!city||city.Player==null)throw new Exception("City load failed");
+            Log("Loaded in "+(Time.realtimeSinceStartup-start));
+            for(int i=0;i<20;i++)yield return null;
+            var p=city.Player.gameObject.GetComponent<CastleSurvivor>();
+            int npcs=city.GetComponentsInChildren<CapsuleCollider>().Length;
+            var renderers=city.GetComponentsInChildren<MeshRenderer>();
+            var shader=Resources.Load<Shader>("CloudSocial/Confection");
+            int audio=city.GetComponentsInChildren<AudioSource>().Count(a=>a.clip);
+            Log($"Residents {npcs}, renderers {renderers.Length}, audio {audio}, player {p.transform.position}, grounded {p.Grounded}");
+            var sky=RenderSettings.skybox;
+            var panorama=sky&&sky.HasProperty("_SkyTex") ? sky.GetTexture("_SkyTex") as Texture2D : null;
+            bool skyReady=panorama&&panorama.width==8192&&panorama.height==4096&&!ShaderUtil.ShaderHasError(sky.shader);
+            Log($"8K sky {skyReady} {panorama?.width}x{panorama?.height} {panorama?.format}");
+            bool ok=skyReady&&npcs==227&&renderers.Length>1550&&audio>=20&&shader&&!ShaderUtil.ShaderHasError(shader)&&p.Grounded;
+            var cam=new GameObject("Review").AddComponent<Camera>();
+            cam.enabled=false;
+            cam.farClipPlane=600;
+            var target=new RenderTexture(1120,630,24){antiAliasing=2};
+            cam.targetTexture=target;
+            var pixel=new Texture2D(1120,630,TextureFormat.RGB24,false);
+            void View(string name,Vector3 at,Vector3 aim)
+            {
+                cam.transform.SetPositionAndRotation(at,Quaternion.LookRotation(aim-at));
+                var old=RenderTexture.active;
+                cam.Render();RenderTexture.active=target;
+                pixel.ReadPixels(new Rect(0,0,1120,630),0,0);
+                RenderTexture.active=old;
+                File.WriteAllBytes(ProjectPath.Report("City-"+name+".png"),pixel.EncodeToPNG());
+            }
+            var heights=GameObject.Find("Bonbon Heights");
+            if(!heights){Log("Missing kingdom");yield break;}
+            var layers=heights.GetComponentsInChildren<MeshRenderer>();
+            var carView=heights.transform.Find("Berry tram");
+            var mist=heights.transform.Find("Passing mist");
+            var carStart=carView.position;
+            var mistStart=mist.position;
+            var skylineAim=heights.transform.position+Vector3.up*20;
+            View("kingdom-arrival",p.viewCamera.transform.position,skylineAim);
+            void LookAcross(string label,float x,float z)
+            {
+                var at=new Vector3(x,2.8f,z);
+                if(Physics.Raycast(new Vector3(x,35,z),Vector3.down,out var hit,40,~0,QueryTriggerInteraction.Ignore))
+                    at=hit.point+Vector3.up*1.6f;
+                Log($"Kingdom {label} at {at} over {hit.collider?.name}");
+                View("kingdom-"+label,at,skylineAim);
+            }
+            LookAcross("west",-75,46);
+            LookAcross("north",-21,83);
+            LookAcross("east",52,60);
+            LookAcross("gardens",31,85);
+            LookAcross("promenade",-43,70);
+            cam.fieldOfView=28;
+            View("kingdom-detail",new Vector3(-26,15,32),skylineAim);
+            cam.fieldOfView=60;
+            float tramTravel=0,mistTravel=0;
+            for(int sample=0;sample<8;sample++)
+            {
+                yield return new WaitForSeconds(.1f);
+                tramTravel=Mathf.Max(tramTravel,Vector3.Distance(carStart,carView.position));
+                mistTravel=Mathf.Max(mistTravel,Vector3.Distance(mistStart,mist.position));
+            }
+            bool animated=tramTravel>.05f&&mistTravel>.01f;
+            var banks=layers.Where(r=>r.sharedMaterial.mainTexture?.name=="Cumulus").ToArray();
+            bool clouds=banks.Length==2&&banks.All(r=>r.GetComponent<MeshFilter>().sharedMesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord0));
+            Log($"Tram displacement {tramTravel}, mist {mistTravel}, cloud UVs {clouds}");
+            int art=layers.Count(r=>r.sharedMaterial.shader.name=="CloudSocial/Kingdom"&&r.sharedMaterial.mainTexture is Texture2D t&&t.width>=2048);
+            bool intact=clouds&&layers.Length==7&&art==4&&animated&&layers.All(r=>!ShaderUtil.ShaderHasError(r.sharedMaterial.shader)
+                &&Vector3.Distance(p.viewCamera.transform.position,r.bounds.center)+r.bounds.extents.magnitude<p.viewCamera.farClipPlane)
+                &&heights.GetComponentsInChildren<Collider>().Length==0;
+            Log($"Kingdom ready {intact}, layers {layers.Length}, strips {art}, animated {animated}");
+            ok&=intact;
+            View("arrival",p.viewCamera.transform.position,p.viewCamera.transform.position+Vector3.forward);
+            View("square",new Vector3(-18,13,-21),new Vector3(-16,6,12));
+            View("sky",new Vector3(-18,15,-24),new Vector3(-15,23,15));
+            View("sun",new Vector3(29,24,23),new Vector3(-10,41,-5));
+            View("midway",new Vector3(-15,14,-88),new Vector3(-24,8,-55));
+            View("overview",new Vector3(-79,112,-134),Vector3.zero);
+            var settings=InputSystem.settings;
+            var oldBackground=settings.backgroundBehavior;
+            var oldRouting=settings.editorInputBehaviorInPlayMode;
+            Keyboard keyboard=null;
+            try
+            {
+                settings.backgroundBehavior=InputSettings.BackgroundBehavior.IgnoreFocus;
+                settings.editorInputBehaviorInPlayMode=InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+                keyboard=InputSystem.AddDevice<Keyboard>();
+                void SendUse(bool down)
+                {
+                    UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,down?
+                        new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.E):
+                        new UnityEngine.InputSystem.LowLevel.KeyboardState());
+                    UnityEngine.InputSystem.InputSystem.Update();
+                    if(down)
+                    {
+                        var marker=city.GetComponentsInChildren<Transform>().First(t=>t.name.StartsWith("Activity"));
+                        Log($"Use event {keyboard.eKey.isPressed}, {marker.name}, at {p.transform.position}");
+                    }
+                }
+                UnityEngine.InputSystem.InputSystem.EnableDevice(keyboard);
+                keyboard.MakeCurrent();
+                var guest=city.transform.Find("Guest");
+                var fountain=city.GetComponentsInChildren<Transform>().First(s=>s.name.EndsWith("|tap"));
+                p.Teleport(fountain.position-fountain.forward*.48f+Vector3.up*.09f,fountain.rotation);
+                Physics.SyncTransforms();
+                yield return null;yield return null;
+                SendUse(true);yield return null;yield return null;SendUse(false);yield return null;
+                bool action=guest&&guest.gameObject.activeSelf&&p.InputSuspended;
+                Log("Activity via E "+action+" "+(guest?guest.position.ToString():"no guest"));
+                if(action)
+                {
+                    View("activity",p.viewCamera.transform.position,p.viewCamera.transform.position+p.viewCamera.transform.forward);
+                    ok&=guest.Find("Body").gameObject.activeSelf&&guest.Find("Head").gameObject.activeSelf;
+                }
+                if(p.InputSuspended){SendUse(true);yield return null;yield return null;SendUse(false);yield return null;}
+                ok&=action&&!p.InputSuspended;
+                p.Teleport(city.SafeSpawnPoint(),Quaternion.identity);
+                Physics.SyncTransforms();
+                for(int i=0;i<8;i++)yield return null;
+                SendUse(true);yield return null;yield return null;SendUse(false);yield return null;
+                bool car=p.InputSuspended;
+                if(car){SendUse(true);yield return null;yield return null;SendUse(false);yield return null;}
+                Log("Drive entry and exit "+car+" / "+!p.InputSuspended);
+                ok&=car&&!p.InputSuspended;
+            }
+            finally
+            {
+                if(keyboard!=null)InputSystem.RemoveDevice(keyboard);
+                settings.backgroundBehavior=oldBackground;
+                settings.editorInputBehaviorInPlayMode=oldRouting;
+            }
+            p.Teleport(city.SafeSpawnPoint(),Quaternion.identity);
+            for(int i=0;i<8;i++)yield return null;
+            cam.targetTexture=null;target.Release();Object.Destroy(target);Object.Destroy(pixel);Object.Destroy(cam.gameObject);
+            p.externallyDriven=true;
+            var before=p.transform.position;
+            for(int i=0;i<30;i++)p.Simulate(Vector2.up,false,1/60f);
+            bool walk=p.transform.position.z-before.z>.8f;
+            Log("Walk "+walk+" "+p.transform.position);
+            p.Teleport(new Vector3(-12,2.91f,-27.64f),Quaternion.identity);
+            for(int i=0;i<25;i++)p.Simulate(Vector2.zero,false,1/60f);
+            var input=new Driver{jump=true};p.InputDriver=input;
+            bool vault=false,climb=false;
+            for(int i=0;i<100;i++)
+            {
+                yield return null;
+                input.jump=i%2==0&&!vault;
+                vault|=p.Vaulting;
+                if(vault&&!p.Vaulting)break;
+            }
+            Log("Vault "+vault+" "+p.transform.position);
+            vault&=p.transform.position.y>4.9f;
+            p.Teleport(new Vector3(-12,5.2f,-25.44f),Quaternion.identity);
+            for(int i=0;i<25;i++)p.Simulate(Vector2.zero,false,1/60f);
+            input.climb=true;input.jump=true;
+            for(int i=0;i<60;i++)
+            {
+                yield return null;
+
+                climb|=p.Climbing;
+            }
+            p.InputDriver=null;
+            Log("Climb "+climb+" "+p.transform.position);
+            city.SetMenu(true);
+            for(int i=0;i<60;i++)yield return null;
+            bool back=Entry()&&Services.Session==null&&Services.World==null;
+            Log("Home return "+back);
+            if(ok&&walk&&vault&&climb&&back)
+            {
+                Log("PASS Home, Cloud City, population, tap, car, movement, vault, climb and exit");
+                SessionState.SetInt(Key+"Exit",0);
+            }
+            else Log("FAIL Cloud City. Review the individual results above.");
+        }
+    }
+}

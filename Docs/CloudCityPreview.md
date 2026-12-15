@@ -1,0 +1,39 @@
+# Cloud City developer preview
+
+## Launch
+
+Open the Home scene in Unity 6000.3.23f1. Press Play and choose **Cloud City** below **Developer Mode**. This starts an offline local visit in Home. It leaves the normal Marina and match maps alone. Escape, gamepad Start or the left XR menu button returns home.
+
+Use normal survivor controls. The teal parcel off the arrival lane gives a vault target. The pink stack behind it has a higher climb face. Approach a seat, counter, tap, ride or car door and look toward it. Use E, gamepad X or XR select to enter or leave. Drive with WASD or the left stick. Seats reserved for residents are unavailable.
+
+## Source
+
+- `codex/cloud-city-social` targets `origin/Sprint_5` from `404d5c9dad529b76335de2705ba25921a01cf0e7`.
+- Evan approved the single new Core contract `ICloudCityEntry.EnterCloudCity()`. No new scene registration, packages, networking or player motor changes.
+- GameSession / Session owns local visit state, loaded physical meshes, roads, active stations, schedules and collision. Presentation / Visuals owns Home entry, lighting, rendering, visitor poses and positional sound. DevTools / Editor owns the Play Mode fixture.
+- The two CloudSocial Resources directories hold the compact mesh, motion, route, pose and audio assets. They are sufficient to run the visit. Editing the original Blender authoring files does not refresh them automatically. A new export must keep the binary reader and section count synchronized.
+- Source history includes `81ca147b8bda6893c018d698c9c86ef2dc5ac238` (initial route), `070d3cc55dfcfae9ad3ab127b9722c794ccdcd9f` (cars and first successful visit) and `9b604510cf02820fbe3403e6a2ac0cbe1a79f744` (actions, superseded due to a test helper compile error).
+
+## Validation
+
+Use the editor batch method `DeadlyJenga.DevTools.Editor.CloudSocialChecks.RunBatch`. Review `Logs/Validation/CloudSocial.txt` and the City PNGs. The fixture invokes the Home button, uses synthetic input and drives the actual survivor motor. It positions the player at known obstacles for reproducible tests.
+
+The initial Home → city → Home run on `070d3cc55dfcfae9ad3ab127b9722c794ccdcd9f` passed. Revisions `6bc5a862c7f6d3152b9fa0d81afa9cb8e2687647` and `af35ef8ddcb498d4a497fd65e2950f78e31a0309` retained traversal but failed the added virtual keyboard tests. The latter confirmed both station prompts and key state. The following revision uses explicit editor focus routing in a try/finally and separates desktop jump from station use.
+
+The combined test passed on `cf33238986772392841d5eac857902bb7e4faaf1`. The activity capture showed the regular player overlapping the visitor. The successor hides the regular avatar during use, follows the visitor and car on desktop and leaves headset tracking in control for XR.
+
+The rerun at `14258cff083d48ada32e4540523a644bffa55247` passed with the full visitor body active. The stairs still crowded the desktop camera at the tap. The final camera change samples both sides of the visitor to choose an unobstructed angle at interaction start.
+
+Tested and verified on origin at `ed9b9d358c094fb2d43cafab3b7a691ae9920125` (following commit documents the result only). Unity desktop batch exited 0. Home entry was interactable. City load took 26.45 seconds on the shared editor. Grounded arrival, 227 resident colliders, 27 audio sources with clips, tap use and release, Hole Shot entry and exit, 2.30 m forward walk, vault and climb states and return to Home passed. The climb check detects actual grip, not every ledge or an enforced stationary finish. The activity capture showed one complete visitor. Five views were generated. The tap and car tests cover a sample of a much larger interaction set.
+
+This is a developer checkpoint, outside the integrated sprint and release packages. The north castle site is empty as authored. The visitor rig and Unity materials approximate the authoring scene. Check driving around the course, every ride, storefront and household, multiplayer isolation, frame costs and memory on target hardware before promotion. No physical headset run, APK, independent multiplayer check or full Game scene regression is included in this preview.
+
+## Apricot sky
+
+Verified on origin/codex/cloud-city-social at d6de51f3b490aacd9504d492c19a796918e16c32, following 7c68e5396665d520ded8cf755d4b2790951d6c38. The developer visit uses an 8192 × 4096 baked panorama, with the sun aligned to the existing directional light. No Core or gameplay changes. Desktop Editor Play Mode via CloudSocialChecks.RunBatch confirmed the active 8192 × 4096 ASTC 8x8 texture, shader, population, tap, car, walking, vault, climb and Home return. Inspect City-sky and City-sun in the validation outputs. The Standalone override requests BC7. Native builds, memory and physical Quest remain unverified. This remains a developer preview.
+
+## Bonbon Heights
+
+Verified on origin/codex/cloud-city-social at 19e98210719c6cb33e6d709135b72fa48a4aeb4e, following the sky handoff at 67759c4e8a0fdf6af611591b23e2e030f7549215. Replaces the smooth banks in b1d3b949 and fixes the UV and animation regressions at abc935d3 and 9f130ef5. Presentation and DevTools only. Look northwest from the north cream walk. Four curved district cutouts, two banks of cloud relief meshes with baked lighting and a 3D tram form distant scenery without colliders. Keep the cloud textures and the skyline shader variants together.
+
+CloudSocialChecks.RunBatch passed in desktop Play Mode. It verified all four textures, both cloud UV channels, seven renderers, no colliders, tram and mist displacement (2.38 m and 0.19 m), Home visit and return, walking, vault, climb, tap and car use. Review City-kingdom-north, City-kingdom-promenade and City-kingdom-detail in validation outputs. Some views are occluded by foreground shops. This is a scenic backdrop designed for island viewing. Validate stereo, transparent overdraw and frame time on Quest before promotion. No release package or integration claimed.

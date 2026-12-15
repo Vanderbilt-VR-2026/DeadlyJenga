@@ -1,5 +1,10 @@
 namespace DeadlyJenga.Core
 {
+    public interface ICloudCityEntry
+    {
+        void EnterCloudCity();
+    }
+
     public interface IHomeQuickPlayControls
     {
         string[] QuickPlayModes { get; }
