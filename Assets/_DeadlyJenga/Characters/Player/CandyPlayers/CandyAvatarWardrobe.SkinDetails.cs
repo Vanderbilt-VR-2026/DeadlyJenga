@@ -43,7 +43,6 @@ namespace DeadlyJenga.CandyPlayers
                     Mold("sugar petal tips", new Color32(255,169,184,255), b => PetalGills(b,true));
                     Mold("berry eyes", new Color32(48,23,48,255), b => SoftEyes(b,false,false));
                     Mold("berry glints", Color.white, b => SoftEyes(b,false,true));
-                    Mold("axolotl smile", new Color32(56,18,35,255), AxolotlSmile);
                     break;
                 case AvatarSkin.Rabbit:
                     Mold("lop ears", Color.clear, b => RabbitEars(b,false));
@@ -143,51 +142,58 @@ namespace DeadlyJenga.CandyPlayers
             }
         }
 
-        static float SmileHeight(float x)
-        {
-            float u = x/.071f;
-            return -.061f+.025f*u*u;
-        }
-
         static Mesh DimpledHead(Mesh source)
         {
             if (!source || !source.isReadable) return source;
             string key = "Axolotl smile " + source.GetInstanceID();
             if (meshes.TryGetValue(key,out var result) && result) return result;
 
-            // Deform only the front of the cloned head in head-bone space.
+            // Bring the stock head's latitude rings together around a curved groove.
             var local = source.bindposes[1];
             var bind = local.inverse;
             var points = source.vertices;
+            var uv = source.uv;
+            var normals = source.normals;
             for (int i = 0; i < points.Length; i++)
             {
+                uv[i].y = 1;
                 var p = local.MultiplyPoint3x4(points[i]);
-                if (p.z < .15f || Mathf.Abs(p.x) > .115f) continue;
-                float x = Mathf.Clamp(p.x,-.071f,.071f);
-                float dx = (p.x-x)/.020f;
-                float dy = (p.y-SmileHeight(x))/.025f;
-                p.z -= .009f*Mathf.Exp(-dx*dx-dy*dy);
-                points[i] = bind.MultiplyPoint3x4(p);
+                if (p.z < .08f || Mathf.Abs(p.x) > .18f) continue;
+                float latitude = Mathf.Asin(Mathf.Clamp(p.y/.22f,-1,1));
+                float row = 2+latitude*24/Mathf.PI;
+                float distance = Mathf.Abs(row);
+                if (distance >= 5) continue;
+                float longitude = Mathf.Atan2(p.x/.22f,p.z/.215f);
+                float u = longitude/.40f;
+                float falloff = 1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.75f,1.7f,Mathf.Abs(u)));
+                float depth = 1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.60f,1.10f,Mathf.Abs(u)));
+                float smile = -.062f+.032f*Mathf.Min(1,u*u);
+                float offset = row*(.0048f+.00085f*distance*distance);
+                float weight = falloff*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(2,5,distance)));
+                float y = Mathf.Lerp(p.y,smile+offset,weight);
+                float radius = Mathf.Sqrt(1-y*y/(.22f*.22f));
+                float cavity = depth*Mathf.Exp(-.76f*row*row);
+                var face = new Vector3(.22f*radius*Mathf.Sin(longitude),y,
+                    .215f*radius*Mathf.Cos(longitude)-.016f*cavity);
+                points[i] = bind.MultiplyPoint3x4(face);
+                // Store ambient visibility on the untextured head for the glaze pass.
+                uv[i].y = 1-.80f*cavity;
             }
             result = Instantiate(source);
             result.name = key;
             result.vertices = points;
+            result.uv = uv;
             result.RecalculateNormals();
+            var shaped = result.normals;
+            for (int i = 0; i < points.Length; i++)
+            {
+                var p = local.MultiplyPoint3x4(points[i]);
+                if (p.z > .10f && Mathf.Abs(p.x) < .14f && Mathf.Abs(p.y+.05f) < .075f)
+                    normals[i] = shaped[i];
+            }
+            result.normals = normals;
             meshes[key] = result;
             return result;
-        }
-
-        static void AxolotlSmile(Builder b)
-        {
-            // A thin curved inlay, with rounded ends buried at the dimples.
-            b.Surface((a,t) =>
-            {
-                float x = -.071f*Mathf.Cos(t*Mathf.PI);
-                float r = Mathf.Sqrt(Mathf.Abs(Mathf.Sin(t*Mathf.PI)));
-                float y = SmileHeight(x)+.008f*r*Mathf.Cos(a);
-                float z = .215f*Mathf.Sqrt(1f-(x*x+y*y)/(.22f*.22f));
-                return new Vector3(x,y,z-.010f+.006f*Mathf.Sin(a));
-            },40,16);
         }
 
         static void SoftEyes(Builder b, bool rabbit, bool shine)
@@ -218,18 +224,18 @@ namespace DeadlyJenga.CandyPlayers
             {
                 Vector3 Arc(float t)
                 {
-                    float u = .46f*t;
-                    float y = -.083f-.016f*Mathf.Sin(Mathf.PI*t)+.008f*t;
-                    float v = (y-CheekHeight(u))/.053f;
-                    float z = .200f-.051f*u*u+.060f*Mathf.Sqrt(1-u*u-v*v);
-                    return new Vector3(s*.125f*u,y,z);
+                    float u = .54f*t;
+                    float y = -.079f-.022f*Mathf.Sin(Mathf.PI*t)+.010f*t;
+                    float v = (y-CheekHeight(u))/.066f;
+                    float z = .199f-.063f*u*u+.078f*Mathf.Sqrt(1-u*u-v*v);
+                    return new Vector3(s*.155f*u,y,z);
                 }
-                b.Tube(Arc,t => .0048f,18);
-                b.Sphere(Arc(1),Vector3.one*.0048f);
+                b.Tube(Arc,t => .006f,20);
+                b.Sphere(Arc(1),Vector3.one*.006f);
             }
         }
 
-        static float CheekHeight(float u) => -.080f+.019f*Mathf.Exp(-25*u*u)+.022f*u*u;
+        static float CheekHeight(float u) => -.077f+.017f*Mathf.Exp(-25*u*u)+.017f*u*u;
 
         static void RabbitCheeks(Builder b)
         {
@@ -238,8 +244,8 @@ namespace DeadlyJenga.CandyPlayers
                 float u = -Mathf.Cos(Mathf.PI*t);
                 float r = Mathf.Sin(Mathf.PI*t);
                 float y = CheekHeight(u);
-                return new Vector3(.125f*u,y+.053f*r*Mathf.Cos(a),
-                    .200f-.051f*u*u+.060f*r*Mathf.Sin(a));
+                return new Vector3(.155f*u,y+.066f*r*Mathf.Cos(a),
+                    .199f-.063f*u*u+.078f*r*Mathf.Sin(a));
             },36,24);
         }
 
@@ -249,8 +255,8 @@ namespace DeadlyJenga.CandyPlayers
             {
                 float y = -Mathf.Cos(t*Mathf.PI);
                 float r = Mathf.Sin(t*Mathf.PI);
-                return new Vector3(.032f*(1+.45f*y)*r*Mathf.Sin(a),
-                    -.043f+.024f*y,.251f+.019f*r*Mathf.Cos(a));
+                return new Vector3(.047f*(1+.42f*y)*r*Mathf.Sin(a),
+                    -.036f+.035f*y,.269f+.027f*r*Mathf.Cos(a));
             },20,20);
         }
 
@@ -282,9 +288,9 @@ namespace DeadlyJenga.CandyPlayers
                 b.Surface((a,t) =>
                 {
                     float y = -Mathf.Cos(Mathf.PI*t);
-                    float r = Mathf.Pow(Mathf.Abs(Mathf.Sin(Mathf.PI*t)),.51f);
-                    return new Vector3(s*.0145f+.014f*r*Mathf.Sin(a),
-                        -.115f+.020f*y,.241f+.010f*r*Mathf.Cos(a));
+                    float r = Mathf.Pow(Mathf.Abs(Mathf.Sin(Mathf.PI*t)),.39f);
+                    return new Vector3(s*.024f+.023f*r*Mathf.Sin(a),
+                        -.129f+.038f*y,.260f+.006f*y+.012f*r*Mathf.Cos(a));
                 },16,16);
             }
         }

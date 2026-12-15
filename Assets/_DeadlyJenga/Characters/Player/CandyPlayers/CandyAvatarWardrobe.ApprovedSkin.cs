@@ -94,7 +94,14 @@ namespace DeadlyJenga.CandyPlayers
                     if (!PreviewOriginalArt && appearance.skin == AvatarSkin.Axolotl)
                         rig.headRenderer.sharedMesh = DimpledHead(rig.headRenderer.sharedMesh);
                     rig.bodyRenderer.sharedMaterials = Surfaces(rig, skin.bodyMaterials);
-                    rig.headRenderer.sharedMaterials = Surfaces(rig, skin.headMaterials);
+                    var headMaterials = Surfaces(rig, skin.headMaterials);
+                    if (!PreviewOriginalArt && appearance.skin == AvatarSkin.Axolotl &&
+                        rig.headRenderer.sharedMesh != baseSkinHead)
+                    {
+                        headMaterials = (Material[])headMaterials.Clone();
+                        headMaterials[0] = CavityFinish(headMaterials[0]);
+                    }
+                    rig.headRenderer.sharedMaterials = headMaterials;
                     var headSize = skin.headScale;
                     if (!PreviewOriginalArt && appearance.skin == AvatarSkin.Gingerbread)
                         headSize = Vector3.Scale(headSize, new Vector3(1.04f,1.06f,.91f));
@@ -155,6 +162,18 @@ namespace DeadlyJenga.CandyPlayers
         }
 
         static readonly Dictionary<Material, Material> glazes = new();
+        static readonly Dictionary<Material, Material> cavityFinishes = new();
+
+        static Material CavityFinish(Material source)
+        {
+            if (!cavityFinishes.TryGetValue(source,out var finish) || !finish)
+            {
+                finish = new Material(source) { hideFlags = HideFlags.HideAndDontSave };
+                finish.EnableKeyword("_CANDY_CAVITY");
+                cavityFinishes[source] = finish;
+            }
+            return finish;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetGlazes()
@@ -162,6 +181,9 @@ namespace DeadlyJenga.CandyPlayers
             foreach (var entry in glazes)
                 if (entry.Value && entry.Value != entry.Key) Destroy(entry.Value);
             glazes.Clear();
+            foreach (var finish in cavityFinishes.Values)
+                if (finish) Destroy(finish);
+            cavityFinishes.Clear();
         }
 
         Material[] Surfaces(CandyPlayerRig rig, Material[] source)
