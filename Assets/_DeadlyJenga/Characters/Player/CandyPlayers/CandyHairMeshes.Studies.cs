@@ -17,7 +17,7 @@ namespace DeadlyJenga.CandyPlayers
         // Only used on a fresh review rig. No temporary style IDs enter saves or network state.
         public Renderer PreviewHairStudy(CandyPlayerRig rig, string name)
         {
-            var (hair, bands) = CandyHairMeshes.Study(name);
+            var (hair, bands) = CandyHairMeshes.Study(name, appearance.skin == DeadlyJenga.Core.AvatarSkin.Fox);
             AddHairMesh(rig, name, hair, Tone.Hair);
             var part = pieces[pieces.Count-1].renderer;
             if (bands) AddHairMesh(rig, "hair ties", bands, Tone.Red);
@@ -31,26 +31,28 @@ namespace DeadlyJenga.CandyPlayers
     {
         static readonly Dictionary<string,(Mesh,Mesh)> studies = new();
 
-        internal static (Mesh,Mesh) Study(string name)
+        internal static (Mesh,Mesh) Study(string name, bool fox)
         {
-            if (studies.TryGetValue(name, out var cached) && cached.Item1) return cached;
+            bool fitEars = fox && (name == "Space Buns" || name == "Ribbon Bow");
+            string key = fitEars ? name+" Fox" : name;
+            if (studies.TryGetValue(key, out var cached) && cached.Item1) return cached;
             var hair = new Shape();
             var bands = new Shape();
             switch (name)
             {
-                case "Space Buns": SpaceBuns(hair); break;
+                case "Space Buns": SpaceBuns(hair,fitEars); break;
                 case "Tidal Quiff": Quiff(hair); break;
                 case "Bubble Pony": Bubbles(hair,bands); break;
                 case "Curtain Cut": Curtains(hair); break;
                 case "Soft Serve": Swirl(hair); break;
                 case "Jelly Flip": Flipped(hair); break;
                 case "Cornrows": Rows(hair); break;
-                case "Ribbon Bow": Bow(hair); break;
+                case "Ribbon Bow": Bow(hair,fitEars); break;
                 case "Wolf Cut": Wolf(hair); break;
                 case "High Puff": Puff(hair,bands); break;
                 default: throw new ArgumentException(name);
             }
-            return studies[name] = (hair.Mesh(name), bands.HasGeometry ? bands.Mesh(name+" ties") : null);
+            return studies[key] = (hair.Mesh(key), bands.HasGeometry ? bands.Mesh(name+" ties") : null);
         }
 
         // Each cap has a tucked edge and a clear central opening above the glasses.
@@ -76,12 +78,13 @@ namespace DeadlyJenga.CandyPlayers
             },20,36,false);
         }
 
-        static void SpaceBuns(Shape h)
+        static void SpaceBuns(Shape h,bool fitEars)
         {
             Gather(h,0,.015f,12);
             for(int s=-1;s<=1;s+=2)
             {
-                Coil(h,V(s*.168f,.243f,-.103f),V(.114f,.112f,.122f),.067f);
+                var center = fitEars ? V(s*.108f,.286f,-.042f) : V(s*.168f,.243f,-.103f);
+                Coil(h,center,V(.114f,.112f,.122f)*(fitEars ? .85f : 1),.055f);
                 h.Sweep(V(s*.142f,.137f,.079f),V(s*.224f,.157f,.152f),
                     V(s*.238f,.018f,.083f),V(s*.194f,-.061f,.118f),.036f,.031f,.004f,.023f);
             }
@@ -147,11 +150,11 @@ namespace DeadlyJenga.CandyPlayers
             Vector3 Path(float t)
             {
                 float angle=PI*(4.8f*t+.75f);
-                float radius=.168f*Pow(1-t,1.19f);
-                return V(radius*Sin(angle)-.081f*Pow(t,12),.135f+.349f*t-.041f*Pow(t,17),
+                float radius=.168f*Pow(1-t,1.19f)*SmoothStep(.37f,1,Min(1,t*7));
+                return V(radius*Sin(angle)-.081f*Pow(t,12),.118f+.371f*t-.041f*Pow(t,17),
                     radius*Cos(angle)-.024f);
             }
-            h.Lock(Path,t=>.004f+.098f*Pow(1-t,.61f),1,0,112);
+            h.Lock(Path,t=>(.004f+.107f*Pow(1-t,.61f))*SmoothStep(.43f,1,Min(1,t*9)),1,0,112);
             Coil(h,V(0,.244f,-.024f),V(.124f,.131f,.12f));
         }
 
@@ -163,12 +166,12 @@ namespace DeadlyJenga.CandyPlayers
                 float front=Cos(a);
                 float skirt=SmoothStep(0,1,InverseLerp(.84f,.53f,front));
                 float roll=SmoothStep(0,1,InverseLerp(.77f,1,t));
-                float phi=Lerp(1.12f+.032f*Cos(6*a),1.54f,skirt)*t;
+                float phi=Lerp(1.13f+.032f*Cos(6*a),1.54f,skirt)*t;
                 float groove=Flow(11*a+.34f*t,t)*.009f;
-                var p=HeadSurface(a,phi,.256f+groove,.278f+groove);
+                var p=HeadSurface(a,phi,.254f+groove-.019f*(1-skirt)*Pow(t,5),.278f+groove);
                 float hem=skirt*Pow(t,3);
-                p.y+=hem*(-.318f+.096f*roll+.052f*Pow(roll,5));
-                p.x+=Sin(a)*skirt*roll*.095f;
+                p.y+=hem*(-.297f+.079f*roll+.038f*Pow(roll,5));
+                p.x+=Sin(a)*skirt*roll*.074f;
                 p.z+=Cos(a)*skirt*roll*.077f;
                 return p;
             },36,88,false);
@@ -181,24 +184,24 @@ namespace DeadlyJenga.CandyPlayers
             for(int i=-3;i<=3;i++)
             {
                 float lane=i/3f;
-                for(int j=0;j<2;j++)
+                h.Scalp((a,t)=>
                 {
-                    float phase=PI*j;
-                    h.Lock(t=>
-                    {
-                        float a=Lerp(.987f+.16f*Abs(lane),-2.03f,t);
-                        float angle=lane*(.89f+.25f*Sin(PI*t)-.27f*t);
-                        float ripple=phase+38*PI*t;
-                        float r=.246f+.009f*Cos(ripple);
-                        return V(r*Sin(angle)+.010f*Sin(ripple),.011f+r*Cos(angle)*Cos(a),
-                            -.014f+r*Cos(angle)*Sin(a));
-                    },t=>.024f-.007f*t,1,0,84);
-                }
+                    float u=.5f-.5f*Cos(PI*t);
+                    float arc=Lerp(1.026f+.178f*Abs(lane),-2.09f,u);
+                    float angle=lane*(.89f+.25f*Sin(PI*u)-.27f*u);
+                    var normal=V(Sin(angle),Cos(angle)*Cos(arc),Cos(angle)*Sin(arc));
+                    var across=V(Cos(angle),-Sin(angle)*Cos(arc),-Sin(angle)*Sin(arc));
+                    float weave=2*a+24*PI*u;
+                    float envelope=SmoothStep(0,1,Min(1,Min(u,1-u)*14));
+                    float radius=envelope*(.035f-.009f*u)*(1+.115f*Cos(weave));
+                    return V(0,.01f,-.014f)+normal*(.221f+.023f*envelope+radius*Cos(a))
+                        -across*(radius*Sin(a)+.003f*envelope*Sin(weave));
+                },80,12,false);
             }
             Coil(h,V(0,-.076f,-.253f),V(.114f,.096f,.089f),.058f);
         }
 
-        static void Bow(Shape h)
+        static void Bow(Shape h,bool fitEars)
         {
             Gather(h,.13f);
             for(int s=-1;s<=1;s+=2)
@@ -207,8 +210,9 @@ namespace DeadlyJenga.CandyPlayers
                 {
                     float u=.5f-.5f*Cos(PI*t);
                     float r=Sin(PI*t)*(.37f+1.11f*u);
-                    return V(s*(.012f+.237f*u),.257f+.066f*u+.107f*r*Cos(a),
-                        -.059f-.038f*u+s*.073f*r*Sin(a));
+                    float span = fitEars ? .158f : .237f;
+                    return V(s*(.012f+span*u),.257f+(fitEars ? .113f : .066f)*u+.107f*r*Cos(a),
+                        (fitEars ? -.019f : -.059f)-.038f*u+s*.073f*r*Sin(a));
                 },28,28,false);
                 h.Sweep(V(0,.221f,-.092f),V(s*.016f,.106f,-.301f),
                     V(s*.191f,-.127f,-.318f),V(s*.223f,-.234f,-.16f),.037f,.081f,.009f,.042f);
@@ -218,23 +222,36 @@ namespace DeadlyJenga.CandyPlayers
 
         static void Wolf(Shape h)
         {
-            Gather(h,.13f,.017f);
+            // One layered shell keeps the hairline closed while the lengths separate into points.
+            h.Scalp((a,t)=>
+            {
+                float x=Sin(a),z=Cos(a);
+                float drape=SmoothStep(0,1,InverseLerp(.67f,.23f,z));
+                float section=10*a+1.14f*t*Sin(a);
+                float point=.5f+.5f*Cos(section);
+                float edge=Lerp(1.06f+.08f*Sin(3*a),1.66f,drape);
+                float groove=.028f*Flow(section,t);
+                var p=HeadSurface(a,t*edge,.246f+groove,.274f+groove);
+                float run=Pow(t,3)*drape;
+                float flick=.069f*Pow(t,7)*(1-point);
+                p.x+=run*x*(.014f+flick);
+                p.z+=run*(-.058f+z*flick);
+                p.y-=run*(.145f+.101f*Max(-z,0)-.089f*point);
+                return p;
+            },32,96,false);
             for(int s=-1;s<=1;s+=2)
             {
                 for(int i=0;i<4;i++)
                 {
-                    float a=.84f+.65f*i;
+                    float a=1.18f+.53f*i;
                     float x=s*Sin(a),z=Cos(a);
-                    h.Sweep(V(.161f*x,.14f,.15f*z),V(.296f*x,.074f,.294f*z),
-                        V(.193f*x,-.187f,.213f*z-.07f),V(.327f*x,-.147f-.044f*i,.29f*z-.128f),
-                        .064f,.085f,.007f,.071f);
-                    h.Sweep(V(.104f*x,.196f,.12f*z),V(.232f*x,.185f,.235f*z),
-                        V(.242f*x,.034f,.238f*z),V(.316f*x,.026f-.024f*i,.31f*z-.089f),
-                        .048f,.07f,.004f,.057f);
+                    h.Sweep(V(.118f*x,.175f,.12f*z),V(.24f*x,.177f,.235f*z),
+                        V(.25f*x,.021f,.254f*z),V(.322f*x,-.025f-.017f*i,.31f*z-.101f),
+                        .043f,.061f,.004f,.044f);
                 }
             }
-            h.Sweep(V(-.13f,.152f,.09f),V(-.082f,.199f,.21f),V(.054f,.185f,.229f),
-                V(.127f,.083f,.181f),.026f,.062f,.004f,.044f);
+            h.Sweep(V(-.125f,.155f,.086f),V(-.089f,.206f,.2f),V(.028f,.148f,.242f),
+                V(.096f,.081f,.197f),.023f,.05f,.004f,.036f);
         }
 
         static void Puff(Shape h,Shape ties)
@@ -244,9 +261,9 @@ namespace DeadlyJenga.CandyPlayers
             h.Scalp((a,t)=>
             {
                 var dir=Polar(a,PI*t);
-                float wave=Sin(dir.x*11+dir.y*4)*Cos(dir.z*10-dir.y*7);
-                float puff=1+.064f*wave+.038f*Cos(17*dir.y+dir.x*6);
-                return V(0,.344f,-.151f)+Vector3.Scale(dir,V(.212f,.159f,.189f))*puff;
+                float wave=Sin(dir.x*8+dir.y*3)*Cos(dir.z*7-dir.y*5);
+                float puff=1+.069f*wave+.021f*Cos(11*dir.y+dir.x*5);
+                return V(0,.339f,-.137f)+Vector3.Scale(dir,V(.212f,.159f,.189f))*puff;
             },40,72,false);
         }
     }
