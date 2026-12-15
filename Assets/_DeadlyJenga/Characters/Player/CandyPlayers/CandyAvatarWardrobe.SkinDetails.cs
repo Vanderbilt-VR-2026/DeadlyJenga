@@ -9,6 +9,171 @@ namespace DeadlyJenga.CandyPlayers
     {
 #if UNITY_EDITOR
         internal bool PreviewOriginalArt { get; set; }
+
+        public void PreviewCandyCritter(CandyPlayerRig rig, string kind)
+        {
+            Color ink = new Color32(43, 21, 44, 255);
+            Color cream = new Color32(255, 243, 197, 255);
+            Color peach = new Color32(255, 103, 88, 255);
+            Color gold = new Color32(255, 180, 25, 255);
+            Color raspberry = new Color32(242, 54, 120, 255);
+            Color primary = kind switch
+            {
+                "Lime Frog" => new Color32(106, 220, 74, 255),
+                "Honeybee" => new Color32(255, 175, 16, 255),
+                "Berry Bat" => new Color32(117, 65, 210, 255),
+                _ => throw new ArgumentException(kind)
+            };
+            rig.SetTint(primary);
+            void Mold(string label, Color finish, Action<Builder> shape, int bone = 1)
+            {
+                Add(rig, kind + " " + label, bone, Tone.Cream, shape);
+                var part = pieces[pieces.Count - 1];
+                part.renderer.sharedMaterial = rig.DefaultSurface();
+                part.headgear = true;
+                part.finish = finish;
+            }
+            void Pair(string label, Color finish, Action<Builder,int> shape, int bone = 1)
+            {
+                Mold(label, finish, b => { shape(b,-1); shape(b,1); }, bone);
+            }
+            Vector3 Smile(float x, float width, float y, float lift)
+            {
+                float h = y + lift*x*x;
+                return new Vector3(width*x, h, Mathf.Sqrt(.217f*.217f - width*width*x*x - h*h));
+            }
+            void Grin(float width, float y, float lift)
+            {
+                Mold("smile", ink, b =>
+                {
+                    Vector3 Lip(float x) => Smile(x,width,y,lift);
+                    b.Tube(t => Lip(2*t-1), t => .008f, 36, 10);
+                    foreach (int side in new[] {-1,1}) b.Sphere(Lip(side),Vector3.one*.008f);
+                });
+            }
+
+            if (kind == "Lime Frog")
+            {
+                Pair("eye domes", Color.clear, (b,s) =>
+                    b.Sphere(new Vector3(s*.128f,.157f,.081f),new Vector3(.105f,.112f,.097f)));
+                Pair("custard eyes", cream, (b,s) =>
+                    b.Sphere(new Vector3(s*.128f,.161f,.138f),new Vector3(.079f,.083f,.064f)));
+                Pair("pupils", ink, (b,s) =>
+                    b.Sphere(new Vector3(s*.119f,.16f,.188f),new Vector3(.044f,.052f,.029f)));
+                Pair("sparkle", Color.white, (b,s) =>
+                    b.Sphere(new Vector3(s*.119f-.012f,.177f,.213f),Vector3.one*.011f));
+                Pair("peach cheeks", peach, (b,s) =>
+                    b.Sphere(new Vector3(s*.158f,.018f,.148f),new Vector3(.046f,.022f,.014f),Quaternion.Euler(0,s*46,0)));
+                Grin(.136f,-.056f,.051f);
+                Mold("lemon bib", new Color32(248,255,156,255), b =>
+                    b.Sphere(new Vector3(0,1.032f,.119f),new Vector3(.157f,.239f,.085f)),0);
+                Mold("lily pad", new Color32(21,151,93,255), b =>
+                    b.Sphere(new Vector3(-.054f,.221f,-.022f),new Vector3(.115f,.022f,.094f),Quaternion.Euler(0,0,12)));
+                Mold("blossom", new Color32(255,114,169,255), b =>
+                {
+                    for (int i=0;i<5;i++)
+                    {
+                        var rot = Quaternion.Euler(0,72*i,0);
+                        b.Sphere(new Vector3(-.069f,.254f,-.022f)+rot*new Vector3(0,0,.032f),
+                            new Vector3(.028f,.019f,.044f),rot*Quaternion.Euler(-26,0,0));
+                    }
+                });
+                Mold("pollen", gold, b => b.Sphere(new Vector3(-.069f,.273f,-.022f),Vector3.one*.029f));
+            }
+            else
+            {
+                Mold("eyes", ink, b => SoftEyes(b,true,false));
+                Mold("glints", Color.white, b => SoftEyes(b,true,true));
+            }
+
+            if (kind == "Honeybee")
+            {
+                Pair("feelers", ink, (b,s) =>
+                {
+                    Vector3 Stem(float t) => new Vector3(s*(.068f+.13f*t*t),.178f+.176f*t-.037f*t*t*t,.015f+.07f*t*t);
+                    b.Tube(Stem,t => .018f-.006f*t);
+                    b.Sphere(Stem(1),Vector3.one*.044f);
+                });
+                Pair("blush", peach, (b,s) =>
+                    b.Sphere(new Vector3(s*.134f,-.022f,.17f),new Vector3(.038f,.021f,.015f),Quaternion.Euler(0,s*38,0)));
+                Grin(.062f,-.06f,.03f);
+                Mold("cocoa stripes", new Color32(73,33,28,255), b =>
+                {
+                    for (int i=0;i<2;i++)
+                    {
+                        float y = .91f+.151f*i;
+                        b.Surface((a,t) =>
+                        {
+                            float u = 2*Mathf.PI*t;
+                            float d = .035f*Mathf.Sin(a);
+                            return new Vector3((.164f+i*.038f+d)*Mathf.Sin(u),
+                                y+.043f*Mathf.Cos(a)-.013f*Mathf.Cos(2*u),(.144f+i*.02f+d)*Mathf.Cos(u));
+                        },64,16);
+                    }
+                },0);
+                Pair("sugar wings", new Color32(178,244,255,255), (b,s) =>
+                {
+                    b.Sphere(new Vector3(s*.214f,1.285f,-.208f),new Vector3(.112f,.263f,.052f),
+                        Quaternion.Euler(-12,0,-s*48));
+                    b.Sphere(new Vector3(s*.197f,1.061f,-.207f),new Vector3(.088f,.194f,.047f),
+                        Quaternion.Euler(12,0,s*65));
+                },0);
+                Mold("wing knot", gold, b=>b.Sphere(new Vector3(0,1.155f,-.166f),new Vector3(.122f,.14f,.085f)),0);
+            }
+
+            if (kind == "Berry Bat")
+            {
+                void Ears(Builder b, int s, bool inset)
+                {
+                    b.Surface((a,t) =>
+                    {
+                        float u = .5f-.5f*Mathf.Cos(Mathf.PI*t);
+                        float r = Mathf.Sin(Mathf.PI*t)*(1.42f-1.15f*u);
+                        float h = inset ? .15f+.185f*u : .075f+.299f*u;
+                        return new Vector3(s*(.099f+.404f*h)+r*(inset ? .056f:.099f)*Mathf.Sin(a),h,
+                            .059f-.26f*h+(inset ? .045f:0)+r*(inset ? .029f:.067f)*Mathf.Cos(a));
+                    },28,24);
+                }
+                Pair("ears", Color.clear, (b,s)=>Ears(b,s,false));
+                Pair("sorbet ear wells", raspberry, (b,s)=>Ears(b,s,true));
+                Grin(.091f,-.065f,.034f);
+                Pair("milk fangs", cream, (b,s) =>
+                {
+                    var lip = Smile(s*.64f,.091f,-.065f,.034f);
+                    b.Surface((a,t) =>
+                    {
+                        float r = Mathf.Sin(Mathf.PI*t)*(.33f+.96f*t);
+                        return lip+new Vector3(.021f*r*Mathf.Sin(a),-.059f+.063f*t,.017f*r*Mathf.Cos(a)-.004f);
+                    },16,16);
+                });
+                Pair("heart nose", raspberry, (b,s) =>
+                    b.Sphere(new Vector3(.013f*s,-.002f,.224f),new Vector3(.018f,.026f,.019f),Quaternion.Euler(0,0,-s*40)));
+                Vector3 Wing(int s,float u,bool top)
+                {
+                    float arch = Mathf.Sin(Mathf.PI*u);
+                    float scallop = Mathf.Abs(Mathf.Sin(3*Mathf.PI*u));
+                    float y = top ? 1.19f+.091f*u+.20f*arch : .953f+.328f*u+.106f*scallop;
+                    return new Vector3(s*(.054f+.52f*u),y,-.136f-.106f*arch-.108f*u);
+                }
+                Pair("berry wings",new Color32(184,61,177,255),(b,s)=>
+                    b.Surface((a,t) =>
+                    {
+                        var v = Vector3.Lerp(Wing(s,t,false),Wing(s,t,true),.5f+.5f*Mathf.Cos(a));
+                        v.z += s*.028f*Mathf.Sin(a)*(1-t*t);
+                        return v;
+                    },60,16),0);
+                Pair("wing piping", Color.clear, (b,s)=>
+                {
+                    b.Tube(t=>Wing(s,t,true),t=>.046f-.037f*t,36);
+                    b.Tube(t=>Wing(s,t,false),t=>.022f-.013f*t,60);
+                    b.Sphere(Wing(s,1,true),Vector3.one*.01f);
+                    b.Sphere(new Vector3(s*.07f,1.09f,-.132f),new Vector3(.079f,.152f,.081f));
+                },0);
+            }
+            Primary = new Color(-1,-1,-1);
+            RefreshPalette(rig);
+        }
+
 #else
         const bool PreviewOriginalArt = false;
 #endif

@@ -26,11 +26,18 @@ namespace DeadlyJenga.DevTools.Editor
                 SessionState.SetBool(Key, false);
                 SessionState.EraseBool(Key + "SecondTrio");
                 SessionState.EraseBool(Key + "Hair");
+                SessionState.EraseBool(Key + "Critters");
                 int code = SessionState.GetInt(Key + "Exit", 2);
                 if (SessionState.GetString("DJWarm.id", "") != "")
                     File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
                 else EditorApplication.Exit(code);
             };
+        }
+
+        public static void RunCritters()
+        {
+            SessionState.SetBool(Key + "Critters", true);
+            RunBatch();
         }
 
         public static void RunHair()
@@ -286,6 +293,54 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 File.WriteAllBytes(ProjectPath.Report("Fit-" + name + ".png"), sheet.EncodeToPNG());
                 Object.Destroy(sheet);
+            }
+            if (SessionState.GetBool(Key + "Critters", false))
+            {
+                const int layer = 30;
+                camera.cullingMask = 1 << layer;
+                var portrait = RenderTexture.GetTemporary(576, 672, 24);
+                camera.targetTexture = portrait;
+                var photo = new Texture2D(576,672,TextureFormat.RGB24,false);
+                foreach (string kind in new[] { "Lime Frog", "Honeybee", "Berry Bat" })
+                {
+                    if (rig.TryGetComponent<CandyAvatarDetail>(out var detail)) detail.enabled = false;
+                    rig.SetAppearance(default);
+                    var model = rig.GetComponent<CandyAvatarWardrobe>();
+                    model.PreviewCandyCritter(rig,kind);
+                    foreach (var part in rig.GetComponentsInChildren<Renderer>())
+                    {
+                        part.gameObject.layer = layer;
+                        if (!part.sharedMaterial || !part.sharedMaterial.shader.isSupported)
+                            throw new InvalidOperationException("Invalid material on " + part.name);
+                    }
+                    for (int step=0;step<30;step++) rig.ApplyFrame(frame,true,1f/60);
+                    yield return null;
+                    void Snap(string angle, float height, Vector3 offset)
+                    {
+                        var aim = feet + Vector3.up * height;
+                        camera.transform.position = aim + offset;
+                        camera.transform.LookAt(aim);
+                        camera.Render();
+                        RenderTexture.active = portrait;
+                        photo.ReadPixels(new Rect(0,0,576,672),0,0);
+                        File.WriteAllBytes(ProjectPath.Report("Critter-" + kind.Replace(" ","") + "-" + angle + ".png"),photo.EncodeToPNG());
+                        RenderTexture.active = old;
+                    }
+                    Snap("front",1.394f,new Vector3(.33f,.12f,2.28f));
+                    Snap("side",1.38f,new Vector3(-1.98f,.20f,1.30f));
+                    Snap("rear",1.35f,new Vector3(.58f,.21f,-2.46f));
+                    Snap("face",1.665f,new Vector3(.13f,.06f,1.36f));
+                    Snap("full",1.02f,new Vector3(.74f,.12f,3.87f));
+                    Debug.Log("PASS Wardrobe preview " + kind + " on " + rig.headRenderer.sharedMaterial.shader.name);
+                    rig.gameObject.SetActive(false);
+                    Object.Destroy(rig.gameObject);
+                    rig = Object.Instantiate(prefab);
+                }
+                camera.targetTexture = target;
+                RenderTexture.ReleaseTemporary(portrait);
+                Object.Destroy(photo);
+                Cleanup();
+                yield break;
             }
             if (SessionState.GetBool(Key + "Hair", false))
             {
