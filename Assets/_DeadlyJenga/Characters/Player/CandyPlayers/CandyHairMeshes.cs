@@ -4,20 +4,15 @@ using UnityEngine;
 
 namespace DeadlyJenga.CandyPlayers
 {
-    internal static class CandyHairMeshes
+    internal static partial class CandyHairMeshes
     {
         static readonly Dictionary<AvatarHair, Mesh> hair = new Dictionary<AvatarHair, Mesh>();
         static readonly Dictionary<AvatarHair, Mesh> ties = new Dictionary<AvatarHair, Mesh>();
         static Mesh mohawk;
-        static Material glaze, tieGlaze;
+        static Material glaze;
 
         public static Material Glaze(Material fallback) =>
-            glaze ? glaze : glaze = CreateGlaze("Hard candy hair", Color.white, fallback);
-        public static Material TieGlaze(Material fallback) =>
-            tieGlaze ? tieGlaze : tieGlaze = CreateGlaze("Strawberry candy ties", new Color(.70f, .20f, .28f), fallback);
-        public static bool IsHairMaterial(Material material) => glaze && material == glaze;
-        public static bool IsTieMaterial(Material material) => tieGlaze && material == tieGlaze;
-
+            glaze ? glaze : glaze = CreateGlaze("Hard candy trim", Color.white, fallback);
         public static Color PlayerShade(Color player, AvatarHairShade shade)
         {
             if (shade == AvatarHairShade.Match) return player;
@@ -79,11 +74,11 @@ namespace DeadlyJenga.CandyPlayers
             return new Color(Mathf.Clamp01(rgb.r), Mathf.Clamp01(rgb.g), Mathf.Clamp01(rgb.b)).gamma;
         }
 
-        public static void ApplyShade(Renderer renderer, MaterialPropertyBlock block, Color shade)
+        public static void ApplyShade(CandyPlayerRig rig, Renderer renderer, MaterialPropertyBlock block, Color shade)
         {
             block.Clear();
             block.SetColor("_BaseColor", shade);
-            block.SetColor("_EmissionColor", shade.linear * .035f);
+            block.SetFloat("_Smoothness", rig.style ? rig.style.smoothness : .78f);
             renderer.SetPropertyBlock(block);
         }
 
@@ -208,10 +203,14 @@ namespace DeadlyJenga.CandyPlayers
                 float temple = Mathf.Pow(Mathf.Abs(Mathf.Sin(angle)), 7f);
                 float edge = 1.48f - .25f * Mathf.Max(0, front) + .37f * Mathf.Max(0, -front) - .30f * temple;
                 float phi = edge * t;
-                float lift = crew ? .084f * Mathf.Pow(Mathf.Max(0, front), 2f) *
-                    Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * t)), 1.5f) : .003f * Mathf.Sin(angle * 23f) * t;
                 Vector3 point = HeadSurface(angle, phi, .235f, crew ? .252f : .235f);
-                point.y += lift;
+                if (crew)
+                {
+                    // Flatten the crown into a short, gently swept brush.
+                    float brush = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.078f, .229f, point.y));
+                    point.y = Mathf.Lerp(point.y, .272f + .065f * point.z + .035f * point.x, brush);
+                    point.x += .012f * brush;
+                }
                 return point;
             });
         }
@@ -230,8 +229,15 @@ namespace DeadlyJenga.CandyPlayers
                 float groove = Flow(comb * (pompadour ? 7f : 8f), t) * .008f;
                 Vector3 point = HeadSurface(angle, edge * t, .241f + groove, .251f + groove);
                 float crest = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * t)), 1.35f) * frontWeight;
-                point.y += crest * (pompadour ? .146f : .050f) * (1f + .22f * side);
-                point.z += crest * (pompadour ? .045f : .008f);
+                if (pompadour)
+                {
+                    // Round the rolled forelock across the part instead of pinching it at the peak.
+                    float roll = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-.045f, .104f, point.z));
+                    crest = roll * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.025f, .18f, point.y))
+                        * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1f, .62f, t));
+                }
+                point.y += crest * (pompadour ? .132f : .050f) * (1f + .22f * side);
+                point.z += crest * (pompadour ? .067f : .008f);
                 point.x += crest * (pompadour ? .025f : .044f);
                 return point;
             });
@@ -257,7 +263,7 @@ namespace DeadlyJenga.CandyPlayers
                 point.z += run * (longWaves ? -.065f : .032f);
                 point.x += run * side * (longWaves ? .083f + .035f * wave : -.029f);
                 return point;
-            });
+            }, fitRoot: false);
         }
 
         static void Gathered(Shape shape, bool bun)
@@ -284,7 +290,7 @@ namespace DeadlyJenga.CandyPlayers
                     Vector3 direction = Polar(angle, phi);
                     return center + V(direction.x * (.103f + twist), direction.y * (.108f + twist),
                         direction.z * (.109f + twist));
-                });
+                }, fitRoot: false);
                 return;
             }
 
@@ -370,7 +376,10 @@ namespace DeadlyJenga.CandyPlayers
             shape.Scalp((angle, t) =>
             {
                 float front = Mathf.Cos(angle);
-                float phi = (afro ? 1.65f : 1.56f) * t + t * (.14f * Mathf.Max(0f, -front) - .08f * Mathf.Max(0f, front));
+                // Keep the central hairline above the rims and taper into the temples.
+                float brow = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.15f, .82f, front));
+                float edge = (afro ? 1.65f : 1.56f) + .14f * Mathf.Max(0f, -front);
+                float phi = (edge - (afro ? .42f : .37f) * brow) * t;
                 Vector3 direction = Polar(angle, phi);
                 float bump = 0;
                 for (int i = 0; i < centers.Length; i++)
@@ -384,6 +393,10 @@ namespace DeadlyJenga.CandyPlayers
                 float rim = Mathf.SmoothStep(.41f, 1f, t);
                 float radius = (afro ? .280f : .245f) + (afro ? .053f : .034f) * profile - rim * .026f;
                 float height = (afro ? .321f : .268f) + (afro ? .050f : .043f) * profile;
+                // Roll the wide lower edge back into the scalp.
+                float tuck = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.88f, 1f, t));
+                radius = Mathf.Lerp(radius, .237f, tuck);
+                height = Mathf.Lerp(height, .255f, tuck);
                 return V(direction.x * radius, direction.y * height + .021f, direction.z * radius - .014f);
             }, 46, 96);
         }
@@ -471,10 +484,11 @@ namespace DeadlyJenga.CandyPlayers
             }
 
 
-            public void Scalp(System.Func<float, float, Vector3> surface, int rows = 28, int columns = 72)
+            public void Scalp(System.Func<float, float, Vector3> surface, int rows = 28, int columns = 72, bool fitRoot = true)
             {
                 int origin = points.Count;
-                for (int row = 0; row <= rows + 1; row++)
+                int lastRow = fitRoot ? rows + 2 : rows + 1;
+                for (int row = 0; row <= lastRow; row++)
                 {
                     int first = points.Count;
                     float t = Mathf.Clamp(row / (float)rows, .001f, 1f);
@@ -482,7 +496,10 @@ namespace DeadlyJenga.CandyPlayers
                     {
                         float u = col / (float)columns;
                         Vector3 position = surface(u * Mathf.PI * 2f, t);
-                        if (row > rows)
+                        // Carry the underside inside narrower skin heads without changing the outer lip.
+                        if (row == rows + 2)
+                            position = position * .64f - Vector3.up * .018f;
+                        else if (row > rows)
                         {
                             position.x *= .91f;
                             position.z *= .91f;
@@ -490,7 +507,7 @@ namespace DeadlyJenga.CandyPlayers
                         }
                         points.Add(position);
                         uv.Add(new Vector2(u, t));
-                        if (row <= rows && col < columns) Quad(origin + row * (columns + 1) + col, columns + 1);
+                        if (row < lastRow && col < columns) Quad(origin + row * (columns + 1) + col, columns + 1);
                     }
                     seams.Add((first, points.Count - 1));
                 }

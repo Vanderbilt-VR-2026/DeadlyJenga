@@ -9,6 +9,171 @@ namespace DeadlyJenga.CandyPlayers
     {
 #if UNITY_EDITOR
         internal bool PreviewOriginalArt { get; set; }
+
+        public void PreviewCandyCritter(CandyPlayerRig rig, string kind)
+        {
+            Color ink = new Color32(43, 21, 44, 255);
+            Color cream = new Color32(255, 243, 197, 255);
+            Color peach = new Color32(255, 103, 88, 255);
+            Color gold = new Color32(255, 180, 25, 255);
+            Color raspberry = new Color32(242, 54, 120, 255);
+            Color primary = kind switch
+            {
+                "Lime Frog" => new Color32(106, 220, 74, 255),
+                "Honeybee" => new Color32(255, 175, 16, 255),
+                "Berry Bat" => new Color32(117, 65, 210, 255),
+                _ => throw new ArgumentException(kind)
+            };
+            rig.SetTint(primary);
+            void Mold(string label, Color finish, Action<Builder> shape, int bone = 1)
+            {
+                Add(rig, kind + " " + label, bone, Tone.Cream, shape);
+                var part = pieces[pieces.Count - 1];
+                part.renderer.sharedMaterial = rig.DefaultSurface();
+                part.headgear = true;
+                part.finish = finish;
+            }
+            void Pair(string label, Color finish, Action<Builder,int> shape, int bone = 1)
+            {
+                Mold(label, finish, b => { shape(b,-1); shape(b,1); }, bone);
+            }
+            Vector3 Smile(float x, float width, float y, float lift)
+            {
+                float h = y + lift*x*x;
+                return new Vector3(width*x, h, Mathf.Sqrt(.217f*.217f - width*width*x*x - h*h));
+            }
+            void Grin(float width, float y, float lift)
+            {
+                Mold("smile", ink, b =>
+                {
+                    Vector3 Lip(float x) => Smile(x,width,y,lift);
+                    b.Tube(t => Lip(2*t-1), t => .008f, 36, 10);
+                    foreach (int side in new[] {-1,1}) b.Sphere(Lip(side),Vector3.one*.008f);
+                });
+            }
+
+            if (kind == "Lime Frog")
+            {
+                Pair("eye domes", Color.clear, (b,s) =>
+                    b.Sphere(new Vector3(s*.128f,.157f,.081f),new Vector3(.105f,.112f,.097f)));
+                Pair("custard eyes", cream, (b,s) =>
+                    b.Sphere(new Vector3(s*.128f,.161f,.138f),new Vector3(.079f,.083f,.064f)));
+                Pair("pupils", ink, (b,s) =>
+                    b.Sphere(new Vector3(s*.119f,.16f,.188f),new Vector3(.044f,.052f,.029f)));
+                Pair("sparkle", Color.white, (b,s) =>
+                    b.Sphere(new Vector3(s*.119f-.012f,.177f,.213f),Vector3.one*.011f));
+                Pair("peach cheeks", peach, (b,s) =>
+                    b.Sphere(new Vector3(s*.158f,.018f,.148f),new Vector3(.046f,.022f,.014f),Quaternion.Euler(0,s*46,0)));
+                Grin(.136f,-.056f,.051f);
+                Mold("lemon bib", new Color32(248,255,156,255), b =>
+                    b.Sphere(new Vector3(0,1.032f,.119f),new Vector3(.157f,.239f,.085f)),0);
+                Mold("lily pad", new Color32(21,151,93,255), b =>
+                    b.Sphere(new Vector3(-.054f,.221f,-.022f),new Vector3(.115f,.022f,.094f),Quaternion.Euler(0,0,12)));
+                Mold("blossom", new Color32(255,114,169,255), b =>
+                {
+                    for (int i=0;i<5;i++)
+                    {
+                        var rot = Quaternion.Euler(0,72*i,0);
+                        b.Sphere(new Vector3(-.069f,.254f,-.022f)+rot*new Vector3(0,0,.032f),
+                            new Vector3(.028f,.019f,.044f),rot*Quaternion.Euler(-26,0,0));
+                    }
+                });
+                Mold("pollen", gold, b => b.Sphere(new Vector3(-.069f,.273f,-.022f),Vector3.one*.029f));
+            }
+            else
+            {
+                Mold("eyes", ink, b => SoftEyes(b,true,false));
+                Mold("glints", Color.white, b => SoftEyes(b,true,true));
+            }
+
+            if (kind == "Honeybee")
+            {
+                Pair("feelers", ink, (b,s) =>
+                {
+                    Vector3 Stem(float t) => new Vector3(s*(.068f+.13f*t*t),.178f+.176f*t-.037f*t*t*t,.015f+.07f*t*t);
+                    b.Tube(Stem,t => .018f-.006f*t);
+                    b.Sphere(Stem(1),Vector3.one*.044f);
+                });
+                Pair("blush", peach, (b,s) =>
+                    b.Sphere(new Vector3(s*.134f,-.022f,.17f),new Vector3(.038f,.021f,.015f),Quaternion.Euler(0,s*38,0)));
+                Grin(.062f,-.06f,.03f);
+                Mold("cocoa stripes", new Color32(73,33,28,255), b =>
+                {
+                    for (int i=0;i<2;i++)
+                    {
+                        float y = .91f+.151f*i;
+                        b.Surface((a,t) =>
+                        {
+                            float u = 2*Mathf.PI*t;
+                            float d = .035f*Mathf.Sin(a);
+                            return new Vector3((.164f+i*.038f+d)*Mathf.Sin(u),
+                                y+.043f*Mathf.Cos(a)-.013f*Mathf.Cos(2*u),(.144f+i*.02f+d)*Mathf.Cos(u));
+                        },64,16);
+                    }
+                },0);
+                Pair("sugar wings", new Color32(178,244,255,255), (b,s) =>
+                {
+                    b.Sphere(new Vector3(s*.214f,1.285f,-.208f),new Vector3(.112f,.263f,.052f),
+                        Quaternion.Euler(-12,0,-s*48));
+                    b.Sphere(new Vector3(s*.197f,1.061f,-.207f),new Vector3(.088f,.194f,.047f),
+                        Quaternion.Euler(12,0,s*65));
+                },0);
+                Mold("wing knot", gold, b=>b.Sphere(new Vector3(0,1.155f,-.166f),new Vector3(.122f,.14f,.085f)),0);
+            }
+
+            if (kind == "Berry Bat")
+            {
+                void Ears(Builder b, int s, bool inset)
+                {
+                    b.Surface((a,t) =>
+                    {
+                        float u = .5f-.5f*Mathf.Cos(Mathf.PI*t);
+                        float r = Mathf.Sin(Mathf.PI*t)*(1.42f-1.15f*u);
+                        float h = inset ? .15f+.185f*u : .075f+.299f*u;
+                        return new Vector3(s*(.099f+.404f*h)+r*(inset ? .056f:.099f)*Mathf.Sin(a),h,
+                            .059f-.26f*h+(inset ? .045f:0)+r*(inset ? .029f:.067f)*Mathf.Cos(a));
+                    },28,24);
+                }
+                Pair("ears", Color.clear, (b,s)=>Ears(b,s,false));
+                Pair("sorbet ear wells", raspberry, (b,s)=>Ears(b,s,true));
+                Grin(.091f,-.065f,.034f);
+                Pair("milk fangs", cream, (b,s) =>
+                {
+                    var lip = Smile(s*.64f,.091f,-.065f,.034f);
+                    b.Surface((a,t) =>
+                    {
+                        float r = Mathf.Sin(Mathf.PI*t)*(.33f+.96f*t);
+                        return lip+new Vector3(.021f*r*Mathf.Sin(a),-.059f+.063f*t,.017f*r*Mathf.Cos(a)-.004f);
+                    },16,16);
+                });
+                Pair("heart nose", raspberry, (b,s) =>
+                    b.Sphere(new Vector3(.013f*s,-.002f,.224f),new Vector3(.018f,.026f,.019f),Quaternion.Euler(0,0,-s*40)));
+                Vector3 Wing(int s,float u,bool top)
+                {
+                    float arch = Mathf.Sin(Mathf.PI*u);
+                    float scallop = Mathf.Abs(Mathf.Sin(3*Mathf.PI*u));
+                    float y = top ? 1.19f+.091f*u+.20f*arch : .953f+.328f*u+.106f*scallop;
+                    return new Vector3(s*(.054f+.52f*u),y,-.136f-.106f*arch-.108f*u);
+                }
+                Pair("berry wings",new Color32(184,61,177,255),(b,s)=>
+                    b.Surface((a,t) =>
+                    {
+                        var v = Vector3.Lerp(Wing(s,t,false),Wing(s,t,true),.5f+.5f*Mathf.Cos(a));
+                        v.z += s*.028f*Mathf.Sin(a)*(1-t*t);
+                        return v;
+                    },60,16),0);
+                Pair("wing piping", Color.clear, (b,s)=>
+                {
+                    b.Tube(t=>Wing(s,t,true),t=>.046f-.037f*t,36);
+                    b.Tube(t=>Wing(s,t,false),t=>.022f-.013f*t,60);
+                    b.Sphere(Wing(s,1,true),Vector3.one*.01f);
+                    b.Sphere(new Vector3(s*.07f,1.09f,-.132f),new Vector3(.079f,.152f,.081f));
+                },0);
+            }
+            Primary = new Color(-1,-1,-1);
+            RefreshPalette(rig);
+        }
+
 #else
         const bool PreviewOriginalArt = false;
 #endif
@@ -22,6 +187,10 @@ namespace DeadlyJenga.CandyPlayers
             AvatarSkin.Dragon or AvatarSkin.EmberDragon => label is "Swept amber horn" or "Cherry wing membrane" or "Jade wing edge" or "Tapered jade wing rib"
                 || Ember && (label is "Back-swept crown spike" or "Secondary cheek horn"
                     or "Jade snout" or "Dragon lower jaw" or "Dragon nostril" or "Vanilla fang"),
+            AvatarSkin.Penguin => label == "Rounded tangerine beak",
+            AvatarSkin.Axolotl => label is "Raspberry gill" or "Pale gill tip" or "Piped smile" or "Candy eye" or "Eye catchlight",
+            AvatarSkin.Rabbit => label is "Caramel ear" or "Honey ear inset" or "Vanilla muzzle" or "Burnt sugar nose"
+                or "Toffee smile" or "Burnt sugar eye" or "Eye catchlight",
             _ => false
         };
 
@@ -29,6 +198,26 @@ namespace DeadlyJenga.CandyPlayers
         {
             switch (appearance.skin)
             {
+                case AvatarSkin.Penguin:
+                    Mold("tangerine bill", new Color32(255,144,19,255), PenguinBeak);
+                    if (appearance.hair == AvatarHair.None && appearance.accessories == 0)
+                        Mold("penguin curl", Color.clear, PenguinCurl);
+                    break;
+                case AvatarSkin.Axolotl:
+                    Mold("berry petals", new Color32(240,50,112,255), b => PetalGills(b,false));
+                    Mold("sugar petal tips", new Color32(255,169,184,255), b => PetalGills(b,true));
+                    Mold("berry eyes", new Color32(48,23,48,255), b => SoftEyes(b,false,false));
+                    Mold("berry glints", Color.white, b => SoftEyes(b,false,true));
+                    break;
+                case AvatarSkin.Rabbit:
+                    Mold("lop ears", Color.clear, b => RabbitEars(b,false));
+                    Mold("peach ear inset", new Color32(255,151,117,255), b => RabbitEars(b,true));
+                    Mold("rabbit cheeks", new Color32(255,235,201,255), RabbitCheeks);
+                    Mold("rabbit nose", new Color32(198,77,83,255), RabbitNose);
+                    Mold("cocoa eyes and smile", new Color32(61,27,25,255), RabbitExpression);
+                    Mold("rabbit glints", Color.white, b => SoftEyes(b,true,true));
+                    Mold("bunny teeth", Color.white, RabbitTeeth);
+                    break;
                 case AvatarSkin.Fox:
                     Mold("fox plume", Color.clear, b => Plume(b,false), 0);
                     Mold("cream plume", new Color32(255,239,208,255), b => Plume(b,true), 0);
@@ -67,6 +256,219 @@ namespace DeadlyJenga.CandyPlayers
                 p.headgear = true;
                 p.finish = color;
                 p.renderer.sharedMaterial = rig.DefaultSurface();
+            }
+        }
+
+        static void PenguinBeak(Builder b)
+        {
+            // A short smiling bill with a raised corner on either side.
+            b.Surface((a,t) =>
+            {
+                float x = -Mathf.Cos(t*Mathf.PI);
+                float r = Mathf.Sin(t*Mathf.PI);
+                return new Vector3(.077f*x,-.054f+.019f*x*x+.036f*r*Mathf.Cos(a),
+                    .224f-.031f*x*x+.084f*r*Mathf.Sin(a));
+            },28,24);
+        }
+
+        static void PenguinCurl(Builder b)
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                float size = i == 0 ? 1 : .67f;
+                b.Surface((a,t) =>
+                {
+                    float u = .5f-.5f*Mathf.Cos(t*Mathf.PI);
+                    float r = Mathf.Sin(t*Mathf.PI)*(1.25f-.86f*u)*size;
+                    return new Vector3(.042f-.082f*i+.057f*r*Mathf.Sin(a)-size*.095f*u*u,
+                        .17f+size*(.178f*u+.044f*Mathf.Sin(Mathf.PI*u)),
+                        -.14f*u*u+.066f*r*Mathf.Cos(a));
+                },24,18);
+            }
+        }
+
+        static void PetalGills(Builder b, bool tip)
+        {
+            for (int s = -1; s <= 1; s += 2)
+            for (int i = -1; i <= 1; i++)
+            {
+                float tilt = .19f+.69f*i;
+                float length = i == 0 ? .302f : .255f;
+                b.Surface((a,t) =>
+                {
+                    float u = (tip ? .73f : 0)+(tip ? .27f : .73f)*t;
+                    float r = Mathf.Sqrt(Mathf.Max(0,4*u*(1-u)))*(.54f+.75f*u);
+                    float across = r*.076f*Mathf.Cos(a)+.055f*u*u;
+                    float along = length*u;
+                    return new Vector3(s*(.157f+along*Mathf.Cos(tilt)-across*Mathf.Sin(tilt)),
+                        .024f+.034f*i+along*Mathf.Sin(tilt)+across*Mathf.Cos(tilt),
+                        -.018f-.099f*u*u+s*.044f*r*Mathf.Sin(a));
+                },18,18);
+            }
+        }
+
+        static Mesh DimpledHead(Mesh source)
+        {
+            if (!source || !source.isReadable) return source;
+            string key = "Axolotl smile " + source.GetInstanceID();
+            if (meshes.TryGetValue(key,out var result) && result) return result;
+
+            // Bring the stock head's latitude rings together around a curved groove.
+            var local = source.bindposes[1];
+            var bind = local.inverse;
+            var points = source.vertices;
+            var uv = source.uv;
+            var normals = source.normals;
+            for (int i = 0; i < points.Length; i++)
+            {
+                uv[i].y = 1;
+                var p = local.MultiplyPoint3x4(points[i]);
+                if (p.z < .08f || Mathf.Abs(p.x) > .18f) continue;
+                float latitude = Mathf.Asin(Mathf.Clamp(p.y/.22f,-1,1));
+                float row = 2+latitude*24/Mathf.PI;
+                float distance = Mathf.Abs(row);
+                if (distance >= 5) continue;
+                float longitude = Mathf.Atan2(p.x/.22f,p.z/.215f);
+                float u = longitude/.40f;
+                float falloff = 1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.75f,1.7f,Mathf.Abs(u)));
+                float depth = 1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.60f,1.10f,Mathf.Abs(u)));
+                float smile = -.062f+.032f*Mathf.Min(1,u*u);
+                float offset = row*(.0048f+.00085f*distance*distance);
+                float weight = falloff*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(2,5,distance)));
+                float y = Mathf.Lerp(p.y,smile+offset,weight);
+                float radius = Mathf.Sqrt(1-y*y/(.22f*.22f));
+                float cavity = depth*Mathf.Exp(-.76f*row*row);
+                var face = new Vector3(.22f*radius*Mathf.Sin(longitude),y,
+                    .215f*radius*Mathf.Cos(longitude)-.016f*cavity);
+                points[i] = bind.MultiplyPoint3x4(face);
+                // Store ambient visibility on the untextured head for the glaze pass.
+                uv[i].y = 1-.80f*cavity;
+            }
+            result = Instantiate(source);
+            result.name = key;
+            result.vertices = points;
+            result.uv = uv;
+            result.RecalculateNormals();
+            var shaped = result.normals;
+            for (int i = 0; i < points.Length; i++)
+            {
+                var p = local.MultiplyPoint3x4(points[i]);
+                if (p.z > .10f && Mathf.Abs(p.x) < .14f && Mathf.Abs(p.y+.05f) < .075f)
+                    normals[i] = shaped[i];
+            }
+            result.normals = normals;
+            meshes[key] = result;
+            return result;
+        }
+
+        static void SoftEyes(Builder b, bool rabbit, bool shine)
+        {
+            for (int s = -1; s <= 1; s+=2)
+            {
+                var eye = rabbit ? new Vector3(s*.093f,.038f,.194f) : new Vector3(s*.104f,.022f,.190f);
+                if (!shine)
+                    b.Surface((a,t) =>
+                    {
+                        float r = Mathf.Sin(Mathf.PI*t);
+                        return eye + new Vector3(.036f*r*Mathf.Sin(a),
+                            -.042f*Mathf.Cos(Mathf.PI*t),.026f*r*Mathf.Cos(a));
+                    },16,24);
+                else
+                {
+                    b.Sphere(eye+new Vector3(-.010f,.014f,.023f),Vector3.one*.009f);
+                    b.Sphere(eye+new Vector3(.010f,-.009f,.024f),Vector3.one*.004f);
+                }
+            }
+        }
+
+        static void RabbitExpression(Builder b)
+        {
+            SoftEyes(b,true,false);
+            // Trace both arcs along the cream surface so the mouth meets the teeth.
+            for (int s = -1; s <= 1; s+=2)
+            {
+                Vector3 Arc(float t)
+                {
+                    return RabbitLip(s*.155f*.54f*t);
+                }
+                b.Tube(Arc,t => .006f,20);
+                b.Sphere(Arc(1),Vector3.one*.006f);
+            }
+        }
+
+        static Vector3 RabbitLip(float x)
+        {
+            float u = x/.155f;
+            float t = Mathf.Abs(u)/.54f;
+            float y = -.079f-.022f*Mathf.Sin(Mathf.PI*t)+.010f*t;
+            float v = (y-CheekHeight(u))/.066f;
+            return new Vector3(x,y,.199f-.063f*u*u+.078f*Mathf.Sqrt(1-u*u-v*v));
+        }
+
+        static float CheekHeight(float u) => -.077f+.017f*Mathf.Exp(-25*u*u)+.017f*u*u;
+
+        static void RabbitCheeks(Builder b)
+        {
+            b.Surface((a,t) =>
+            {
+                float u = -Mathf.Cos(Mathf.PI*t);
+                float r = Mathf.Sin(Mathf.PI*t);
+                float y = CheekHeight(u);
+                return new Vector3(.155f*u,y+.066f*r*Mathf.Cos(a),
+                    .199f-.063f*u*u+.078f*r*Mathf.Sin(a));
+            },36,24);
+        }
+
+        static void RabbitNose(Builder b)
+        {
+            b.Surface((a,t) =>
+            {
+                float y = -Mathf.Cos(t*Mathf.PI);
+                float r = Mathf.Sin(t*Mathf.PI);
+                return new Vector3(.047f*(1+.42f*y)*r*Mathf.Sin(a),
+                    -.036f+.035f*y,.269f+.027f*r*Mathf.Cos(a));
+            },20,20);
+        }
+
+        static void RabbitEars(Builder b, bool inner)
+        {
+            for (int s = -1; s <= 1; s+=2)
+            {
+                b.Surface((a,t) =>
+                {
+                    float h = .5f-.5f*Mathf.Cos(t*Mathf.PI);
+                    float u = inner ? .19f+.68f*h : h;
+                    float r = Mathf.Sin(Mathf.PI*t);
+                    float w = (inner ? .057f : .095f)*r*Mathf.Sin(a);
+                    float bend = s < 0 ? u*2.38f : .32f;
+                    float x = s < 0 ? .104f+.239f*(1-Mathf.Cos(bend)) : .105f+.162f*u;
+                    float y = s < 0 ? .126f+.281f*Mathf.Sin(bend) : .128f+.490f*u;
+                    float z = -.040f+(s<0 ? .092f : -.048f)*u*u;
+                    if (inner) z += .063f*Mathf.Sqrt(4*u*(1-u));
+                    return new Vector3(s*x+w*Mathf.Cos(bend),y-s*w*Mathf.Sin(bend),
+                        z+(inner ? .017f : .068f)*r*Mathf.Cos(a));
+                },36,24);
+            }
+        }
+
+        static void RabbitTeeth(Builder b)
+        {
+            for (int s = -1; s <= 1; s+=2)
+            {
+                b.Surface((a,t) =>
+                {
+                    // Mirror only the centre. Mirroring the ring turns one tooth inside out.
+                    float h = .5f-.5f*Mathf.Cos(Mathf.PI*t);
+                    float r = Mathf.Pow(Mathf.Max(0,Mathf.Sin(Mathf.PI*t)),.30f);
+                    float x = s*.0245f+.023f*r*Mathf.Sin(a);
+                    Vector3 lip = RabbitLip(x);
+                    // Keep the enamel against the lip until the root turns into the cheek.
+                    float rise = Mathf.Min(h/.75f,1);
+                    float root = Mathf.InverseLerp(.75f,1,h);
+                    float y = Mathf.Lerp(-.167f,lip.y,rise)+.025f*root;
+                    float z = Mathf.Lerp(.245f,lip.z-.010f,rise)-.034f*root;
+                    return new Vector3(x,y,z+.014f*r*Mathf.Cos(a));
+                },32,24);
             }
         }
 

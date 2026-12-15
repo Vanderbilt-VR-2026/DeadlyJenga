@@ -20,6 +20,7 @@ Shader "DeadlyJenga/Avatar/FruitGlaze"
             #pragma target 3.5
             #pragma vertex LitPassVertex
             #pragma fragment Frag
+            #pragma multi_compile_local_fragment _ _CANDY_CAVITY
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
@@ -70,6 +71,9 @@ Shader "DeadlyJenga/Avatar/FruitGlaze"
                 half3 ray = reflection - key;
                 half shape = saturate(1.0h - dot(ray * half3(2.0h, 8.0h, 2.0h), ray));
                 color += lightLevel * (.35h * shape * shape + .30h * Pow4(shape));
+                #if defined(_CANDY_CAVITY)
+                    color *= saturate(input.uv.y);
+                #endif
                 return half4(MixFog(color, lighting.fogCoord), 1);
             }
             ENDHLSL

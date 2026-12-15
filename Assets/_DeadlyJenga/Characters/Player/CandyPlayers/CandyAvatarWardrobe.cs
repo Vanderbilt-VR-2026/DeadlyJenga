@@ -9,7 +9,7 @@ namespace DeadlyJenga.CandyPlayers
     public sealed partial class CandyAvatarWardrobe : MonoBehaviour
     {
         enum Tone { Primary, Dark, White, Black, Orange, Yellow, Blue, Purple, Red, Brown, Silver, Glow, Armor, Hair, Green, Cream }
-        sealed class Piece { public Renderer renderer; public Tone tone; public int bone; public bool armor, molded, headgear, eyewear, cosmeticShade; public Color finish; public int materialIndex=-1; }
+        sealed class Piece { public Renderer renderer; public Tone tone; public int bone; public bool armor, molded, hair, headgear, eyewear, cosmeticShade; public Color finish; public int materialIndex=-1; }
         readonly List<Piece> pieces=new List<Piece>();
         static readonly Dictionary<Material,Material> emitterMaterials=new Dictionary<Material,Material>();
         static readonly Dictionary<string,Mesh> meshes=new Dictionary<string,Mesh>();
@@ -199,26 +199,24 @@ namespace DeadlyJenga.CandyPlayers
         void BuildHair(CandyPlayerRig rig)
         {
             if (appearance.hair == AvatarHair.None) return;
-            var fallback = rig.bodyRenderer.sharedMaterial;
-            AddHairMesh(rig, "hair " + appearance.hair, CandyHairMeshes.Get(appearance.hair),
-                CandyHairMeshes.Glaze(fallback), Tone.Hair);
+            AddHairMesh(rig, "hair " + appearance.hair, CandyHairMeshes.Get(appearance.hair), Tone.Hair);
             var ties = CandyHairMeshes.Ties(appearance.hair);
-            if (ties) AddHairMesh(rig, "hair ties", ties, CandyHairMeshes.TieGlaze(fallback), Tone.Red);
+            if (ties) AddHairMesh(rig, "hair ties", ties, Tone.Red);
         }
 
-        void AddHairMesh(CandyPlayerRig rig, string name, Mesh mesh, Material material, Tone tone)
+        void AddHairMesh(CandyPlayerRig rig, string name, Mesh mesh, Tone tone)
         {
             var go = new GameObject("Visual - " + name, typeof(MeshFilter), typeof(MeshRenderer));
             go.transform.SetParent(rig.HeadAnchor, false);
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = go.GetComponent<MeshRenderer>();
-            renderer.sharedMaterial = material;
+            renderer.sharedMaterial = rig.DefaultSurface();
             if (approvedOriginal)
             {
                 go.transform.localPosition = Vector3.up * .028f;
                 go.transform.localScale = new Vector3(1.035f, .965f, 1.035f);
             }
-            pieces.Add(new Piece { renderer = renderer, tone = tone, bone = 1 });
+            pieces.Add(new Piece { renderer = renderer, tone = tone, bone = 1, hair = true });
         }
         void Hair(CandyPlayerRig rig,AvatarHair hair)
         {
@@ -636,14 +634,13 @@ namespace DeadlyJenga.CandyPlayers
                     CandyHeadgearMeshes.ApplyFinish(p.renderer, properties, finish);
                     continue;
                 }
-                if (CandyHairMeshes.IsHairMaterial(material))
+                if (p.hair)
                 {
-                    // Old saves use Original. Loose hair always takes its color from the candy body.
-                    CandyHairMeshes.ApplyShade(p.renderer, properties,
-                        CandyCosmeticShade.PlayerShade(playerColor, appearance.hairShade));
+                    var tint = p.tone == Tone.Hair ? CandyCosmeticShade.PlayerShade(playerColor, appearance.hairShade)
+                        : new Color(.70f, .20f, .28f);
+                    CandyHairMeshes.ApplyShade(rig, p.renderer, properties, tint);
                     continue;
                 }
-                if (CandyHairMeshes.IsTieMaterial(material)) continue;
                 if(p.materialIndex<0)p.renderer.GetPropertyBlock(properties);
                 else p.renderer.GetPropertyBlock(properties,p.materialIndex);
                 Color color;
