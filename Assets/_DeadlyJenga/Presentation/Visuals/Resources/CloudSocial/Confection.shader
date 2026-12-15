@@ -1,6 +1,11 @@
 Shader "CloudSocial/Confection"
 {
- Properties { _SkyTex("Apricot sky",2D)="white" {} }
+ Properties
+ {
+  _SkyTex("Apricot sky",2D)="white" {}
+  _Terrace("Street lighting",2D)="black" {}
+  _Panels("District reflections",2D)="black" {}
+ }
  SubShader
  {
   Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" }
@@ -18,6 +23,8 @@ Shader "CloudSocial/Confection"
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
    float4 _ReadingLight;
    TEXTURE2D(_SkyTex); SAMPLER(sampler_SkyTex);
+   TEXTURE2D(_Terrace); SAMPLER(sampler_Terrace);
+   TEXTURE2D(_Panels); SAMPLER(sampler_Panels);
    struct Input { float3 p:POSITION; float3 n:NORMAL; float4 c:COLOR; float2 finish:TEXCOORD1; UNITY_VERTEX_INPUT_INSTANCE_ID };
    struct Output { float4 pos:SV_POSITION; float3 world:TEXCOORD0; float3 normal:TEXCOORD1; float4 tint:COLOR; float2 finish:TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO };
    Output Vert(Input i)
@@ -46,6 +53,24 @@ Shader "CloudSocial/Confection"
     return lerp(lerp(lerp(hash31(q),hash31(q+x),t.x),lerp(hash31(q+y),hash31(q+x+y),t.x),t.y),
                 lerp(lerp(hash31(q+z),hash31(q+x+z),t.x),lerp(hash31(q+y+z),hash31(q+x+y+z),t.x),t.y),t.z);
    }
+   float3 district(float3 r,float3 p,float blur)
+   {
+    float2 uv=.5+float2(atan2(r.x,r.z+.00001)/(2*PI),asin(clamp(r.y,-1,1))/PI);
+    float3 sky=SAMPLE_TEXTURE2D_LOD(_SkyTex,sampler_SkyTex,uv,blur+2).rgb;
+    float k=p.x<-53?4:(p.x>37?(p.z>10?2:3):(p.z>42?5:(p.z<-43?1:(p.z<-18?7:(p.z>16?6:0)))));
+    float2 cell=float2(fmod(k,2),floor(k*.5));
+    float2 local=clamp(uv,float2(.008,.016),float2(.992,.984));
+    float4 town=SAMPLE_TEXTURE2D_LOD(_Panels,sampler_Panels,(local+cell)*float2(.5,.25),blur);
+    float facing=1-smoothstep(9,22,p.y);
+    return lerp(sky,sky*(1-town.a)+town.rgb*.83,facing);
+   }
+
+   float3 temper(float3 c)
+   {
+    float3 bright=max(c-.68,0);
+    return min(c,.68)+.32*bright/(bright+.32);
+   }
+
    half4 Frag(Output i):SV_Target
    {
     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -68,53 +93,90 @@ Shader "CloudSocial/Confection"
      return half4(lerp(mist,float3(.69,.65,.94),smoothstep(150,470,dist)*.7),1);
     }
     Light sun=GetMainLight(TransformWorldToShadowCoord(i.world));
+    float3 p=i.world;
+    float gloss=i.tint.a;
+    float contact=1-.65*smoothstep(.025,.99,i.finish.x);
+    float3 bake=SAMPLE_TEXTURE2D(_Terrace,sampler_Terrace,p.xz*.005+.5).rgb;
+    float ground=(1-smoothstep(.18,.31,abs(p.y-2.71)))*smoothstep(.8,.98,N.y);
+    float nearField=1-smoothstep(15,55,dist);
+    float3 grainUV=p*2.6;
+    float crumb=0;
+    if(nearField>0)crumb=(clouds(grainUV)+.43*clouds(grainUV*6)-.715)*nearField;
+    float tileShade=1;
+    if(ground>.01 && finish!=1)
+    {
+     float cocoa=1-smoothstep(.18,.29,base.r);
+     float2 tile=float2(p.x+p.z,p.z-p.x)*lerp(float2(.94,.94),float2(.78,1.56),cocoa);
+     tile.x+=.5*fmod(abs(floor(tile.y)),2)*cocoa;
+     float2 local=frac(tile)-.5;
+     float2 side=abs(local);
+     float seam=max(side.x,side.y);
+     float aa=clamp(fwidth(seam),.003,.14);
+     float fade=1-smoothstep(.06,.14,aa);
+     float lineMask=smoothstep(.488-aa,.488+aa,seam)*fade;
+     float slope=smoothstep(.435-aa,.48+aa,seam)*fade;
+     float2 bevel=sign(local)*step(side.yx,side);
+     N=normalize(N+float3(bevel.x-bevel.y,0,bevel.x+bevel.y)*.22*slope*ground);
+     float tone=hash31(float3(floor(tile),1))-.5;
+     tileShade=1+ground*(tone*.113-.46*lineMask+.08*crumb);
+     contact*=1-ground*.79*saturate(bake.r*1.75);
+     gloss=lerp(gloss,.69+.19*tone,ground);
+    }
+    if(finish==5)
+    {
+     float2 st=p.xz;
+     float t=_Time.y*.47;
+     float2 wave=sin(st*float2(1.7,2.3)+t+sin(st.yx*.78-t*.65));
+     wave+=.45*sin(st.yx*5.8+wave*1.4+t*.83);
+     N=normalize(N+float3(wave.x,0,wave.y)*.092);
+     base*=float3(.72,.58,.57)*(1-.42*bake.b);
+    }
+    // Fine sugar pores and scored courses of biscuit along the building plinths.
+    if(finish==6)
+    {
+     float2 block=float2(p.x+p.z,p.y*2.65);
+     block.x+=.5*fmod(floor(block.y),2);
+     float2 border=abs(frac(block)-.5);
+     float joint=smoothstep(.46,.5,max(border.x,border.y));
+     base*=1+crumb*.41-.24*joint*(1-abs(N.y))*nearField;
+    }
+    if(finish==0 && gloss<.6)base*=1+.115*crumb;
     float3 L=sun.direction;
     float nl=saturate(dot(N,L));
-    float gloss=i.tint.a;
-    float contact=1-.68*smoothstep(.025,.99,i.finish.x);
-    float3 bounce=lerp(float3(.29,.14,.19),float3(.43,.54,.74),saturate(N.y*.5+.5));
-    float3 key=sun.color*sun.shadowAttenuation;
-    float3 color=base*(bounce*contact+key*nl*.78*lerp(.58,1,contact));
+    float3 bounce=lerp(float3(.245,.132,.155),float3(.37,.465,.655),saturate(N.y*.5+.5));
+    float visibility=min(sun.shadowAttenuation,1-ground*bake.g*.92);
+    float3 key=sun.color*visibility;
+    float3 color=base*tileShade*(bounce*contact+key*nl*.81*lerp(.46,1,contact));
     float edge=pow(1-saturate(dot(N,V)),4);
-    float spec=pow(saturate(dot(N,normalize(V+L))),lerp(18,210,gloss));
+    float nh=saturate(dot(N,normalize(V+L)));
+    float spec=pow(nh,lerp(18,200,gloss))+.2*pow(nh,22);
     float3 R=reflect(-V,N);
     float3 env=lerp(float3(.31,.12,.10),float3(.42,.63,.92),smoothstep(-.2,.45,R.y));
-    if(finish==1 || finish==2 || finish==4 || finish==5)
+    if(finish==1 || finish==2 || finish==4 || finish==5 || ground>.1)
     {
-     float2 uv=.5+float2(atan2(R.x,R.z+.000001)/(2*PI),asin(clamp(R.y,-1,1))/PI);
-     env=SAMPLE_TEXTURE2D_LOD(_SkyTex,sampler_SkyTex,uv,finish==5?5:3).rgb;
-     float band=smoothstep(.08,.18,R.y)*(1-smoothstep(.19,.38,R.y));
+     env=district(R,p,finish==4?1.15:(finish==1?2:3.7));
+     float band=smoothstep(.04,.17,R.y)*(1-smoothstep(.18,.36,R.y));
      if(finish==1)
      {
-      float3 metal=base*(.26+1.35*env+band*.92)*lerp(.25,1,smoothstep(-.18,.11,R.y));
-      color=.46*color+metal*contact;
+      float3 metal=base*(.16+1.68*env+band*1.32)*lerp(.35,1,smoothstep(-.38,.11,R.y));
+      color=.34*color+metal*contact;
+      color+=float3(1,.77,.36)*pow(saturate(dot(R,normalize(float3(-.8,.3,-.5)))),148)*2;
      }
-     if(finish==4)color=lerp(color,env*.8*contact,.24+.46*edge);
-     if(finish==2)color+=base*(.78+.32*saturate(R.y+.5))+.17*env;
-     if(finish==5)color+=env*(.055+.27*edge);
+     if(finish==4)color=lerp(color,env*contact,.42+.38*edge);
+     if(finish==2)
+     {
+      float flutes=sin((p.x+p.z+R.x*.13)*22)*.095;
+      color=base*(.51+.65*contact+flutes)+.32*env;
+     }
+     if(finish==5)color+=env*(.081+.62*edge)+.045*spec;
+     else color+=ground*env*(.018+.25*edge)*gloss*contact;
     }
-    if(finish==3)color+=base*1.75;
-    if(finish==7)color+=base*.27;
-    color+=key*spec*gloss*.76+env*edge*gloss*.48*contact;
-    if(N.y>.7 && finish==0 && i.world.y>1.9 && i.world.y<3.1)
-    {
-     float2 tile=i.world.xz*1.25;
-     float2 rim=abs(frac(tile)-.5);
-     float seamDistance=max(rim.x,rim.y);
-     float width=max(fwidth(seamDistance),.001);
-     float joint=smoothstep(.49-width,.49+width,seamDistance)*(1-smoothstep(.03,.13,width));
-     color*=1-.21*joint+.05*(hash31(float3(floor(tile),0))-.5);
-     color+=env*(.022+.13*edge)*gloss*contact;
-    }
+    if(finish==3)color+=base*2;
+    if(finish==7)color+=base*.29;
+    color+=key*spec*gloss*.65+env*edge*gloss*.42*contact;
     float3 lamp=_ReadingLight.xyz-i.world;
     color+=_ReadingLight.w*float3(1,.53,.12)*base*max(0,1-dot(lamp,lamp)*.17);
-    if(dist<34)
-    {
-     float grain=hash31(floor(i.world*85));
-     float crumb=finish==6 ? (clouds(i.world*18)-.5)*.36 : 0;
-     color*=1+(crumb+(grain-.5)*.065)*(1-smoothstep(6,34,dist));
-    }
-    color=color/(1+.13*color);
+    color=temper(color);
     color=lerp(color,float3(.56,.73,.94),min(.83,1-exp(-.0000025*dist*dist)));
     return half4(color,1);
    }

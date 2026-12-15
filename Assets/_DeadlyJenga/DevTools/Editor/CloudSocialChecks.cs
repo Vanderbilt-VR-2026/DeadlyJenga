@@ -154,6 +154,13 @@ namespace DeadlyJenga.DevTools.Editor
                 &&f.GetComponent<MeshRenderer>()?.sharedMaterial?.shader==shader);
             Log($"Chantilly sectors {sectors}, meshes with finish channels {finishes}");
             ok&=sectors==12&&finishes>=1578;
+            var lights=renderers.FirstOrDefault(r=>r.name=="Lantern glow");
+            var glaze=renderers.First(r=>r.sharedMaterial&&r.sharedMaterial.shader==shader).sharedMaterial;
+            bool lighting=lights&&lights.GetComponent<MeshFilter>().sharedMesh.vertexCount==1884*4
+                &&!ShaderUtil.ShaderHasError(lights.sharedMaterial.shader)
+                &&glaze.GetTexture("_Panels")?.width==2048&&glaze.GetTexture("_Terrace")?.width==2048;
+            Log($"Street lighting and reflections {lighting}");
+            ok&=lighting;
             var cam=new GameObject("Review").AddComponent<Camera>();
             cam.enabled=false;
             cam.farClipPlane=600;
@@ -272,6 +279,10 @@ namespace DeadlyJenga.DevTools.Editor
             View("boulevard",new Vector3(-18,4.4f,-16),new Vector3(-22,6,5));
             View("shore",new Vector3(-20,6,-81),new Vector3(-26,5,-125));
             View("glasshouse",new Vector3(38,11,30),new Vector3(61,8,56));
+            View("shopfront",new Vector3(-6,4.6f,2),new Vector3(3,6.1f,5));
+            View("canal",new Vector3(33,5,-22),new Vector3(26,1,-4));
+            View("homes",new Vector3(-63,7,2),new Vector3(-84,5,15));
+            View("factory",new Vector3(42,10,-7),new Vector3(68,8,-32));
             View("overview",new Vector3(-79,112,-134),Vector3.zero);
             var settings=InputSystem.settings;
             var oldBackground=settings.backgroundBehavior;

@@ -50,6 +50,40 @@ namespace DeadlyJenga.Presentation
             }
             Resources.UnloadAsset(data);
             BuildShore();
+            LightWindows();
+        }
+
+        void LightWindows()
+        {
+            glaze.SetTexture("_Terrace",Resources.Load<Texture2D>("CloudSocial/Terrace"));
+            glaze.SetTexture("_Panels",Resources.Load<Texture2D>("CloudSocial/Panels"));
+            var data=Resources.Load<TextAsset>("CloudSocial/Wicks");
+            var origins=new float[data.bytes.Length/4];
+            System.Buffer.BlockCopy(data.bytes,0,origins,0,origins.Length*4);
+            Resources.UnloadAsset(data);
+            var glow=SkylineMaterial(Resources.Load<Shader>("CloudSocial/Lamplight"),null);
+            var vertices=new List<Vector3>();
+            var uv=new List<Vector3>();
+            var indices=new List<int>();
+            for(int i=0;i<origins.Length;i+=4)
+            {
+                var center=new Vector3(origins[i],origins[i+1],origins[i+2]);
+                for(int j=0;j<4;j++)
+                {
+                    vertices.Add(center);
+                    uv.Add(new Vector3((j&1)*2-1,(j&2)-1,origins[i+3]));
+                }
+                indices.Add(i);indices.Add(i+1);indices.Add(i+2);
+                indices.Add(i+2);indices.Add(i+1);indices.Add(i+3);
+            }
+            var mesh=new Mesh{name="Lantern glow"};
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0,uv);
+            mesh.SetTriangles(indices,0);
+            var bounds=mesh.bounds;
+            bounds.Expand(8);
+            mesh.bounds=bounds;
+            Scenery(transform,"Lantern glow",mesh,glow);
         }
 
         void BuildShore()
