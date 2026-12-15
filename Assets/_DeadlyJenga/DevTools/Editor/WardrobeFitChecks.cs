@@ -176,6 +176,17 @@ namespace DeadlyJenga.DevTools.Editor
                 File.WriteAllBytes(ProjectPath.Report(prefix + "angle-" + id + ".png"),pixels.EncodeToPNG());
                 Capture(rest.feet + Vector3.up * 1.22f, new Vector3(.7f,.39f,-3.6f));
                 File.WriteAllBytes(ProjectPath.Report(prefix + "back-" + id + ".png"),pixels.EncodeToPNG());
+                if (id == AvatarSkin.Rabbit && pass == 1)
+                {
+                    var head = rig.HeadAnchor;
+                    var focus = head.TransformPoint(new Vector3(0,-.080f,.239f));
+                    foreach (int side in new[] { -1, 0, 1 })
+                    {
+                        Vector3 view = new Vector3(side*1.15f,-.09f,1).normalized;
+                        Capture(focus, head.rotation * view * .63f);
+                        File.WriteAllBytes(ProjectPath.Report($"Fit-rabbit-lip-{side}.png"),pixels.EncodeToPNG());
+                    }
+                }
                 Vector3 origin = rest.feet;
                 float previous = 0;
                 float legChange = 0;

@@ -292,16 +292,17 @@ namespace DeadlyJenga.CandyPlayers
             {
                 b.Surface((a,t) =>
                 {
-                    // The crown meets the curved lip across its width. The root
-                    // continues up and back inside the muzzle, hidden from view.
+                    // Mirror only the centre. Mirroring the ring turns one tooth inside out.
                     float h = .5f-.5f*Mathf.Cos(Mathf.PI*t);
-                    float r = Mathf.Pow(Mathf.Max(0,Mathf.Sin(Mathf.PI*t)),.32f);
-                    float x = s*(.024f+.024f*r*Mathf.Sin(a));
+                    float r = Mathf.Pow(Mathf.Max(0,Mathf.Sin(Mathf.PI*t)),.30f);
+                    float x = s*.0245f+.023f*r*Mathf.Sin(a);
                     Vector3 lip = RabbitLip(x);
-                    float root = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.69f,1,h));
-                    float y = Mathf.Lerp(-.167f,lip.y+.031f,h);
-                    float z = Mathf.Lerp(.236f,lip.z-.016f,h)-.030f*root;
-                    return new Vector3(x,y,z+.020f*r*Mathf.Cos(a));
+                    // Keep the enamel against the lip until the root turns into the cheek.
+                    float rise = Mathf.Min(h/.75f,1);
+                    float root = Mathf.InverseLerp(.75f,1,h);
+                    float y = Mathf.Lerp(-.167f,lip.y,rise)+.025f*root;
+                    float z = Mathf.Lerp(.245f,lip.z-.010f,rise)-.034f*root;
+                    return new Vector3(x,y,z+.014f*r*Mathf.Cos(a));
                 },32,24);
             }
         }
