@@ -17,11 +17,41 @@ namespace DeadlyJenga.CandyPlayers
         bool baseSkinBodyVisible;
         internal bool UsesApprovedSkin => approvedOriginal;
 
+        internal Color Signature(Color player)
+        {
+            if (appearance.poweredArmor || appearance.skin == AvatarSkin.Default) return player;
+            if (approvedOriginal) return skinAccent;
+            return appearance.skin == AvatarSkin.Vampire ? new Color(.78f,.04f,.16f) : ExpandedSkinColor(appearance.skin);
+        }
+
+        Color skinAccent;
+
+        // Read the original palette once. Team variants must never supply the personal accent.
+        static Color Accent(WardrobeSkinAsset skin)
+        {
+            var primary = skin.bodyMaterials[0];
+            Color best = primary.color;
+            float score = 0;
+            foreach (var part in skin.parts)
+            foreach (var material in part.materials)
+            {
+                if (!material || material == primary || !material.HasProperty("_BaseColor")) continue;
+                Color color = material.GetColor("_BaseColor");
+                Color.RGBToHSV(color, out _, out float saturation, out float brightness);
+                float weight = saturation * brightness;
+                if (weight <= score) continue;
+                score = weight;
+                best = color;
+            }
+            return best;
+        }
+
         bool TryUseApprovedSkin(CandyPlayerRig rig)
         {
             if (appearance.skin == AvatarSkin.Default || appearance.poweredArmor) return false;
             approvedOriginal = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + appearance.skin);
             if (!approvedOriginal) return false;
+            skinAccent = Accent(approvedOriginal);
             skinDetail = rig.GetComponent<CandyAvatarDetail>();
             baseSkinHead = skinDetail ? skinDetail.FullHeadMesh : rig.headRenderer.sharedMesh;
             baseSkinBodyMaterials = rig.bodyRenderer.sharedMaterials;
@@ -76,10 +106,14 @@ namespace DeadlyJenga.CandyPlayers
                         ClearApprovedOverrides(rig.bodyRenderer, appliedSkin.bodyMaterials.Length);
                         ClearApprovedOverrides(rig.headRenderer, appliedSkin.headMaterials.Length);
                     }
-                    rig.bodyRenderer.sharedMesh = skin.bodyMesh ? skin.bodyMesh : originalBody;
-                    rig.headRenderer.sharedMesh = skin.headMesh ? skin.headMesh : baseSkinHead;
-                    rig.bodyRenderer.sharedMaterials = skin.bodyMaterials;
-                    rig.headRenderer.sharedMaterials = skin.headMaterials;
+                    // The catalog also contains snapshots of the unmodified master meshes.
+                    // Keep remapped material sections and sculpted variants on their authored geometry.
+                    bool stockBody = skin.bodyMesh && skin.bodyMesh.name == "Candy body (blended wrists) (spine) 0" &&
+                        skin.bodyMesh.subMeshCount == originalBody.subMeshCount;
+                    rig.bodyRenderer.sharedMesh = !skin.bodyMesh || stockBody ? originalBody : skin.bodyMesh;
+                    rig.headRenderer.sharedMesh = !skin.headMesh || skin.headMesh.name == "Candy head" ? baseSkinHead : skin.headMesh;
+                    rig.bodyRenderer.sharedMaterials = Surfaces(rig, skin.bodyMaterials);
+                    rig.headRenderer.sharedMaterials = Surfaces(rig, skin.headMaterials);
                     rig.SetWardrobeHeadScale(skin.headScale);
                     if (skinDetail) skinDetail.SetWardrobeMeshes(rig.bodyRenderer.sharedMesh, rig.headRenderer.sharedMesh);
                     foreach (var part in skin.parts)
@@ -107,7 +141,7 @@ namespace DeadlyJenga.CandyPlayers
                             piece.AddComponent<MeshFilter>().sharedMesh = part.mesh;
                             renderer = piece.AddComponent<MeshRenderer>();
                         }
-                        renderer.sharedMaterials = part.materials;
+                        renderer.sharedMaterials = Surfaces(rig, part.materials);
                         renderer.shadowCastingMode = part.shadows;
                         approvedParts.Add((renderer, part));
                     }
@@ -126,6 +160,38 @@ namespace DeadlyJenga.CandyPlayers
                 ApplyApprovedTeamTint(rig.headRenderer, appliedSkin.headMaterials, team);
                 appliedAvatarColor = avatarColor;
             }
+        }
+
+        static readonly Dictionary<Material, Material> glazes = new();
+
+        Material[] Surfaces(CandyPlayerRig rig, Material[] source)
+        {
+            if (appearance.skin is AvatarSkin.DeepSeaDiver or AvatarSkin.Astronaut or AvatarSkin.CrystalKnight
+                or AvatarSkin.NeonRobot || !rig.style) return source;
+            Material[] result = source;
+            for (int i = 0; i < source.Length; ++i)
+            {
+                var m = source[i];
+                if (!m) continue;
+                if (!glazes.TryGetValue(m, out var finish) || !finish)
+                {
+                    finish = m;
+                    if (m.shader.name is "Universal Render Pipeline/Complex Lit" or "Universal Render Pipeline/Lit"
+                        && m.renderQueue <= 2000 && m.GetFloat("_Metallic") < .25f &&
+                        !m.GetTexture("_BaseMap") && !m.GetTexture("_BumpMap") && !m.IsKeywordEnabled("_EMISSION")
+                        && !m.IsKeywordEnabled("_ALPHATEST_ON") && m.GetFloat("_Cull") == 2)
+                    {
+                        finish = new Material(rig.DefaultSurface()) { name = m.name + " glaze",
+                            hideFlags = HideFlags.HideAndDontSave, color = m.GetColor("_BaseColor") };
+                        finish.SetFloat("_Smoothness", Mathf.Lerp(m.GetFloat("_Smoothness"), rig.style.smoothness, .72f));
+                    }
+                    glazes[m] = finish;
+                }
+                if (finish == m) continue;
+                if (result == source) result = (Material[])source.Clone();
+                result[i] = finish;
+            }
+            return result;
         }
 
         void ApplyApprovedTeamTint(Renderer renderer, Material[] materials, Color? team)

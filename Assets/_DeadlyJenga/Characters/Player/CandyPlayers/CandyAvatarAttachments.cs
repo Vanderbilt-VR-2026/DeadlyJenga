@@ -13,6 +13,7 @@ namespace DeadlyJenga.CandyPlayers
         MaterialPropertyBlock cosmeticTint;
         [SerializeField] MeshRenderer[] renderers;
         public AvatarAppearance Appearance=>appearance;
+        internal Color Signature(Color player) => wardrobe ? wardrobe.Signature(player) : player;
         internal bool UsesApprovedSkin => wardrobe && wardrobe.UsesApprovedSkin;
         public void Apply(CandyPlayerRig rig,AvatarAppearance value)
         {
@@ -31,7 +32,7 @@ namespace DeadlyJenga.CandyPlayers
             if (!jaguar) TryGetComponent(out jaguar);
             if(!jaguar&&(value.accessories&feline)!=0)jaguar=gameObject.AddComponent<CandyJaguarAppearance>();
             if(jaguar)jaguar.Apply(rig,value.accessories);
-            if(renderers!=null&&appearance.accessories==value.accessories)
+            if(renderers!=null&&appearance.skin==value.skin&&appearance.accessories==value.accessories)
             {
                 bool shadeChanged=appearance.hairShade!=value.hairShade;
                 appearance=value;
@@ -43,7 +44,7 @@ namespace DeadlyJenga.CandyPlayers
             for(int i=0;i<32;i++)
             {
                 var option=(AvatarAccessory)(1u<<i);if((value.accessories&option)==0)continue;
-                if((option&(feline|CandyHeadgearMeshes.RemodeledAttachments))!=0)continue;
+                if((option&(AvatarAccessory.Glasses|feline|CandyHeadgearMeshes.RemodeledAttachments))!=0)continue;
                 if(option==AvatarAccessory.PantherClaws){Add(option,rig.LeftPalm);Add(option,rig.RightPalm);}
                 else Add(option,option==AvatarAccessory.Cape||option==AvatarAccessory.PantherTail||option==AvatarAccessory.AngelWings||option==AvatarAccessory.ButterflyWings||option==AvatarAccessory.DragonWings?rig.BodyAnchor:rig.HeadAnchor);
             }
@@ -59,23 +60,24 @@ namespace DeadlyJenga.CandyPlayers
         {
             if (!rig.bodyRenderer) return;
             if (wardrobe) wardrobe.RefreshPalette(rig);
-            bool useShade = appearance.skin == AvatarSkin.Default && appearance.hairShade != AvatarHairShade.Original;
+            bool useShade = appearance.hairShade != AvatarHairShade.Original;
             Color shade = useShade ? CandyCosmeticShade.PlayerShade(rig.BaseAppearanceColor,appearance.hairShade) : default;
             if (jaguar) jaguar.Tint(useShade ? shade : (Color?)null);
             if (renderers == null) return;
             var original = new MaterialPropertyBlock();
-            rig.bodyRenderer.GetPropertyBlock(original);
+            if (!UsesApprovedSkin) rig.bodyRenderer.GetPropertyBlock(original);
+            else original.SetColor("_BaseColor", Signature(rig.BaseAppearanceColor));
             foreach (var renderer in renderers)
             {
                 if (!renderer) continue;
                 if (renderer.name == "Attachment - Mohawk")
                 {
-                    renderer.sharedMaterial = CandyHairMeshes.Glaze(rig.bodyRenderer.sharedMaterial);
+                    renderer.sharedMaterial = CandyHairMeshes.Glaze(rig.style ? rig.style.material : rig.bodyRenderer.sharedMaterial);
                     CandyHairMeshes.ApplyShade(renderer, cosmeticTint ??= new MaterialPropertyBlock(),
                         CandyCosmeticShade.PlayerShade(rig.BaseAppearanceColor,appearance.hairShade));
                     continue;
                 }
-                renderer.sharedMaterial = rig.bodyRenderer.sharedMaterial;
+                renderer.sharedMaterial = rig.DefaultSurface();
                 renderer.SetPropertyBlock(original);
                 if (useShade)
                 {

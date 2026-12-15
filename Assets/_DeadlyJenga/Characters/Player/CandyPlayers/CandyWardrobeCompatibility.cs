@@ -33,21 +33,26 @@ namespace DeadlyJenga.CandyPlayers
         {
             var effective = desired;
             string reason;
-            if (desired.poweredArmor || desired.skin != AvatarSkin.Default)
+            if (desired.poweredArmor)
             {
                 effective.accessories = AvatarAccessory.None;
                 effective.hair = AvatarHair.None;
                 effective.eyewear = AvatarEyewear.None;
                 effective.clothing = AvatarClothing.None;
-                reason = desired.poweredArmor ? "Powered armor covers wardrobe items." :
-                    "Switch to Default to equip wardrobe items.";
+                reason = "Powered armor covers wardrobe items.";
             }
             else
             {
+                if (desired.skin != AvatarSkin.Default)
+                {
+                    effective.clothing = AvatarClothing.None;
+                    CandySkinFit.Filter(ref effective);
+                }
+                bool covered = DifferentItems(desired, effective);
                 LimitCategories(ref effective);
                 bool limited = DifferentItems(desired, effective);
                 ApplyFit(ref effective);
-                reason = limited ? "One item per wardrobe category." :
+                reason = covered ? "This skin covers some items." : limited ? "One item per wardrobe category." :
                     DifferentItems(desired, effective) ? "Some wardrobe items overlap." : "";
             }
 

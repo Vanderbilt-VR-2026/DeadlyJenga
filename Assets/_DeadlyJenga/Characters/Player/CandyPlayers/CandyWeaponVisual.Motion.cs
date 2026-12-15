@@ -480,7 +480,7 @@ namespace DeadlyJenga.CandyPlayers
 
         void MatchClawColor(Transform weapon)
         {
-            var color = owningRig ? owningRig.BaseAppearanceColor : new Color(.1f,.9f,1);
+            var color = owningRig ? owningRig.CosmeticAccent : new Color(.1f,.9f,1);
             ref ClawTint tint = ref (weapon == root ? ref mainClawTint : ref pairedClawTint);
             if (tint.weapon == weapon && tint.color == color) return;
             tint.weapon = weapon;

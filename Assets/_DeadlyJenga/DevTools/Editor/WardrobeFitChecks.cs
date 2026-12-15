@@ -123,6 +123,43 @@ namespace DeadlyJenga.DevTools.Editor
                 .Concat(Enumerable.Range(1,15).Select(i => new AvatarAppearance { eyewear = (AvatarEyewear)i }))
                 .Concat(Enumerable.Range(0,32).Select(i => new AvatarAppearance { accessories = (AvatarAccessory)(1u << i) }))
                 .ToArray(), true);
+            Sheet("fitted", skins.Select(s => new AvatarAppearance { skin = s, hair = AvatarHair.SidePart,
+                eyewear = AvatarEyewear.Round, accessories = AvatarAccessory.AngelWings,
+                hairShade = AvatarHairShade.Dark }).ToArray(), true);
+            var ward = rig.GetComponent<CandyAvatarWardrobe>();
+            var mounts = rig.GetComponent<CandyAvatarAttachments>();
+            var refresh = typeof(CandyAvatarWardrobe).GetMethod("RefreshApprovedSkin",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            int checkedSkins = 0, glazed = 0;
+            foreach (var id in skins)
+            {
+                var skin = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + id);
+                if (!skin) continue;
+                var desired = new AvatarAppearance { skin = id, hair = AvatarHair.Bob, eyewear = AvatarEyewear.Round,
+                    accessories = AvatarAccessory.Cape, clothing = AvatarClothing.PufferVest };
+                Show(desired, true);
+                var effective = mounts.Appearance;
+                if (effective.clothing != 0 || effective.skin != id || !float.IsFinite(rig.CosmeticAccent.r))
+                    throw new InvalidOperationException("Bad fitted appearance " + id);
+                if (effective.eyewear != 0 && !rig.GetComponentsInChildren<Renderer>().Any(r => r.name == "Visual - eyewear Round"))
+                    throw new InvalidOperationException("Missing frames " + id);
+                if (effective.hair != 0 && !rig.GetComponentsInChildren<Renderer>().Any(r => r.name == "Visual - hair Bob"))
+                    throw new InvalidOperationException("Missing hair " + id);
+                var signature = rig.CosmeticAccent;
+                if (rig.bodyRenderer.sharedMaterial.shader.name.EndsWith("/FruitGlaze")) glazed++;
+                var team = new Color(.83f,.12f,.36f);
+                refresh.Invoke(ward, new object[] { rig, team });
+                var tint = new MaterialPropertyBlock();
+                rig.bodyRenderer.GetPropertyBlock(tint, 0);
+                if (signature != rig.CosmeticAccent || tint.GetColor("_BaseColor") != team)
+                    throw new InvalidOperationException("Palette channels crossed " + id);
+                refresh.Invoke(ward, new object[] { rig, null });
+                rig.bodyRenderer.GetPropertyBlock(tint, 0);
+                if (!tint.isEmpty) throw new InvalidOperationException("Team tint persisted " + id);
+                checkedSkins++;
+            }
+            if (checkedSkins != 57 || glazed == 0) throw new InvalidOperationException($"Skins {checkedSkins} glaze {glazed}");
+            Debug.Log($"PASS Wardrobe fitted geometry and fallback team accents on {checkedSkins} approved skins, {glazed} glazed bodies");
             RenderTexture.active = old;
             camera.targetTexture = null;
             RenderTexture.ReleaseTemporary(target);

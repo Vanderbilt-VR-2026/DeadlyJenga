@@ -12,7 +12,7 @@ namespace DeadlyJenga.CandyPlayers
             var groups=new Dictionary<string,List<Piece>>();
             var geometry = appearance;
             geometry.hairShade = DeadlyJenga.Core.AvatarHairShade.Original;
-            foreach(var p in pieces)if(!p.headgear&&p.renderer is MeshRenderer&&p.materialIndex<0){string key=p.bone+":"+p.tone+":"+p.molded+":"+p.cosmeticShade+":"+(p.renderer.sharedMaterial?p.renderer.sharedMaterial.GetInstanceID():0);if(!groups.TryGetValue(key,out var group)){group=new List<Piece>();groups[key]=group;}group.Add(p);}
+            foreach(var p in pieces)if(!p.headgear&&p.renderer is MeshRenderer&&p.materialIndex<0){string key=p.bone+":"+p.tone+":"+p.eyewear+":"+p.molded+":"+p.cosmeticShade+":"+(p.renderer.sharedMaterial?p.renderer.sharedMaterial.GetInstanceID():0);if(!groups.TryGetValue(key,out var group)){group=new List<Piece>();groups[key]=group;}group.Add(p);}
             foreach(var pair in groups)
             {
                 var group=pair.Value;if(group.Count<2)continue;string key="wardrobe batch:"+CandyPlayerAvatar.StyleBits(geometry)+":"+(uint)appearance.accessories+":"+pair.Key;

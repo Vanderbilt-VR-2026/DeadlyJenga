@@ -401,6 +401,30 @@ namespace DeadlyJenga.CandyPlayers
                 for(int i=0;i<around;i++)for(int j=0;j<sides;j++){float a=i*Mathf.PI*2/around,b=j*Mathf.PI*2/sides,r=radius+Mathf.Cos(b)*tube;vertices.Add(center+rotation*new Vector3(Mathf.Cos(a)*r*squash.x,Mathf.Sin(a)*r*squash.y,Mathf.Sin(b)*tube));}
                 for(int i=0;i<around;i++)for(int j=0;j<sides;j++)Quad(start+i*sides+j,start+((i+1)%around)*sides+j,start+((i+1)%around)*sides+(j+1)%sides,start+i*sides+(j+1)%sides);
             }
+            // Sweep a continuous rounded rim around a closed counterclockwise contour.
+            public void Rim(Vector3[] loop, float radius)
+            {
+                const int sides = 8;
+                int start = vertices.Count;
+                for (int i = 0; i < loop.Length; i++)
+                {
+                    var tangent = loop[(i + 1) % loop.Length] - loop[(i + loop.Length - 1) % loop.Length];
+                    var normal = Vector3.Cross(tangent, Vector3.forward).normalized;
+                    for (int j = 0; j < sides; j++)
+                    {
+                        float angle = j * 2 * Mathf.PI / sides;
+                        vertices.Add(loop[i] + radius * (normal * Mathf.Cos(angle) + Vector3.forward * Mathf.Sin(angle)));
+                    }
+                }
+                for (int i = 0; i < loop.Length; i++)
+                {
+                    int a = start + i * sides;
+                    int b = start + (i + 1) % loop.Length * sides;
+                    for (int j = 0; j < sides; j++)
+                        Quad(a + j, b + j, b + (j + 1) % sides, a + (j + 1) % sides);
+                }
+            }
+
             public void Box(Vector3 center,Vector3 size){if(Soft)RoundBox(center,size);else BoxPlain(center,size);}
             void BoxPlain(Vector3 center,Vector3 size)=>Wedge(center+new Vector3(-size.x,size.y,0)*.5f,center+new Vector3(size.x,size.y,0)*.5f,center+new Vector3(-size.x,-size.y,0)*.5f,center+new Vector3(size.x,-size.y,0)*.5f,size.z);
             // A box with rounded edges and corners.
