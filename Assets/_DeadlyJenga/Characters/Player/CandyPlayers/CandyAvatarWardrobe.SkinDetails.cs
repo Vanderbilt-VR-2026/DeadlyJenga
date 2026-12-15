@@ -68,7 +68,7 @@ namespace DeadlyJenga.CandyPlayers
                     Mold("caramel antlers", new Color32(189,113,52,255), CaramelAntlers);
                     Mold("deer cream", vanilla, b => Biscuit(b,.125f,.074f,false));
                     Mold("deer grin", cocoa, b => Biscuit(b,.125f,.074f,true,true));
-                    Mold("deer cherry", new Color32(244,32,56,255), b => Drop(b,0,-.030f,.256f,.075f,.066f,.066f));
+                    Mold("deer cherry", new Color32(244,32,56,255), b => Drop(b,0,-.015f,.252f,.070f,.059f,.062f));
                     break;
                 case AvatarSkin.Squirrel:
                     Mold("maple ears", Color.clear, b => MapleEars(b,false));
@@ -223,9 +223,12 @@ namespace DeadlyJenga.CandyPlayers
 
             void Drip(float x,float end,float radius)
             {
-                b.Tube(t => new Vector3(x,Mathf.Lerp(.220f,end,t),.055f+.021f*t),
-                    t => radius*(1.3f-.59f*Mathf.Sin(Mathf.PI*t)),16,14);
-                Drop(b,x,end,.076f,radius*1.3f,radius*1.4f,radius*1.3f);
+                b.Surface((a,t) => {
+                    float h = .5f-.5f*Mathf.Cos(t*Mathf.PI);
+                    float r = radius*Mathf.Sin(t*Mathf.PI)*(1.58f+.74f*Mathf.Cos(2*t*Mathf.PI));
+                    return new Vector3(x+r*Mathf.Sin(a),Mathf.Lerp(end-radius,.239f,h),
+                        .077f-.023f*h+r*Mathf.Cos(a));
+                },24,16);
             }
         }
 
@@ -244,7 +247,7 @@ namespace DeadlyJenga.CandyPlayers
             Vector3 Smile(float t)
             {
                 float x = 2*t-1;
-                return Face(.49f*x,-.42f+.29f*x*x);
+                return Face(.49f*x,(cherry ? -.52f : -.42f)+.29f*x*x);
             }
             b.Tube(Smile,t => .006f,24);
             for (int s=-1;s<=1;s+=2)
@@ -257,22 +260,25 @@ namespace DeadlyJenga.CandyPlayers
             }
         }
 
+        static float RoundTip(float t,float start)
+        {
+            float u = Mathf.InverseLerp(start,1,t);
+            return Mathf.Sqrt(1-u*u);
+        }
+
         static void CaramelAntlers(Builder b)
         {
             for (int s=-1;s<=1;s+=2)
             {
                 Vector3 Beam(float t) => new Vector3(s*(.107f+.145f*t+.024f*Mathf.Sin(Mathf.PI*t)),
                     .151f+.304f*t,-.040f-.054f*t);
-                b.Tube(Beam,t => .038f-.018f*t,22,14);
-                Drop(b,s*.252f,.455f,-.094f,.020f,.022f,.020f);
+                b.Tube(Beam,t => (.038f-.018f*t)*RoundTip(t,.94f),36,14);
                 Branch(Beam(.42f),-.048f,.123f);
                 Branch(Beam(.61f),.110f,.087f);
                 void Branch(Vector3 start,float dx,float dy)
                 {
                     Vector3 Tip(float t) => start+new Vector3(s*dx*Mathf.Sin(t*1.45f),dy*t,.019f*t);
-                    b.Tube(Tip,t => .027f-.009f*t,14,12);
-                    Vector3 tip = Tip(1);
-                    Drop(b,tip.x,tip.y,tip.z,.018f,.019f,.018f);
+                    b.Tube(Tip,t => (.027f-.009f*t)*RoundTip(t,.84f),22,12);
                 }
             }
         }
@@ -336,8 +342,8 @@ namespace DeadlyJenga.CandyPlayers
         static void WalrusIvory(Builder b)
         {
             for (int s=-1;s<=1;s+=2)
-                b.Tube(t => new Vector3(s*(.102f+.025f*t-.046f*t*t),-.079f-.201f*t,
-                    .171f+.078f*t-.020f*Mathf.Sin(t*Mathf.PI)),t => .035f*Mathf.Pow(1-t,.61f),22,16);
+                b.Tube(t => new Vector3(s*(.082f+.040f*t-.046f*t*t),-.094f-.175f*t,
+                    .178f+.079f*t-.015f*Mathf.Sin(t*Mathf.PI)),t => .031f*Mathf.Pow(1-t,.61f),22,16);
         }
 
         static void Drop(Builder b, float x, float y, float z, float width, float height,
