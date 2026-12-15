@@ -190,6 +190,28 @@ namespace DeadlyJenga.CastlePrototype
             else speed=0;
             Player.transform.SetPositionAndRotation(car.position+Vector3.up*.58f,car.rotation);
         }
+        InputAction use;
+        bool pendingUse;
+        void OnEnable()
+        {
+            use=new InputAction("Use city station",InputActionType.Button);
+            use.AddBinding("<Keyboard>/e");
+            use.AddBinding("<Gamepad>/buttonWest");
+            use.performed+=OnUse;
+            use.Enable();
+        }
+        void OnUse(InputAction.CallbackContext context)
+        {
+            if(Player!=null)pendingUse=true;
+        }
+        void OnDisable()
+        {
+            pendingUse=false;
+            if(use==null)return;
+            use.performed-=OnUse;
+            use.Dispose();
+            use=null;
+        }
         void TickTown()
         {
             var player=Player.transform;
@@ -234,8 +256,8 @@ namespace DeadlyJenga.CastlePrototype
                     {best=d;station=socket;}
                 }
             }
-            bool pressed=xrSelect||Keyboard.current?.eKey.wasPressedThisFrame==true||
-                Gamepad.current?.buttonWest.wasPressedThisFrame==true||Player.SelectPressed;
+            bool pressed=xrSelect||pendingUse||Player.SelectPressed;
+            pendingUse=false;
             if(station && pressed)
             {
                 engaged=!engaged;

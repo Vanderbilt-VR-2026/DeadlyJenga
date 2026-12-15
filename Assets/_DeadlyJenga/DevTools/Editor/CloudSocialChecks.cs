@@ -120,7 +120,15 @@ namespace DeadlyJenga.DevTools.Editor
                 UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard,down?
                     new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.E):
                     new UnityEngine.InputSystem.LowLevel.KeyboardState());
+                UnityEngine.InputSystem.InputSystem.Update();
+                if(down)
+                {
+                    var marker=city.GetComponentsInChildren<Transform>().First(t=>t.name.StartsWith("Activity"));
+                    Log($"Use event {keyboard.eKey.isPressed}, {marker.name}, at {p.transform.position}");
+                }
             }
+            UnityEngine.InputSystem.InputSystem.EnableDevice(keyboard);
+            keyboard.MakeCurrent();
             var guest=city.transform.Find("Guest");
             var fountain=city.GetComponentsInChildren<Transform>().First(s=>s.name.EndsWith("|tap"));
             p.Teleport(fountain.position-fountain.forward*.48f+Vector3.up*.09f,fountain.rotation);
