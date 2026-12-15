@@ -23,6 +23,7 @@ Shader "CloudSocial/Confection"
    #pragma multi_compile_fragment _ _SHADOWS_SOFT
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
    float4 _ReadingLight;
+   float4 _Shop, _ShopAxis;
    float4 _Axles[3];
    TEXTURE2D(_SkyTex); SAMPLER(sampler_SkyTex);
    TEXTURE2D(_Terrace); SAMPLER(sampler_Terrace);
@@ -81,6 +82,30 @@ Shader "CloudSocial/Confection"
     float3 samples=lerp(sliceLighting(uv,floor(layer)),sliceLighting(uv,floor(layer)+1),frac(layer));
     return samples*(1-smoothstep(19,21,p.y))*(1-smoothstep(96,99,max(abs(p.x),abs(p.z))));
    }
+   // Broad ceiling disk plus a narrower pendant pool over the register.
+   float3 counterLight(float3 p,float3 n,float3 v,float3 base,float gloss,float contact)
+   {
+    float2 x=_ShopAxis.xy,z=float2(-x.y,x.x);
+    float2 rel=p.xz-_Shop.xy;
+    float3 q=float3(dot(rel,x),p.y-2.62,dot(rel,z));
+    float2 rim=_Shop.zw-abs(q.xz);
+    float weight=smoothstep(-.12,.22,min(rim.x,rim.y))*(1-smoothstep(3.97,4.24,q.y));
+    float3 normal=float3(dot(n.xz,x),n.y,dot(n.xz,z));
+    float3 view=float3(dot(v.xz,x),v.y,dot(v.xz,z));
+    float3 disk=float3(0,3.87,-.48)-q;
+    float3 bar=float3(0,3.77,_Shop.w-2.32)-q;
+    float3 l=disk*rsqrt(dot(disk,disk)+.18);
+    float3 b=bar*rsqrt(dot(bar,bar)+.13);
+    float fill=(.42+.72*saturate(dot(normal,l)))/(1+.115*dot(disk,disk));
+    fill+=(.2+.62*saturate(dot(normal,b)))/(1+.24*dot(bar,bar));
+    float3 reflection=reflect(-view,normal);
+    float sparkle=pow(saturate(dot(reflection,l)),18)+.65*pow(saturate(dot(reflection,b)),24);
+    float shelf=exp2(-4*abs(rim.x-.8))*saturate(normal.y+.4);
+    float bounce=.35+.65*contact;
+    float3 light=base*(float3(1,.77,.55)*(fill+.36*shelf)+float3(.085,.11,.17));
+    return weight*bounce*(light+sparkle*gloss*float3(.49,.34,.22));
+   }
+
    float3 temper(float3 c)
    {
     float3 bright=max(c-.68,0);
@@ -217,6 +242,7 @@ Shader "CloudSocial/Confection"
     color+=_ReadingLight.w*float3(1,.53,.12)*base*max(0,1-dot(lamp,lamp)*.17);
     float warmth=relief.g*(1-smoothstep(2.5,4.5,dist)*.15);
     color+=float3(1,.37,.085)*warmth*(.24+base*1.45)*contact;
+    if(_Shop.z>0)color+=counterLight(p,N,V,base,gloss,contact);
     color=temper(color);
     color=lerp(color,float3(.56,.73,.94),min(.83,1-exp(-.0000025*dist*dist)));
     return half4(color,1);

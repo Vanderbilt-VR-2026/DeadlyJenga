@@ -306,6 +306,43 @@ namespace DeadlyJenga.DevTools.Editor
             }
             else ok=false;
             View("overview",new Vector3(-79,112,-134),Vector3.zero);
+            var orchards=renderers.Where(r=>r.name=="Sugar orchard").ToArray();
+            var closeTrees=orchards.Where(r=>r.enabled).ToArray();
+            Log($"Orchard detail {closeTrees.Length}/{orchards.Length}");
+            ok&=closeTrees.Length>0&&closeTrees.Length<orchards.Length;
+            var treeEye=new Vector3(-15,4.32f,-32);
+            var treeAim=new Vector3(-10,6.6f,-30);
+            foreach(var patch in closeTrees)patch.enabled=false;
+            View("orchard-before",treeEye,treeAim);
+            foreach(var patch in closeTrees)patch.enabled=true;
+            View("orchard",treeEye,treeAim);
+
+            foreach(string shopName in new[]{"GELATO","SUGAR POST","JELLY","MACARON","TRUFFLE","MINT","COCOA","CARAMEL","TAFFY","BONBON"})
+            {
+                var displays=renderers.Where(r=>r.name.Contains(shopName+" | 0")&&r.HasPropertyBlock()).ToArray();
+                if(displays.Length==0){Log("Missing shop "+shopName);ok=false;continue;}
+                var block=new MaterialPropertyBlock();
+                displays[0].GetPropertyBlock(block);
+                var boundsShop=block.GetVector("_Shop");
+                var axisShop=block.GetVector("_ShopAxis");
+                var face=new Vector3(-axisShop.y,0,axisShop.x);
+                var counter=new Vector3(boundsShop.x,4.22f,boundsShop.y);
+                var entry=counter-face*(boundsShop.w-.72f);
+                p.Teleport(entry-Vector3.up*1.38f,Quaternion.LookRotation(face));
+                Physics.SyncTransforms();
+                yield return new WaitForSeconds(.35f);
+                bool furnished=displays.Any(r=>r.enabled&&r.name.Contains("Interior"));
+                Log($"Shop {shopName} groups {displays.Length}, interior {furnished}");
+                ok&=furnished;
+                string shot=shopName.ToLowerInvariant().Replace(" ","-");
+                if(shopName=="GELATO"||shopName=="SUGAR POST"||shopName=="JELLY")
+                {
+                    foreach(var display in displays)display.SetPropertyBlock(null);
+                    View(shot+"-before",entry,counter+face);
+                    foreach(var display in displays)display.SetPropertyBlock(block);
+                }
+                View(shot,entry,counter+face);
+            }
             var settings=InputSystem.settings;
             var oldBackground=settings.backgroundBehavior;
             var oldRouting=settings.editorInputBehaviorInPlayMode;

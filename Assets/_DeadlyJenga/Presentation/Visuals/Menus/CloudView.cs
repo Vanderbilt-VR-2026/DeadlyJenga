@@ -75,6 +75,7 @@ namespace DeadlyJenga.Presentation
                 if(ReplacedCloud(f.name))continue;
                 var renderer=f.gameObject.AddComponent<MeshRenderer>();
                 renderer.sharedMaterial=glaze;
+                FinishShop(renderer);
                 if(f.name.Contains("Interior")||f.name.Contains(" | Near")||f.name.Contains("Ground floor")||f.name.Contains("Upper floor"))rooms.Add(renderer);
                 if(f.name.StartsWith("Resident "))
                 {
@@ -162,6 +163,7 @@ namespace DeadlyJenga.Presentation
         {
             if(!eye)return;
             var pos=eye.transform.position;
+            GardenDistance(pos);
             foreach(var room in rooms)
                 room.enabled=room.bounds.SqrDistance(pos)<(room.enabled?45*45:40*40);
             hint.text=activity&&activity.name.Length>8?(Services.Session.IsVR?"Select":"E / X")+"   "+activity.name.Substring(11):
