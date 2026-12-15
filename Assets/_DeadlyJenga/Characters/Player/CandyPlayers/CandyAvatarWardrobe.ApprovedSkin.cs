@@ -97,7 +97,7 @@ namespace DeadlyJenga.CandyPlayers
                     if (skinDetail) skinDetail.SetWardrobeMeshes(rig.bodyRenderer.sharedMesh, rig.headRenderer.sharedMesh);
                     foreach (var part in skin.parts)
                     {
-                        if (!PreviewOriginalArt && part.label == "Piped smile" && appearance.skin is AvatarSkin.Snowman or AvatarSkin.Gingerbread)
+                        if (!PreviewOriginalArt && ReplacedPart(part.label))
                             continue;
                         var piece = new GameObject(part.label);
                         var pose = piece.transform;

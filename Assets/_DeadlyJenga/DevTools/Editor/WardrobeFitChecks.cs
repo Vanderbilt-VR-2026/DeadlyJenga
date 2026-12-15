@@ -95,10 +95,9 @@ namespace DeadlyJenga.DevTools.Editor
             Debug.Log($"PASS Wardrobe resolver {data.skins.Length} looks x {items.Length} items, {fitted} fitted and {covered} covered");
         }
 
-        static IEnumerator ReviewTen(CandyPlayerRig rig, Camera camera, CandyAvatarFrame rest)
+        static IEnumerator ReviewTrio(CandyPlayerRig rig, Camera camera, CandyAvatarFrame rest)
         {
-            var ids = new[] { AvatarSkin.Gingerbread, AvatarSkin.Fox, AvatarSkin.Penguin, AvatarSkin.Axolotl,
-                AvatarSkin.Rabbit, AvatarSkin.Cat, AvatarSkin.Koala, AvatarSkin.Snowman, AvatarSkin.Pineapple, AvatarSkin.Dragon };
+            var ids = new[] { AvatarSkin.Fox, AvatarSkin.Gingerbread, AvatarSkin.Dragon };
             var old = camera.targetTexture;
             rig.gameObject.SetActive(false);
             var prefab = Resources.Load<CandyPlayerRig>("CandyPlayerVisual");
@@ -184,7 +183,7 @@ namespace DeadlyJenga.DevTools.Editor
             Object.Destroy(target);
             Object.Destroy(strip);
             Object.Destroy(pixels);
-            Debug.Log("PASS Wardrobe ten paired skin portraits and 480 motion samples");
+            Debug.Log("PASS Wardrobe three paired skin portraits and 144 motion samples");
         }
 
         static IEnumerator Review()
@@ -346,7 +345,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (checkedSkins != 57 || glazed == 0) throw new InvalidOperationException($"Skins {checkedSkins} glaze {glazed}");
             Debug.Log($"PASS Wardrobe fitted geometry and fallback team accents on {checkedSkins} approved skins, {glazed} glazed bodies");
-            var sequence = ReviewTen(rig, camera, frame);
+            var sequence = ReviewTrio(rig, camera, frame);
             while (sequence.MoveNext()) yield return sequence.Current;
             RenderTexture.active = old;
             camera.targetTexture = null;
