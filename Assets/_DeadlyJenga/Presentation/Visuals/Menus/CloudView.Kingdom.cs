@@ -136,6 +136,8 @@ namespace DeadlyJenga.Presentation
         }
 
         static readonly float[] trackHeight={.425f,.442f,.46f,.475f,.488f,.498f,.508f,.518f,.526f,.535f,.548f,.565f,.61f};
+        void Update()=>MoveSkyline();
+
         void MoveSkyline()
         {
             if(!tram)return;
