@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 
 namespace DeadlyJenga.CastlePrototype
 {
-    public sealed class HomeSession : MonoBehaviour, IHomeMenuControls, IHomeQuickPlayControls, IBlasterControls, ICloudCityEntry
+    public sealed class HomeSession : MonoBehaviour, IHomeMenuControls, IHomeQuickPlayControls, IBlasterControls, ICloudCityEntry, IMainlandEntry
     {
         public bool TestingEnabled => false;
         public bool Drawn => false;
@@ -254,6 +254,14 @@ namespace DeadlyJenga.CastlePrototype
             loading = true;
             message = "Opening Cloud City...";
             new GameObject("Cloud City").AddComponent<CloudVisit>().Begin(this);
+        }
+
+        public void EnterMainland()
+        {
+            if (Busy || !room || room.Connected || Services.Session != null) return;
+            loading = true;
+            message = "Opening Candy Mainland...";
+            new GameObject("Candy Mainland").AddComponent<MainlandVisit>().Begin(this);
         }
 
         public void Demo() { if (!Busy&&room) _ = OpenLocal(null); }

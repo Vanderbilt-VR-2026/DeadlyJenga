@@ -106,7 +106,7 @@ namespace DeadlyJenga.Presentation
             quick=source as IHomeQuickPlayControls;
             entryPage=Node("Choose startup experience",content,new Vector2(0,-70),new Vector2(620,470)).gameObject;
             Label(entryPage.transform,"Configure Game",new Vector2(0,280),new Vector2(570,52),34,Color.white);
-            var play = ButtonAt(entryPage.transform,"PLAY",new Vector2(0,92),new Vector2(300,300),controls.RandomLobby,featured:true);
+            var play = ButtonAt(entryPage.transform,"PLAY",new Vector2(0,99),new Vector2(278,278),controls.RandomLobby,featured:true);
             play.name = "PLAY MODE";
             play.image.sprite = DeadlyJenga.CastlePrototype.CandyHudVisuals.GlossyPlayFace(true);
             play.image.type = Image.Type.Simple;
@@ -117,11 +117,11 @@ namespace DeadlyJenga.Presentation
             var playIcon = Node("Play symbol",play.transform,new Vector2(0,48),new Vector2(128,128)).gameObject.AddComponent<RawImage>();
             playIcon.texture = DeadlyJenga.CastlePrototype.CandyHudVisuals.Icon(DeadlyJenga.CastlePrototype.CandyHudIcon.Play);
             playIcon.raycastTarget = false;
-            var developer = ButtonAt(entryPage.transform,"DEVELOPER MODE",new Vector2(0,-118),new Vector2(348,58),controls.Demo);
+            var developer = ButtonAt(entryPage.transform,"DEVELOPER MODE",new Vector2(0,-94),new Vector2(348,58),controls.Demo);
             developer.GetComponentInChildren<Text>().fontSize = 22;
             if (source is ICloudCityEntry city)
             {
-                var visit = ButtonAt(entryPage.transform,"CLOUD CITY",new Vector2(0,-184),new Vector2(348,54),() =>
+                var visit = ButtonAt(entryPage.transform,"CLOUD CITY",new Vector2(0,-157),new Vector2(348,54),() =>
                 {
                     if (controls.Busy || Services.Session != null) return;
                     city.EnterCloudCity();
@@ -129,6 +129,17 @@ namespace DeadlyJenga.Presentation
                 });
                 visit.GetComponentInChildren<Text>().fontSize = 22;
                 visit.image.color = new Color(.12f,.52f,.71f);
+            }
+            if (source is IMainlandEntry mainland)
+            {
+                var visit = ButtonAt(entryPage.transform,"CANDY MAINLAND",new Vector2(0,-218),new Vector2(348,54),() =>
+                {
+                    if (controls.Busy || Services.Session != null) return;
+                    mainland.EnterMainland();
+                    if (Services.Session is Component host) host.gameObject.AddComponent<MainlandView>();
+                });
+                visit.GetComponentInChildren<Text>().fontSize = 22;
+                visit.image.color = new Color(.72f,.22f,.46f);
             }
             quickPage=Node("Quick Play",content,new Vector2(0,-70),new Vector2(620,520)).gameObject;
             BuildQuickPlay();
