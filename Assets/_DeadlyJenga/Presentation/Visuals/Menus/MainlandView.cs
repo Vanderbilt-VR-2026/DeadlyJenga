@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Unity.Collections;
 using System.IO.Compression;
 using System.Threading.Tasks;
 using System.Collections;
@@ -32,15 +33,17 @@ namespace DeadlyJenga.Presentation
         readonly HashSet<Mesh> live=new HashSet<Mesh>();
         public bool Ready {get;private set;}
         public int ProxyCount {get;private set;}
+        public float PeakReadMs {get;private set;}
         public float PeakUploadMs {get;private set;}
         public bool Detailed(int i)=>sites[i].detail && sites[i].detail.activeSelf;
 
         readonly MemoryStream scratch=new MemoryStream(4*1024*1024);
         readonly List<Piece> buffers=new List<Piece>();
 
-        Piece[][] Decode(byte[] bytes,int count)
+        byte[] packed=new byte[2*1024*1024];
+        Piece[][] Decode(byte[] bytes,int length,int count)
         {
-            using var stream=new GZipStream(new MemoryStream(bytes),CompressionMode.Decompress);
+            using var stream=new GZipStream(new MemoryStream(bytes,0,length,false),CompressionMode.Decompress);
             var data=count==1?scratch:new MemoryStream();
             data.SetLength(0);
             stream.CopyTo(data);
@@ -145,9 +148,13 @@ namespace DeadlyJenga.Presentation
 
         Task<Piece[][]> Read(TextAsset source,int n)
         {
-            byte[] bytes=source.bytes;
+            // Only one job owns the staging buffers, from read through final mesh upload.
+            var data=source.GetData<byte>();
+            int length=data.Length;
+            if(length>packed.Length)packed=new byte[length];
+            NativeArray<byte>.Copy(data,packed,length);
             Resources.UnloadAsset(source);
-            return Task.Run(()=>Decode(bytes,n));
+            return Task.Run(()=>Decode(packed,length,n));
         }
 
         IEnumerator Start()
@@ -200,12 +207,14 @@ namespace DeadlyJenga.Presentation
                         if(d<best){best=d;next=i;}
                     }
                 }
-                if(!waiting && !Ready){Ready=true;PeakUploadMs=0;}
+                if(!waiting && !Ready){Ready=true;PeakUploadMs=PeakReadMs=0;}
                 if(next<0){yield return null;continue;}
                 var site=sites[next];
                 var request=Resources.LoadAsync<TextAsset>("Mainland/"+(next+1).ToString("000"));
                 yield return request;
+                double begin=Time.realtimeSinceStartupAsDouble;
                 var job=Read((TextAsset)request.asset,1);
+                PeakReadMs=Mathf.Max(PeakReadMs,(float)((Time.realtimeSinceStartupAsDouble-begin)*1000));
                 while(!job.IsCompleted)yield return null;
                 if(eye && site.bounds.SqrDistance(eye.transform.position)>51*51)continue;
                 var group=site.detail=new GameObject("Furnished interior");

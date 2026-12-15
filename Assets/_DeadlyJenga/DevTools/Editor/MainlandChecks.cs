@@ -141,6 +141,7 @@ namespace DeadlyJenga.DevTools.Editor
             motor.Teleport(building.TransformPoint(sign*72,.08f,approach),building.rotation);
             for(int frame=0;frame<100;frame++)yield return null;
             if(view.Detailed(target))throw new Exception("Expected distant shell");
+            int gc=GC.CollectionCount(0);
             float readyAt=-1;
             for(int frame=0;frame<=540;frame++)
             {
@@ -158,6 +159,8 @@ namespace DeadlyJenga.DevTools.Editor
                 times.Add(Time.unscaledDeltaTime*1000);
             }
             float inside=building.InverseTransformPoint(motor.transform.position).z;
+            int worst=times.IndexOf(times.Max());
+            Log($"Worst frame {worst}, street frames 0 to 540, collections {GC.CollectionCount(0)-gc}, peak post-start read {view.PeakReadMs:F2} ms, mesh {view.PeakUploadMs:F2} ms");
             times.Sort();
             Log($"Street and motor walk {times.Count} frames, detail active at {readyAt:F1} m along street, ended at local Z {inside:F1}, p50 {times[times.Count/2]:F2} p95 {times[times.Count*95/100]:F2} max {times.Last():F2} ms");
             if(inside< -8||!view.Detailed(target))throw new Exception("Motor entry");
