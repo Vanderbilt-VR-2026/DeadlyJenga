@@ -24,11 +24,18 @@ namespace DeadlyJenga.DevTools.Editor
                     new GameObject(Key).AddComponent<MayhemMarinaChecksDriver>().StartCoroutine(Check());
                 if (state != PlayModeStateChange.EnteredEditMode) return;
                 SessionState.SetBool(Key, false);
+                SessionState.EraseBool(Key + "SecondTrio");
                 int code = SessionState.GetInt(Key + "Exit", 2);
                 if (SessionState.GetString("DJWarm.id", "") != "")
                     File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
                 else EditorApplication.Exit(code);
             };
+        }
+
+        public static void RunSecondTrio()
+        {
+            SessionState.SetBool(Key + "SecondTrio", true);
+            RunBatch();
         }
 
         public static void RunBatch()
@@ -114,7 +121,9 @@ namespace DeadlyJenga.DevTools.Editor
                     throw new InvalidOperationException("Dragon appearance round trip failed " + choice);
             }
             Debug.Log("PASS Wardrobe green and Ember JSON and survivor packet round trips");
-            var ids = new[] { AvatarSkin.Fox, AvatarSkin.Gingerbread, AvatarSkin.Dragon };
+            var ids = SessionState.GetBool(Key + "SecondTrio", false)
+                ? new[] { AvatarSkin.Penguin, AvatarSkin.Axolotl, AvatarSkin.Rabbit }
+                : new[] { AvatarSkin.Fox, AvatarSkin.Gingerbread, AvatarSkin.Dragon };
             var old = camera.targetTexture;
             rig.gameObject.SetActive(false);
             var prefab = Resources.Load<CandyPlayerRig>("CandyPlayerVisual");

@@ -22,6 +22,9 @@ namespace DeadlyJenga.CandyPlayers
             AvatarSkin.Dragon or AvatarSkin.EmberDragon => label is "Swept amber horn" or "Cherry wing membrane" or "Jade wing edge" or "Tapered jade wing rib"
                 || Ember && (label is "Back-swept crown spike" or "Secondary cheek horn"
                     or "Jade snout" or "Dragon lower jaw" or "Dragon nostril" or "Vanilla fang"),
+            AvatarSkin.Penguin => label is "Ivory eye patch" or "Rounded tangerine beak",
+            AvatarSkin.Axolotl => label is "Raspberry gill" or "Pale gill tip" or "Piped smile",
+            AvatarSkin.Rabbit => label is "Caramel ear" or "Honey ear inset",
             _ => false
         };
 
@@ -29,6 +32,22 @@ namespace DeadlyJenga.CandyPlayers
         {
             switch (appearance.skin)
             {
+                case AvatarSkin.Penguin:
+                    Mold("penguin heart", new Color32(255,244,213,255), PenguinMask);
+                    Mold("tangerine bill", new Color32(255,144,19,255), PenguinBeak);
+                    if (appearance.hair == AvatarHair.None && appearance.accessories == 0)
+                        Mold("penguin curl", Color.clear, PenguinCurl);
+                    break;
+                case AvatarSkin.Axolotl:
+                    Mold("berry petals", new Color32(240,50,112,255), b => PetalGills(b,false));
+                    Mold("sugar petal tips", new Color32(255,169,184,255), b => PetalGills(b,true));
+                    Mold("axolotl smile", new Color32(56,18,35,255), AxolotlSmile);
+                    break;
+                case AvatarSkin.Rabbit:
+                    Mold("lop ears", Color.clear, b => RabbitEars(b,false));
+                    Mold("peach ear inset", new Color32(255,151,117,255), b => RabbitEars(b,true));
+                    Mold("bunny teeth", new Color32(255,248,224,255), RabbitTeeth);
+                    break;
                 case AvatarSkin.Fox:
                     Mold("fox plume", Color.clear, b => Plume(b,false), 0);
                     Mold("cream plume", new Color32(255,239,208,255), b => Plume(b,true), 0);
@@ -68,6 +87,100 @@ namespace DeadlyJenga.CandyPlayers
                 p.finish = color;
                 p.renderer.sharedMaterial = rig.DefaultSurface();
             }
+        }
+
+        static void PenguinMask(Builder b)
+        {
+            b.Surface((a,t) =>
+            {
+                float x = -Mathf.Cos(t*Mathf.PI);
+                float r = Mathf.Sin(t*Mathf.PI);
+                float lobe = 1f-Mathf.Exp(-12*x*x);
+                float y = .010f+.029f*lobe+.102f*r*Mathf.Cos(a);
+                if (Mathf.Cos(a)>0) y += (.037f*lobe-.024f)*r*Mathf.Cos(a);
+                return new Vector3(.174f*x,y,.181f-.080f*x*x+.054f*r*Mathf.Sin(a));
+            },42,32);
+        }
+
+        static void PenguinBeak(Builder b)
+        {
+            b.Surface((a,t) =>
+            {
+                float x = -Mathf.Cos(t*Mathf.PI);
+                float r = Mathf.Sin(t*Mathf.PI);
+                return new Vector3(.084f*x,-.044f+.025f*x*x+.041f*r*Mathf.Cos(a),
+                    .235f-.036f*x*x+.078f*r*Mathf.Sin(a));
+            },26,24);
+        }
+
+        static void PenguinCurl(Builder b)
+        {
+            b.Surface((a,t) =>
+            {
+                float u = .5f-.5f*Mathf.Cos(t*Mathf.PI);
+                float r = Mathf.Sin(t*Mathf.PI)*(1.4f-1.12f*u);
+                return new Vector3(-.043f+.158f*u*u+.063f*r*Mathf.Sin(a),
+                    .165f+.145f*u+.028f*Mathf.Sin(u*Mathf.PI),-.077f*u+.056f*r*Mathf.Cos(a));
+            },26,20);
+        }
+
+        static void PetalGills(Builder b, bool tip)
+        {
+            for (int s = -1; s <= 1; s += 2)
+            for (int i = -1; i <= 1; i++)
+            {
+                float tilt = .19f+.69f*i;
+                float length = i == 0 ? .302f : .255f;
+                b.Surface((a,t) =>
+                {
+                    float u = (tip ? .73f : 0)+(tip ? .27f : .73f)*t;
+                    float r = Mathf.Sqrt(Mathf.Max(0,4*u*(1-u)))*(.54f+.75f*u);
+                    float across = r*.076f*Mathf.Cos(a)+.055f*u*u;
+                    float along = length*u;
+                    return new Vector3(s*(.157f+along*Mathf.Cos(tilt)-across*Mathf.Sin(tilt)),
+                        .024f+.034f*i+along*Mathf.Sin(tilt)+across*Mathf.Cos(tilt),
+                        -.018f-.099f*u*u+s*.044f*r*Mathf.Sin(a));
+                },18,18);
+            }
+        }
+
+        static void AxolotlSmile(Builder b)
+        {
+            Vector3 Smile(float t)
+            {
+                float x = 2*t-1;
+                return new Vector3(.073f*x,-.065f+.030f*x*x,.213f-.007f*x*x);
+            }
+            b.Tube(Smile,t => .008f,24);
+            b.Sphere(Smile(0),Vector3.one*.008f);
+            b.Sphere(Smile(1),Vector3.one*.008f);
+        }
+
+        static void RabbitEars(Builder b, bool inner)
+        {
+            for (int s = -1; s <= 1; s+=2)
+            {
+                b.Surface((a,t) =>
+                {
+                    float h = .5f-.5f*Mathf.Cos(t*Mathf.PI);
+                    float u = inner ? .19f+.68f*h : h;
+                    float r = Mathf.Sin(Mathf.PI*t);
+                    float w = (inner ? .057f : .095f)*r*Mathf.Sin(a);
+                    float bend = s < 0 ? u*2.38f : .32f;
+                    float x = s < 0 ? .104f+.239f*(1-Mathf.Cos(bend)) : .105f+.162f*u;
+                    float y = s < 0 ? .126f+.281f*Mathf.Sin(bend) : .128f+.490f*u;
+                    float z = -.040f+(s<0 ? .092f : -.048f)*u*u;
+                    if (inner) z += .063f*Mathf.Sqrt(4*u*(1-u));
+                    return new Vector3(s*x+w*Mathf.Cos(bend),y-s*w*Mathf.Sin(bend),
+                        z+(inner ? .017f : .068f)*r*Mathf.Cos(a));
+                },36,24);
+            }
+        }
+
+        static void RabbitTeeth(Builder b)
+        {
+            for (int s = -1; s <= 1; s+=2)
+                b.Sphere(new Vector3(s*.019f,-.131f,.241f),new Vector3(.0185f,.032f,.014f));
         }
 
         static void Plume(Builder b, bool cream)
