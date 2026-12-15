@@ -31,11 +31,18 @@ namespace DeadlyJenga.DevTools.Editor
                 SessionState.EraseBool(Key + "Critters");
                 SessionState.EraseBool(Key + "Sampler");
                 SessionState.EraseBool(Key + "Accessories");
+                SessionState.EraseBool(Key + "Clothes");
                 int code = SessionState.GetInt(Key + "Exit", 2);
                 if (SessionState.GetString("DJWarm.id", "") != "")
                     File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
                 else EditorApplication.Exit(code);
             };
+        }
+
+        public static void RunClothingStudies()
+        {
+            SessionState.SetBool(Key + "Clothes", true);
+            RunCritters();
         }
 
         public static void RunAccessoryStudies()
@@ -436,13 +443,15 @@ namespace DeadlyJenga.DevTools.Editor
                 var photo = new Texture2D(576,672,TextureFormat.RGB24,false);
                 bool sampler = SessionState.GetBool(Key + "Sampler", false);
                 bool accessories = SessionState.GetBool(Key + "Accessories", false);
-                var kinds = accessories ? CandyAvatarWardrobe.AccessoryStudies : sampler ? CandyAvatarWardrobe.CandySamplerNames : new[] { "Lime Frog", "Honeybee", "Berry Bat" };
+                bool clothes = SessionState.GetBool(Key + "Clothes", false);
+                var kinds = clothes ? CandyAvatarWardrobe.ClothingStudies : accessories ? CandyAvatarWardrobe.AccessoryStudies : sampler ? CandyAvatarWardrobe.CandySamplerNames : new[] { "Lime Frog", "Honeybee", "Berry Bat" };
                 foreach (string kind in kinds)
                 {
                     if (rig.TryGetComponent<CandyAvatarDetail>(out var detail)) detail.enabled = false;
                     rig.SetAppearance(default);
                     var model = rig.GetComponent<CandyAvatarWardrobe>();
-                    if (accessories) model.PreviewAccessoryStudy(rig,kind);
+                    if (clothes) model.PreviewClothingStudy(rig,kind);
+                    else if (accessories) model.PreviewAccessoryStudy(rig,kind);
                     else if (sampler) model.PreviewCandySampler(rig,kind);
                     else model.PreviewCandyCritter(rig,kind);
                     foreach (var part in rig.GetComponentsInChildren<Renderer>())
@@ -464,7 +473,20 @@ namespace DeadlyJenga.DevTools.Editor
                         File.WriteAllBytes(ProjectPath.Report("Critter-" + kind.Replace(" ","") + "-" + angle + ".png"),photo.EncodeToPNG());
                         RenderTexture.active = old;
                     }
-                    if (accessories)
+                    if (clothes)
+                    {
+                        var layers = rig.GetComponentsInChildren<SkinnedMeshRenderer>()
+                            .Where(r => r.name.StartsWith("Visual - " + kind)).ToArray();
+                        if (layers.Length < 2 || layers.Any(r => r.sharedMesh.vertexCount == 0 ||
+                            r.sharedMesh.boneWeights.Any(w => Mathf.Abs(w.weight0+w.weight1+w.weight2+w.weight3-1) > .001f)))
+                            throw new InvalidOperationException("Missing or unweighted clothing on " + kind);
+                        Snap("front",1.19f,new Vector3(.28f,.08f,2.49f));
+                        Snap("side",1.13f,new Vector3(-2.33f,.19f,1.04f));
+                        Snap("rear",1.13f,new Vector3(.43f,.15f,-2.49f));
+                        Snap("detail",1.035f,new Vector3(.14f,.06f,1.93f));
+                        Snap("pack",1.07f,new Vector3(1.56f,.13f,1.93f));
+                    }
+                    else if (accessories)
                     {
                         Snap("front",1.42f,new Vector3(.44f,.09f,2.61f));
                         Snap("side",1.41f,new Vector3(-2.42f,.21f,.81f));
