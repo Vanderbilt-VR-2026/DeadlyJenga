@@ -63,7 +63,20 @@ namespace DeadlyJenga.Core
             new EquipmentSpecification{name="JAWBREAKER LMG", magazine=36, reloadSeconds=2.4f, damage=16, cooldown=.14f, range=50, radius=.045f, spread=.032f, push=1.5f, automatic=true, twoHanded=true, backHolster=true},
             new EquipmentSpecification{name="WAFER DOUBLE", magazine=2, reloadSeconds=1.4f, damage=7, pellets=8, cooldown=.32f, range=19, radius=.025f, spread=.11f, push=2, twoHanded=true, backHolster=true},
             new EquipmentSpecification{name="CHERRY COLA RESERVE", magazine=24, reloadSeconds=1.6f, damage=15, cooldown=.12f, range=60, radius=.025f, spread=.016f, push=1, automatic=true, twoHanded=true, backHolster=true},
-            new EquipmentSpecification{name="PRETZEL PINWHEEL", magazine=1, reloadSeconds=.8f, damage=18, cooldown=.8f, range=22, radius=.14f, projectileSpeed=18, push=3}
+            new EquipmentSpecification{name="PRETZEL PINWHEEL", magazine=1, reloadSeconds=.8f, damage=18, cooldown=.8f, range=22, radius=.14f, projectileSpeed=18, push=3},
+            new EquipmentSpecification{name="MAPLE WAFFLE SIX", magazine=6, reloadSeconds=1.8f, damage=42, cooldown=.58f, range=60, radius=.035f, push=2},
+            new EquipmentSpecification{name="DINER DASH LONG", magazine=23, reloadSeconds=1.6f, damage=13, cooldown=.167f, range=40, radius=.035f, push=1, automatic=true, spread=.025f, twoHanded=true, backHolster=true},
+            new EquipmentSpecification{name="BANANA SPLIT", magazine=3, reloadSeconds=2.2f, damage=40, cooldown=1.25f, range=35, radius=.12f, push=3, projectileSpeed=18, blastRadius=2},
+            new EquipmentSpecification{name="CHERRY TWIST BONBON", magazine=2, reloadSeconds=1.4f, damage=8, pellets=8, cooldown=.4f, range=18, radius=.025f, push=2, spread=.11f},
+            new EquipmentSpecification{name="BREAK TIME AR", magazine=24, reloadSeconds=2.08f, damage=14, cooldown=.125f, range=50, radius=.035f, push=1, automatic=true, spread=.018f, twoHanded=true, backHolster=true},
+            new EquipmentSpecification{name="CHERRY METAL FLINTLOCK", magazine=1, reloadSeconds=2.08f, damage=65, cooldown=.75f, range=55, radius=.04f, push=3},
+            new EquipmentSpecification{name="MELON RUSH", magazine=14, reloadSeconds=3, damage=11, cooldown=.1f, range=40, radius=.035f, push=1, automatic=true, spread=.025f, twoHanded=true, backHolster=true},
+            new EquipmentSpecification{name="MACARON MAUL", melee=true, damage=100, cooldown=1.25f, range=1.85f, radius=.26f, push=10, backHolster=true},
+            new EquipmentSpecification{name="GLAZE CHAIN", melee=true, damage=75, cooldown=.95f, range=2.1f, radius=.21f, push=6, backHolster=true},
+            new EquipmentSpecification{name="GEODE POP", melee=true, damage=90, cooldown=1, range=1.75f, radius=.23f, push=8, backHolster=true},
+            new EquipmentSpecification{name="FUDGE TWINS", melee=true, damage=36, cooldown=.32f, range=1.25f, radius=.15f, push=3},
+            new EquipmentSpecification{name="BEAR KNUCKLES", melee=true, damage=45, cooldown=.4f, range=1.15f, radius=.18f, push=6},
+            new EquipmentSpecification{name="HONEY HAVOC", melee=true, damage=80, cooldown=.9f, range=1.7f, radius=.22f, push=7, backHolster=true}
         };
         public static EquipmentSpecification Get(EquipmentKind kind)=>All[Mathf.Clamp((int)kind,0,All.Length-1)];
     }

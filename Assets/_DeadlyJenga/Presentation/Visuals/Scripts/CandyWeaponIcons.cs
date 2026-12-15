@@ -11,7 +11,8 @@ namespace DeadlyJenga.Presentation
         public static Sprite Get(EquipmentKind kind, bool alternate = false)
         {
             if (kind == EquipmentKind.CompactSidearm) kind = EquipmentKind.StockPistol;
-            if (kind < EquipmentKind.Blaster || kind > EquipmentKind.Dagger)
+            if (kind < EquipmentKind.Blaster || kind > EquipmentKind.Dagger &&
+                (kind < EquipmentKind.MapleWaffleSix || kind > EquipmentKind.HoneyHavoc))
                 return null;
 
             alternate &= kind == EquipmentKind.DualRifle;

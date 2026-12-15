@@ -1,0 +1,9 @@
+# Six candy melee designs
+
+Owned branch codex/candy-melee-six. Target origin/Sprint_5 via integration owner. The verified gameplay candidate is 51f612f28fb6fd717db4b94832d51c6d9a16a59e. Source base c4cc74422cd323d9cf4451980efe85ce3e3092dd on codex/candy-trio-source includes Sugar Four through 27dd27fa99d1b41d44ad803094e6068f456ca958 on top of 404d5c9dad529b76335de2705ba25921a01cf0e7. Preserve those IDs in order. No central integration or APK is claimed.
+
+Evan approved appended EquipmentKind 37–42 and the six matching melee specifications exactly as committed. Characters mounts the Blender meshes, separates paired hands, poses the chain and animates the bee. GameSession accepts these IDs for drops, pickups, PvP and replicated frames. Presentation uses individual ribbons, a shared contact particle pool and three original takes each for swing, player and block. No extra network fields.
+
+Source checks passed for mesh bounds and indices, PNG framing, 54 mono WAV headers and peak levels, metadata GUIDs within the new assets and staged diff. Run DeadlyJenga.DevTools.Editor.ArsenalExpansionChecks.RunMeleeSix in desktop Play Mode. Inspect CandyMeleeSix.txt for explicit checks on held and pickup meshes, paired hands, audio resources, miss, cooldown, block and drop on all six plus one survivor contact. Submitted once as guns-melee-six-51f612f2 on the gameplay candidate. No desktop pass claimed. The separate earlier RunCandyTrio on ea817c87149bdbfbb66d9d4c9966467dfa36eec4 failed BreakTimeAR automatic depletion. Resolve before integrating that stack.
+
+Before release, observe the owner and an independent peer in both handedness settings. Verify tracked offhand contact and shared swing cadence, reach and holster placement, chain clearance, distinct sounds for air and both targets, late join and drop cleanup. Check Quest frame cost and controller alignment on device. No multiplayer or headset run yet.

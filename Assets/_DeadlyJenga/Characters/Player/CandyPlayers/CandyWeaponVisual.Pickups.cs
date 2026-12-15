@@ -22,6 +22,12 @@ namespace DeadlyJenga.CandyPlayers
                 if(value<EquipmentKind.Blaster||EquipmentSpecifications.Get(value).power&&value!=EquipmentKind.FlyingHand)continue;
                 var model=value==EquipmentKind.PoweredArmor?ArmorPickup():Create(value);var parts=new List<EquipmentModelPart>();
                 bool armor=value==EquipmentKind.PoweredArmor;
+                if (IsBrawlPair(value) && model.Find(FeedAssembly) is Transform right)
+                {
+                    float offset = value == EquipmentKind.BearKnuckles ? .2f : .16f;
+                    model.Find("Candy opaque").localPosition = Vector3.left * offset;
+                    right.localPosition = Vector3.right * offset;
+                }
                 foreach(var renderer in model.GetComponentsInChildren<MeshRenderer>())
                 {
                     // The suit's pieces start hidden for the put-on animation (Q81: the pickup then had no parts and

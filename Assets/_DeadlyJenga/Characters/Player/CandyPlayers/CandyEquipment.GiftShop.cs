@@ -15,7 +15,7 @@ namespace DeadlyJenga.CandyPlayers
             candyFocus = -1;
             bool occupiedHand = equipment.drawn && equipment.kind != EquipmentKind.None;
             bool bothHandsOccupied = occupiedHand && (EquipmentSpecifications.Get(equipment.kind).twoHanded ||
-                equipment.kind is EquipmentKind.DualUzi or EquipmentKind.LaserClaws);
+                equipment.kind is EquipmentKind.DualUzi or EquipmentKind.LaserClaws or EquipmentKind.FudgeTwins or EquipmentKind.BearKnuckles);
             if (Services.Session is not ILobbyCandyRuntime { CanTakeCandy: true } shelf ||
                 !avatar.viewCamera || motor.Climbing || motor.Vaulting || bothHandsOccupied || PickupFireHeld())
             {

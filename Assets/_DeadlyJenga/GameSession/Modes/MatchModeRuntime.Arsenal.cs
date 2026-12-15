@@ -142,7 +142,7 @@ namespace DeadlyJenga.Modes
                 if (spikerLeft) state.spikerLeftSpent++;
                 else state.spikerRightSpent++;
             }
-            int firedCandyVariant=state.rocketCandyVariant;
+            int firedCandyVariant=state.kind==EquipmentKind.BananaSplit ? spec.magazine-state.rounds : state.rocketCandyVariant;
             bool spendsRound = spec.magazine > 0 && (!spec.melee || state.shotgun);
             bool rangedHitscan = !projectile && (!spec.melee || state.kind == EquipmentKind.LaserAxe && state.shotgun);
             bool checkBotContact = rangedHitscan && source.IsBot;
@@ -150,7 +150,7 @@ namespace DeadlyJenga.Modes
             if (!checkBotContact) CommitEquipmentShot(id,state,command,cooldown,spendsRound);
             if(projectile)
             {
-                arsenalProjectiles.Add(new ArsenalProjectile{id=++nextArsenalProjectile,owner=id,kind=state.kind,rocketCandyVariant=firedCandyVariant,spikerCrystal=spikerCrystal,bornAt=Time.time,position=command.position,velocity=direction*(state.kind==EquipmentKind.Chainsaw?22:spec.projectileSpeed),life=state.kind==EquipmentKind.PretzelPinwheel?2f:state.kind==EquipmentKind.DualUzi?.85f:state.kind==EquipmentKind.GrenadeLauncher?3.5f:5});
+                arsenalProjectiles.Add(new ArsenalProjectile{id=++nextArsenalProjectile,owner=id,kind=state.kind,rocketCandyVariant=firedCandyVariant,spikerCrystal=spikerCrystal,bornAt=Time.time,position=command.position,velocity=direction*(state.kind==EquipmentKind.Chainsaw?22:spec.projectileSpeed),life=state.kind==EquipmentKind.BananaSplit?spec.range/spec.projectileSpeed:state.kind==EquipmentKind.PretzelPinwheel?2f:state.kind==EquipmentKind.DualUzi?.85f:state.kind==EquipmentKind.GrenadeLauncher?3.5f:5});
                 PublishArsenalState();AnnounceEquipment(id,state,EquipmentAction.Shot,command.position,rocketCandyVariant:firedCandyVariant,spikerCrystal:spikerCrystal);return true;
             }
             float range=state.kind==EquipmentKind.LaserAxe&&state.shotgun?35:spec.range;

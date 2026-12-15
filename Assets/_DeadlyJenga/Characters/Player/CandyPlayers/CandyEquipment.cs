@@ -201,7 +201,7 @@ namespace DeadlyJenga.CandyPlayers
             // The grenade launcher follows the grip axes, not the independently posed menu ray.
             Quaternion adjusted = kind == EquipmentKind.GrenadeLauncher && !tracked.skeletonTracked
                 ? gripRotation : weapon.rotation;
-            if (melee && kind != EquipmentKind.Chainsaw && kind != EquipmentKind.MurderSword && kind != EquipmentKind.BoxingGlove && kind != EquipmentKind.LaserClaws)
+            if (melee && kind != EquipmentKind.Chainsaw && kind != EquipmentKind.MurderSword && kind != EquipmentKind.BearKnuckles && kind != EquipmentKind.BoxingGlove && kind != EquipmentKind.LaserClaws)
                 adjusted *= Quaternion.Euler(0, 0, 90f);
             var angles = avatar.vrGunRotation;
             if (melee && kind != EquipmentKind.MurderSword) angles.y = 0;
@@ -365,6 +365,8 @@ namespace DeadlyJenga.CandyPlayers
                         EquipmentKind.ChainGun=>new Vector3(0,CandyWeaponVisual.ChainGunBarrelHeight,CandyWeaponVisual.ChainGunMuzzleDepth),
                         EquipmentKind.Chainsaw when state.shotgun=>new Vector3(0,0,.78f),
                         EquipmentKind.NeedleDrill=>new Vector3(0,.145f,.693f),
+                        EquipmentKind.MapleWaffleSix or EquipmentKind.DinerDashLong or EquipmentKind.BananaSplit or EquipmentKind.CherryTwistBonbon or
+                        EquipmentKind.BreakTimeAR or EquipmentKind.CherryMetalFlintlock or EquipmentKind.MelonRush or
                         EquipmentKind.MidnightMintLMG or EquipmentKind.JawbreakerLMG or EquipmentKind.WaferDouble or EquipmentKind.CherryColaReserve or EquipmentKind.CompactSidearm=>new Vector3(0,.145f,.653f),
                         EquipmentKind.StockPistol=>CandyWeaponVisual.StockPistolMuzzle,
                         EquipmentKind.DualUzi=>new Vector3(0,.12f,.51f),
@@ -475,6 +477,10 @@ namespace DeadlyJenga.CandyPlayers
             float side = state.leftHanded ? -1 : 1;
             Vector3 angles = state.kind switch
             {
+                EquipmentKind.GlazeChain => new(-48, side * 24, 0),
+                EquipmentKind.MacaronMaul or EquipmentKind.GeodePop or EquipmentKind.HoneyHavoc => new(-55, side * 27, -side * 12),
+                EquipmentKind.FudgeTwins => new(-35, side * 9, 0),
+                EquipmentKind.BearKnuckles => new(-10, -side * 8, 0),
                 EquipmentKind.BarbedBat => new(-62, side * 29, -side * 16),
                 EquipmentKind.Dagger => new(-37, -side * 14, side * 9),
                 EquipmentKind.MurderSword => new(-47, side * 21, -side * 13),
@@ -499,6 +505,7 @@ namespace DeadlyJenga.CandyPlayers
             Vector3 windup, strike, follow, windAngle, hitAngle, followAngle;
             switch (state.kind)
             {
+                case EquipmentKind.FudgeTwins:
                 case EquipmentKind.Dagger:
                     duration = .29f;
                     windup = new(0, -.035f, -.13f); strike = new(-.03f, .045f, .27f); follow = new(-.04f, -.025f, .14f);
@@ -514,11 +521,24 @@ namespace DeadlyJenga.CandyPlayers
                     windup = new(.17f, .26f, -.13f); strike = new(-.04f, .10f, .20f); follow = new(-.20f, -.13f, .12f);
                     windAngle = new(-45, 58, 34); hitAngle = new(10, -16, -8); followAngle = new(57, -62, -38);
                     break;
+                case EquipmentKind.BearKnuckles:
+                    duration = .34f;
+                    windup = new(.04f, .02f, -.11f); strike = new(-.06f, .05f, .32f); follow = new(-.04f, .01f, .12f);
+                    windAngle = new(-10, 12, 4); hitAngle = new(8, -5, -16); followAngle = new(12, -7, -9);
+                    break;
+                case EquipmentKind.MacaronMaul:
+                case EquipmentKind.GeodePop:
+                    duration = state.kind == EquipmentKind.MacaronMaul ? .68f : .54f;
+                    windup = new(.12f, .23f, -.14f); strike = new(-.07f, .03f, .22f); follow = new(-.17f, -.2f, .12f);
+                    windAngle = new(-39, 32, 16); hitAngle = new(51, -20, -7); followAngle = new(86, -48, -21);
+                    break;
+                case EquipmentKind.HoneyHavoc:
                 case EquipmentKind.BarbedBat:
                     duration = .51f;
                     windup = new(.22f, .20f, -.16f); strike = new(-.04f, .08f, .19f); follow = new(-.24f, -.07f, .05f);
                     windAngle = new(-24, 82, 33); hitAngle = new(-7, -17, 9); followAngle = new(21, -100, -28);
                     break;
+                case EquipmentKind.GlazeChain:
                 case EquipmentKind.SawStaff:
                     duration = .57f;
                     windup = new(.24f, .05f, -.19f); strike = new(.01f, .06f, .20f); follow = new(-.23f, .09f, .08f);
@@ -594,6 +614,15 @@ namespace DeadlyJenga.CandyPlayers
             if (!motor.IsVR && !motor.externallyDriven)
                 pose = DesktopMeleeCarry(pose, state);
             pose=PresentedRecoil(pose,state,state.leftHanded);
+            if (state.kind == EquipmentKind.MelonRush && state.reloadRemaining > 0 && !motor.IsVR)
+            {
+                float phase = 1 - state.reloadRemaining / EquipmentSpecifications.Get(state.kind).reloadSeconds;
+                float eat = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.025f,.215f,phase)) *
+                    (1 - Mathf.SmoothStep(0,1,Mathf.InverseLerp(.665f,.96f,phase)));
+                var bite = CandyWeaponVisual.MelonBitePose(frame,phase,state.leftHanded);
+                pose.position = Vector3.Lerp(pose.position,bite.position,eat);
+                pose.rotation = Quaternion.Slerp(pose.rotation,bite.rotation,eat);
+            }
             bool cosmeticMove=(pose.position-gripPose.position).sqrMagnitude>.000001f||
                 Mathf.Abs(Quaternion.Dot(pose.rotation,gripPose.rotation))<.99999f;
             if(cosmeticMove&&Local&&IsShoulderLauncher(state.kind)&&!UsesTrackedGrenadeGrip(state.kind)&&avatar.viewCamera)
@@ -632,7 +661,7 @@ namespace DeadlyJenga.CandyPlayers
                 hand.rotation=pose.rotation*Quaternion.Inverse(mount);
                 hand.skeleton=CandyWeaponVisual.ShaftGrip(state.kind,state.leftHanded);
             }
-            else if(state.kind==EquipmentKind.BoxingGlove||state.kind==EquipmentKind.LaserClaws)
+            else if(state.kind==EquipmentKind.BearKnuckles||state.kind==EquipmentKind.BoxingGlove||state.kind==EquipmentKind.LaserClaws)
                 hand.skeleton=CandyHandSkeleton.Rest(state.leftHanded,.96f);
             else if(state.kind==EquipmentKind.WristLaser)
                 hand.skeleton=CandyHandSkeleton.Rest(state.leftHanded,pressed?.38f:.18f);
@@ -671,23 +700,33 @@ namespace DeadlyJenga.CandyPlayers
                 if(supportLeft)frame.left=support;else frame.right=support;
                 return;
             }
-            if(state.kind==EquipmentKind.LaserClaws&&!motor.IsVR)
+            if((state.kind==EquipmentKind.LaserClaws||CandyWeaponVisual.IsBrawlPair(state.kind))&&!motor.IsVR)
             {
                 var clawGrip=new Pose(gripPose.position+gripPose.rotation*new Vector3(state.leftHanded?.42f:-.42f,0,0)*Scale,gripPose.rotation);
                 clawGrip=PresentedSprintGrip(clawGrip,state,frame,supportLeft);
+                if (CandyWeaponVisual.IsBrawlPair(state.kind))
+                {
+                    clawGrip.position += pose.position - carryPose.position;
+                    clawGrip.rotation = pose.rotation;
+                }
                 support.position=clawGrip.position;
                 support.rotation=clawGrip.rotation;
                 support.skeleton=CandyHandSkeleton.Rest(supportLeft,.96f);
+                if (state.kind == EquipmentKind.FudgeTwins && CandyWeaponVisual.MeleeMount(state.kind,supportLeft,out _,out var secondMount))
+                {
+                    support.rotation *= Quaternion.Inverse(secondMount);
+                    support.skeleton = CandyWeaponVisual.ShaftGrip(state.kind,supportLeft);
+                }
                 support.skeletonTracked=true;
                 if(supportLeft)frame.left=support;else frame.right=support;
             }
-            if(state.kind==EquipmentKind.LaserClaws&&motor.IsVR)
+            if((state.kind==EquipmentKind.LaserClaws||CandyWeaponVisual.IsBrawlPair(state.kind))&&motor.IsVR)
             {
                 var other=state.leftHanded?frame.right:frame.left;
                 if(other.tracked)
                 {
                     other.rotation *= Quaternion.Euler(avatar.vrGunRotation.x, 0, avatar.vrGunRotation.z);
-                    other.skeleton=CandyHandSkeleton.Rest(!state.leftHanded,.96f);
+                    other.skeleton=state.kind==EquipmentKind.FudgeTwins ? CandyWeaponVisual.ShaftGrip(state.kind,supportLeft) : CandyHandSkeleton.Rest(supportLeft,.96f);
                     other.skeletonTracked=true;
                     if(state.leftHanded)frame.right=other;else frame.left=other;
                 }
@@ -713,6 +752,14 @@ namespace DeadlyJenga.CandyPlayers
                     if (supportLeft) frame.left = support; else frame.right = support;
                     return;
                 }
+                if (state.kind == EquipmentKind.WaferDouble && state.reloadRemaining > 0)
+                {
+                    float phase = 1 - Mathf.Clamp01(state.reloadRemaining / EquipmentSpecifications.Get(state.kind).reloadSeconds);
+                    var hinge = new Vector3(0,.13f,.34f) * CandyWeaponVisual.ModelScale(state.kind,Scale);
+                    var open = Quaternion.Euler(Mathf.Sin(phase*Mathf.PI)*31,0,0);
+                    weapon.position += weapon.rotation * (hinge - open * hinge);
+                    weapon.rotation *= open;
+                }
                 var freePosition=support.position;
                 if(!CandyWeaponVisual.TrySupportContact(ref support,weapon,state.kind,supportLeft,Scale))return;
                 if(motor.IsVR&&(support.position-freePosition).sqrMagnitude>.30f*.30f*Scale*Scale)return;
@@ -730,7 +777,7 @@ namespace DeadlyJenga.CandyPlayers
             // Never auto-switch handedness: one held controller does not move the weapon hand.
             bool effective=InputModeSwitch.WeaponHandLeft(preferred,HybridXRInput.SingleController,HybridXRInput.SingleControllerLeft);
             ApplyWeaponHand(effective);
-            var state=ReadEquipment(updateEquipment);if(state.kind!=EquipmentKind.LaserClaws||!state.drawn)offhandReady=false;UpdatePower(state);if(state.kind!=EquipmentKind.PoweredArmor)SetSuitThrust(false);if(state.kind!=EquipmentKind.PoweredArmor||!state.drawn){motor.ClearHoverFlight();suitWasFlying=false;}
+            var state=ReadEquipment(updateEquipment);if((state.kind!=EquipmentKind.LaserClaws&&!CandyWeaponVisual.IsBrawlPair(state.kind))||!state.drawn)offhandReady=false;UpdatePower(state);if(state.kind!=EquipmentKind.PoweredArmor)SetSuitThrust(false);if(state.kind!=EquipmentKind.PoweredArmor||!state.drawn){motor.ClearHoverFlight();suitWasFlying=false;}
             if(motor.InputSuspended||!motor.HasInputFocus||!motor.Alive||Services.Session?.MenuOpen==true){candyFocus=-1;ResetBashTracking();CancelBashPresentation();ClearPickupFocus();SetSuitThrust(MaintainPausedSuit(state));ReleaseHeldArsenal();handFireArmed[0]=handFireArmed[1]=false;armed=false;handReady=false;return;}
             if (UpdateCandyFocus(state)) return;
             if (SlingForEmote(state))
@@ -802,7 +849,7 @@ namespace DeadlyJenga.CandyPlayers
             {
                 TrackMeleeSwing(state, false, primarySwing, handReady);
                 handReady = true;
-                if (state.kind == EquipmentKind.LaserClaws)
+                if (state.kind == EquipmentKind.LaserClaws || CandyWeaponVisual.IsBrawlPair(state.kind))
                 {
                     TrackMeleeSwing(state, true, offhandSwing, offhandReady);
                     offhandReady = true;
@@ -842,7 +889,7 @@ namespace DeadlyJenga.CandyPlayers
                         hand.position = tracked.position;
                     hand.rotation = rotation;
                 }
-                bool usesBothHands = state.kind is EquipmentKind.LaserAxe or EquipmentKind.Chainsaw or EquipmentKind.LaserClaws;
+                bool usesBothHands = state.kind is EquipmentKind.LaserAxe or EquipmentKind.Chainsaw or EquipmentKind.LaserClaws or EquipmentKind.FudgeTwins or EquipmentKind.BearKnuckles;
                 if (state.leftHanded || usesBothHands) AlignWrist(ref frame.left, true);
                 if (!state.leftHanded || usesBothHands) AlignWrist(ref frame.right, false);
                 return;

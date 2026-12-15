@@ -154,6 +154,17 @@ namespace DeadlyJenga.Presentation
             var spec = EquipmentSpecifications.Get(shot.kind);
             bool bash = shot.action == EquipmentAction.Bash;
             bool sword = !bash && shot.kind == EquipmentKind.MurderSword;
+            bool candy = shot.kind >= EquipmentKind.MacaronMaul && shot.kind <= EquipmentKind.HoneyHavoc;
+            if (candy && shot.action == EquipmentAction.Impact)
+            {
+                if (!CandyWeaponImpacts.VisibleToAnyCamera(shot.position,45)) return;
+                var facing = runtime?.FindActor(shot.actor)?.ViewPose.rotation ?? Quaternion.identity;
+                bool player = Physics.CheckSphere(shot.position,.12f,1<<Layers.Survivor,QueryTriggerInteraction.Collide);
+                Color tint = BrawlTint(shot.kind);
+                EmitGloveGlints(shot.position, facing*Vector3.forward, facing*Vector3.right, facing*Vector3.up,
+                    player ? Color.Lerp(tint,Color.white,.37f) : tint);
+                return;
+            }
             if (!bash && (shot.action != EquipmentAction.Shot || !spec.melee || shot.shotgun)) return;
             var camera = Services.Session?.ActiveCamera;
             if (!camera || (camera.transform.position - shot.position).sqrMagnitude > 45 * 45) return;
@@ -187,6 +198,12 @@ namespace DeadlyJenga.Presentation
             {
                 EquipmentKind.MurderSword => (Shape.Slash, Garnet, .22f, .083f, .66f),
                 EquipmentKind.BoxingGlove => (Shape.Punch, new Color(1f, .76f, .24f), .24f, .11f, .51f),
+                EquipmentKind.MacaronMaul => (Shape.Punch, BrawlTint(shot.kind), .31f, .14f, .68f),
+                EquipmentKind.GlazeChain => (Shape.Slash, BrawlTint(shot.kind), .34f, .066f, .78f),
+                EquipmentKind.GeodePop => (Shape.Teeth, BrawlTint(shot.kind), .26f, .054f, .53f),
+                EquipmentKind.FudgeTwins => (Shape.Claws, BrawlTint(shot.kind), .17f, .042f, .4f),
+                EquipmentKind.BearKnuckles => (Shape.GloveRing, BrawlTint(shot.kind), .19f, .045f, .36f),
+                EquipmentKind.HoneyHavoc => (Shape.Slash, BrawlTint(shot.kind), .32f, .093f, .57f),
                 EquipmentKind.BarbedBat => (Shape.Slash, new Color(1f, .48f, .13f), .26f, .11f, .64f),
                 EquipmentKind.SawStaff => (Shape.Teeth, new Color(1f, .84f, .35f), .34f, .045f, .44f),
                 EquipmentKind.Chainsaw => (Shape.Teeth, new Color(1f, .39f, .09f), .30f, .065f, .37f),
@@ -374,7 +391,17 @@ namespace DeadlyJenga.Presentation
             }
         }
 
-        void EmitGloveGlints(Vector3 point, Vector3 direction, Vector3 side, Vector3 up)
+        static Color BrawlTint(EquipmentKind kind) => kind switch
+        {
+            EquipmentKind.MacaronMaul => new Color(1f,.52f,.78f),
+            EquipmentKind.GlazeChain => new Color(1f,.27f,.48f),
+            EquipmentKind.GeodePop => new Color(.58f,.39f,1f),
+            EquipmentKind.FudgeTwins => new Color(.97f,.57f,.31f),
+            EquipmentKind.BearKnuckles => new Color(1f,.32f,.09f),
+            _ => new Color(1f,.74f,.06f)
+        };
+
+        void EmitGloveGlints(Vector3 point, Vector3 direction, Vector3 side, Vector3 up, Color? accent = null)
         {
             if (!gloveGlints)
             {
@@ -409,7 +436,7 @@ namespace DeadlyJenga.Presentation
                 {
                     position=point-direction*.027f+radial*.03f,
                     velocity=radial*(1.4f+i*.23f)-direction*(.42f+i*.047f),
-                    startColor=i%3==0 ? new Color(1,.86f,.53f) : new Color(1,.63f,.19f),
+                    startColor=accent.HasValue ? Color.Lerp(accent.Value,Color.white,i%3==0 ? .6f : 0) : i%3==0 ? new Color(1,.86f,.53f) : new Color(1,.63f,.19f),
                     startSize=.032f+i*.002f,
                     startLifetime=.088f+i*.008f
                 },1);

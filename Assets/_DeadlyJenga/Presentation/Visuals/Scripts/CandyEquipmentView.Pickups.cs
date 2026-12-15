@@ -549,7 +549,7 @@ namespace DeadlyJenga.Presentation
             return shell.transform;
         }
 
-        void UpdatePickupModel(PickupVisual view)
+        void UpdatePickupModel(PickupVisual view, int rounds = -1)
         {
             if(!view.model&&EquipmentModelData.Parts.TryGetValue(view.kind,out var parts))
             {
@@ -557,7 +557,27 @@ namespace DeadlyJenga.Presentation
                 Bounds bounds=default;bool first=true;
                 foreach(var part in parts)
                 {
-                    var go=new GameObject("Equipment geometry",typeof(MeshFilter),typeof(MeshRenderer));go.transform.SetParent(view.model,false);go.transform.localPosition=part.local.GetColumn(3);go.transform.localRotation=part.local.rotation;go.transform.localScale=part.local.lossyScale;go.GetComponent<MeshFilter>().sharedMesh=part.mesh;
+                    Vector3 candyOffset = Vector3.zero;
+                    if (view.kind==EquipmentKind.CherryMetalFlintlock && part.mesh.name.StartsWith("Cherry charge")) continue;
+                    if (rounds>=0 && view.kind==EquipmentKind.MelonRush &&
+                        part.mesh.name.StartsWith("Seed ") && int.TryParse(part.mesh.name.Split(' ')[1],out int seed) &&
+                        seed<=14-rounds) continue;
+                    if (rounds>=0 && view.kind==EquipmentKind.DinerDashLong &&
+                        part.mesh.name.StartsWith("Gumball ") && int.TryParse(part.mesh.name.Split(' ')[1],out var number) &&
+                        number<=23-rounds) continue;
+                    if (rounds>=0 && view.kind==EquipmentKind.BananaSplit)
+                    {
+                        int index=part.mesh.name switch { "Mint opaque"=>0, "Vanilla opaque"=>1, "Strawberry opaque"=>2, _=>-1 };
+                        if (index>=0)
+                        {
+                            int missing=3-rounds;
+                            if (index<missing) continue;
+                            Vector3 Seat(int slot) => slot==0 ? new Vector3(0,.166f,.287f) :
+                                new Vector3(0,.137f,slot==1?.183f:.108f);
+                            candyOffset=Seat(index-missing)-Seat(index);
+                        }
+                    }
+                    var go=new GameObject("Equipment geometry",typeof(MeshFilter),typeof(MeshRenderer));go.transform.SetParent(view.model,false);go.transform.localPosition=(Vector3)part.local.GetColumn(3)+candyOffset;go.transform.localRotation=part.local.rotation;go.transform.localScale=part.local.lossyScale;go.GetComponent<MeshFilter>().sharedMesh=part.mesh;
                     var renderer=go.GetComponent<MeshRenderer>();renderer.sharedMaterial=part.material;var block=new MaterialPropertyBlock();block.SetColor("_BaseColor",part.color);renderer.SetPropertyBlock(block);renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
                     var b=renderer.bounds;if(first){bounds=b;first=false;}else bounds.Encapsulate(b);
                 }

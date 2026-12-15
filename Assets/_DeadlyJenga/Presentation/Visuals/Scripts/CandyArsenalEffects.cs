@@ -115,7 +115,7 @@ namespace DeadlyJenga.Presentation
                 if (action.action == EquipmentAction.Shot) PresentStormShot(action);
                 return;
             }
-            if (action.kind >= EquipmentKind.MidnightMintLMG && action.kind <= EquipmentKind.PretzelPinwheel)
+            if (action.kind >= EquipmentKind.MidnightMintLMG && action.kind <= EquipmentKind.MelonRush)
             {
                 PresentConfectionery(action);
                 return;
@@ -157,29 +157,84 @@ namespace DeadlyJenga.Presentation
             }
         }
 
+        static readonly Color32[] SugarColors =
+        {
+            new(252,28,53,255), new(196,37,236,255), new(255,133,38,255), new(34,237,162,255),
+            new(32,184,253,255), new(255,69,142,255), new(255,200,24,255)
+        };
+        static readonly int[] GlobeOrder = {0,1,2,3,3,4,5,4,6,1,3,4,0,5,1,2,2,5,1,6,2,4,0};
+        static Color ScoopTint(int flavor) => flavor switch
+        {
+            0 => new Color(.42f,1,.68f),
+            1 => new Color(1,.89f,.63f),
+            _ => new Color(1,.35f,.58f)
+        };
+
         void PresentConfectionery(EquipmentActionFrame action)
         {
             Color tint = action.kind switch
             {
+                EquipmentKind.BreakTimeAR => new Color(1,.43f,.14f),
+                EquipmentKind.CherryMetalFlintlock => new Color(1,.035f,.12f),
+                EquipmentKind.MelonRush => new Color(1,.095f,.19f),
+                EquipmentKind.MapleWaffleSix => new Color(1,.48f,.10f),
+                EquipmentKind.DinerDashLong => SugarColors[GlobeOrder[Mathf.Clamp(action.rocketCandyVariant,0,22)]],
+                EquipmentKind.BananaSplit => ScoopTint(action.rocketCandyVariant),
+                EquipmentKind.CherryTwistBonbon => new Color(1,.054f,.18f),
                 EquipmentKind.MidnightMintLMG => new Color(.28f,1,.69f),
                 EquipmentKind.JawbreakerLMG => Color.Lerp(Color.cyan, Color.magenta, (action.id%4)/3f),
                 EquipmentKind.WaferDouble => new Color(1,.72f,.33f),
                 EquipmentKind.CherryColaReserve => new Color(1,.14f,.18f),
                 _ => new Color(1,.63f,.16f)
             };
-            if (action.action == EquipmentAction.Impact) { Spike(action.position,tint); return; }
+            if (action.action == EquipmentAction.Impact)
+            {
+                Spike(action.position,tint);
+                if (action.kind >= EquipmentKind.BreakTimeAR && CandyWeaponImpacts.VisibleToAnyCamera(action.position,90))
+                {
+                    var crumb = action.kind switch
+                    {
+                        EquipmentKind.MelonRush => new Color(.46f,1,.09f),
+                        EquipmentKind.BreakTimeAR => new Color(.38f,.12f,.035f),
+                        _ => new Color(1,.64f,.72f)
+                    };
+                    if (burstParticles.isStopped) burstParticles.Play();
+                    for (int i=0; i<7; i++)
+                    {
+                        float a = action.id + i * 2.4f;
+                        burstParticles.Emit(new ParticleSystem.EmitParams {
+                            position=action.position, startSize=.016f+i*.002f, startColor=i%2==0 ? tint : crumb,
+                            velocity=new Vector3(Mathf.Sin(a),.42f+i*.18f,Mathf.Cos(a)), startLifetime=.18f
+                        },1);
+                    }
+                }
+                return;
+            }
             if (action.action != EquipmentAction.Shot || action.remaining < .55f) return;
             var ends = action.endpoints;
             var axis = ends != null && ends.Length > 0 ? ends[0]-action.position : Vector3.up;
-            EmitMuzzle(action.position,Quaternion.LookRotation(axis.sqrMagnitude>.0001f?axis:Vector3.up),tint,.095f,6,action.id,true);
+            if (action.kind==EquipmentKind.BananaSplit)
+                foreach (var shot in MatchRuntime.Current.Frame.weaponProjectiles)
+                    if (shot.owner==action.actor && shot.kind==action.kind && shot.rocketCandyVariant==action.rocketCandyVariant)
+                        axis=shot.velocity;
+            var orientation=Quaternion.LookRotation(axis.sqrMagnitude>.0001f?axis:Vector3.up);
+            var origin=action.position;
+            if (action.kind==EquipmentKind.CherryTwistBonbon)
+                origin+=orientation*Vector3.up*(action.rocketCandyVariant==0?.014f:-.014f);
+            EmitMuzzle(origin,orientation,tint,.095f,6,action.id,true);
             if (ends == null) return;
             foreach (var end in ends)
             {
-                var path=end-action.position;
+                var path=end-origin;
                 if(path.sqrMagnitude<.0001f) continue;
                 float duration=Mathf.Clamp(path.magnitude/100f,.03f,.22f);
-                burstParticles.Emit(new ParticleSystem.EmitParams {position=action.position,velocity=path/duration,
-                    startColor=tint,startSize=action.kind==EquipmentKind.WaferDouble?.031f:.057f,startLifetime=duration},1);
+                burstParticles.Emit(new ParticleSystem.EmitParams {position=origin,velocity=path/duration,
+                    startColor=action.kind switch
+                    {
+                        EquipmentKind.MelonRush => new Color(.009f,.004f,.009f),
+                        EquipmentKind.BreakTimeAR => new Color(.28f,.068f,.012f),
+                        _ => tint
+                    },startSize=(action.kind is EquipmentKind.MelonRush or EquipmentKind.WaferDouble or EquipmentKind.CherryTwistBonbon)?.031f:.057f,startLifetime=duration},1);
             }
         }
 

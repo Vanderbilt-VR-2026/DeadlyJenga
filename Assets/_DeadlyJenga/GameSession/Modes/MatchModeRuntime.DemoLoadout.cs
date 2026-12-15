@@ -18,7 +18,7 @@ namespace DeadlyJenga.Modes
         }
         public bool GiveEveryoneEquipment(EquipmentKind kind,bool everyRespawn)
         {
-            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind<EquipmentKind.None||kind>EquipmentKind.Dagger)return false;
+            if(!Authority||!DeadlyJenga.CastlePrototype.SessionDevelopmentPolicy.CanExecuteLocal(session)||kind!=EquipmentKind.None&&!SupportsWorldEquipment(kind))return false;
             if(kind==EquipmentKind.None)
             {
                 if(everyRespawn)return false;respawnEquipment=EquipmentKind.None;loadoutAlive.Clear();PublishEquipment();return true;

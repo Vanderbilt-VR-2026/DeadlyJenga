@@ -56,7 +56,7 @@ namespace DeadlyJenga.Modes
         public static bool ValidPowerupSpawns(PowerupSpawnSettings value)
         {
             if(value==null||!float.IsFinite(value.interval)||value.interval<1||value.interval>300||!float.IsFinite(value.jitter)||value.jitter<0||value.jitter>.9f||!float.IsFinite(value.lifetime)||value.lifetime<5||value.lifetime>600||value.maximum<0||value.maximum>32||value.types==null||value.types.Length>EquipmentSpecifications.All.Length-1)return false;
-            var kinds=new HashSet<EquipmentKind>();foreach(var w in value.types)if(w==null||w.kind<EquipmentKind.Speed||w.kind>EquipmentKind.PretzelPinwheel||!kinds.Add(w.kind)||!float.IsFinite(w.weight)||w.weight<0||w.weight>1000)return false;return true;
+            var kinds=new HashSet<EquipmentKind>();foreach(var w in value.types)if(w==null||w.kind<EquipmentKind.Speed||w.kind>EquipmentKind.HoneyHavoc||!kinds.Add(w.kind)||!float.IsFinite(w.weight)||w.weight<0||w.weight>1000)return false;return true;
         }
         PowerupSpawnSettings EnsureSpawnSettings()
         {

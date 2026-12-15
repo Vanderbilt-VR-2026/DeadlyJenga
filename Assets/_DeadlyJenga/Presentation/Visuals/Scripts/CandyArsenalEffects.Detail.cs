@@ -203,12 +203,29 @@ namespace DeadlyJenga.Presentation
             }
         }
 
+        static void ColorScoop(Transform model, int flavor)
+        {
+            var tint = ScoopTint(flavor);
+            var paint = new MaterialPropertyBlock();
+            paint.SetColor("_BaseColor",tint);
+            paint.SetColor("_EmissionColor",tint*.36f);
+            model.GetChild(0).GetComponent<MeshRenderer>().SetPropertyBlock(paint);
+            model.GetChild(1).gameObject.SetActive(flavor==1);
+            var trail=model.GetComponent<TrailRenderer>();
+            trail.startColor=tint;
+            trail.endColor=new Color(tint.r,tint.g,tint.b,0);
+            trail.widthMultiplier=.12f;
+            trail.time=.12f;
+            trail.SetPropertyBlock(paint);
+        }
+
         Transform TakeProjectile(EquipmentKind kind,Vector3 at,int rocketCandyVariant=0)
         {
             if(modelPool.TryGetValue(kind,out var pool)&&pool.Count>0)
             {
                 pooled--;var item=pool.Pop();item.position=at;
                 if(kind==EquipmentKind.RocketLauncher)TintRocketCandy(item,rocketCandyVariant);
+                if(kind==EquipmentKind.BananaSplit)ColorScoop(item,rocketCandyVariant);
                 item.gameObject.SetActive(true);
                 foreach (var pooledTrail in item.GetComponentsInChildren<TrailRenderer>(true))
                 { pooledTrail.emitting = true; pooledTrail.Clear(); }
@@ -218,6 +235,16 @@ namespace DeadlyJenga.Presentation
             if(kind==EquipmentKind.RocketLauncher)
             {
                 BuildRocketCandy(root);
+            }
+            else if (kind == EquipmentKind.BananaSplit)
+            {
+                var sphere=Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
+                ModelPiece(root,"Gelato",sphere,ordnanceHot,Vector3.zero,Vector3.one*.24f);
+                var cherry=ModelPiece(root,"Cherry",sphere,ordnanceHot,Vector3.up*.112f,Vector3.one*.081f);
+                var paint=new MaterialPropertyBlock();
+                paint.SetColor("_BaseColor",Color.red);
+                paint.SetColor("_EmissionColor",Color.red*.5f);
+                cherry.GetComponent<MeshRenderer>().SetPropertyBlock(paint);
             }
             else if (kind == EquipmentKind.PretzelPinwheel && EquipmentModelData.Parts.TryGetValue(kind,out var discParts))
             {
@@ -232,7 +259,7 @@ namespace DeadlyJenga.Presentation
                     {casing.GetComponent<MeshFilter>().sharedMesh=part.mesh;casing.localRotation=Quaternion.Euler(0,0,90);break;}
             }
             Color color=Energy(kind);var block=new MaterialPropertyBlock();block.SetColor("_BaseColor",color);block.SetColor("_EmissionColor",color*2.2f);
-            if(kind!=EquipmentKind.PretzelPinwheel&&kind!=EquipmentKind.Chainsaw&&kind!=EquipmentKind.RocketLauncher)
+            if(kind!=EquipmentKind.BananaSplit&&kind!=EquipmentKind.PretzelPinwheel&&kind!=EquipmentKind.Chainsaw&&kind!=EquipmentKind.RocketLauncher)
             {
                 var orb=Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
                 var hot = kind == EquipmentKind.DualUzi
@@ -252,6 +279,7 @@ namespace DeadlyJenga.Presentation
             trail.widthCurve=new AnimationCurve(new Keyframe(0,1),new Keyframe(.62f,.52f),new Keyframe(1,0));
             trail.minVertexDistance=.11f;trail.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;trail.receiveShadows=false;
             if(kind==EquipmentKind.RocketLauncher)TintRocketCandy(root,rocketCandyVariant);
+            else if(kind==EquipmentKind.BananaSplit)ColorScoop(root,rocketCandyVariant);
             else
             {
                 trail.startColor=Color.white;
@@ -367,6 +395,8 @@ namespace DeadlyJenga.Presentation
             EquipmentKind.Blaster => new(0,.125f,.57f),
             EquipmentKind.SheriffHammer => new(0,.12f,.53f),
             EquipmentKind.DualRifle => new(0,.15f,alternate?.73f:1f),
+            EquipmentKind.MapleWaffleSix or EquipmentKind.DinerDashLong or EquipmentKind.BananaSplit or EquipmentKind.CherryTwistBonbon or
+            EquipmentKind.BreakTimeAR or EquipmentKind.CherryMetalFlintlock or EquipmentKind.MelonRush or
             EquipmentKind.MidnightMintLMG or EquipmentKind.JawbreakerLMG or EquipmentKind.WaferDouble or EquipmentKind.CherryColaReserve or EquipmentKind.CompactSidearm => new(0,.145f,.653f),
             EquipmentKind.StockPistol => StockPistolMuzzle,
             EquipmentKind.DualUzi => new(0,.12f,.51f),

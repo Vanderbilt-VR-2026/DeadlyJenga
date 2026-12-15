@@ -290,6 +290,7 @@ namespace DeadlyJenga.CandyPlayers
                 if (left) frame.left = support; else frame.right = support;
                 return;
             }
+            if (kind is EquipmentKind.MelonRush or EquipmentKind.WaferDouble) return;
             bool secondary = kind == EquipmentKind.DualUzi && phase >= .49f;
             var assembly = secondary ? pairedFeed : feed;
             bool energy = kind == EquipmentKind.WristLaser || kind == EquipmentKind.LaserAxe;
@@ -306,6 +307,7 @@ namespace DeadlyJenga.CandyPlayers
                 EquipmentKind.GrenadeLauncher => new Vector3(0, GrenadeDrumHeight, GrenadeDrumOffset - .01f),
                 EquipmentKind.ChainGun => new Vector3(.23f, -.31f, .12f),
                 EquipmentKind.RocketLauncher => new Vector3(0, -.038f, .14f),
+                EquipmentKind.BreakTimeAR => new Vector3(0, -.05f, .26f),
                 EquipmentKind.CompactSidearm => new Vector3(0, -.215f, -.067f),
                 EquipmentKind.StockPistol => StockPistolMagazineGrip,
                 EquipmentKind.Chainsaw => new Vector3(0, .23f, .20f),
@@ -316,6 +318,12 @@ namespace DeadlyJenga.CandyPlayers
             };
             float reach = Ease(0, .16f, phase) * (1 - Ease(.88f, 1, phase));
             var contact = assembly.TransformPoint(offset + Vector3.right * (side * .050f));
+            if (kind == EquipmentKind.CherryMetalFlintlock)
+            {
+                assembly = assembly.parent;
+                contact = assembly.TransformPoint(CherrySeat(phase,supportLeft) + Vector3.right * (side * .051f));
+                reach *= 1 - Ease(.65f,.82f,phase);
+            }
             if (kind is EquipmentKind.SheriffHammer or EquipmentKind.GrenadeLauncher)
             {
                 float stroke = Mathf.Sin(Ease(.36f, .78f, phase) * Mathf.PI * 6);
@@ -521,13 +529,200 @@ namespace DeadlyJenga.CandyPlayers
         static Vector3 StockPistolMagazineGrip => LoadCompactStockPistol()
             ? new Vector3(0, -.05f, .146f) : new Vector3(0, -.044f, .23f);
 
+        static string[] SugarParts(EquipmentKind value)
+        {
+            if (value == EquipmentKind.BananaSplit)
+                return new[] { "Sundae", FeedAssembly, "Mint", "Vanilla", "Strawberry" };
+            if (value == EquipmentKind.BreakTimeAR) return new[] { "Body", FeedAssembly, "Press" };
+            if (value == EquipmentKind.CherryMetalFlintlock)
+                return new[] { "Body", FeedAssembly, "Petal", "Press", "Cherry charge" };
+            if (value == EquipmentKind.MelonRush)
+            {
+                var melon = new string[22];
+                melon[0] = "Rind";
+                melon[1] = FeedAssembly;
+                for (int i=0; i<14; i++) melon[i+2] = "Seed " + (i+1);
+                for (int i=0; i<5; i++) melon[i+16] = "Bite " + (i+1);
+                melon[21] = "Press";
+                return melon;
+            }
+            if (value != EquipmentKind.DinerDashLong) return new[] { "Body", FeedAssembly };
+            var labels = new string[25];
+            labels[0] = "Globe";
+            labels[1] = FeedAssembly;
+            for (int i=2; i<labels.Length; i++) labels[i] = "Gumball " + (i-1);
+            return labels;
+        }
+
+        int sugarRounds = -1;
+        float sugarShotAt;
+        Transform[] sugarPieces;
+
+        static void TurnCandyPart(Transform part, Vector3 pivot, float angle)
+        {
+            var turn = Quaternion.AngleAxis(angle, Vector3.right);
+            part.localRotation = turn;
+            part.localPosition = pivot - turn * pivot;
+        }
+
+        static Vector3 CherrySeat(float phase, bool left)
+        {
+            float travel = Ease(.16f, .61f, phase);
+            return new Vector3(.018f, .137f, .217f)
+                + new Vector3(left ? -.27f : .27f, -.24f, .09f) * (1 - travel)
+                + Vector3.up * (.18f * Mathf.Sin(travel * Mathf.PI));
+        }
+
+        void PresentTrio(Transform assembly, int spent, float phase, float kick, bool left)
+        {
+            sugarPieces[kind == EquipmentKind.CherryMetalFlintlock ? 1 : sugarPieces.Length-1].localPosition = Vector3.back * (.009f * kick);
+            if (kind == EquipmentKind.BreakTimeAR)
+            {
+                float travel = Ease(.16f,.42f,phase) - Ease(.50f,.73f,phase);
+                assembly.localPosition = new Vector3(left ? -.11f : .11f, -.31f, .07f) * travel;
+                assembly.localRotation = Quaternion.Euler(-12 * travel, 0, 0);
+                assembly.gameObject.SetActive(phase < .43f || phase > .48f);
+                return;
+            }
+            if (kind == EquipmentKind.CherryMetalFlintlock)
+            {
+                float strike = spent * (1 - Ease(.29f,.50f,phase));
+                TurnCandyPart(assembly, new Vector3(.025f,.103f,.18f), 36 * strike);
+                TurnCandyPart(sugarPieces[0], new Vector3(.018f,.126f,.232f),
+                    54 * spent * (1 - Ease(.66f,.84f,phase)));
+                var cherry = sugarPieces[2];
+                cherry.localPosition = CherrySeat(phase, left);
+                cherry.localScale = Vector3.one * (Ease(.12f,.23f,phase) - Ease(.63f,.70f,phase));
+                return;
+            }
+
+            float open = Ease(.01f,.18f,phase) - Ease(.76f,.96f,phase);
+            TurnCandyPart(assembly, new Vector3(0,.174f,.385f), 133 * open);
+            for (int i=0; i<5; i++)
+            {
+                var slice = sugarPieces[14+i];
+                float fill = 1 - Ease(.218f+.10f*i,.246f+.10f*i,phase)
+                    + Ease(.71f+.026f*i,.82f+.026f*i,phase);
+                slice.localScale = new Vector3(1,fill,1);
+                slice.localPosition = Vector3.up * (.044f * (1-fill));
+                if (slice.gameObject.activeSelf != (fill>0)) slice.gameObject.SetActive(fill>0);
+            }
+            for (int i=0; i<14; i++)
+            {
+                int bite = i<2 ? 4 : i<6 ? 3 : i<8 ? 2 : i<12 ? 1 : 0;
+                bool visible = (i>=spent && phase<.22f+.1f*bite) || phase>.81f+.026f*bite;
+                var pair = sugarPieces[i];
+                if (pair.gameObject.activeSelf != visible) pair.gameObject.SetActive(visible);
+            }
+        }
+
+        internal static Pose MelonBitePose(CandyAvatarFrame frame, float phase, bool left)
+        {
+            var yaw = Quaternion.Euler(0,frame.headRotation.eulerAngles.y,0);
+            var turn = yaw * Quaternion.Euler(0,left ? 90 : -90,0);
+            float chew = Mathf.Clamp((phase-.233f)*10,0,4);
+            float bite = Mathf.Pow(Mathf.Abs(Mathf.Cos(chew*Mathf.PI)),4);
+            var mouth = frame.head + yaw * new Vector3(0,-.132f+.027f*bite,.119f) * frame.scale;
+            var fruit = new Vector3(0,.165f,-.03f+.086f*chew);
+            return new Pose(mouth - turn * fruit * ModelScale(EquipmentKind.MelonRush,frame.scale),turn);
+        }
+
+        void PresentSugar(Transform assembly, EquipmentState state, float reload)
+        {
+            int full = EquipmentSpecifications.Get(kind).magazine;
+            int count = state.magazineInitialized ? Mathf.Clamp(state.rounds,0,full) : full;
+            if (sugarRounds < 0)
+            {
+                var labels = SugarParts(kind);
+                sugarPieces = new Transform[labels.Length - 2];
+                for (int i=0; i<sugarPieces.Length; i++)
+                    sugarPieces[i] = assembly.parent.Find(labels[i+2]);
+                sugarShotAt = float.NegativeInfinity;
+            }
+            if (count < sugarRounds) sugarShotAt = Time.time;
+            sugarRounds = count;
+            float age = Time.time - sugarShotAt;
+            int spent = full-count;
+            float lift = Mathf.Sin(reload*Mathf.PI);
+            float kick = 1-Mathf.SmoothStep(0,1,Mathf.Clamp01(age/.16f));
+            if (kind >= EquipmentKind.BreakTimeAR)
+            {
+                PresentTrio(assembly,spent,reload,kick,!state.leftHanded);
+                return;
+            }
+            Vector3 pivot;
+            Quaternion turn;
+            Vector3 shift = Vector3.zero;
+            if (kind == EquipmentKind.MapleWaffleSix)
+            {
+                pivot = new Vector3(0,.117f,.274f);
+                float step = spent - 1 + Mathf.SmoothStep(0,1,Mathf.Clamp01(age/.29f));
+                turn = Quaternion.AngleAxis(60*step+360*reload,Vector3.forward);
+                shift = Vector3.right * (.18f*lift);
+            }
+            else if (kind == EquipmentKind.DinerDashLong)
+            {
+                pivot = new Vector3(-.083f,.143f,.093f);
+                turn = Quaternion.AngleAxis(60*(spent-kick)+360*reload,Vector3.right);
+                int missing = Mathf.CeilToInt(spent*(1-Mathf.InverseLerp(.15f,.9f,reload)));
+                for (int i=0; i<sugarPieces.Length; i++)
+                {
+                    var ball = sugarPieces[i];
+                    if (ball.gameObject.activeSelf != (i>=missing)) ball.gameObject.SetActive(i>=missing);
+                    if (i>=missing)
+                        ball.localPosition = Vector3.up * (.012f*Mathf.Sin(Mathf.PI*kick)*(1+.2f*Mathf.Cos(i)));
+                }
+            }
+            else if (kind == EquipmentKind.BananaSplit)
+            {
+                pivot = new Vector3(0,.019f,.261f);
+                turn = Quaternion.AngleAxis(19*kick-15*lift,Vector3.right);
+                float travel = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.08f,.50f,age));
+                for (int i=0; i<3; i++)
+                {
+                    var scoop = sugarPieces[i];
+                    int slot = Mathf.Max(0,i-spent);
+                    Vector3 home = ScoopSeat(i);
+                    Vector3 seat = ScoopSeat(slot);
+                    if (spent>0 && i>=spent)
+                        seat = Vector3.Lerp(ScoopSeat(slot+1),seat,travel)+Vector3.up*(.032f*Mathf.Sin(Mathf.PI*travel));
+                    float fill = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.21f+i*.19f,.48f+i*.19f,reload));
+                    bool visible = i>=spent || fill>0;
+                    if (scoop.gameObject.activeSelf!=visible) scoop.gameObject.SetActive(visible);
+                    if (!visible) continue;
+                    scoop.localPosition = i<spent ? Vector3.up*(.14f*(1-fill)) :
+                        Vector3.Lerp(seat,home,Mathf.InverseLerp(.04f,.24f,reload))-home;
+                }
+            }
+            else
+            {
+                pivot = new Vector3(0,.135f,.256f);
+                turn = Quaternion.AngleAxis((spent==1?1:-1)*kick*36+360*reload,Vector3.forward);
+                shift = Vector3.back*(.056f*lift);
+            }
+            assembly.localRotation = turn;
+            assembly.localPosition = pivot - turn*pivot + shift;
+        }
+
+        static Vector3 ScoopSeat(int slot) => slot switch
+        {
+            0 => new Vector3(0,.166f,.287f),
+            1 => new Vector3(0,.137f,.183f),
+            _ => new Vector3(0,.137f,.108f)
+        };
+
         void PresentFeed(Transform assembly, EquipmentState state, bool left, bool secondary)
         {
-            if (!assembly) return;
+            if (!assembly || kind >= EquipmentKind.MacaronMaul && kind <= EquipmentKind.HoneyHavoc) return;
             var spec = EquipmentSpecifications.Get(kind);
             bool reloading = kind != EquipmentKind.ChainGun && state.drawn && state.reloadRemaining > 0 &&
                 spec.reloadSeconds > 0 && (!spec.melee || state.shotgun);
             float phase = reloading ? 1 - Mathf.Clamp01(state.reloadRemaining / spec.reloadSeconds) : 0;
+            if (kind >= EquipmentKind.MapleWaffleSix && kind <= EquipmentKind.MelonRush)
+            {
+                PresentSugar(assembly,state,phase);
+                return;
+            }
             if (kind == EquipmentKind.PretzelPinwheel)
             {
                 assembly.gameObject.SetActive(!reloading);
@@ -600,7 +795,8 @@ namespace DeadlyJenga.CandyPlayers
                     : Quaternion.Euler(14 * (1 - insert), side * 17 * (1 - insert), 0);
                 var grip = kind switch
                 {
-                    EquipmentKind.CompactSidearm => new Vector3(0, -.215f, -.067f),
+                    EquipmentKind.BreakTimeAR => new Vector3(0, -.05f, .26f),
+                EquipmentKind.CompactSidearm => new Vector3(0, -.215f, -.067f),
                     EquipmentKind.NeedleDrill => DrillBatteryGrip,
                     EquipmentKind.StockPistol => StockPistolMagazineGrip,
                     _ => Vector3.zero
