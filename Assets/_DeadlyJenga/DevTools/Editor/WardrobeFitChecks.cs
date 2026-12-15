@@ -83,6 +83,67 @@ namespace DeadlyJenga.DevTools.Editor
             Debug.Log($"PASS Wardrobe resolver {data.skins.Length} looks x {items.Length} items, {fitted} fitted and {covered} covered");
         }
 
+        static void ReviewTen(CandyPlayerRig rig, Camera camera, CandyAvatarFrame rest)
+        {
+            var ids = new[] { AvatarSkin.Gingerbread, AvatarSkin.Fox, AvatarSkin.Penguin, AvatarSkin.Axolotl,
+                AvatarSkin.Rabbit, AvatarSkin.Cat, AvatarSkin.Koala, AvatarSkin.Snowman, AvatarSkin.Pineapple, AvatarSkin.Dragon };
+            var old = camera.targetTexture;
+            var target = RenderTexture.GetTemporary(432, 480, 24);
+            var pixels = new Texture2D(432,480,TextureFormat.RGB24,false);
+            var strip = new Texture2D(432*6,480*4,TextureFormat.RGB24,false);
+            camera.targetTexture = target;
+            void Capture(Vector3 focus, Vector3 offset)
+            {
+                camera.transform.position = focus + offset;
+                camera.transform.LookAt(focus);
+                camera.Render();
+                RenderTexture.active = target;
+                pixels.ReadPixels(new Rect(0,0,432,480),0,0);
+            }
+            foreach (var id in ids)
+            {
+                var skin = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + id);
+                var measurements = new System.Text.StringBuilder();
+                foreach (var p in skin.parts)
+                {
+                    var bounds = p.mesh.bounds;
+                    var center = p.position + p.rotation * Vector3.Scale(bounds.center, p.scale);
+                    measurements.AppendLine($"{p.anchor} {p.label} {center:F3} {Vector3.Scale(bounds.extents,p.scale):F3} {p.materials.FirstOrDefault()?.name}");
+                }
+                File.WriteAllText(ProjectPath.Report("Fit-" + id + ".txt"), measurements.ToString());
+                rig.SetAppearance(new AvatarAppearance { skin = id });
+                for (int i = 0; i < 30; i++) rig.ApplyFrame(rest,true,1f/60);
+                Capture(rest.feet + Vector3.up * 1.43f, new Vector3(.51f,.12f,2.23f));
+                File.WriteAllBytes(ProjectPath.Report("Fit-" + id + ".png"), pixels.EncodeToPNG());
+                Vector3 origin = rest.feet;
+                for (int i = 0; i < 120; ++i)
+                {
+                    float t = i/60f;
+                    float jump = .48f * Mathf.Max(0,Mathf.Sin((t-.94f)*Mathf.PI/.63f)) * (t > .94f ? 1 : 0);
+                    origin += (i < 48 ? Vector3.forward : Vector3.left) * (i < 98 ? .06f : 0);
+                    var sample = rest;
+                    var delta = origin - rest.feet + Vector3.up*jump;
+                    sample.feet += delta;
+                    sample.head += delta;
+                    sample.headRotation = Quaternion.Euler(8*Mathf.Sin(t*6),32*Mathf.Sin(t*4),0);
+                    sample.left.position += delta;
+                    sample.right.position += delta;
+                    rig.ApplyFrame(sample,jump == 0,1f/60);
+                    if (i % 5 != 4) continue;
+                    int n = i/5;
+                    Capture(origin + Vector3.up*1.25f,new Vector3(1.5f,.15f,4.3f));
+                    strip.SetPixels32(n%6*432,(3-n/6)*480,432,480,pixels.GetPixels32());
+                }
+                File.WriteAllBytes(ProjectPath.Report("Fit-run-" + id + ".png"),strip.EncodeToPNG());
+            }
+            camera.targetTexture = old;
+            RenderTexture.active = old;
+            RenderTexture.ReleaseTemporary(target);
+            Object.Destroy(strip);
+            Object.Destroy(pixels);
+            Debug.Log("PASS Wardrobe ten skin portraits and 240 motion samples");
+        }
+
         static void Review()
         {
             CheckCatalog();
@@ -242,6 +303,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             if (checkedSkins != 57 || glazed == 0) throw new InvalidOperationException($"Skins {checkedSkins} glaze {glazed}");
             Debug.Log($"PASS Wardrobe fitted geometry and fallback team accents on {checkedSkins} approved skins, {glazed} glazed bodies");
+            ReviewTen(rig, camera, frame);
             RenderTexture.active = old;
             camera.targetTexture = null;
             RenderTexture.ReleaseTemporary(target);
