@@ -1739,6 +1739,16 @@ namespace DeadlyJenga.DevTools.Editor
             }
         }
 
+        static Rigidbody ConfigureStand(GameObject floor)
+        {
+            // Surface floors count as exposed island on sinking-sand maps.
+            floor.layer = Layers.Block;
+            var body = floor.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.useGravity = false;
+            return body;
+        }
+
         static void TraceHeld(MatchModeRuntime runtime, CastleSurvivor player, EquipmentKind expected, string stage)
         {
             var state = runtime.EquipmentFor(runtime.LocalActorId);
@@ -1746,6 +1756,7 @@ namespace DeadlyJenga.DevTools.Editor
             var visual = player.transform.Find("Visual - "+expected);
             File.AppendAllText(Report, $"STATE {expected} {stage} frame={Time.frameCount} phase={runtime.Frame.phase} " +
                 $"alive={row?.alive}/{player.Alive} deaths={row?.deaths} feet={player.transform.position} " +
+                $"grounded={player.Grounded} support={player.StandingBody?.name} sinking={row?.sinking} sinkProgress={row?.sinkProgress:F2} " +
                 $"climbing={player.Climbing} vaulting={player.Vaulting} equipped={state.kind} drawn={state.drawn} " +
                 $"left={state.leftHanded} activeModel={visual && visual.gameObject.activeInHierarchy} " +
                 $"rounds={state.rounds} held={state.triggerHeld} reload={state.reloadRemaining:F3} remaining={state.remaining:F2} " +
@@ -1933,7 +1944,7 @@ namespace DeadlyJenga.DevTools.Editor
             while((session.Player==null||session.Modes==null)&&Time.realtimeSinceStartup<until)yield return null;
             Check(session.Player!=null&&session.Modes!=null,"Actual Game initializes");session.SetRole(false);session.SetMenu(false);session.SurvivorBots.AutoFill=false;session.SurvivorBots.Clear();session.HandBots.Clear();if(session.Social!=null)session.Social.VoiceEnabled=false;
             var runtime=session.Modes;var player=session.Survivor();var rules=ModeSimulation.Defaults(GameModeKind.Demo);rules.countdownSeconds=0;rules.healthEnabled=true;rules.deathEnabled=false;rules.fallDamage=false;rules.punchEnabled=true;rules.friendlyFire=true;rules.island=IslandRule.Walkable;runtime.Configure(rules);runtime.StartRound();
-            var floor=GameObject.CreatePrimitive(PrimitiveType.Cube);floor.name="Arsenal native collision fixture";floor.layer=Layers.Surface;floor.transform.position=new Vector3(150,9,150);floor.transform.localScale=new Vector3(70,2,70);
+            var floor=GameObject.CreatePrimitive(PrimitiveType.Cube);floor.name="Arsenal native collision fixture";floor.transform.position=new Vector3(150,9,150);floor.transform.localScale=new Vector3(70,2,70);
             bool rosterStand = SessionState.GetBool(Key+"GripOnly",false) || SessionState.GetBool(Key+"MeleeSixOnly",false)
                 || SessionState.GetBool(Key+"SugarOnly",false);
             var stand = new Vector3(150,10.02f,150);
@@ -1946,6 +1957,8 @@ namespace DeadlyJenga.DevTools.Editor
                 stand = floor.transform.position + Vector3.up*.12f;
                 File.AppendAllText(Report,$"Map spawn {spawn}, test stand {stand}\n");
             }
+            var support = ConfigureStand(floor);
+            Physics.SyncTransforms();
             player.Place(stand,Quaternion.identity);player.InputSuspended=true;
             var created=session.SurvivorBots.SpawnOne();Check(created,"Target bot spawns");var target=created.GetComponent<CastleSurvivor>();target.GetComponent<CastleBotBrain>().enabled=false;target.InputSuspended=true;
             if (rosterStand)
@@ -1954,7 +1967,13 @@ namespace DeadlyJenga.DevTools.Editor
                 Physics.SyncTransforms();
             }
             yield return new WaitForSeconds(.4f);
-            if (rosterStand) TraceHeld(runtime,player,EquipmentKind.None,"settled");
+            if (rosterStand || SawStaffOnly)
+            {
+                TraceHeld(runtime,player,EquipmentKind.None,"settled");
+                var local = runtime.Frame.players.FirstOrDefault(x => x.id == runtime.LocalActorId);
+                Check(player.StandingBody == support && player.Alive && local != null && local.alive && !local.sinking,
+                    "Local player stands on the fixture block outside sinking sand");
+            }
             if (SessionState.GetBool(Key+"GripOnly", false))
             {
                 yield return CheckRoster(runtime,player);
@@ -2580,9 +2599,9 @@ namespace DeadlyJenga.DevTools.Editor
         static IEnumerator TestReviewedOrdnance(CastlePlaySession session, MatchModeRuntime runtime, CastleSurvivor player)
         {
             var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            floor.layer = Layers.Surface;
             floor.transform.position = new Vector3(150,9,150);
             floor.transform.localScale = new Vector3(30,2,76);
+            ConfigureStand(floor);
             var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
             wall.layer = Layers.Surface;
             wall.transform.position = new Vector3(150,14,171);
