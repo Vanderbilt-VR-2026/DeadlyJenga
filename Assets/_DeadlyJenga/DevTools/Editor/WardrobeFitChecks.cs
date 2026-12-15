@@ -31,6 +31,7 @@ namespace DeadlyJenga.DevTools.Editor
                 SessionState.EraseBool(Key + "Critters");
                 SessionState.EraseBool(Key + "Sampler");
                 SessionState.EraseBool(Key + "Accessories");
+                SessionState.EraseBool(Key + "Festival");
                 SessionState.EraseBool(Key + "MoreAccessories");
                 SessionState.EraseBool(Key + "Clothes");
                 int code = SessionState.GetInt(Key + "Exit", 2);
@@ -43,6 +44,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunClothingStudies()
         {
             SessionState.SetBool(Key + "Clothes", true);
+            RunCritters();
+        }
+
+        public static void RunFestival()
+        {
+            SessionState.SetBool(Key + "Festival", true);
             RunCritters();
         }
 
@@ -452,13 +459,15 @@ namespace DeadlyJenga.DevTools.Editor
                 bool accessories = SessionState.GetBool(Key + "Accessories", false);
                 bool clothes = SessionState.GetBool(Key + "Clothes", false);
                 bool more = SessionState.GetBool(Key + "MoreAccessories", false);
-                var kinds = more ? CandyAvatarWardrobe.MoreAccessoryStudies : clothes ? CandyAvatarWardrobe.ClothingStudies : accessories ? CandyAvatarWardrobe.AccessoryStudies : sampler ? CandyAvatarWardrobe.CandySamplerNames : new[] { "Lime Frog", "Honeybee", "Berry Bat" };
+                bool festival = SessionState.GetBool(Key + "Festival", false);
+                var kinds = festival ? CandyAvatarWardrobe.FestivalNames : more ? CandyAvatarWardrobe.MoreAccessoryStudies : clothes ? CandyAvatarWardrobe.ClothingStudies : accessories ? CandyAvatarWardrobe.AccessoryStudies : sampler ? CandyAvatarWardrobe.CandySamplerNames : new[] { "Lime Frog", "Honeybee", "Berry Bat" };
                 foreach (string kind in kinds)
                 {
                     if (rig.TryGetComponent<CandyAvatarDetail>(out var detail)) detail.enabled = false;
                     rig.SetAppearance(default);
                     var model = rig.GetComponent<CandyAvatarWardrobe>();
-                    if (more) model.PreviewMoreAccessory(rig,kind);
+                    if (festival) model.PreviewFestival(rig,kind);
+                    else if (more) model.PreviewMoreAccessory(rig,kind);
                     else if (clothes) model.PreviewClothingStudy(rig,kind);
                     else if (accessories) model.PreviewAccessoryStudy(rig,kind);
                     else if (sampler) model.PreviewCandySampler(rig,kind);
@@ -482,7 +491,20 @@ namespace DeadlyJenga.DevTools.Editor
                         File.WriteAllBytes(ProjectPath.Report("Critter-" + kind.Replace(" ","") + "-" + angle + ".png"),photo.EncodeToPNG());
                         RenderTexture.active = old;
                     }
-                    if (clothes)
+                    if (festival)
+                    {
+                        var parts = rig.GetComponentsInChildren<MeshFilter>()
+                            .Where(m => m.name.StartsWith("Visual - " + kind + " ")).ToArray();
+                        if (!parts.Any(m => m.transform.parent == rig.AppearanceBone(1)) ||
+                            !parts.Any(m => m.transform.parent == rig.AppearanceBone(0)) ||
+                            parts.Any(m => !m.sharedMesh || m.sharedMesh.vertexCount == 0))
+                            throw new InvalidOperationException("Incomplete skin " + kind);
+                        Snap("front",1.41f,new Vector3(.31f,.10f,2.68f));
+                        Snap("side",1.40f,new Vector3(-2.17f,.19f,1.35f));
+                        Snap("rear",1.38f,new Vector3(.57f,.21f,-2.66f));
+                        Snap("face",1.68f,new Vector3(.14f,.07f,1.73f));
+                    }
+                    else if (clothes)
                     {
                         var layers = rig.GetComponentsInChildren<SkinnedMeshRenderer>()
                             .Where(r => r.name.StartsWith("Visual - " + kind)).ToArray();
