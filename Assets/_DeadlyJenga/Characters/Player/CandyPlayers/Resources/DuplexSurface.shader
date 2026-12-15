@@ -83,21 +83,30 @@ Shader "DeadlyJenga/DuplexSurface"
                 if (tag == 12 && _BitePhase > 0)
                 {
                     float u = (p.z + .030) / .086;
-                    float station = clamp(floor(u + .5), 0, 4);
+                    // Blend adjacent bite times over the leading edge, even across section boundaries.
+                    float station = clamp(floor(u), 0, 4);
                     float d = u - station;
-                    float bite = smoothstep(.207, .247, _BitePhase - station * .1);
+                    float localTime = _BitePhase - station * .1;
+                    float first = smoothstep(.207, .247, localTime);
+                    float next = smoothstep(.307, .347, localTime);
+                    float span = saturate((d - .20) / .46);
+                    float blend = span * span * (3 - 2 * span);
+                    float bite = station < 4 ? lerp(first, next, blend) : first;
                     float grow = smoothstep(.69, .823, _BitePhase - saturate(u/4) * .113);
                     float cut = bite * (1 - grow);
                     float arc = saturate(abs((p.z - .143) / .216));
                     float floorY = .044 + .057 * arc * arc + .036 * pow(arc, 8);
-                    float tooth = .003 * cos(33*d + 14*p.x);
-                    float edge = min(.165, floorY + .006 + .107*d*d + tooth + .005 * abs(p.x)*16);
+                    float tooth = .0026 * cos(31.416*u + 14*p.x);
+                    float scallop = .011 * (1 - cos(6.2832*u));
+                    float edge = min(.165, floorY + .006 + scallop + tooth + .005 * abs(p.x)*16);
                     float depth = saturate((p.y - floorY) / (.165 - floorY));
                     input.positionOS.y = lerp(p.y, min(p.y, lerp(floorY, edge, depth)), cut);
                     input.positionOS.x *= 1 - cut * .17;
-                    float slope = 2.49*d - 1.15*sin(33*d + 14*p.x);
+                    float slope = .804*sin(6.2832*u) - .95*sin(31.416*u + 14*p.x);
+                    if (station < 4)
+                        slope += (first - next) * 6*span*(1-span) * (.165-edge) / .03956;
                     input.normalOS = normalize(lerp(input.normalOS, float3(.1*sign(p.x),1,-slope),
-                        cut * saturate(input.normalOS.y)));
+                        saturate(cut * 2) * saturate(input.normalOS.y)));
                     input.color.rgb = lerp(input.color.rgb, half3(1,.26,.19), cut*depth);
                 }
                 // Indexed jawbreakers, toffee rounds and paired candy charges.
