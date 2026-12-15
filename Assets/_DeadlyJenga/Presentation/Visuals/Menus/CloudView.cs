@@ -179,6 +179,7 @@ namespace DeadlyJenga.Presentation
         }
         void OnDestroy()
         {
+            EndActivity();
             foreach(var m in parcels)Destroy(m);
             if(glaze)Destroy(glaze);
             if(sky)Destroy(sky);

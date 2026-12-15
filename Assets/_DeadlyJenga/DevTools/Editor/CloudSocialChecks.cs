@@ -146,7 +146,11 @@ namespace DeadlyJenga.DevTools.Editor
                 SendUse(true);yield return null;yield return null;SendUse(false);yield return null;
                 bool action=guest&&guest.gameObject.activeSelf&&p.InputSuspended;
                 Log("Activity via E "+action+" "+(guest?guest.position.ToString():"no guest"));
-                if(action)View("activity",fountain.position+fountain.right*2+Vector3.up*1.4f,fountain.position+Vector3.up*.95f);
+                if(action)
+                {
+                    View("activity",p.viewCamera.transform.position,p.viewCamera.transform.position+p.viewCamera.transform.forward);
+                    ok&=guest.Find("Body").gameObject.activeSelf&&guest.Find("Head").gameObject.activeSelf;
+                }
                 if(p.InputSuspended){SendUse(true);yield return null;yield return null;SendUse(false);yield return null;}
                 ok&=action&&!p.InputSuspended;
                 p.Teleport(city.SafeSpawnPoint(),Quaternion.identity);

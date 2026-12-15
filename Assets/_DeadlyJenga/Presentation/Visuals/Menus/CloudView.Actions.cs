@@ -43,6 +43,39 @@ namespace DeadlyJenga.Presentation
         Transform[] joints;
         AudioSource effect;
         Transform lastAction;
+        readonly List<Renderer> hidden=new List<Renderer>();
+        Vector3 localEye;
+        Quaternion localLook;
+        bool cutaway;
+        void BeginActivity()
+        {
+            var player=DeadlyJenga.Core.Services.Session.Player;
+            foreach(var part in player.gameObject.GetComponentsInChildren<Renderer>(true))
+            {
+                if(part.forceRenderingOff||part.transform.IsChildOf(eye.transform))continue;
+                part.forceRenderingOff=true;
+                hidden.Add(part);
+            }
+            cutaway=!player.IsVR;
+            localEye=eye.transform.localPosition;
+            localLook=eye.transform.localRotation;
+        }
+        void EndActivity()
+        {
+            foreach(var part in hidden)if(part)part.forceRenderingOff=false;
+            hidden.Clear();
+            if(cutaway&&eye)eye.transform.SetLocalPositionAndRotation(localEye,localLook);
+            cutaway=false;
+        }
+        void Follow(Vector3 at,Vector3 offset)
+        {
+            if(!cutaway)return;
+            Vector3 target=at+offset;
+            if(Physics.SphereCast(at,.11f,offset.normalized,out var obstacle,offset.magnitude,
+                1<<DeadlyJenga.Core.Layers.Surface,QueryTriggerInteraction.Ignore)&&obstacle.distance>.5f)
+                target=at+offset.normalized*Mathf.Max(.45f,obstacle.distance-.09f);
+            eye.transform.SetPositionAndRotation(target,Quaternion.LookRotation(at-target,Vector3.up));
+        }
         int piano;
         float began;
         void LoadActions()
@@ -91,12 +124,13 @@ namespace DeadlyJenga.Presentation
             var anchor=activity.parent;
             if(anchor==transform||!anchor)
             {
-                if(lastAction){effect.Stop();lastAction=null;guest.gameObject.SetActive(false);}
+                if(lastAction){EndActivity();effect.Stop();lastAction=null;guest.gameObject.SetActive(false);}
                 return;
             }
             bool first=lastAction!=anchor;
             if(first)
             {
+                BeginActivity();
                 lastAction=anchor;
                 began=Time.time;
                 string kind=anchor.name.Split('|')[1];
@@ -127,7 +161,14 @@ namespace DeadlyJenga.Presentation
                 }
             }
             string action=anchor.name.Split('|')[1];
-            if(action=="drive")return;
+            if(action=="drive")
+            {
+                var car=anchor.parent;
+                Follow(car.position+Vector3.up*1.65f,Vector3.up*2.75f-car.forward*5.6f);
+                return;
+            }
+            float level=action=="sleep"?.4f:action=="sit"||action=="tea"||action=="boat"||action=="cup"?.66f:1.05f;
+            Follow(anchor.position+Vector3.up*level+anchor.forward*.22f,anchor.right*1.85f-anchor.forward*1.2f+Vector3.up*.56f);
             if(anchor.position.y>6.3f&&anchor.parent==transform)action+=" loft";
             if(!actions.TryGetValue(action,out var poses))return;
             guest.gameObject.SetActive(true);
@@ -140,7 +181,7 @@ namespace DeadlyJenga.Presentation
                 var from=poses[a,j];var to=poses[b,j];
                 t.SetLocalPositionAndRotation(Vector3.Lerp(from.point,to.point,phase-a),Quaternion.Slerp(from.rotation,to.rotation,phase-a));
                 t.localScale=Vector3.Lerp(from.scale,to.scale,phase-a);
-                bool close=(t.position-eye.transform.position).sqrMagnitude<.2f;
+                bool close=!cutaway&&(t.position-eye.transform.position).sqrMagnitude<.2f;
                 t.gameObject.SetActive(!close&&t.localScale.sqrMagnitude>.000001f);
             }
             if(effect.isPlaying&&Time.time-began>1.5f)effect.Stop();
