@@ -164,18 +164,26 @@ namespace DeadlyJenga.CandyPlayers
                 Petal(Body,t=>V(0,154+222*t,22-162*t*t),36,104);
                 Oval(Milk,V(0,-77,141),176,104,78);
                 Eyes(136,38,27);
-                Oval(Ink,V(0,-58,211),100,46,19);
+                // The upper gum and the tooth roots follow the same curved surface.
+                Paint(Ink,b=>b.Surface((a,t)=>
+                {
+                    float u = -Cos(PI*t);
+                    float r = Sin(PI*t);
+                    return .001f*V(112*u,-66+39*u*u+42*r*Cos(a),213-24*u*u+18*r*Sin(a));
+                },36,24),1);
                 for(int i=-2;i<=2;i++)
                 {
                     float x=34*i;
-                    Petal(Milk,t=>V(x,-62+9*Abs(i)+37*t,228-.0016f*x*x),15,8,1,-.67f);
+                    float u=x/112;
+                    float gum=-66+39*u*u+38*Sqrt(1-u*u);
+                    Petal(Milk,t=>V(x,gum-38+41*t,230-31*u*u-10*t*t),14,9,1,-.65f);
                 }
                 foreach(int s in Sides)
                 {
                     for(int i=0;i<3;i++)
                     {
-                        float z=52-28*i;
-                        Line(C(0x1555a2),t=>V(s*(212-6*t),-46+64*t,z+11*Sin(t*PI)),5);
+                        float z=54-30*i;
+                        Line(C(0x1555a2),t=>V(s*(218- .0024f*(z*z+Pow(62*t-31,2))),-31+62*t,z+10*Sin(t*PI)),5);
                     }
                     Oval(Body,V(s*197,1100,-118),63,171,43,s*49,Torso,17);
                 }
@@ -186,7 +194,13 @@ namespace DeadlyJenga.CandyPlayers
             {
                 tint=C(0x53d4e6);
                 Petal(Gold,t=>V(0,165+246*t,84+68*t),47,46);
-                Line(Milk,t=>V((51-42*t)*Sin(PI*6*t),204+161*t,95+45*t+(51-42*t)*Cos(PI*6*t)),9,1,5);
+                Vector3 Twist(float t)
+                {
+                    float u=.20f+.72f*t;
+                    float r=46*2*Sqrt(u*(1-u))*(1+.64f*(1-2*u));
+                    return V(r*Sin(PI*6*t),165+246*u,84+68*u+r*Cos(PI*6*t));
+                }
+                Line(Milk,Twist,8,1,4);
                 Eyes(109,22,32);
                 Smile(51,-48,22);
                 Cheeks(Rose,-39);
@@ -282,14 +296,14 @@ namespace DeadlyJenga.CandyPlayers
                     Oval(s > 0 ? Ink : Body,V(s*213,94,0),101,51,55,-s*17);
                     Oval(Rose,V(s*227,91,37),67,31,21,-s*17);
                 }
-                Oval(Ink,V(-104,62,149),97,95,51,-24,1,0,-31);
-                Oval(Milk,V(-99,41,189),48,55,29);
-                Eyes(101,42,31,18);
+                Oval(Ink,V(-104,62,138),97,95,48,-24,1,0,-31);
+                Oval(Milk,V(-99,41,185),47,53,24);
+                Eyes(101,42,31,11);
                 Oval(C(0xff9da6),V(0,-66,194),139,79,63);
                 foreach(int s in Sides) Oval(Cocoa,V(49*s,-56,251),18,12,9,-s*21);
-                Oval(Ink,V(125,1040,92),95,121,58,-24,Torso,0,39);
-                Oval(Ink,V(-73,1140,-118),114,107,67,27,Torso);
-                Oval(Ink,V(62,887,-107),83,77,63,0,Torso);
+                Oval(Ink,V(112,1040,95),96,121,37,-24,Torso,0,39);
+                Oval(Ink,V(-73,1140,-119),115,107,49,27,Torso);
+                Oval(Ink,V(62,887,-110),83,77,43,0,Torso);
                 Line(Ink,t=>V(-61*Sin(PI*t),838-298*t,-123-130*t),14,Torso);
                 Oval(Ink,V(0,529,-249),41,64,35,18,Torso);
             }
@@ -387,7 +401,8 @@ namespace DeadlyJenga.CandyPlayers
                     for(int k=0;k<3;k++)
                     {
                         var p=V(i*107,919+k*121,-107);
-                        Line(Body,t=>p+V(i*42*t,-80*t,-136*t),78,Torso,10);
+                        float spread = i*42;
+                        Line(Body,t=>p+V(spread*t,-80*t,-136*t),78,Torso,10);
                     }
             }
 
@@ -395,14 +410,14 @@ namespace DeadlyJenga.CandyPlayers
             {
                 tint=C(0x493756);
                 Ears(148,140,71,C(0xd7799b));
-                Line(Milk,t=>V(0,193*Sin(PI*t),190*Cos(PI*t)),43,1,67);
+                Line(Milk,t=>V(0,188*Sin(PI*t),187*Cos(PI*t)),43,1,58);
                 Eyes(91,40,32);
                 Pads(Milk);
                 ButtonNose(Rose,-18,245,34);
                 Bib(Milk,88);
                 Vector3 Tail(float t) => V(345*t*t,791+523*t,-118-302*Sin(t*2.4f));
                 Line(Body,Tail,78,Torso,144);
-                Line(Milk,t=>Tail(t)+V(-11,14,-65-49*t),37,Torso,65);
+                Line(Milk,t=>Tail(t)+V(-11,14,-61-43*t),37,Torso,61);
                 Dot(Milk,Tail(1)+V(11,61,-10),113,Torso);
             }
 
@@ -460,7 +475,7 @@ namespace DeadlyJenga.CandyPlayers
                 for(int i=0;i<4;i++)
                 {
                     float start=.22f+.23f*i;
-                    Line(Ink,t=>Tail(start+.06f*t),37,Torso);
+                    Paint(Ink,b=>b.Tube(t=>.001f*Tail(start+.073f*t),t=>.038f,10,18),Torso);
                 }
                 Dot(Ink,Tail(1),41,Torso);
             }
