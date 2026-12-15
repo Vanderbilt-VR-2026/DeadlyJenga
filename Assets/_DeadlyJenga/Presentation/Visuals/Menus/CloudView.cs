@@ -65,7 +65,10 @@ namespace DeadlyJenga.Presentation
             RenderSettings.sun=light;
             BuildKingdom();
             glaze=new Material(Resources.Load<Shader>("CloudSocial/Confection"));
-            foreach(var f in GetComponentsInChildren<MeshFilter>())
+            glaze.SetTexture("_SkyTex",sky.GetTexture("_SkyTex"));
+            var filters=GetComponentsInChildren<MeshFilter>();
+            FinishCity(filters);
+            foreach(var f in filters)
             {
                 if(f.GetComponent<MeshRenderer>())continue;
                 var renderer=f.gameObject.AddComponent<MeshRenderer>();
@@ -102,6 +105,7 @@ namespace DeadlyJenga.Presentation
                     for(int j=0;j<colors.Length;j++)colors[j]=i>0?new Color32(255,197,65,231):
                         box.size.y<3?new Color32(15,213,196,155):new Color32(245,60,119,160);
                     mesh.colors32=colors;
+                    mesh.uv2=null;
                     foil.GetComponent<Renderer>().sharedMaterial=glaze;
                     parcels.Add(mesh);
                 }

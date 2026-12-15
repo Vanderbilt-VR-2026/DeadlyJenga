@@ -149,6 +149,11 @@ namespace DeadlyJenga.DevTools.Editor
             bool skyReady=panorama&&panorama.width==8192&&panorama.height==4096&&!ShaderUtil.ShaderHasError(sky.shader);
             Log($"8K sky {skyReady} {panorama?.width}x{panorama?.height} {panorama?.format}");
             bool ok=skyReady&&npcs==227&&renderers.Length>1550&&audio>=20&&shader&&!ShaderUtil.ShaderHasError(shader)&&p.Grounded;
+            int sectors=renderers.Count(r=>r.name.StartsWith("Chantilly shore ")&&r.sharedMaterial.shader.name=="CloudSocial/Billow");
+            int finishes=city.GetComponentsInChildren<MeshFilter>().Count(f=>f.sharedMesh&&f.sharedMesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord1)
+                &&f.GetComponent<MeshRenderer>()?.sharedMaterial?.shader==shader);
+            Log($"Chantilly sectors {sectors}, meshes with finish channels {finishes}");
+            ok&=sectors==12&&finishes>=1578;
             var cam=new GameObject("Review").AddComponent<Camera>();
             cam.enabled=false;
             cam.farClipPlane=600;
@@ -264,6 +269,9 @@ namespace DeadlyJenga.DevTools.Editor
             View("sky",new Vector3(-18,15,-24),new Vector3(-15,23,15));
             View("sun",new Vector3(29,24,23),new Vector3(-10,41,-5));
             View("midway",new Vector3(-15,14,-88),new Vector3(-24,8,-55));
+            View("boulevard",new Vector3(-18,4.4f,-16),new Vector3(-22,6,5));
+            View("shore",new Vector3(-20,6,-81),new Vector3(-26,5,-125));
+            View("glasshouse",new Vector3(38,11,30),new Vector3(61,8,56));
             View("overview",new Vector3(-79,112,-134),Vector3.zero);
             var settings=InputSystem.settings;
             var oldBackground=settings.backgroundBehavior;

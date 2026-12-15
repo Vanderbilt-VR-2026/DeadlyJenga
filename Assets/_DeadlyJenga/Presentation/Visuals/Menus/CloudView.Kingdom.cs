@@ -289,7 +289,7 @@ namespace DeadlyJenga.Presentation
                 return m;
             }
             int puffIndex;
-            public void Puff(Vector3 center,Vector3 radius)
+            public void Puff(Vector3 center,Vector3 radius,Quaternion? orientation=null)
             {
                 int start=points.Count;
                 int tile=puffIndex++%4;
@@ -300,7 +300,7 @@ namespace DeadlyJenga.Presentation
                     float u=(float)i/steps,v=(float)j/steps;
                     float x=(u-.5f)*3.24f,y=(v-.5f)*3.24f;
                     float depth=Mathf.Sqrt(Mathf.Max(0,1-(x*x+y*y)*.57f));
-                    points.Add(center+Vector3.Scale(radius,new Vector3(x,y,-depth)));
+                    points.Add(center+(orientation??Quaternion.identity)*Vector3.Scale(radius,new Vector3(x,y,-depth)));
                     normals.Add(Vector3.back);
                     tint.Add(Color.white);
                     uvs.Add(new Vector2((tile%2+u)*.5f,(tile/2+v)*.5f));
