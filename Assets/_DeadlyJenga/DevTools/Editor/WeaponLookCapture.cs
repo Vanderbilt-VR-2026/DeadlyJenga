@@ -349,9 +349,20 @@ namespace DeadlyJenga.DevTools.Editor
                             File.AppendAllText(Report, $"FILL {kind} shader={block.GetFloat("_CandySpent"):F5} expected={expected:F5}\n");
                             if (kind == EquipmentKind.MelonRush)
                             {
-                                int seeds = model.GetComponentsInChildren<Transform>()
-                                    .Count(t => t.name.StartsWith("Seed ", StringComparison.Ordinal));
-                                Check(seeds == committed, $"Melon Rush visible seed pairs {seeds} match {committed} rounds");
+                                // Each numbered seed group owns a mesh child with the same name.
+                                var groups = model.GetComponentsInChildren<Transform>(true)
+                                    .First(t => t.name == "Animated ammunition assembly").parent;
+                                int seeds = 0;
+                                bool matches = true;
+                                for (int i = 1; i <= spec.magazine; i++)
+                                {
+                                    var group = groups.Find("Seed " + i);
+                                    bool visible = group && group.gameObject.activeInHierarchy &&
+                                        group.GetComponentsInChildren<MeshRenderer>().Any(r => r.enabled);
+                                    if (visible) seeds++;
+                                    matches &= group != null && visible == (i > spec.magazine - committed);
+                                }
+                                Check(matches && seeds == committed, $"Melon Rush visible seed pairs {seeds} match {committed} rounds");
                             }
                             Check(Mathf.Abs(block.GetFloat("_CandySpent") - expected) < .0001f,
                                 kind + " visible depletion matches actual magazine");
