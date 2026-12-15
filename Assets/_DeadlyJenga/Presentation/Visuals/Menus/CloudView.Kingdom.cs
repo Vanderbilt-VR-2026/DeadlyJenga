@@ -79,7 +79,8 @@ namespace DeadlyJenga.Presentation
             District(root,shader,"03-Hillside",29,8,9,58,2.5f,1.5f);
             District(root,shader,"04-Palace",24,15,16,61,3,-1.5f);
 
-            var bank=SkylineMaterial(shader,"BANK");
+            var bank=SkylineMaterial(Resources.Load<Shader>("CloudSocial/Billow"),null);
+            bank.mainTexture=Resources.Load<Texture2D>("CloudSocial/Cumulus");
             var shape=new SkylineShape();
             var random=new System.Random(472);
             float Range(float lo,float hi)=>Mathf.Lerp(lo,hi,(float)random.NextDouble());
@@ -90,17 +91,29 @@ namespace DeadlyJenga.Presentation
                 for(int i=0;i<count;i++)
                 {
                     float a=Range(0,6.283f),r=Range(.55f,1);
-                    float size=Range(.25f,.85f)*h;
+                    float size=Range(.35f,.95f)*h;
                     var offset=new Vector3(Mathf.Sin(a)*w*r,Range(-.55f,.6f)*h,Mathf.Cos(a)*depth*r);
                     shape.Puff(center+offset,new Vector3(size*1.3f,size,size*1.1f));
-                    shape.Puff(center+offset*1.13f+Vector3.up*size*.58f,Vector3.one*size*.55f);
+                    if(i%3==0)shape.Puff(center+offset*1.13f+Vector3.up*size*.58f,Vector3.one*size*.55f);
                 }
             }
-            Bank(-5,-6,9,55,8,11,33);
+            Bank(-22,-5,9,22,5,5,12);
+            Bank(-5,-8,8,16,6,4,11);
+            Bank(12,-6,6,17,9,5,18);
+            Bank(31,-3,9,15,8,5,14);
+            Bank(-42,-3,7,14,6,5,10);
+            Bank(-49,2,1,9,4,4,10);
+            Bank(-10,1,6,8,5,3,7);
+            Bank(2,6,9,10,6,3,9);
+            Bank(46,5,9,13,9,4,12);
+            Bank(55,17,13,10,5,5,9);
+            Bank(29,9,8,12,5,4,9);
+            Bank(15,12,13,13,6,3,10);
+            Bank(-1,13,14,8,4,3,9);
             Bank(-40,-2,1,19,5,6,17);
             Bank(-21,2,3,7,3,4,9);
             Bank(24,2,10,30,7,9,22);
-            Bank(53,11,12,11,5,7,14);
+            Bank(53,11,12,11,6,7,14);
             Bank(42,15,15,14,4,5,11);
             Bank(10,9,13,14,4,5,13);
             Bank(19,7,4,9,3,4,10);
@@ -110,6 +123,11 @@ namespace DeadlyJenga.Presentation
             Bank(-33,1,-4,12,2,3,10);
             Bank(38,10,3,8,3,4,9);
             Bank(4,7,4,6,2,2,7);
+            Bank(-22,3,0,7,1.6f,2,6);
+            Bank(48,16,5,6,2.2f,1,5);
+            Bank(26,10,6,5,1.5f,1,5);
+            Bank(-50,3,-3,6,1.6f,1,5);
+            Bank(2,13,11,5,1.8f,1,6);
             drift=Scenery(root,"Passing mist",shape.Bake(),bank).transform;
             shape=new SkylineShape();
             shape.Coach();
@@ -118,8 +136,6 @@ namespace DeadlyJenga.Presentation
         }
 
         static readonly float[] trackHeight={.425f,.442f,.46f,.475f,.488f,.498f,.508f,.518f,.526f,.535f,.548f,.565f,.61f};
-        void Update()=>MoveSkyline();
-
         void MoveSkyline()
         {
             if(!tram)return;
@@ -138,6 +154,7 @@ namespace DeadlyJenga.Presentation
 
         sealed class SkylineShape
         {
+            readonly List<Vector2> uvs=new List<Vector2>();
             readonly List<Vector3> points=new List<Vector3>();
             readonly List<Vector3> normals=new List<Vector3>();
             readonly List<Color> tint=new List<Color>();
@@ -150,29 +167,29 @@ namespace DeadlyJenga.Presentation
             public Mesh Bake()
             {
                 var m=new Mesh{name="Bonbon Heights"};
+                if(uvs.Count!=0)m.SetUVs(0,uvs);
                 m.SetVertices(points);m.SetNormals(normals);m.SetColors(tint);m.SetTriangles(indices,0);
                 return m;
             }
+            int puffIndex;
             public void Puff(Vector3 center,Vector3 radius)
             {
                 int start=points.Count;
-                const int rows=8,cols=14;
-                for(int j=0;j<=rows;j++)
+                int tile=puffIndex++%4;
+                const int steps=6;
+                for(int j=0;j<=steps;j++)
+                for(int i=0;i<=steps;i++)
                 {
-                    float angle=(j/(float)rows-.5f)*Mathf.PI;
-                    for(int i=0;i<cols;i++)
-                    {
-                        float a=2*Mathf.PI*i/cols;
-                        var n=new Vector3(Mathf.Sin(a)*Mathf.Cos(angle),Mathf.Sin(angle),Mathf.Cos(a)*Mathf.Cos(angle));
-                        var p=center+Vector3.Scale(radius,n);
-                        float noise=Mathf.PerlinNoise(p.x*.48f+p.z*.24f,p.y*.59f);
-                        points.Add(p+(p-center)*((noise-.5f)*.19f));
-                        normals.Add(new Vector3(n.x/radius.x,n.y/radius.y,n.z/radius.z).normalized);
-                        tint.Add(new Color(Mathf.Clamp01(.51f+n.y*.37f+p.y*.018f),noise,0,1));
-                        if(j==rows)continue;
-                        int b=start+j*cols+i,c=start+j*cols+(i+1)%cols;
-                        Face(b,c,c+cols,b+cols);
-                    }
+                    float u=(float)i/steps,v=(float)j/steps;
+                    float x=(u-.5f)*3.24f,y=(v-.5f)*3.24f;
+                    float depth=Mathf.Sqrt(Mathf.Max(0,1-(x*x+y*y)*.57f));
+                    points.Add(center+Vector3.Scale(radius,new Vector3(x,y,-depth)));
+                    normals.Add(Vector3.back);
+                    tint.Add(Color.white);
+                    uvs.Add(new Vector2((tile%2+u)*.5f,(tile/2+v)*.5f));
+                    if(i==steps||j==steps)continue;
+                    int b=start+j*(steps+1)+i;
+                    Face(b,b+steps+1,b+steps+2,b+1);
                 }
             }
             void Box(Vector3 center,Vector3 size,Color color)

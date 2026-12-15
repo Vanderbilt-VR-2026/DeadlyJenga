@@ -135,13 +135,15 @@ namespace DeadlyJenga.DevTools.Editor
             LookAcross("west",-75,46);
             LookAcross("north",-21,83);
             LookAcross("east",52,60);
+            LookAcross("gardens",31,85);
+            LookAcross("promenade",-43,70);
             cam.fieldOfView=28;
             View("kingdom-detail",new Vector3(-26,15,32),skylineAim);
             cam.fieldOfView=60;
             yield return new WaitForSeconds(.6f);
             bool animated=(carStart-carView.position).sqrMagnitude>.00001f&&(mistStart-mist.position).sqrMagnitude>.000001f;
-            int art=layers.Count(r=>r.sharedMaterial.mainTexture is Texture2D t&&t.width>=2048);
-            bool intact=layers.Length==7&&art==4&&animated&&layers.All(r=>!ShaderUtil.ShaderHasError(r.sharedMaterial.shader)
+            int art=layers.Count(r=>r.sharedMaterial.shader.name=="CloudSocial/Kingdom"&&r.sharedMaterial.mainTexture is Texture2D t&&t.width>=2048);
+            bool intact=layers.Count(r=>r.sharedMaterial.mainTexture?.name=="Cumulus")==2&&layers.Length==7&&art==4&&animated&&layers.All(r=>!ShaderUtil.ShaderHasError(r.sharedMaterial.shader)
                 &&Vector3.Distance(p.viewCamera.transform.position,r.bounds.center)+r.bounds.extents.magnitude<p.viewCamera.farClipPlane)
                 &&heights.GetComponentsInChildren<Collider>().Length==0;
             Log($"Kingdom ready {intact}, layers {layers.Length}, strips {art}, animated {animated}");

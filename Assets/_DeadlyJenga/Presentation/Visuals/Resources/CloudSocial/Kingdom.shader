@@ -11,7 +11,7 @@ Shader "CloudSocial/Kingdom"
    #pragma vertex Vert
    #pragma fragment Frag
    #pragma multi_compile_instancing
-   #pragma multi_compile_local _ BANK COACH
+   #pragma multi_compile_local _ COACH
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
    TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
    struct V { float3 p:POSITION; float3 n:NORMAL; float2 uv:TEXCOORD0; float4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -33,14 +33,9 @@ Shader "CloudSocial/Kingdom"
     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
     float3 n=normalize(i.normal);
     float3 sun=normalize(float3(-.5,.7,-.35));
-    float3 view=GetWorldSpaceNormalizeViewDir(i.world);
+
     float3 col;
-    #if defined(BANK)
-     float rim=pow(1-saturate(dot(n,view)),3);
-     float lit=smoothstep(-.65,1,dot(n,sun)*.55+i.color.r*.95-.32);
-     col=lerp(float3(.38,.34,.64),float3(1,.905,.88),lit);
-     col+=float3(.12,.12,.14)*rim+.08*i.color.g;
-    #elif defined(COACH)
+    #if defined(COACH)
      col=i.color.rgb*(.72+.38*saturate(dot(n,sun)))+i.color.a*float3(.6,.36,.06);
     #else
      float4 tex=SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,i.uv);
