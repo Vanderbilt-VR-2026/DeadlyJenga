@@ -1904,7 +1904,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (owner != local || !clip) return;
                 var voice = sources.FirstOrDefault(s => s && s.clip == clip && s.enabled && !s.mute && s.volume > 0);
                 File.AppendAllText(Report, $"VOICE {clip.name} volume={voice?.volume:F3} priority={voice?.priority} loaded={clip.loadState}\n");
-                if (voice) heard.Add(clip.name);
+                if (voice && clip.loadState == AudioDataLoadState.Loaded) heard.Add(clip.name);
             }
             CandyAudioEngine.OneShotPlayed += Record;
             try { yield return CheckMeleeActions(runtime, player, target, heard); }

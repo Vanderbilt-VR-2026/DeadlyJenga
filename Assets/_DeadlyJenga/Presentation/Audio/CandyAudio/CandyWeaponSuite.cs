@@ -222,6 +222,32 @@ namespace DeadlyJenga.CandyAudio
             return sound != null && engine.PlayCue(sound, position, 1, owner, 1, local);
         }
 
+        internal static System.Collections.IEnumerator WarmMelee(EquipmentActionFrame action)
+        {
+            string weapon = MeleeId(action);
+            if (weapon == null) yield break;
+            // Start all takes asynchronously during the draw, before a random take is requested.
+            var pending = new List<ResourceRequest>(3 * Takes);
+            int count = action.kind >= EquipmentKind.MacaronMaul && action.kind <= EquipmentKind.HoneyHavoc ? 3 : Takes;
+            foreach (string cue in new[] { "swing", "hit-block", "hit-player" })
+            {
+                string key = weapon + "_" + cue;
+                if (cues.ContainsKey(key)) continue;
+                for (int i = 1; i <= count; i++)
+                    pending.Add(Resources.LoadAsync<AudioClip>(ClipPath(key, i)));
+            }
+            foreach (var request in pending)
+            {
+                if (!request.isDone) yield return request;
+                if (request.asset is AudioClip clip && clip.loadState == AudioDataLoadState.Unloaded)
+                    clip.LoadAudioData();
+            }
+            // Use the normal cache, including any synchronous fallback from an immediate swing.
+            Cue(weapon, "swing");
+            Cue(weapon, "hit-block");
+            Cue(weapon, "hit-player");
+        }
+
         internal static System.Collections.IEnumerator WarmHurt(string cue)
         {
             string key = "body_" + cue;
