@@ -63,11 +63,32 @@ namespace DeadlyJenga.CandyPlayers
             static readonly Color Strap=C(0x202036), Edge=C(0x484866), CherryRed=C(0xe72049),
                 Hardware=C(0xffb733), Glow=C(0x24ffdf), OliveWeb=C(0x54603c);
 
+            Vector3 WebPoint(float t,float width,int s,float lift)
+            {
+                // Trace one continuous loop over the shoulder and around the opposite hip.
+                float u=Clamp01(t<.5f ? t*3 : (5f/6-t)*3);
+                float y=Lerp(870,1230,u);
+                var p=Chest(s*Lerp(-105,105,u)+width,y,lift);
+                if(t<1f/3) return p;
+                if(t<.5f)
+                {
+                    float a=(t-1f/3)*6*PI;
+                    return V(p.x+s*25*Sin(a),y+(83+lift)*Sin(a),p.z*Cos(a));
+                }
+                if(t<5f/6) return V(p.x,y,-p.z);
+                float b=(t-5f/6)*6*PI;
+                float hip=-s*(SizeAt(y).x+lift);
+                return V(Lerp(p.x,hip,Sin(b)),y+width*s*Sin(b),-p.z*Cos(b));
+            }
             void Band(Color c,int s,float lift)
             {
-                Panel(c,815,1280,-135*s-64,-135*s+64,135*s-64,135*s+64,lift);
+                Paint(c,b=>b.Surface((a,t)=>.001f*WebPoint(t,56*Sin(a),s,lift+12*Cos(a)),96,24),Torso);
                 foreach(int side in Sides)
-                    Seam(Edge,-135*s+54*side,815,135*s+54*side,1280,6,lift+7);
+                for(int j=0;j<6;j++)
+                {
+                    int segment=j;
+                    Line(Edge,t=>WebPoint((segment+t)/6,49*side,s,lift+6),6,Torso);
+                }
             }
             void CandyRow(int s,float lift,Color shell)
             {
@@ -105,8 +126,15 @@ namespace DeadlyJenga.CandyPlayers
             }
             void Kit3()
             {
-                CandyRow(-1,5,Glow);
-                CandyRow(1,58,CherryRed);
+                Band(Strap,-1,5);
+                foreach(int i in new[]{-3,-2,2,3})
+                {
+                    Vector3 P(float u)=>Chest(-29*i-u,1048+i*50-u*.58f,30);
+                    Line(Glow,t=>P(-32+57*t),21,Torso);
+                    Line(Hardware,t=>P(26+10*t),23,Torso);
+                    Line(Edge,t=>P(-12+11*t)+V(0,0,5),22,Torso);
+                }
+                CandyRow(1,22,CherryRed);
             }
             void Pocket(float x,float y,Color c,Color latch)
             {
@@ -181,7 +209,7 @@ namespace DeadlyJenga.CandyPlayers
 
             void Kit11()
             {
-                Temples(Strap);
+                Temples(Strap,36);
                 SoftBlock(Strap,V(0,41,196),180,64,43);
                 for(int i=-1;i<=1;i++)
                 {
@@ -193,7 +221,8 @@ namespace DeadlyJenga.CandyPlayers
             }
             void Kit12()
             {
-                Temples(Strap,-55);
+                foreach(int s in Sides)
+                    Line(Strap,t=>V(s*(140+78*Sin(t*PI*.54f)),-65+29*t,166-215*t),17);
                 Oval(Strap,V(0,-83,154),173,107,83);
                 Oval(Milk,V(0,-69,199),118,69,46);
                 foreach(int s in Sides)

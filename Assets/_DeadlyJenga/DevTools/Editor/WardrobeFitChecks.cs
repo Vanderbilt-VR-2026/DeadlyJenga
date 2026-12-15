@@ -521,7 +521,7 @@ namespace DeadlyJenga.DevTools.Editor
                         Snap("front",1.23f,new Vector3(.33f,.09f,2.82f));
                         Snap("side",1.24f,new Vector3(-2.52f,.16f,1.21f));
                         Snap("rear",1.24f,new Vector3(.45f,.18f,-2.8f));
-                        Snap("face",head ? 1.66f : item==1 ? .875f : 1.07f,head ? new Vector3(.39f,.1f,1.70f) : new Vector3(.42f,.1f,item>=17 ? -2.38f : 2.20f));
+                        Snap("face",head ? 1.48f : item==1 ? .875f : 1.07f,head ? new Vector3(.39f,.1f,1.70f) : new Vector3(.42f,.1f,item>=17 ? -2.38f : 2.20f));
                     }
                     else if (festival || enc)
                     {
