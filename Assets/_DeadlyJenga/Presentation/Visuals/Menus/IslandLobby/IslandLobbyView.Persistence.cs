@@ -9,6 +9,7 @@ namespace DeadlyJenga.CastlePrototype
         void LobbyResidenceChanged(GameObject owner,string state)
         {
             if (owner != gameObject) return;
+            if (state == "LobbyParked") ReleaseFollowView();
             if (state is "LobbyVisitOpened" or "LobbyResumed")
                 GetComponent<SessionPresentation>()?.ResetLobbyTablet();
             if (!Environment) return;

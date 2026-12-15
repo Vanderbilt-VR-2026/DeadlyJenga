@@ -262,7 +262,12 @@ namespace DeadlyJenga.CastlePrototype
                     walking=Vector2.ClampMagnitude(walking+DesktopGamepad.Move,1);
                     pressed|=DesktopGamepad.JumpPressed;held|=DesktopGamepad.JumpHeld;
                     sprintInput|=DesktopGamepad.Current!=null;sprintClick|=DesktopGamepad.SprintPressed;sprintHeld|=DesktopGamepad.SprintHeld;
-                    if (!RouteEmoteLook(DesktopGamepad.Look, walking.sqrMagnitude > .001f || pressed))
+                    // Only the desktop lobby follow view borrows look input for a held orbit.
+                    var session = Services.Session;
+                    bool orbit = viewCamera && !viewCamera.enabled && session?.ActiveCamera == viewCamera &&
+                        (session is ILobbyControls || session is ILobbyMatchVisitControls { VisitingLobby: true }) &&
+                        (m?.middleButton.isPressed == true || DesktopGamepad.Current?.dpad.left.isPressed == true);
+                    if (!RouteEmoteLook(DesktopGamepad.Look, walking.sqrMagnitude > .001f || pressed) && !orbit)
                     {
                         Vector2 delta = m!=null&&Cursor.lockState==CursorLockMode.Locked?m.delta.ReadValue()*mouseSensitivity:Vector2.zero;
                         delta+=DesktopGamepad.Look*PlayerPrefs.GetFloat("DeadlyJenga.GamepadLookSpeed",180f)*Time.deltaTime;
