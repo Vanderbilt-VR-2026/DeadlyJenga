@@ -12,7 +12,7 @@ namespace DeadlyJenga.CandyPlayers
         ILocalEmoteView bashEmote;
         IMatchRuntime bashViewRuntime;
         string bashEpoch;
-        int bashSequence;
+        int bashSequence, cancelledBashThrough;
         float acceptedBashAt = float.NegativeInfinity;
         EquipmentKind acceptedBashKind;
         bool acceptedBashLeft;
@@ -33,9 +33,9 @@ namespace DeadlyJenga.CandyPlayers
             var runtime = MatchRuntime.Current;
             var frame = runtime?.Frame;
             if (frame == null) return;
-            bashViewRuntime = runtime;
-            bashEpoch = frame.equipmentEpoch;
-            bashSequence = frame.equipmentSequence;
+            // Cancelling a jab must not consume an unpresented shot or reload.
+            if (ReferenceEquals(runtime, bashViewRuntime) && frame.equipmentEpoch == bashEpoch)
+                cancelledBashThrough = frame.equipmentSequence;
         }
 
         void UpdateWeaponBash(EquipmentState state)
@@ -108,6 +108,7 @@ namespace DeadlyJenga.CandyPlayers
                 bashViewRuntime = runtime;
                 bashEpoch = frame.equipmentEpoch;
                 bashSequence = frame.equipmentSequence;
+                cancelledBashThrough = bashSequence;
                 acceptedBashAt = float.NegativeInfinity;
                 primaryKickAt=pairedKickAt=float.NegativeInfinity;
                 return;
@@ -135,7 +136,7 @@ namespace DeadlyJenga.CandyPlayers
                         pairedKickAt=Time.time;
                     else primaryKickAt=Time.time;
                 }
-                if (action.kind != state.kind || action.action != EquipmentAction.Bash || action.remaining < .40f ||
+                if (action.id <= cancelledBashThrough || action.kind != state.kind || action.action != EquipmentAction.Bash || action.remaining < .40f ||
                     !CanBash(state)) continue;
                 acceptedBashAt = Time.time;
                 acceptedBashKind = state.kind;

@@ -296,15 +296,46 @@ namespace DeadlyJenga.DevTools.Editor
                         Quaternion.LookRotation((wall.transform.position - (eyePoint + front * .4f)).normalized));
                     int before = runtime.Frame.equipmentSequence;
                     var held = (IHeldEquipmentRuntime)runtime;
+                    var rest = eye.InverseTransformPoint(model.position);
+                    var restRotation = Quaternion.Inverse(eye.rotation) * model.rotation;
+                    float travel = 0, tilt = 0;
+                    void SampleGrip()
+                    {
+                        var position = eye.InverseTransformPoint(model.position);
+                        travel = Mathf.Max(travel, (rest - position).z);
+                        tilt = Mathf.Max(tilt, Quaternion.Angle(restRotation, Quaternion.Inverse(eye.rotation) * model.rotation));
+                    }
                     bool fired;
                     if (spec.charge > 0 || spec.automatic)
                     {
                         fired = held.RequestEquipmentTrigger(true, aim);
                         float holdUntil = Time.time + spec.charge + .25f;
-                        while (Time.time < holdUntil) { fired |= held.RequestEquipmentTrigger(true, aim); yield return new WaitForSeconds(.06f); }
+                        while (Time.time < holdUntil)
+                        {
+                            fired |= held.RequestEquipmentTrigger(true, aim);
+                            if (focused) { yield return null; SampleGrip(); }
+                            else yield return new WaitForSeconds(.06f);
+                        }
                     }
                     else fired = runtime.RequestEquipmentAttack(aim);
-                    yield return new WaitForSeconds(.06f);
+                    if (focused)
+                    {
+                        for (int step = 0; step < 3; step++) { yield return null; SampleGrip(); }
+                        var stateAfterShot = runtime.EquipmentFor(runtime.LocalActorId);
+                        Check(fired && stateAfterShot.rounds < spec.magazine, kind + " accepted and spent ammo");
+                        File.AppendAllText(Report, $"MOTION {kind} retreat={travel:F5} angle={tilt:F3} rounds={stateAfterShot.rounds}\n");
+                        Check(travel > .001f || tilt > .4f, kind + " held model responds to fire");
+                        if (kind != EquipmentKind.DualUzi)
+                        {
+                            var surface = model.GetComponentsInChildren<MeshRenderer>().First(r => r.sharedMaterial.HasProperty("_CandySpent"));
+                            var block = new MaterialPropertyBlock();
+                            surface.GetPropertyBlock(block);
+                            float expected = 1 - stateAfterShot.rounds / (float)spec.magazine;
+                            Check(Mathf.Abs(block.GetFloat("_CandySpent") - expected) < .0001f,
+                                kind + " visible depletion matches actual magazine");
+                        }
+                    }
+                    else yield return new WaitForSeconds(.06f);
                     ShootFirstPerson(view, close, rt, pixels, kind + "-6-fire.jpg");
                     if (spec.charge > 0 || spec.automatic) held.RequestEquipmentTrigger(false, aim);
                     File.AppendAllText(Report, $"  {kind} fire request accepted {fired}\n");
