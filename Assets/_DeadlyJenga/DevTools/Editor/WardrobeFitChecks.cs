@@ -32,6 +32,7 @@ namespace DeadlyJenga.DevTools.Editor
                 SessionState.EraseBool(Key + "Sampler");
                 SessionState.EraseBool(Key + "Accessories");
                 SessionState.EraseBool(Key + "Festival");
+                SessionState.EraseBool(Key + "Encore");
                 SessionState.EraseBool(Key + "MoreAccessories");
                 SessionState.EraseBool(Key + "Clothes");
                 int code = SessionState.GetInt(Key + "Exit", 2);
@@ -44,6 +45,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunClothingStudies()
         {
             SessionState.SetBool(Key + "Clothes", true);
+            RunCritters();
+        }
+
+        public static void RunEncore()
+        {
+            SessionState.SetBool(Key + "Encore", true);
             RunCritters();
         }
 
@@ -459,14 +466,16 @@ namespace DeadlyJenga.DevTools.Editor
                 bool accessories = SessionState.GetBool(Key + "Accessories", false);
                 bool clothes = SessionState.GetBool(Key + "Clothes", false);
                 bool more = SessionState.GetBool(Key + "MoreAccessories", false);
+                bool enc = SessionState.GetBool(Key + "Encore", false);
                 bool festival = SessionState.GetBool(Key + "Festival", false);
-                var kinds = festival ? CandyAvatarWardrobe.FestivalNames : more ? CandyAvatarWardrobe.MoreAccessoryStudies : clothes ? CandyAvatarWardrobe.ClothingStudies : accessories ? CandyAvatarWardrobe.AccessoryStudies : sampler ? CandyAvatarWardrobe.CandySamplerNames : new[] { "Lime Frog", "Honeybee", "Berry Bat" };
+                var kinds = enc ? CandyAvatarWardrobe.EncoreNames : festival ? CandyAvatarWardrobe.FestivalNames : more ? CandyAvatarWardrobe.MoreAccessoryStudies : clothes ? CandyAvatarWardrobe.ClothingStudies : accessories ? CandyAvatarWardrobe.AccessoryStudies : sampler ? CandyAvatarWardrobe.CandySamplerNames : new[] { "Lime Frog", "Honeybee", "Berry Bat" };
                 foreach (string kind in kinds)
                 {
                     if (rig.TryGetComponent<CandyAvatarDetail>(out var detail)) detail.enabled = false;
                     rig.SetAppearance(default);
                     var model = rig.GetComponent<CandyAvatarWardrobe>();
-                    if (festival) model.PreviewFestival(rig,kind);
+                    if (enc) model.PreviewEncore(rig,kind);
+                    else if (festival) model.PreviewFestival(rig,kind);
                     else if (more) model.PreviewMoreAccessory(rig,kind);
                     else if (clothes) model.PreviewClothingStudy(rig,kind);
                     else if (accessories) model.PreviewAccessoryStudy(rig,kind);
@@ -491,7 +500,7 @@ namespace DeadlyJenga.DevTools.Editor
                         File.WriteAllBytes(ProjectPath.Report("Critter-" + kind.Replace(" ","") + "-" + angle + ".png"),photo.EncodeToPNG());
                         RenderTexture.active = old;
                     }
-                    if (festival)
+                    if (festival || enc)
                     {
                         var parts = rig.GetComponentsInChildren<MeshFilter>()
                             .Where(m => m.name.StartsWith("Visual - " + kind + " ")).ToArray();
