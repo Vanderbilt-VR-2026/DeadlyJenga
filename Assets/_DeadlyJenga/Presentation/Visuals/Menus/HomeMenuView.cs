@@ -119,6 +119,17 @@ namespace DeadlyJenga.Presentation
             playIcon.raycastTarget = false;
             var developer = ButtonAt(entryPage.transform,"DEVELOPER MODE",new Vector2(0,-118),new Vector2(348,58),controls.Demo);
             developer.GetComponentInChildren<Text>().fontSize = 22;
+            if (source is ICloudCityEntry city)
+            {
+                var visit = ButtonAt(entryPage.transform,"CLOUD CITY",new Vector2(0,-184),new Vector2(348,54),() =>
+                {
+                    if (controls.Busy || Services.Session != null) return;
+                    city.EnterCloudCity();
+                    if (Services.Session is Component host) host.gameObject.AddComponent<CloudView>();
+                });
+                visit.GetComponentInChildren<Text>().fontSize = 22;
+                visit.image.color = new Color(.12f,.52f,.71f);
+            }
             quickPage=Node("Quick Play",content,new Vector2(0,-70),new Vector2(620,520)).gameObject;
             BuildQuickPlay();
             joinPage=Node("Join a session",content,new Vector2(0,-65),new Vector2(620,520)).gameObject;

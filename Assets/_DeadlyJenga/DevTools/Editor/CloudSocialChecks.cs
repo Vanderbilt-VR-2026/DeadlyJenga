@@ -1,0 +1,142 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections;
+using DeadlyJenga.Core;
+using DeadlyJenga.CastlePrototype;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using Object=UnityEngine.Object;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    [InitializeOnLoad]
+    public static class CloudSocialChecks
+    {
+        const string Key="CloudSocialCheck";
+        static string Report=>ProjectPath.Report("CloudSocial.txt");
+        static CloudSocialChecks()
+        {
+            EditorApplication.playModeStateChanged+=state=>
+            {
+                if(!SessionState.GetBool(Key,false))return;
+                if(state==PlayModeStateChange.EnteredPlayMode)
+                {
+                    var driver=new GameObject(Key).AddComponent<MayhemMarinaChecksDriver>();
+                    Object.DontDestroyOnLoad(driver.gameObject);
+                    driver.StartCoroutine(Check());
+                }
+                if(state!=PlayModeStateChange.EnteredEditMode)return;
+                SessionState.SetBool(Key,false);
+                int code=SessionState.GetInt(Key+"Exit",2);
+                if(SessionState.GetString("DJWarm.id","")!="")File.WriteAllText("Logs/Warm/exit.txt",code.ToString());
+                else EditorApplication.Exit(code);
+            };
+        }
+        public static void RunBatch()
+        {
+            if(!Application.isBatchMode)throw new InvalidOperationException("Batch only");
+            EditorSceneManager.OpenScene(ProjectPath.Find("Home.unity"));
+            File.WriteAllText(Report,"Home / Cloud City\n");
+            SessionState.SetInt(Key+"Exit",2);
+            SessionState.SetBool(Key,true);
+            EditorApplication.EnterPlaymode();
+        }
+        static void Log(string text)
+        {
+            Debug.Log(text);
+            File.AppendAllText(Report,text+"\n");
+        }
+        static IEnumerator Check()
+        {
+            var steps=Visit();
+            while(true)
+            {
+                try
+                {
+                    if(!steps.MoveNext())break;
+                }
+                catch(Exception e){Log(e.ToString());break;}
+                yield return steps.Current;
+            }
+            EditorApplication.ExitPlaymode();
+        }
+        static Button Entry()=>Object.FindObjectsByType<Button>(FindObjectsSortMode.None)
+            .FirstOrDefault(b=>b.GetComponentInChildren<Text>()?.text=="CLOUD CITY");
+        static IEnumerator Visit()
+        {
+            for(int i=0;i<45;i++)yield return null;
+            var button=Entry();
+            if(!button)throw new Exception("Missing Home entry");
+            Log("Button present. Interactable "+button.interactable);
+            button.onClick.Invoke();
+            float start=Time.realtimeSinceStartup;
+            while(Services.Session?.Player==null&&Time.realtimeSinceStartup-start<125)yield return null;
+            var city=Object.FindFirstObjectByType<CloudVisit>();
+            if(!city||city.Player==null)throw new Exception("City load failed");
+            Log("Loaded in "+(Time.realtimeSinceStartup-start));
+            for(int i=0;i<20;i++)yield return null;
+            var p=city.Player.gameObject.GetComponent<CastleSurvivor>();
+            int npcs=city.GetComponentsInChildren<CapsuleCollider>().Length;
+            var renderers=city.GetComponentsInChildren<MeshRenderer>();
+            var shader=Resources.Load<Shader>("CloudSocial/Confection");
+            int audio=city.GetComponentsInChildren<AudioSource>().Count(a=>a.clip);
+            Log($"Residents {npcs}, renderers {renderers.Length}, audio {audio}, player {p.transform.position}, grounded {p.Grounded}");
+            bool ok=npcs==227&&renderers.Length>1550&&audio>=20&&shader&&!ShaderUtil.ShaderHasError(shader)&&p.Grounded;
+            var cam=new GameObject("Review").AddComponent<Camera>();
+            cam.enabled=false;
+            cam.farClipPlane=600;
+            var target=new RenderTexture(1120,630,24);
+            cam.targetTexture=target;
+            var pixel=new Texture2D(1120,630,TextureFormat.RGB24,false);
+            void View(string name,Vector3 at,Vector3 aim)
+            {
+                cam.transform.SetPositionAndRotation(at,Quaternion.LookRotation(aim-at));
+                var old=RenderTexture.active;
+                cam.Render();RenderTexture.active=target;
+                pixel.ReadPixels(new Rect(0,0,1120,630),0,0);
+                RenderTexture.active=old;
+                File.WriteAllBytes(ProjectPath.Report("City-"+name+".png"),pixel.EncodeToPNG());
+            }
+            View("arrival",p.viewCamera.transform.position,p.viewCamera.transform.position+Vector3.forward);
+            View("square",new Vector3(-18,13,-21),new Vector3(-16,6,12));
+            View("midway",new Vector3(-15,14,-88),new Vector3(-24,8,-55));
+            View("overview",new Vector3(105,138,-151),Vector3.zero);
+            cam.targetTexture=null;target.Release();Object.Destroy(target);Object.Destroy(pixel);Object.Destroy(cam.gameObject);
+            p.externallyDriven=true;
+            var before=p.transform.position;
+            for(int i=0;i<30;i++)p.Simulate(Vector2.up,false,1/60f);
+            bool walk=p.transform.position.z-before.z>.8f;
+            Log("Walk "+walk+" "+p.transform.position);
+            p.Teleport(new Vector3(-12,2.91f,-27.64f),Quaternion.identity);
+            for(int i=0;i<25;i++)p.Simulate(Vector2.zero,false,1/60f);
+            p.Simulate(Vector2.up,true,1/60f);
+            bool vault=false,climb=false;
+            for(int i=0;i<100;i++)
+            {
+                yield return null;
+                p.Simulate(Vector2.up,i%4==3&&!vault,1/60f);
+                vault|=p.Vaulting;
+                if(vault&&!p.Vaulting)break;
+            }
+            Log("Vault "+vault+" "+p.transform.position);
+            vault&=p.transform.position.y>4.9f;
+            p.Teleport(new Vector3(-12,5.2f,-25.44f),Quaternion.identity);
+            for(int i=0;i<25;i++)p.Simulate(Vector2.zero,false,1/60f);
+            for(int i=0;i<60;i++)
+            {
+                yield return null;
+                p.Simulate(Vector2.up,i==0,1/60f,true);
+                climb|=p.Climbing;
+            }
+            Log("Climb "+climb+" "+p.transform.position);
+            city.SetMenu(true);
+            for(int i=0;i<60;i++)yield return null;
+            bool back=Entry()&&Services.Session==null&&Services.World==null;
+            Log("Home return "+back);
+            if(ok&&walk&&vault&&climb&&back)SessionState.SetInt(Key+"Exit",0);
+        }
+    }
+}
