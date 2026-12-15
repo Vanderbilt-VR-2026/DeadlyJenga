@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace DeadlyJenga.CandyPlayers
 {
-    internal static class CandyHairMeshes
+    internal static partial class CandyHairMeshes
     {
         static readonly Dictionary<AvatarHair, Mesh> hair = new Dictionary<AvatarHair, Mesh>();
         static readonly Dictionary<AvatarHair, Mesh> ties = new Dictionary<AvatarHair, Mesh>();

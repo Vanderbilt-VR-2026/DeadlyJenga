@@ -26,6 +26,7 @@ namespace DeadlyJenga.DevTools.Editor
                 SessionState.SetBool(Key, false);
                 SessionState.EraseBool(Key + "SecondTrio");
                 SessionState.EraseBool(Key + "Hair");
+                SessionState.EraseBool(Key + "Studies");
                 SessionState.EraseBool(Key + "Critters");
                 SessionState.EraseBool(Key + "Sampler");
                 int code = SessionState.GetInt(Key + "Exit", 2);
@@ -44,6 +45,12 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunCritters()
         {
             SessionState.SetBool(Key + "Critters", true);
+            RunBatch();
+        }
+
+        public static void RunHairStudies()
+        {
+            SessionState.SetBool(Key + "Studies", true);
             RunBatch();
         }
 
@@ -249,6 +256,97 @@ namespace DeadlyJenga.DevTools.Editor
             Debug.Log("PASS Wardrobe three paired skin portraits and 144 motion samples");
         }
 
+        static IEnumerator ReviewHairStudies(CandyPlayerRig prefab, Camera camera, CandyAvatarFrame frame)
+        {
+            const int layer = 30;
+            var previous = camera.targetTexture;
+            var old = RenderTexture.active;
+            var target = RenderTexture.GetTemporary(480,528,24);
+            var photo = new Texture2D(480,528,TextureFormat.RGB24,false);
+            camera.cullingMask = 1 << layer;
+            camera.targetTexture = target;
+            var block = new MaterialPropertyBlock();
+            var blue = new Color32(36,158,238,255);
+            var palette = new Color32[] {
+                new(244,97,149,255), new(47,151,246,255), new(145,94,239,255), new(255,140,59,255),
+                new(78,207,168,255), new(235,86,122,255), new(182,105,70,255), new(255,98,145,255),
+                new(96,118,230,255), new(172,93,221,255)
+            };
+            int index = 0;
+            foreach (var style in CandyAvatarWardrobe.HairStudyNames)
+            {
+                string prefix = "HairStudy-" + (++index).ToString("D2") + "-";
+                void Capture(string view, Vector3 offset)
+                {
+                    var aim = frame.feet + Vector3.up*1.68f;
+                    camera.transform.position = aim+offset;
+                    camera.transform.LookAt(aim);
+                    camera.Render();
+                    RenderTexture.active = target;
+                    photo.ReadPixels(new Rect(0,0,480,528),0,0);
+                    File.WriteAllBytes(ProjectPath.Report(prefix+view+".png"),photo.EncodeToPNG());
+                    RenderTexture.active = old;
+                }
+                var front = new Vector3(.31f,.075f,1.72f);
+                foreach (bool fox in new[] {false,true})
+                {
+                    var rig = Object.Instantiate(prefab);
+                    if (rig.TryGetComponent<CandyAvatarDetail>(out var detail)) detail.enabled=false;
+                    rig.SetColor(7);
+                    rig.SetTint(blue);
+                    var look = new AvatarAppearance {
+                        skin = fox ? AvatarSkin.Fox : AvatarSkin.Default,
+                        eyewear = fox ? AvatarEyewear.Round : AvatarEyewear.None,
+                        hairShade = fox ? AvatarHairShade.Dark : AvatarHairShade.Match
+                    };
+                    rig.SetAppearance(look);
+                    var part = rig.GetComponent<CandyAvatarWardrobe>().PreviewHairStudy(rig,style);
+                    var mesh = part.GetComponent<MeshFilter>().sharedMesh;
+                    if (!mesh || mesh.vertexCount == 0 || mesh.vertices.Any(v=>!float.IsFinite(v.sqrMagnitude))
+                        || part.transform.parent != rig.HeadAnchor || !part.sharedMaterial.shader.isSupported)
+                        throw new InvalidOperationException("Invalid style " + style);
+                    foreach(var item in rig.GetComponentsInChildren<Renderer>()) item.gameObject.layer=layer;
+                    for (int i=0;i<30;i++) rig.ApplyFrame(frame,true,1f/60);
+                    yield return null;
+                    if (fox) Capture("fox",front);
+                    else
+                    {
+                        Color Shade(AvatarHairShade shade)
+                        {
+                            look.hairShade = shade;
+                            rig.SetAppearance(look);
+                            rig.ApplyFrame(frame,true,1f/60);
+                            if (!part || !part.gameObject.activeInHierarchy || part.sharedMaterial!=rig.headRenderer.sharedMaterial)
+                                throw new InvalidOperationException("Lost hair or shared glaze " + style);
+                            part.GetPropertyBlock(block);
+                            return block.GetColor("_BaseColor");
+                        }
+                        var same = Shade(AvatarHairShade.Match);
+                        Capture("same", front);
+                        var light = Shade(AvatarHairShade.Light);
+                        Capture("light",front);
+                        var dark = Shade(AvatarHairShade.Dark);
+                        Capture("dark",front);
+                        Capture("side", new Vector3(-1.72f,.10f,.39f));
+                        Capture("back", new Vector3(.73f,.15f,-1.69f));
+                        if (same != (Color)blue || dark.grayscale>=same.grayscale || light.grayscale<=same.grayscale
+                            || Shade(AvatarHairShade.Match)!=same)
+                            throw new InvalidOperationException("Shade switch failed " + style);
+                        rig.SetTint(palette[index-1]);
+                        Shade(AvatarHairShade.Dark);
+                        Capture("candy",front);
+                    }
+                    rig.gameObject.SetActive(false);
+                    Object.Destroy(rig.gameObject);
+                }
+                Debug.Log("PASS " + style + " head mesh, shared glaze, match/light/dark/restore, Fox view");
+            }
+            camera.targetTexture = previous;
+            RenderTexture.active = old;
+            Object.Destroy(photo);
+            RenderTexture.ReleaseTemporary(target);
+        }
+
         static IEnumerator Review()
         {
             CheckCatalog();
@@ -300,6 +398,14 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 File.WriteAllBytes(ProjectPath.Report("Fit-" + name + ".png"), sheet.EncodeToPNG());
                 Object.Destroy(sheet);
+            }
+            if (SessionState.GetBool(Key + "Studies", false))
+            {
+                rig.gameObject.SetActive(false);
+                var studies = ReviewHairStudies(prefab,camera,frame);
+                while (studies.MoveNext()) yield return studies.Current;
+                Cleanup();
+                yield break;
             }
             if (SessionState.GetBool(Key + "Critters", false))
             {
