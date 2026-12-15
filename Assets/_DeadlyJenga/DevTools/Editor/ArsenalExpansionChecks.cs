@@ -1741,8 +1741,8 @@ namespace DeadlyJenga.DevTools.Editor
 
         static Rigidbody ConfigureStand(GameObject floor)
         {
-            // Surface floors count as exposed island on sinking-sand maps.
-            floor.layer = Layers.Block;
+            // The motor uses Surface for unregistered ground. A kinematic support keeps it out of the sand path.
+            floor.layer = Layers.Surface;
             var body = floor.AddComponent<Rigidbody>();
             body.isKinematic = true;
             body.useGravity = false;
