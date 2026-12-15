@@ -321,6 +321,27 @@ namespace DeadlyJenga.DevTools.Editor
             Log($"Plaza customers and staff with lighting {cast.Length}");
             var feet=glaze.GetVectorArray("_Shopper");
             ok&=cast.Length==29&&feet!=null&&feet.Length==10&&feet.All(f=>f.z*f.z+f.w*f.w>.001f);
+            var paving=renderers.Where(r=>r.name.StartsWith("Island ")&&r.HasPropertyBlock()).ToArray();
+            Log($"Finished street meshes {paving.Length}");
+            ok&=paving.Length>=10;
+            void Pavers(bool plain)
+            {
+                string suffix=plain?"-plain":"";
+                View("walkway"+suffix,new Vector3(-68,4.39f,-31),new Vector3(-81,3.2f,-20));
+                View("drive"+suffix,new Vector3(-18.65f,4.4f,-31),new Vector3(-18.65f,3.3f,-26));
+                View("esplanade"+suffix,new Vector3(33,4.42f,-22),new Vector3(27,2.92f,-14));
+            }
+            var originalPaving=new MaterialPropertyBlock[paving.Length];
+            for(int k=0;k<paving.Length;k++)
+            {
+                originalPaving[k]=new MaterialPropertyBlock();
+                paving[k].GetPropertyBlock(originalPaving[k]);
+                paving[k].SetPropertyBlock(null);
+            }
+            Pavers(true);
+            for(int k=0;k<paving.Length;k++)paving[k].SetPropertyBlock(originalPaving[k]);
+            Pavers(false);
+
             var piping=renderers.Where(r=>r.name=="Patisserie trim").ToArray();
             var rolls=renderers.Where(r=>r.name.StartsWith("Cinnamon scrolls ")&&r.HasPropertyBlock()).ToArray();
             Log($"Street trim {piping.Length}, glazed roofs {rolls.Length}");

@@ -18,8 +18,19 @@ namespace DeadlyJenga.Presentation
             new(168,85,142,183),new(33,143,139,183)
         };
 
-        void DressRoofs(MeshRenderer renderer)
+        void StreetFinish(MeshRenderer renderer)
         {
+            if(renderer.name.StartsWith("Island ",System.StringComparison.Ordinal))
+            {
+                int style=renderer.name.Contains(" | Pavers|")?1:renderer.name.Contains(" | Promenade|")?2:0;
+                if(style!=0)
+                {
+                    var paving=new MaterialPropertyBlock();
+                    paving.SetFloat("_Street",style);
+                    renderer.SetPropertyBlock(paving);
+                }
+                return;
+            }
             const string prefix="Cinnamon scrolls ";
             string label=renderer.name;
             if(!label.StartsWith(prefix,System.StringComparison.Ordinal)||!label.Contains("spun sugar"))return;
@@ -39,6 +50,9 @@ namespace DeadlyJenga.Presentation
                 mesh.name="Piped sugar";
                 var trim=Scenery(transform,"Patisserie trim",mesh,glaze);
                 trim.transform.SetLocalPositionAndRotation(new Vector3(x,2.62f,z),Quaternion.Euler(0,-yaw,0));
+                var detail=new MaterialPropertyBlock();
+                detail.SetFloat("_Piped",1);
+                trim.SetPropertyBlock(detail);
                 rooms.Add(trim);
             }
             for(int j=0;j<shops.Length;j++)
@@ -112,9 +126,9 @@ namespace DeadlyJenga.Presentation
                     for(int k=0;k<=40;k++)
                     {
                         float x=k*.093f;
-                        border[k]=new Vector3(x*side,height+3.78f-1.024f*x-.138f*Mathf.Sin(k*Turn/10),-4.145f);
+                        border[k]=new Vector3(x*side,height+3.69f-1.024f*x-.164f*Mathf.Sin(k*Turn/10),-4.19f);
                     }
-                    Pipe(border,.078f,cream);
+                    Pipe(border,.092f,cream);
                     for(int k=0;k<4;k++)Rosette(border[2+k*10]+Vector3.back*.025f,.185f,5,tone);
                     var scroll=new Vector3[27];
                     for(int j=0;j<27;j++)

@@ -23,6 +23,7 @@ Shader "CloudSocial/Confection"
    #pragma multi_compile_fragment _ _SHADOWS_SOFT
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
    float4 _ReadingLight, _Icing;
+   float _Street, _Piped;
    float4 _Shop, _ShopAxis, _Shopper[10];
    float4 _Axles[3];
    TEXTURE2D(_SkyTex); SAMPLER(sampler_SkyTex);
@@ -155,7 +156,7 @@ Shader "CloudSocial/Confection"
     {
      float cocoa=1-smoothstep(.18,.29,base.r);
      float2 tile=float2(p.x+p.z,p.z-p.x)*lerp(float2(.94,.94),float2(.78,1.56),cocoa);
-     tile.x+=.5*fmod(abs(floor(tile.y)),2)*cocoa;
+     if(_Street<1.5)tile.x+=.5*fmod(abs(floor(tile.y)),2)*cocoa;
      float2 local=frac(tile)-.5;
      float2 side=abs(local);
      float seam=max(side.x,side.y);
@@ -177,6 +178,41 @@ Shader "CloudSocial/Confection"
       contact*=1-.78*amount*amount*ground*step(.01,dot(axis,axis));
      }
      gloss=lerp(gloss,.69+.19*tone,ground);
+     if(_Street>0 && dist<26)
+     {
+      float amount=ground*(1-smoothstep(12,25,dist));
+      float2 corner=.5-side;
+      if(_Street<1.5)
+      {
+       // One embossed panel per chocolate block, with a rolled inner lip.
+       float bevelBand=smoothstep(.26-aa,.32+aa,seam)-smoothstep(.33-aa,.40+aa,seam);
+       float inner=smoothstep(.27-aa,.33+aa,seam);
+       float reliefTone=dot(bevel,float2(.95,.37))*bevelBand;
+       tileShade*=1+amount*(.17*reliefTone+.16*inner-.085*bevelBand+.15*crumb);
+       float2 axis=bevel*float2(.76,1.52);
+       N=normalize(N-float3(axis.x-axis.y,0,axis.x+axis.y)*amount*bevelBand*.225);
+       float groove=1-smoothstep(.008,.015+aa,abs(seam-.256));
+       base*=1-.19*groove*amount;
+      }
+      else
+      {
+       // The promenade uses a square grid with enamel lozenges at shared corners.
+       float2 keyCell=floor(tile+.5);
+       float pick=hash31(float3(keyCell,5));
+       float diamond=corner.x+corner.y;
+       float border=1-smoothstep(.153-aa,.153+aa,diamond);
+       float core=1-smoothstep(.111-aa,.111+aa,diamond);
+       float dotCenter=1-smoothstep(.034-aa,.034+aa,length(corner));
+       float3 enamel=lerp(float3(.023,.19,.18),float3(.28,.033,.048),step(.5,pick));
+       float3 frame=float3(.97,.51,.082);
+       float3 inlay=lerp(frame,enamel,core);
+       float weight=amount*border*step(.62,pick);
+       base=lerp(base,lerp(inlay,frame,dotCenter),weight);
+       tileShade=lerp(tileShade*(1+amount*(.17*crumb+.16*tone)),1,weight);
+       N=normalize(lerp(N,float3(0,1,0),weight));
+       gloss=lerp(gloss,.87,weight);
+      }
+     }
     }
     if(finish==5)
     {
@@ -277,6 +313,7 @@ Shader "CloudSocial/Confection"
       color*=1-float3(.76,.83,.87)*(.51*under+.48*toe);
      }
     }
+    color+=_Piped*(base*.26+float3(.086,.04,.01)*edge);
     color=temper(color);
     color=lerp(color,float3(.56,.73,.94),min(.83,1-exp(-.0000025*dist*dist)));
     return half4(color,1);
