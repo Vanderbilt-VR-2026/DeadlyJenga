@@ -21,6 +21,11 @@ namespace DeadlyJenga.CandyPlayers
         {
             var study = new CandyStudy();
             study.Sculpt(name);
+            MountStudy(rig,name,study);
+        }
+
+        void MountStudy(CandyPlayerRig rig, string name, CandyStudy study)
+        {
             rig.SetTint(study.tint);
             foreach (var entry in study.parts)
             {
@@ -36,7 +41,7 @@ namespace DeadlyJenga.CandyPlayers
         }
 
         // Only instantiated for the explicit Lobby audition. Dimensions below are millimetres.
-        sealed class CandyStudy
+        sealed partial class CandyStudy
         {
             public Color tint;
             public readonly Dictionary<(int,Color),Action<Builder>> parts = new();
