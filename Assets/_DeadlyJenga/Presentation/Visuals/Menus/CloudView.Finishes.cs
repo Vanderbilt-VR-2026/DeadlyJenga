@@ -8,6 +8,8 @@ namespace DeadlyJenga.Presentation
 {
     sealed partial class CloudView
     {
+        static bool ReplacedCloud(string label)=>label.StartsWith("Marshmallow fringe")||label.Contains("Far cloud sea");
+
         void FinishCity(MeshFilter[] filters)
         {
             var meshes=new Dictionary<string,Mesh>();
@@ -16,8 +18,9 @@ namespace DeadlyJenga.Presentation
                 var m=filter.sharedMesh;
                 if(!m || filter.GetComponent<MeshRenderer>())continue;
                 string label=m.name;
+                if(ReplacedCloud(label))continue;
                 meshes[label]=m;
-                if(label.Contains("Cloud shelf")||label.Contains("cloud shoreline")||label.Contains("Far cloud sea")||
+                if(label.Contains("Cloud shelf")||label.Contains("cloud shoreline")||
                    label.Contains("Chantilly")||label.StartsWith("Nimbus "))
                 {
                     var cloud=new Vector2[m.vertexCount];
@@ -73,6 +76,14 @@ namespace DeadlyJenga.Presentation
                         bank.Puff(fringe,new Vector3(size*1.45f,size,size),facing);
                     }
                     bank.Puff(center+Vector3.up*height*.78f,new Vector3(8,5,7),facing);
+                    var lip=Quaternion.LookRotation(radial-Vector3.up*1.3f);
+                    for(int k=0;k<3;k++)
+                    {
+                        float size=Range(3.2f,5.1f);
+                        var point=radial*Range(101,106)+tangent*(k-1)*2.2f;
+                        point.y=Range(-1.8f,.3f);
+                        bank.Puff(point,new Vector3(size*1.36f,size,size*.85f),lip);
+                    }
                 }
                 Scenery(transform,"Chantilly shore "+sector,bank.Bake(),material);
             }

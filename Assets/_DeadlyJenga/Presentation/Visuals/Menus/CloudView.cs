@@ -71,6 +71,8 @@ namespace DeadlyJenga.Presentation
             foreach(var f in filters)
             {
                 if(f.GetComponent<MeshRenderer>())continue;
+                // The new shore covers the coarse fringe. The panorama supplies the distant cloud floor.
+                if(ReplacedCloud(f.name))continue;
                 var renderer=f.gameObject.AddComponent<MeshRenderer>();
                 renderer.sharedMaterial=glaze;
                 if(f.name.Contains("Interior")||f.name.Contains(" | Near")||f.name.Contains("Ground floor")||f.name.Contains("Upper floor"))rooms.Add(renderer);

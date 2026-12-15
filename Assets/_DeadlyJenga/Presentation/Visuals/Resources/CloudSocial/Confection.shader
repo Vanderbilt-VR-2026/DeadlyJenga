@@ -62,7 +62,7 @@ Shader "CloudSocial/Confection"
     {
      float3 q=i.world*.44;
      float billow=.55*clouds(q)+.30*clouds(q*2.6)+.15*clouds(q*6);
-     float light=saturate(.39+.38*dot(N,float3(-.55,.74,-.35))+.54*(billow-.5)+.012*i.world.y);
+     float light=saturate(.39+.38*dot(N,float3(-.55,.74,-.35))+.68*(billow-.5)+.012*clamp(i.world.y,-12,12));
      float3 mist=lerp(float3(.34,.28,.58),float3(.84,.79,1),smoothstep(.02,.65,light));
      mist=lerp(mist,float3(1,.985,.94),smoothstep(.52,.95,light));
      return half4(lerp(mist,float3(.69,.65,.94),smoothstep(150,470,dist)*.7),1);
@@ -72,9 +72,9 @@ Shader "CloudSocial/Confection"
     float nl=saturate(dot(N,L));
     float gloss=i.tint.a;
     float contact=1-.68*smoothstep(.025,.99,i.finish.x);
-    float3 bounce=lerp(float3(.33,.16,.21),float3(.49,.63,.86),saturate(N.y*.5+.5));
+    float3 bounce=lerp(float3(.29,.14,.19),float3(.43,.54,.74),saturate(N.y*.5+.5));
     float3 key=sun.color*sun.shadowAttenuation;
-    float3 color=base*(bounce*contact+key*nl*.84*lerp(.58,1,contact));
+    float3 color=base*(bounce*contact+key*nl*.78*lerp(.58,1,contact));
     float edge=pow(1-saturate(dot(N,V)),4);
     float spec=pow(saturate(dot(N,normalize(V+L))),lerp(18,210,gloss));
     float3 R=reflect(-V,N);
