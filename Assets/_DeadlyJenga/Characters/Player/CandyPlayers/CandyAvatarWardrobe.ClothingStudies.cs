@@ -101,8 +101,10 @@ namespace DeadlyJenga.CandyPlayers
             }
             Vector2 SizeAt(float y)
             {
-                int j=Clamp(Row(y),14,65);
-                return (radii[j-1]+2*radii[j]+radii[j+1])*.25f+Vector2.one*22;
+                float row=Clamp((y-600)/10,14,65);
+                int j=FloorToInt(row);
+                Vector2 Smooth(int k)=>(radii[k-1]+2*radii[k]+radii[k+1])*.25f;
+                return Vector2.Lerp(Smooth(j),Smooth(j+1),row-j)+Vector2.one*22;
             }
             Vector3 Chest(float x,float y,float lift=5)
             {
@@ -118,6 +120,14 @@ namespace DeadlyJenga.CandyPlayers
                     return .001f*V(r.x*Sin(a),level,r.y*Cos(a));
                 },20,80),Torso);
             }
+            // Flatten a panel against the chest, tapering each edge independently.
+            void Panel(Color c,float bottom,float top,float left,float right,float leftTop,float rightTop,float lift)
+            {
+                Paint(c,b=>b.Surface((a,t)=>{
+                    float x=Lerp(Lerp(left,leftTop,t),Lerp(right,rightTop,t),.5f+.5f*Sin(a));
+                    return .001f*Chest(x,Lerp(bottom,top,t),lift+8*Cos(a)+Min(0,Cos(a))*lift);
+                },28,36),Torso);
+            }
             void Seam(Color c,float x,float y,float u,float v,float width,float lift=6)
                 => Line(c,t=>Chest(Lerp(x,u,t),Lerp(y,v,t),lift),width,Torso);
             void BowAt(float y,Color c,Color center)
@@ -130,9 +140,9 @@ namespace DeadlyJenga.CandyPlayers
                 for(int i=0;i<5;i++)
                 {
                     float a=i*2*PI/5;
-                    Oval(c,Chest(x+31*Sin(a),y+31*Cos(a),16),20,27,14,-a*Rad2Deg,Torso);
+                    Oval(c,Chest(x+31*Sin(a),y+31*Cos(a),44),20,27,14,-a*Rad2Deg,Torso);
                 }
-                Dot(Gold,Chest(x,y,31),19,Torso);
+                Dot(Gold,Chest(x,y,58),19,Torso);
             }
             public void Tailor(CandyPlayerRig rig,string name)
             {
@@ -153,14 +163,14 @@ namespace DeadlyJenga.CandyPlayers
                         break;
                     case "Velvet Tux":
                         fabric=sleeve=trousers=C(0x261e45);
-                        Oval(Milk,Chest(0,1150,-8),102,145,30,0,Torso);
+                        Panel(Milk,986,1280,-3,3,-135,135,6);
                         foreach(int s in Sides)
                         {
-                            Seam(Plum,s*132,1246,0,983,31);
-                            Seam(C(0x854480),s*128,1258,s*63,1170,35,22);
+                            Panel(Plum,970,1210,-6,6,131*s-41,131*s+41,17);
+                            Panel(C(0x854480),1140,1280,83*s-3,83*s+3,127*s-53,127*s+53,27);
                         }
                         BowAt(1217,Berry,Jam);
-                        foreach(int y in new[]{841,936,1084,1130}) Dot(Gold,Chest(0,y,23),13,Torso);
+                        foreach(int y in new[]{841,936,1084,1130}) Dot(Gold,Chest(0,y,20),13,Torso);
                         break;
                     case "Berry Dress":
                         fabric=Rose; skirt=Jam;
@@ -173,7 +183,7 @@ namespace DeadlyJenga.CandyPlayers
                         fabric=sleeve=Gold; shortSleeves=true;
                         for(int i=0;i<3;i++) Ribbon(Ink,783+i*165,46);
                         Ribbon(Milk,1261,32,20);
-                        foreach(int s in Sides) Seam(Milk,s*112,1256,s*39,1186,27);
+                        foreach(int s in Sides) Panel(Milk,1165,1256,45*s-2,45*s+2,86*s-63,86*s+63,26);
                         Dot(Milk,Chest(0,1171,11),13,Torso);
                         foreach(int s in Sides) Oval(White,V(s*83,1082,-181),69,116,35,-s*29,Torso);
                         break;
@@ -182,17 +192,17 @@ namespace DeadlyJenga.CandyPlayers
                         Ribbon(Navy,1247,48,27); Ribbon(Sky,1249,14,33);
                         Ribbon(Navy,796,47); Ribbon(Sky,796,12,18);
                         Oval(Navy,Chest(0,1030),145,109,35,0,Torso);
-                        Oval(Sky,Chest(0,1052,27),106,55,20,0,Torso);
-                        foreach(int s in Sides) Dot(s<0?Berry:Gold,Chest(s*46,979,32),18,Torso);
+                        Oval(Sky,V(0,1052,Chest(0,1030).z+32),106,55,20,0,Torso);
+                        foreach(int s in Sides) Dot(s<0?Berry:Gold,V(s*46,972,Chest(0,1030).z+31),18,Torso);
                         foreach(int s in Sides) Oval(Navy,V(s*86,1022,-179),73,181,61,0,Torso);
                         break;
                     case "Bakery Apron":
                         fabric=sleeve=Mint; shortSleeves=true; trousers=Cocoa;
                         Ribbon(Milk,861,44);
-                        foreach(int s in Sides) Seam(Milk,s*122,1277,s*76,1084,22);
-                        Oval(Milk,Chest(0,956,-10),157,223,37,0,Torso);
-                        Oval(C(0xd37334),Chest(0,1038,27),90,76,21,0,Torso);
-                        for(int i=0;i<6;i++) Dot(Cocoa,Chest(52*Sin(i*2.4f),1038+43*Cos(i*2.4f),43),11,Torso);
+                        foreach(int s in Sides) Panel(Milk,1060,1280,76*s-22,76*s+22,122*s-22,122*s+22,10);
+                        Panel(Milk,740,1147,-160,160,-102,102,13);
+                        Oval(C(0xd37334),Chest(0,1038,30),90,76,21,0,Torso);
+                        for(int i=0;i<6;i++) Dot(Cocoa,V(52*Sin(i*2.4f),1038+43*Cos(i*2.4f),Chest(0,1038).z+47),11,Torso);
                         Oval(Rose,Chest(0,833,23),110,49,19,0,Torso);
                         break;
                     case "Snow Parka":
@@ -211,16 +221,18 @@ namespace DeadlyJenga.CandyPlayers
                         fabric=trousers=Navy; sleeve=Berry;
                         Ribbon(Berry,776,46); Ribbon(Milk,776,12,19);
                         Ribbon(Berry,1260,28);
-                        Seam(White,-155,1006,155,1170,36);
-                        Seam(Berry,-155,950,155,1114,20);
-                        Seam(Lemon,41,1205,-42,1069,26,33);
-                        Seam(Lemon,-42,1069,42,1080,26,33);
-                        Seam(Lemon,42,1080,-24,931,25,33);
+                        Panel(White,820,1240,-146,-84,90,152,9);
+                        Panel(Berry,820,1240,-113,-84,123,152,19);
+                        Panel(Lemon,1040,1220,-86,-4,38,40,34);
+                        Panel(Lemon,1040,1100,-86,51,-45,84,34);
+                        Panel(Lemon,882,1100,-49,-47,2,84,34);
                         break;
                     case "Blossom Wrap":
                         fabric=sleeve=Grape; skirt=C(0x552095);
-                        foreach(int s in Sides) Seam(Rose,s*123,1266,-s*81,936,29,s==1?23:5);
-                        Ribbon(Plum,886,76,17); Ribbon(Gold,882,11,26);
+                        Panel(Rose,920,1280,45,108,-154,-86,10);
+                        Panel(Rose,920,1280,-108,-45,86,154,25);
+                        Seam(Milk,-47,945,149,1279,7,32);
+                        Ribbon(Plum,886,76,31); Ribbon(Gold,882,11,38);
                         Flower(63,886,Milk);
                         foreach(int s in Sides) Oval(Rose,V(s*94,892,-179),110,76,47,s*25,Torso);
                         Oval(Gold,V(0,892,-198),48,57,38,0,Torso);
@@ -229,16 +241,17 @@ namespace DeadlyJenga.CandyPlayers
                         fabric=C(0x3bbb76);
                         Paint(fabric,CandyHoodieVisuals.FoldedHood,Torso);
                         Ribbon(Lime,790,54,29,28);
-                        Ribbon(Mint,1214,53,38);
+                        Ribbon(fabric,1200,71,58);
+                        Ribbon(Mint,1214,53,61);
                         foreach(int s in Sides)
                         {
-                            Oval(Lime,Chest(s*88,1223,29),61,66,53,0,Torso);
-                            Dot(Ink,Chest(s*88,1232,75),25,Torso);
-                            Dot(White,Chest(s*88-6,1242,96),8,Torso);
+                            Oval(Lime,Chest(s*88,1223,55),61,66,53,0,Torso);
+                            Dot(Ink,Chest(s*88,1232,101),25,Torso);
+                            Dot(White,Chest(s*88-6,1242,122),8,Torso);
                             Oval(Rose,Chest(s*126,1101,4),34,19,13,0,Torso);
                         }
                         Line(Ink,t=>Chest(122*t-61,1128-34*Sin(PI*t),10),10,Torso);
-                        Oval(Lime,Chest(0,928,-8),119,93,23,0,Torso);
+                        Oval(Lime,Chest(0,934,3),119,82,23,0,Torso);
                         break;
                     default: throw new ArgumentException(name);
                 }
