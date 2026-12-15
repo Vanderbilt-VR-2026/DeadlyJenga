@@ -31,12 +31,12 @@ namespace DeadlyJenga.Presentation
                 mainlandPipeline.hideFlags=HideFlags.HideAndDontSave;
                 mainlandPipeline.name="Mainland daylight";
                 mainlandPipeline.renderScale=1;
-                mainlandPipeline.msaaSampleCount=4;
+                mainlandPipeline.msaaSampleCount=2;
                 mainlandPipeline.supportsHDR=true;
-                mainlandPipeline.shadowDistance=48;
+                mainlandPipeline.shadowDistance=36;
                 mainlandPipeline.shadowCascadeCount=2;
-                mainlandPipeline.cascade2Split=.32f;
-                mainlandPipeline.mainLightShadowmapResolution=4096;
+                mainlandPipeline.cascade2Split=.42f;
+                mainlandPipeline.mainLightShadowmapResolution=2048;
                 QualitySettings.renderPipeline=mainlandPipeline;
             }
             sunlight=new GameObject("Late afternoon").AddComponent<Light>();
@@ -58,14 +58,14 @@ namespace DeadlyJenga.Presentation
             volume.sharedProfile=grade;
             grade.Add<Tonemapping>().mode.Override(TonemappingMode.ACES);
             var color=grade.Add<ColorAdjustments>();
-            color.postExposure.Override(.32f);
-            color.saturation.Override(3);
+            color.postExposure.Override(.69f);
+            color.saturation.Override(9);
             var bloom=grade.Add<Bloom>();
             bloom.threshold.Override(1.12f);
-            bloom.intensity.Override(.25f);
+            bloom.intensity.Override(.32f);
             bloom.scatter.Override(.56f);
             var vignette=grade.Add<Vignette>();
-            vignette.intensity.Override(.18f);
+            vignette.intensity.Override(.105f);
             vignette.smoothness.Override(.42f);
         }
 
@@ -209,6 +209,7 @@ namespace DeadlyJenga.Presentation
         {
             double start=Time.realtimeSinceStartupAsDouble;
             var mesh=new Mesh {name="Sugar shell"};
+            if(part.vertices>65534)mesh.indexFormat=IndexFormat.UInt32;
             mesh.SetVertices(part.points,0,part.vertices);
             mesh.SetColors(part.colors,0,part.vertices);
             if(part.normals!=null)
@@ -241,6 +242,7 @@ namespace DeadlyJenga.Presentation
             foreach(Transform child in site.detail.transform)
             {
                 var mesh=child.GetComponent<MeshFilter>().sharedMesh;
+                if(Array.IndexOf(shrubs,mesh)>=0)continue;
                 live.Remove(mesh);
                 Destroy(mesh);
             }
@@ -248,6 +250,81 @@ namespace DeadlyJenga.Presentation
             site.loaded=false;
             Destroy(site.detail);
             site.detail=null;
+        }
+
+        readonly Mesh[] shrubs=new Mesh[4];
+        TextAsset planting;
+
+        Mesh FloweringMint(int variant)
+        {
+            if(shrubs[variant])return shrubs[variant];
+            var v=new List<Vector3>();
+            var f=new List<int>();
+            var c=new List<Color32>();
+            var rng=new System.Random(130+variant);
+            float Roll()=>(float)rng.NextDouble();
+            Color32 petal=variant switch
+            {
+                0=>new Color32(255,86,112,255),
+                1=>new Color32(255,185,75,255),
+                2=>new Color32(255,143,201,255),
+                _=>new Color32(250,237,198,255)
+            };
+            void Leaf(Vector3 p,Vector3 axis,Vector3 across,Vector3 up,Color color)
+            {
+                int j=v.Count;
+                v.Add(p);v.Add(p+.42f*axis-across);v.Add(p+axis);
+                v.Add(p+.42f*axis+across);v.Add(p+.48f*axis+up);
+                for(int k=0;k<4;k++)
+                {
+                    c.Add(Color.Lerp(new Color(.04f,.18f,.115f),color,k==0?.23f:1));
+                    f.Add(j+k);f.Add(j+(k+1)%4);f.Add(j+4);
+                }
+                c.Add(color);
+            }
+            for(int k=0;k<260;k++)
+            {
+                float y=1-1.52f*(k+.5f)/260, angle=k*2.39996f;
+                var side=new Vector3(Mathf.Sin(angle),0,Mathf.Cos(angle));
+                var n=side*Mathf.Sqrt(1-y*y)+Vector3.up*y;
+                var u=Vector3.Cross(side,Vector3.up);
+                var t=Vector3.Cross(u,n);
+                var pos=n*.68f-Vector3.up*y*.066f;
+                var green=Color.Lerp(new Color(.035f,.32f,.23f),new Color(.49f,.86f,.34f),Roll()*.82f+.16f*y);
+                Leaf(pos,(t*.145f+n*(.07f+.085f*Roll())+u*(Roll()-.5f)*.18f),u*.07f,n*.064f,green);
+                if(k%11!=variant)continue;
+                var center=pos+n*.125f;
+                for(int j=0;j<5;j++)
+                {
+                    float a=j*1.256637f;
+                    var dir=Mathf.Cos(a)*u+Mathf.Sin(a)*t;
+                    Leaf(center,dir*.116f+n*.041f,Vector3.Cross(dir,n)*.047f,n*.05f,petal);
+                }
+                Leaf(center-t*.04f,t*.08f,u*.04f,n*.065f,new Color(1,.76f,.08f));
+            }
+            var mesh=shrubs[variant]=new Mesh{name="Flowering mint"};
+            mesh.SetVertices(v);mesh.SetColors(c);mesh.SetTriangles(f,0);
+            mesh.UploadMeshData(true);
+            live.Add(mesh);
+            return mesh;
+        }
+
+        void DressPlanters(Transform group,int index)
+        {
+            var anchors=planting.GetData<float>();
+            for(int k=0;k<4;k++)
+            {
+                int j=(index*4+k)*3;
+                var plant=new GameObject("Mint crown");
+                plant.transform.SetParent(group,false);
+                plant.transform.localPosition=new Vector3(anchors[j],anchors[j+1],anchors[j+2]);
+                plant.transform.localRotation=Quaternion.Euler(0,37*index+71*k,0);
+                plant.AddComponent<MeshFilter>().sharedMesh=FloweringMint((index+k/2)%4);
+                var renderer=plant.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial=sugar;
+                renderer.shadowCastingMode=desktop?ShadowCastingMode.TwoSided:ShadowCastingMode.Off;
+                renderer.lightProbeUsage=LightProbeUsage.Off;
+            }
         }
 
         void Streets()
@@ -274,8 +351,28 @@ namespace DeadlyJenga.Presentation
                 float z=s.root.TransformPoint(0,0,city.Footprint(i).yMin-6.5f).z;
                 if(!roads.Add(Mathf.RoundToInt(z)))continue;
                 Tile(0,-.036f,z,578,9,new Color32(66,62,85,255));
-                for(int x=-285;x<286;x+=6)Tile(x,-.019f,z,3,.14f,cream);
-                foreach(int side in new[]{-1,1})Tile(0,-.018f,z+side*4,578,.18f,cream);
+                for(int x=-285;x<286;x+=6)
+                {
+                    if(Mathf.Abs(x)%60==15)
+                    {
+                        for(int k=-5;k<=5;k++)Tile(x,-.019f,z+k*.68f,3.2f,.36f,cream);
+                    }
+                    else Tile(x,-.019f,z,3,.14f,cream);
+                }
+                foreach(int side in new[]{-1,1})
+                {
+                    Tile(0,-.018f,z+side*4,578,.12f,cream);
+                    Tile(0,-.034f,z+side*4.92f,578,.84f,new Color32(111,67,62,255));
+                    for(int x=-288;x<288;x+=2)
+                    {
+                        Tile(x+1,-.027f,z+side*5.04f,1.976f,.57f,new Color32(241,199,151,255));
+                        Tile(x+1,-.026f,z+side*4.8f,1.976f,.068f,new Color32(255,225,180,255));
+                        if(x%36!=0)continue;
+                        Tile(x,-.024f,z+side*4.62f,.96f,.226f,new Color32(40,35,48,255));
+                        for(int k=-4;k<=4;k++)
+                            Tile(x+k*.1f,-.021f,z+side*4.62f,.046f,.225f,new Color32(164,114,80,255));
+                    }
+                }
             }
             Upload(transform,new Piece{vertices=v.Count,elements=f.Count,points=v.ToArray(),colors=c.ToArray(),indices=f.ToArray()});
         }
@@ -337,6 +434,7 @@ namespace DeadlyJenga.Presentation
             bounce.Apply(false,true);
             lighting=null;
             sugar.SetTexture("_Bounce",bounce);
+            planting=Resources.Load<TextAsset>("Mainland/Planting");
             Streets();
             while(!load.IsCompleted)yield return null;
             for(int i=0;i<sites.Length;i++)
@@ -394,6 +492,7 @@ namespace DeadlyJenga.Presentation
                     }
                 }
                 if(group.transform.childCount!=job.Result[0].Length){Release(site);continue;}
+                DressPlanters(group.transform,next);
                 site.loaded=true;
                 if(site.bounds.SqrDistance(point)<24*24){site.proxy.SetActive(false);group.SetActive(true);}
                 yield return null;

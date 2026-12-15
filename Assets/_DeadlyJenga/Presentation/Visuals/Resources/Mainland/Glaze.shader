@@ -76,7 +76,7 @@ Shader "Mainland/Glaze"
     float3 base=i.tint.rgb;
     float gold=i.finish.x;
     float3 localN=mul(N,(float3x3)unity_ObjectToWorld);
-    float2 uv=abs(N.y)>.65?i.local.xz:(abs(N.x)>.65?i.local.zy:i.local.xy);
+    float2 uv=abs(localN.y)>.65?i.local.xz:(abs(localN.x)>.65?i.local.zy:i.local.xy);
     float4 grain=SAMPLE_TEXTURE2D(_Finish,sampler_Finish,uv*.68)-.5;
     float floorId=max(0,floor((i.local.y+.14)/4.8));
     float h=i.local.y-4.8*floorId;
@@ -90,7 +90,7 @@ Shader "Mainland/Glaze"
      float3 coord=float3(p.xy/26+.5,(p.z+.3)/5.4);
      float3 offset=float3(fmod(id,8),fmod(floor(id/8),8),floor(id/64));
      float2 field=SAMPLE_TEXTURE3D_LOD(_Bounce,sampler_Bounce,(offset+clamp(coord,float3(.01,.01,.032),float3(.99,.99,.968)))/float3(8,8,3),0).rg;
-     shade=1-.83*field.r*room;
+     shade=1-.73*field.r*room;
      bulb+=field.g*room;
      float2 st=i.local.xz/32+.5;
      if(all(st>.005)&&all(st<.995))
@@ -120,16 +120,20 @@ Shader "Mainland/Glaze"
     float visibility=lerp(key.shadowAttenuation,1,GetMainLightShadowFade(i.world));
     float direct=saturate(dot(N,key.direction))*visibility;
     float3 fill=lerp(float3(.27,.16,.13),float3(.49,.64,.88),N.y*.5+.5);
-    fill=lerp(fill,float3(.50,.37,.28),room*.7);
-    float3 bounce=bulb*float3(.96,.54,.22);
-    float3 result=base*(fill+bounce+direct*float3(1.12,.88,.58));
+    fill=lerp(fill,float3(.64,.51,.40),room*.55);
+    float3 bounce=bulb*float3(1.56,.93,.46);
+    float3 result=base*(fill+bounce+direct*float3(1.18,.93,.66));
+    float rim=pow(saturate(dot(N,normalize(float3(.48,.7,-.62)))),5);
+    float softbox=pow(saturate(dot(R,normalize(float3(-.35,.85,.32)))),32);
+    result+=room*(base*rim*.33+float3(1,.8,.55)*softbox*.34*(1-.96*carpet));
     float3 env=Sky(R,lerp(5,2.8,gold));
     env=lerp(float3(.23,.105,.046),env,smoothstep(-.15,.3,R.y));
     env=lerp(env,float3(.75,.46,.24)*(.23+bulb),room*.75);
     float shine=pow(saturate(dot(R,key.direction)),86)*visibility*1.3;
     float band=pow(saturate(dot(R,normalize(float3(-.6,.64,.45)))),22);
     float edge=pow(saturate(1-abs(R.y-.4)),14);
-    float3 metal=(.24+env*1.38+shine+band+.63*direct+bounce+edge*.92)*float3(1,.55,.106);
+    float glint=pow(saturate(1-abs(R.y+.19)),22);
+    float3 metal=(.19+env*1.55+shine+band+softbox+.63*direct+bounce+edge*1.9+glint*1.25)*float3(1,.54,.094);
     result=lerp(result+(1-.88*carpet)*(shine*.32+band*.09+env*(.043+.24*grazing)),metal,gold);
     result*=shade*lerp(i.tint.a,1,.27);
     if(i.finish.w>.5)
@@ -141,7 +145,7 @@ Shader "Mainland/Glaze"
      result=lerp(windowLight*(.8+.2*blinds),Sky(R,3),.46+.35*grazing);
      result*=1-.6*Joint(bay,.024);
     }
-    result=lerp(result,float3(4.2,2.85,1.18),i.finish.y);
+    result=lerp(result,float3(6.5,4.2,1.63),i.finish.y);
     float haze=smoothstep(24,360,dist)*.72;
     return half4(lerp(result,float3(.58,.72,.88),haze),1);
    }

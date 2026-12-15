@@ -15,3 +15,5 @@ The close tier now carries bevels, angle-weighted normals, ambient occlusion, la
 ## Room lighting
 
 Run irradiance.py with the same arguments as floors.py and surfaces.py with only the box directory. Lighting occupies a 640 by 640 by 54 two-channel volume subdivided into 178 storeys and decoded during arrival. Rebuild when changing the building catalog, floor order, props or lights. The desktop visit uses a temporary copy of the active render pipeline and restores it at exit. The review camera shares the visit camera setup. Mobile and XR skip the desktop override.
+
+Run planting.py with the same arguments as floors.py to export four planter anchors per building. The close tier shares four flowering mint meshes across all 504 planters. Street markings and curb inlays use the road mesh and add no collision.
