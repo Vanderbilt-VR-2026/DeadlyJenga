@@ -76,6 +76,7 @@ namespace DeadlyJenga.Presentation
                 var renderer=f.gameObject.AddComponent<MeshRenderer>();
                 renderer.sharedMaterial=glaze;
                 FinishShop(renderer);
+                DressRoofs(renderer);
                 if(f.name.Contains("Interior")||f.name.Contains(" | Near")||f.name.Contains("Ground floor")||f.name.Contains("Upper floor"))rooms.Add(renderer);
                 if(f.name.StartsWith("Resident "))
                 {

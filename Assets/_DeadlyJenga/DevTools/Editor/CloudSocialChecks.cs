@@ -321,6 +321,31 @@ namespace DeadlyJenga.DevTools.Editor
             Log($"Plaza customers and staff with lighting {cast.Length}");
             var feet=glaze.GetVectorArray("_Shopper");
             ok&=cast.Length==29&&feet!=null&&feet.Length==10&&feet.All(f=>f.z*f.z+f.w*f.w>.001f);
+            var piping=renderers.Where(r=>r.name=="Patisserie trim").ToArray();
+            var rolls=renderers.Where(r=>r.name.StartsWith("Cinnamon scrolls ")&&r.HasPropertyBlock()).ToArray();
+            Log($"Street trim {piping.Length}, glazed roofs {rolls.Length}");
+            ok&=piping.Length==21&&rolls.Length>=11&&piping.All(r=>!r.GetComponent<Collider>());
+            void Facade(string shot,Vector3 origin,Vector3 aim)
+            {
+                var active=piping.Where(r=>r.enabled).ToArray();
+                var paints=new MaterialPropertyBlock[rolls.Length];
+                for(int j=0;j<rolls.Length;j++)
+                {
+                    paints[j]=new MaterialPropertyBlock();
+                    rolls[j].GetPropertyBlock(paints[j]);
+                    rolls[j].SetPropertyBlock(null);
+                }
+                foreach(var trim in active)trim.enabled=false;
+                View(shot+"-plain",origin,aim);
+                for(int j=0;j<rolls.Length;j++)rolls[j].SetPropertyBlock(paints[j]);
+                foreach(var trim in active)trim.enabled=true;
+                View(shot,origin,aim);
+            }
+            p.Teleport(new Vector3(-72,2.9f,-21),Quaternion.identity);
+            Physics.SyncTransforms();
+            yield return new WaitForSeconds(.5f);
+            Facade("cottages",new Vector3(-60,12,-40),new Vector3(-82,8,-17));
+            Facade("gable",new Vector3(-70,4.37f,-20),new Vector3(-82,8.65f,-21));
             foreach(string shopName in new[]{"GELATO","SUGAR POST","JELLY","MACARON","TRUFFLE","MINT","COCOA","CARAMEL","TAFFY","BONBON"})
             {
                 var displays=renderers.Where(r=>r.name.Contains(shopName+" | 0")&&r.HasPropertyBlock()).ToArray();
@@ -335,6 +360,11 @@ namespace DeadlyJenga.DevTools.Editor
                 p.Teleport(entry-Vector3.up*1.38f,Quaternion.LookRotation(face));
                 Physics.SyncTransforms();
                 yield return new WaitForSeconds(.35f);
+                if(shopName=="GELATO")
+                {
+                    Facade("boutique",new Vector3(-6,4.6f,2),new Vector3(3,6.1f,5));
+                    Facade("cornice",counter-face*10, counter+Vector3.up*5.5f);
+                }
                 bool furnished=displays.Any(r=>r.enabled&&r.name.Contains("Interior"));
                 Log($"Shop {shopName} groups {displays.Length}, interior {furnished}");
                 ok&=furnished;

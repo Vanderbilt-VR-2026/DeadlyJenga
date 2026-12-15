@@ -46,7 +46,7 @@ namespace DeadlyJenga.Presentation
                 patch.enabled=patch.bounds.SqrDistance(position)<(patch.enabled?33*33:29*29);
         }
 
-        sealed class GardenMesh
+        sealed partial class GardenMesh
         {
             readonly List<Vector3> vertices=new List<Vector3>();
             readonly List<Vector3> normals=new List<Vector3>();

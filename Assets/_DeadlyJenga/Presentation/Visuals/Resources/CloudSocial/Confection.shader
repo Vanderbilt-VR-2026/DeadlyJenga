@@ -22,7 +22,7 @@ Shader "CloudSocial/Confection"
    #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
    #pragma multi_compile_fragment _ _SHADOWS_SOFT
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
-   float4 _ReadingLight;
+   float4 _ReadingLight, _Icing;
    float4 _Shop, _ShopAxis, _Shopper[10];
    float4 _Axles[3];
    TEXTURE2D(_SkyTex); SAMPLER(sampler_SkyTex);
@@ -136,6 +136,13 @@ Shader "CloudSocial/Confection"
     Light sun=GetMainLight(TransformWorldToShadowCoord(i.world));
     float3 p=i.world;
     float gloss=i.tint.a;
+    // The scroll mesh shares sugar trim and a cherry with the two biscuit colors.
+    if(_Icing.a>0 && gloss<.4 && base.r>.31 && base.r<.53 && base.b<.05)
+    {
+     base=lerp(base,_Icing.rgb*(.57+1.32*base.r),.86);
+     gloss=.74;
+     finish=0;
+    }
     float contact=1-.65*smoothstep(.025,.99,i.finish.x);
     float3 bake=SAMPLE_TEXTURE2D(_Terrace,sampler_Terrace,p.xz*.005+.5).rgb;
     float ground=(1-_ShopAxis.w)*(1-smoothstep(.18,.31,abs(p.y-2.71)))*smoothstep(.8,.98,N.y);
@@ -220,7 +227,17 @@ Shader "CloudSocial/Confection"
      if(finish==2)
      {
       float flutes=sin((p.x+p.z+R.x*.13)*22)*.095;
-      color=base*(.51+.65*contact+flutes)+.32*env;
+      float2 pane=float2(p.x+p.z,p.y);
+      if(_Shop.z>0)
+      {
+       float2 local=p.xz-_Shop.xy;
+       pane.x=dot(local,_ShopAxis.xy)+.23*dot(V.xz,_ShopAxis.xy);
+      }
+      float fold=sin(pane.x*23+sin(pane.y*1.65)*.47);
+      float slant=frac((pane.x+.54*pane.y+R.x*.29)*.69);
+      float sheen=1-smoothstep(.035,.081,abs(slant-.45));
+      color=base*(.43+.61*contact+flutes+.065*fold)+.28*env;
+      color+=float3(1,.86,.62)*(.12*sheen+.16*edge);
      }
      if(finish==5)color+=env*(.081+.62*edge)+.045*spec;
      else color+=ground*env*(.018+.25*edge)*gloss*contact;

@@ -54,6 +54,7 @@ namespace DeadlyJenga.Presentation
             Resources.UnloadAsset(data);
             BuildShore();
             BuildGardens();
+            DressStreets();
             LightWindows();
             StudioLight();
         }
