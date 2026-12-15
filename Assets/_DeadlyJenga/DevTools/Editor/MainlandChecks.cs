@@ -65,6 +65,39 @@ namespace DeadlyJenga.DevTools.Editor
             }
             EditorApplication.ExitPlaymode();
         }
+        static void InspectBuilding(Transform building, int number, float front)
+        {
+            var cam=new GameObject("Mainland review").AddComponent<Camera>();
+            cam.enabled=false;
+            cam.farClipPlane=800;
+            var target=new RenderTexture(960,720,24){antiAliasing=2};
+            cam.targetTexture=target;
+            var pixel=new Texture2D(960,720,TextureFormat.RGB24,false);
+            var old=RenderTexture.active;
+            void Shot(string label,Vector3 at,Vector3 aim,float fov)
+            {
+                cam.fieldOfView=fov;
+                cam.transform.SetPositionAndRotation(building.TransformPoint(at),Quaternion.LookRotation(building.TransformDirection(aim-at)));
+                cam.Render();
+                RenderTexture.active=target;
+                pixel.ReadPixels(new Rect(0,0,960,720),0,0);
+                File.WriteAllBytes(ProjectPath.Report($"Mainland-{number}-{label}.png"),pixel.EncodeToPNG());
+            }
+            try
+            {
+                Shot("street",new Vector3(5,2.4f,front-9),new Vector3(0,number==3?8:4,-7),number==3?86:71);
+                Shot("inside",new Vector3(.6f,1.6f,front+6.7f),new Vector3(-2,1.55f,2),73);
+            }
+            finally
+            {
+                RenderTexture.active=old;
+                cam.targetTexture=null;
+                target.Release();
+                Object.Destroy(target);
+                Object.Destroy(pixel);
+                Object.Destroy(cam.gameObject);
+            }
+        }
         static Button Entry()=>Object.FindObjectsByType<Button>(FindObjectsSortMode.None)
             .FirstOrDefault(b=>b.GetComponentInChildren<Text>()?.text=="CANDY MAINLAND");
         static System.Collections.Generic.IEnumerator<object> Visit()
@@ -121,6 +154,8 @@ namespace DeadlyJenga.DevTools.Editor
                 for(int j=0;j<600&&!view.Detailed(id);j++)yield return null;
                 if(!view.Detailed(id))throw new Exception("Streaming "+id);
                 Log($"Cold arrival {id+1} in {Time.realtimeSinceStartup-at:F3}s");
+                InspectBuilding(t,id+1,front);
+                for(int settle=0;settle<6;settle++)yield return null;
                 for(int j=0;j<120;j++)
                 {
                     motor.Teleport(t.TransformPoint(0,.04f,Mathf.Lerp(front-6,-4,j/119f)),t.rotation);
