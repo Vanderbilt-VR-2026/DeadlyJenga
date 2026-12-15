@@ -146,7 +146,7 @@ namespace DeadlyJenga.Presentation
                 return island;
             }
 
-            var pier=Island("Sorbet Pier",new Vector3(-65,35,-205),1.35f);
+            var pier=Island("Sorbet Pier",new Vector3(-146,53,-160),1.35f);
             District(pier,shader,"SorbetHills",21,5,9,68,3,-4);
             District(pier,shader,"SorbetPier",-17,0,0,77,4,1);
             shape=new SkylineShape();

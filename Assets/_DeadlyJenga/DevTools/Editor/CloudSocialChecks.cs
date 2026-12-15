@@ -166,10 +166,20 @@ namespace DeadlyJenga.DevTools.Editor
             var prismAim=prism.position+Vector3.up*35;
             View("pier-walk",new Vector3(-24,4.4f,-84),pierAim);
             View("prism-walk",new Vector3(78,4.4f,34),prismAim);
-            View("pier-side",new Vector3(49,15,-62),pierAim);
+            View("pier-side",new Vector3(-67,12,-38),pierAim);
+            void PierPath(float x,float z,string label)
+            {
+                if(!Physics.Raycast(new Vector3(x,7,z),Vector3.down,out var ground,7,~0,QueryTriggerInteraction.Ignore))return;
+                Log($"Pier {label} over {ground.collider.name} at {ground.point}");
+                View("pier-"+label,ground.point+Vector3.up*1.6f,pierAim);
+            }
+            PierPath(-59,-60,"terrace");
+            PierPath(-43,-66,"turn");
+            PierPath(-76,-37,"outlook");
+            PierPath(-67,-49,"bend");
             View("prism-side",new Vector3(55,16,-42),prismAim);
             cam.fieldOfView=32;
-            View("pier-detail",new Vector3(-13,15,-35),pierAim);
+            View("pier-detail",new Vector3(-40,19,-35),pierAim);
             View("prism-detail",new Vector3(55,15,32),prismAim);
             cam.fieldOfView=60;
             float tramTravel=0,mistTravel=0;
