@@ -34,6 +34,8 @@ namespace DeadlyJenga.CandyPlayers
             switch (appearance.skin)
             {
                 case AvatarSkin.Penguin:
+                    ChestDown("penguin mantle", Color.clear, false);
+                    ChestDown("penguin bib", new Color32(255,244,218,255), true);
                     Mold("tangerine bill", new Color32(255,144,19,255), PenguinBeak);
                     if (appearance.hair == AvatarHair.None && appearance.accessories == 0)
                         Mold("penguin curl", Color.clear, PenguinCurl);
@@ -84,6 +86,13 @@ namespace DeadlyJenga.CandyPlayers
                     break;
             }
 
+            void ChestDown(string name, Color color, bool bib)
+            {
+                Mold(name, color, b => PenguinDown(b,bib), 0);
+                if (rig.ChestBone)
+                    pieces[pieces.Count - 1].renderer.transform.SetParent(rig.ChestBone,false);
+            }
+
             void Mold(string name, Color color, Action<Builder> build, int bone = 1)
             {
                 Add(rig, name, bone, Tone.Cream, build);
@@ -91,6 +100,45 @@ namespace DeadlyJenga.CandyPlayers
                 p.headgear = true;
                 p.finish = color;
                 p.renderer.sharedMaterial = rig.DefaultSurface();
+            }
+        }
+
+        // Round feather roots buried in the chest, with tips curling out from the glaze.
+        static void PenguinDown(Builder b, bool bib)
+        {
+            if (bib)
+            {
+                Feather(0,0,1.305f,1.065f,.081f,.036f,.047f);
+                for (int s = -1; s <= 1; s += 2)
+                    Feather(.30f*s,.53f*s,1.29f,1.125f,.072f,.032f,.041f);
+            }
+            else
+            {
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Feather(.68f*s,1.10f*s,1.31f,1.135f,.080f,.033f,.044f);
+                    Feather(1.10f*s,1.63f*s,1.32f,1.20f,.075f,.031f,.058f);
+                    Feather(1.63f*s,2.12f*s,1.31f,1.15f,.080f,.033f,.052f);
+                    Feather(2.24f*s,2.61f*s,1.30f,1.12f,.083f,.031f,.037f);
+                }
+                Feather(Mathf.PI,Mathf.PI,1.30f,1.075f,.096f,.035f,.035f);
+            }
+
+            void Feather(float root, float tip, float top, float bottom, float width, float thickness, float lift)
+            {
+                b.Surface((a,t) =>
+                {
+                    float h = .5f-.5f*Mathf.Cos(Mathf.PI*t);
+                    float angle = Mathf.Lerp(tip,root,h);
+                    float height = Mathf.Lerp(bottom,top,h);
+                    float plume = Mathf.Sin(Mathf.PI*t)*(.67f+.57f*h);
+                    float along = width*plume*Mathf.Sin(a);
+                    float radius = .208f-.066f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.20f,1.31f,height));
+                    radius += lift*(1-h)*(1-h)-.018f*h*h+thickness*plume*Mathf.Cos(a);
+                    float x = Mathf.Sin(angle);
+                    float z = Mathf.Cos(angle);
+                    return new Vector3(x*radius+z*along,height,.72f*(z*radius-x*along));
+                },16,16);
             }
         }
 
