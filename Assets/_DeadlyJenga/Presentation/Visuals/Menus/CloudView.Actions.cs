@@ -47,6 +47,7 @@ namespace DeadlyJenga.Presentation
         Vector3 localEye;
         Quaternion localLook;
         bool cutaway;
+        Vector3 framedOffset;
         void BeginActivity()
         {
             var player=DeadlyJenga.Core.Services.Session.Player;
@@ -57,6 +58,7 @@ namespace DeadlyJenga.Presentation
                 hidden.Add(part);
             }
             cutaway=!player.IsVR;
+            framedOffset=Vector3.zero;
             localEye=eye.transform.localPosition;
             localLook=eye.transform.localRotation;
         }
@@ -168,7 +170,23 @@ namespace DeadlyJenga.Presentation
                 return;
             }
             float level=action=="sleep"?.4f:action=="sit"||action=="tea"||action=="boat"||action=="cup"?.66f:1.05f;
-            Follow(anchor.position+Vector3.up*level+anchor.forward*.22f,anchor.right*1.85f-anchor.forward*1.2f+Vector3.up*.56f);
+            var aim=anchor.position+Vector3.up*level+anchor.forward*.22f;
+            if(cutaway&&framedOffset==Vector3.zero)
+            {
+                float best=-1;
+                for(int j=0;j<10;j++)
+                {
+                    float yaw=(j%2==0?1:-1)*(83-(j/2)*17);
+                    var offset=Quaternion.Euler(0,yaw,0)*Vector3.back*2.6f+Vector3.up*(j<4?.82f:1.08f);
+                    float room=offset.magnitude;
+                    if(Physics.SphereCast(aim,.14f,anchor.rotation*offset.normalized,out var hit,room,
+                        1<<DeadlyJenga.Core.Layers.Surface,QueryTriggerInteraction.Ignore))room=hit.distance;
+                    if(room-j*.04f<=best)continue;
+                    best=room-j*.04f;
+                    framedOffset=offset;
+                }
+            }
+            Follow(aim,anchor.rotation*framedOffset);
             if(anchor.position.y>6.3f&&anchor.parent==transform)action+=" loft";
             if(!actions.TryGetValue(action,out var poses))return;
             guest.gameObject.SetActive(true);

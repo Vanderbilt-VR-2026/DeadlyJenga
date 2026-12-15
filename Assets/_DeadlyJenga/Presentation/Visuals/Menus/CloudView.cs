@@ -111,8 +111,8 @@ namespace DeadlyJenga.Presentation
             canvas.renderMode=RenderMode.WorldSpace;
             canvas.worldCamera=eye;
             canvas.transform.SetParent(eye.transform,false);
-            canvas.transform.localPosition=new Vector3(0,-.32f,1.08f);
-            canvas.transform.localScale=Vector3.one*.00074f;
+            canvas.transform.localPosition=new Vector3(0,-.16f,.54f);
+            canvas.transform.localScale=Vector3.one*.00037f;
             hint=new GameObject("Prompt",typeof(RectTransform),typeof(Text),typeof(Shadow)).GetComponent<Text>();
             hint.transform.SetParent(canvas.transform,false);
             hint.rectTransform.sizeDelta=new Vector2(900,70);
