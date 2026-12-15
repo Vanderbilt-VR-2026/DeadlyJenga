@@ -324,7 +324,13 @@ namespace DeadlyJenga.DevTools.Editor
                     if (focused)
                     {
                         for (int step = 0; step < 3; step++) { yield return null; SampleGrip(); }
+                        // The coroutine resumes before CandyEquipment.LateUpdate. Stop the burst, then
+                        // compare the committed round count to the frame actually presented to the eye.
+                        if (spec.charge > 0 || spec.automatic) held.RequestEquipmentTrigger(false, aim);
+                        int committed = runtime.EquipmentFor(runtime.LocalActorId).rounds;
+                        yield return null;
                         var stateAfterShot = runtime.EquipmentFor(runtime.LocalActorId);
+                        Check(committed == stateAfterShot.rounds, kind + " stable rounds across presentation");
                         Check(fired && stateAfterShot.rounds < spec.magazine, kind + " accepted and spent ammo");
                         File.AppendAllText(Report, $"MOTION {kind} retreat={travel:F5} angle={tilt:F3} rounds={stateAfterShot.rounds}\n");
                         Check(travel > .001f || tilt > .4f, kind + " held model responds to fire");
@@ -340,13 +346,20 @@ namespace DeadlyJenga.DevTools.Editor
                             var block = new MaterialPropertyBlock();
                             surface.GetPropertyBlock(block);
                             float expected = 1 - stateAfterShot.rounds / (float)spec.magazine;
+                            File.AppendAllText(Report, $"FILL {kind} shader={block.GetFloat("_CandySpent"):F5} expected={expected:F5}\n");
+                            if (kind == EquipmentKind.MelonRush)
+                            {
+                                int seeds = model.GetComponentsInChildren<Transform>()
+                                    .Count(t => t.name.StartsWith("Seed ", StringComparison.Ordinal));
+                                Check(seeds == committed, $"Melon Rush visible seed pairs {seeds} match {committed} rounds");
+                            }
                             Check(Mathf.Abs(block.GetFloat("_CandySpent") - expected) < .0001f,
                                 kind + " visible depletion matches actual magazine");
                         }
                     }
                     else yield return new WaitForSeconds(.06f);
                     ShootFirstPerson(view, close, rt, pixels, kind + "-6-fire.jpg");
-                    if (spec.charge > 0 || spec.automatic) held.RequestEquipmentTrigger(false, aim);
+                    if (!focused && (spec.charge > 0 || spec.automatic)) held.RequestEquipmentTrigger(false, aim);
                     File.AppendAllText(Report, $"  {kind} fire request accepted {fired}\n");
 
                     if (spec.projectileSpeed > 0)
