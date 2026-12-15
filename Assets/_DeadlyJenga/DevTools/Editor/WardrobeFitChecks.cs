@@ -1,0 +1,135 @@
+using System;
+using System.Collections;
+using System.IO;
+using DeadlyJenga.Core;
+using DeadlyJenga.CandyPlayers;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace DeadlyJenga.DevTools.Editor
+{
+    [InitializeOnLoad]
+    public static class WardrobeFitChecks
+    {
+        const string Key = "WardrobeFitChecks";
+        static WardrobeFitChecks()
+        {
+            EditorApplication.playModeStateChanged += state =>
+            {
+                if (!SessionState.GetBool(Key, false)) return;
+                if (state == PlayModeStateChange.EnteredPlayMode)
+                    new GameObject(Key).AddComponent<MayhemMarinaChecksDriver>().StartCoroutine(Check());
+                if (state != PlayModeStateChange.EnteredEditMode) return;
+                SessionState.SetBool(Key, false);
+                int code = SessionState.GetInt(Key + "Exit", 2);
+                if (SessionState.GetString("DJWarm.id", "") != "")
+                    File.WriteAllText("Logs/Warm/exit.txt", code.ToString());
+                else EditorApplication.Exit(code);
+            };
+        }
+
+        public static void RunBatch()
+        {
+            if (!Application.isBatchMode) throw new InvalidOperationException("Batch only");
+            EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
+            SessionState.SetInt(Key + "Exit", 2);
+            SessionState.SetBool(Key, true);
+            EditorApplication.EnterPlaymode();
+        }
+
+        static IEnumerator Check()
+        {
+            for (int i = 0; i < 60; i++) yield return null;
+            try
+            {
+                Review();
+                SessionState.SetInt(Key + "Exit", 0);
+            }
+            catch (Exception e) { Debug.LogException(e); }
+            EditorApplication.ExitPlaymode();
+        }
+
+        static void Review()
+        {
+            var prefab = Resources.Load<CandyPlayerRig>("CandyPlayerVisual");
+            var rig = Object.Instantiate(prefab);
+            var camera = new GameObject(Key).AddComponent<Camera>();
+            camera.enabled = false;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(.15f, .24f, .34f);
+            camera.fieldOfView = 34;
+            camera.farClipPlane = 6;
+            var target = RenderTexture.GetTemporary(288, 360, 24);
+            var old = RenderTexture.active;
+            camera.targetTexture = target;
+            var pixels = new Texture2D(288, 360, TextureFormat.RGB24, false);
+            var feet = Vector3.up * 42;
+            var frame = new CandyAvatarFrame { feet = feet, head = feet + Vector3.up * 1.6f,
+                scale = 1, headRotation = Quaternion.identity };
+            frame.left.position = feet + new Vector3(-.37f, .84f, .15f);
+            frame.right.position = feet + new Vector3(.37f, .84f, .15f);
+            frame.left.rotation = frame.right.rotation = frame.headRotation;
+            frame.left.skeleton = CandyHandSkeleton.Rest(true, .32f);
+            frame.right.skeleton = CandyHandSkeleton.Rest(false, .32f);
+            rig.SetColor(7);
+            void Show(AvatarAppearance look, bool face = false)
+            {
+                rig.SetAppearance(look);
+                rig.ApplyFrame(frame, true, 1f / 60);
+                var aim = feet + Vector3.up * (face ? 1.62f : 1.09f);
+                camera.transform.position = aim + new Vector3(.25f, .09f, 1) * (face ? 1.63f : 3.91f);
+                camera.transform.LookAt(aim);
+                foreach (var r in rig.GetComponentsInChildren<Renderer>())
+                    if (!float.IsFinite(r.bounds.center.x) || r.sharedMaterials.Any(m => !m || !m.shader.isSupported))
+                        throw new InvalidOperationException("Invalid renderer " + look.skin + "/" + r.name);
+            }
+            void Sheet(string name, AvatarAppearance[] looks, bool face)
+            {
+                int rows = (looks.Length + 7) / 8;
+                var sheet = new Texture2D(288 * 8, 360 * rows, TextureFormat.RGB24, false);
+                for (int i = 0; i < looks.Length; i++)
+                {
+                    Show(looks[i], face);
+                    camera.Render();
+                    RenderTexture.active = target;
+                    pixels.ReadPixels(new Rect(0, 0, 288, 360), 0, 0);
+                    sheet.SetPixels32(i % 8 * 288, (rows - 1 - i / 8) * 360, 288, 360, pixels.GetPixels32());
+                }
+                File.WriteAllBytes(ProjectPath.Report("Fit-" + name + ".png"), sheet.EncodeToPNG());
+                Object.Destroy(sheet);
+            }
+            var skins = (AvatarSkin[])Enum.GetValues(typeof(AvatarSkin));
+            foreach (var id in skins)
+            {
+                var skin = Resources.Load<WardrobeSkinAsset>("WardrobeSkins/" + id);
+                if (!skin) { Debug.Log($"Fit asset {id} procedural"); continue; }
+                var labels = string.Join(",", skin.parts.Select(p => p.anchor + ":" + p.label));
+                var mat = skin.bodyMaterials.FirstOrDefault();
+                Debug.Log($"Fit asset {id} {skin.headScale} body={skin.bodyMesh?.name} head={skin.headMesh?.name} visible={skin.bodyVisible}/{skin.headVisible} mat={mat?.name}/{mat?.shader.name} {labels}");
+            }
+            Sheet("skins", skins.Select(s => new AvatarAppearance { skin = s }).ToArray(), false);
+            var samples = new[] { AvatarSkin.Default, AvatarSkin.Penguin, AvatarSkin.Axolotl, AvatarSkin.Dragon,
+                AvatarSkin.Snowman, AvatarSkin.Rabbit, AvatarSkin.Fox, AvatarSkin.Gorilla };
+            Sheet("mix", samples.SelectMany(s => new[] {
+                new AvatarAppearance { skin = s, hair = AvatarHair.Bob, eyewear = AvatarEyewear.Round },
+                new AvatarAppearance { skin = s, accessories = AvatarAccessory.Crown, eyewear = AvatarEyewear.Star },
+                new AvatarAppearance { skin = s, hair = AvatarHair.Spikes, eyewear = AvatarEyewear.Aviator },
+                new AvatarAppearance { skin = s, accessories = AvatarAccessory.TopHat, eyewear = AvatarEyewear.Heart }
+            }).ToArray(), true);
+            Sheet("items", Enumerable.Range(1,15).Select(i => new AvatarAppearance { hair = (AvatarHair)i })
+                .Concat(Enumerable.Range(1,15).Select(i => new AvatarAppearance { eyewear = (AvatarEyewear)i }))
+                .Concat(Enumerable.Range(0,32).Select(i => new AvatarAppearance { accessories = (AvatarAccessory)(1u << i) }))
+                .ToArray(), true);
+            RenderTexture.active = old;
+            camera.targetTexture = null;
+            RenderTexture.ReleaseTemporary(target);
+            Object.Destroy(pixels);
+            Object.Destroy(camera.gameObject);
+            Object.Destroy(rig.gameObject);
+            Debug.Log($"PASS Wardrobe fit sheets for {skins.Length} skin IDs, 15 hair and 15 eyewear IDs, 32 accessory flags");
+        }
+    }
+}
