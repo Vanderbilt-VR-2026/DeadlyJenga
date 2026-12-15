@@ -93,7 +93,10 @@ namespace DeadlyJenga.CandyPlayers
                     rig.headRenderer.sharedMesh = !skin.headMesh || skin.headMesh.name == "Candy head" ? baseSkinHead : skin.headMesh;
                     rig.bodyRenderer.sharedMaterials = Surfaces(rig, skin.bodyMaterials);
                     rig.headRenderer.sharedMaterials = Surfaces(rig, skin.headMaterials);
-                    rig.SetWardrobeHeadScale(skin.headScale);
+                    var headSize = skin.headScale;
+                    if (!PreviewOriginalArt && appearance.skin == AvatarSkin.Gingerbread)
+                        headSize = Vector3.Scale(headSize, new Vector3(1.04f,1.06f,.91f));
+                    rig.SetWardrobeHeadScale(headSize);
                     if (skinDetail) skinDetail.SetWardrobeMeshes(rig.bodyRenderer.sharedMesh, rig.headRenderer.sharedMesh);
                     foreach (var part in skin.parts)
                     {
@@ -133,7 +136,9 @@ namespace DeadlyJenga.CandyPlayers
                 {
                     if (!renderer) continue;
                     ApplyApprovedTeamTint(renderer, part.materials, team);
-                    if (!PreviewOriginalArt) FinishDetail(renderer, part.label);
+                    if (!PreviewOriginalArt && appearance.skin == AvatarSkin.Gingerbread &&
+                        part.label is "Candy eye" or "Eye catchlight")
+                        renderer.transform.localPosition = part.position + Vector3.forward * .012f;
                 }
             }
 

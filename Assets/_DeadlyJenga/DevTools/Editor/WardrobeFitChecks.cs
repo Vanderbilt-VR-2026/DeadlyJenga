@@ -145,6 +145,10 @@ namespace DeadlyJenga.DevTools.Editor
                 yield return null;
                 Capture(rest.feet + Vector3.up * 1.43f, new Vector3(.51f,.12f,2.23f));
                 File.WriteAllBytes(ProjectPath.Report(prefix + id + ".png"), pixels.EncodeToPNG());
+                Capture(rest.feet + Vector3.up * 1.41f, new Vector3(2.11f,.21f,1.25f));
+                File.WriteAllBytes(ProjectPath.Report(prefix + "angle-" + id + ".png"),pixels.EncodeToPNG());
+                Capture(rest.feet + Vector3.up * 1.22f, new Vector3(.7f,.39f,-3.6f));
+                File.WriteAllBytes(ProjectPath.Report(prefix + "back-" + id + ".png"),pixels.EncodeToPNG());
                 Vector3 origin = rest.feet;
                 float previous = 0;
                 float legChange = 0;
