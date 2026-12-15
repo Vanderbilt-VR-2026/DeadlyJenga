@@ -1675,6 +1675,11 @@ namespace DeadlyJenga.DevTools.Editor
                 var playerFrame = runtime.Frame.players.FirstOrDefault(row => row.id == runtime.LocalActorId);
                 Check(current.kind == kind && current.rounds == spec.magazine && current.reloadRemaining <= 0,
                     $"{kind} refilled (equipped={current.kind}, rounds={current.rounds}/{spec.magazine}, reload={current.reloadRemaining:F3}s, phase={runtime.Frame.phase}, alive={playerFrame?.alive}, deaths={playerFrame?.deaths}, position={player.transform.position})");
+                if (sugar)
+                {
+                    Check(runtime.RequestDropEquipment(),kind+" manual drop");
+                    Check(runtime.Frame.pickups.Any(x=>x.kind==kind && x.rounds==spec.magazine),kind+" drop preserves capacity");
+                }
             }
         }
 

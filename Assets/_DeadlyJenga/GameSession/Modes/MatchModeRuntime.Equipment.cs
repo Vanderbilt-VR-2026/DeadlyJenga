@@ -167,9 +167,13 @@ namespace DeadlyJenga.Modes
             }
             return command.action=="attack"&&AttackEquipment(id,state,command);
         }
+        internal static bool SupportsWorldEquipment(EquipmentKind kind) =>
+            kind >= EquipmentKind.Speed && kind <= EquipmentKind.Dagger ||
+            kind >= EquipmentKind.MapleWaffleSix && kind <= EquipmentKind.CherryTwistBonbon;
+
         public int RegisterPickup(IEquipmentPickupSource source)
         {
-            if(!Authority||source==null||source.Kind<EquipmentKind.Speed||source.Kind>EquipmentKind.Dagger||!Finite(source.Position)||(float.IsNaN(source.Duration)||float.IsInfinity(source.Duration)))return 0;
+            if(!Authority||source==null||!SupportsWorldEquipment(source.Kind)||!Finite(source.Position)||(float.IsNaN(source.Duration)||float.IsInfinity(source.Duration)))return 0;
             if(authoredPickups.TryGetValue(source,out int id))return id;
             var pickup=AddPickup(source.Kind,source.Position,Mathf.Clamp(source.Duration,.1f,20));if(pickup==null)return 0;
             authoredPickups[source]=pickup.id;PublishEquipment();return pickup.id;

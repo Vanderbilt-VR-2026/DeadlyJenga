@@ -120,7 +120,7 @@ namespace DeadlyJenga.Modes
         public static bool Frame(MatchFrame frame,int blockCount)
         {
             if(frame==null||!Rules(frame.rules)||!Enum.IsDefined(typeof(RoundPhase),frame.phase)||frame.revision<1||!Number(frame.elapsed)||frame.elapsed<0||!Number(frame.remaining)||!Position(frame.hill)||!Text(frame.winner,128,true)||!Text(frame.metricLabel,64))return false;
-            if(frame.demoRespawnEquipment<EquipmentKind.None||frame.demoRespawnEquipment>EquipmentKind.Dagger)return false;
+            if(frame.demoRespawnEquipment!=EquipmentKind.None&&!MatchModeRuntime.SupportsWorldEquipment(frame.demoRespawnEquipment))return false;
             if(!Replay(frame.mysteryReplay)||frame.mysteryReplay?.sequence>0&&(frame.rules.mode!=GameModeKind.MurderMystery||(frame.phase!=RoundPhase.Victory&&frame.phase!=RoundPhase.Results)||!frame.mysteryReplay.roundEnd))return false;
             if(frame.expressions==null||frame.expressions.Length>32||frame.expressionSequence<0)return false;
             int expressionId=0;foreach(var expression in frame.expressions){if(expression==null||expression.id<=expressionId||expression.id>frame.expressionSequence||!Text(expression.actor,128)||!Text(expression.name,64)||!Position(expression.position)||!Number(expression.remaining)||expression.remaining<=0||expression.remaining>3)return false;expressionId=expression.id;}
