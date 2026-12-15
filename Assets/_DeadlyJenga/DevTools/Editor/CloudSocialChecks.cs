@@ -63,6 +63,16 @@ namespace DeadlyJenga.DevTools.Editor
             }
             EditorApplication.ExitPlaymode();
         }
+        sealed class Driver:DeadlyJenga.CastleBots.ICastleSurvivorDriver
+        {
+            public bool climb,jump;
+            public DeadlyJenga.CastleBots.CastleBotCommand ReadCommand(CastleSurvivor motor,float dt)
+            {
+                var command=new DeadlyJenga.CastleBots.CastleBotCommand{move=Vector3.forward,look=Vector3.forward,jump=jump,climbHeld=climb};
+                jump=false;
+                return command;
+            }
+        }
         static Button Entry()=>Object.FindObjectsByType<Button>(FindObjectsSortMode.None)
             .FirstOrDefault(b=>b.GetComponentInChildren<Text>()?.text=="CLOUD CITY");
         static IEnumerator Visit()
@@ -112,12 +122,12 @@ namespace DeadlyJenga.DevTools.Editor
             Log("Walk "+walk+" "+p.transform.position);
             p.Teleport(new Vector3(-12,2.91f,-27.64f),Quaternion.identity);
             for(int i=0;i<25;i++)p.Simulate(Vector2.zero,false,1/60f);
-            p.Simulate(Vector2.up,true,1/60f);
+            var input=new Driver{jump=true};p.InputDriver=input;
             bool vault=false,climb=false;
             for(int i=0;i<100;i++)
             {
                 yield return null;
-                p.Simulate(Vector2.up,i%4==3&&!vault,1/60f);
+                input.jump=i%2==0&&!vault;
                 vault|=p.Vaulting;
                 if(vault&&!p.Vaulting)break;
             }
@@ -125,12 +135,14 @@ namespace DeadlyJenga.DevTools.Editor
             vault&=p.transform.position.y>4.9f;
             p.Teleport(new Vector3(-12,5.2f,-25.44f),Quaternion.identity);
             for(int i=0;i<25;i++)p.Simulate(Vector2.zero,false,1/60f);
+            input.climb=true;input.jump=true;
             for(int i=0;i<60;i++)
             {
                 yield return null;
-                p.Simulate(Vector2.up,i==0,1/60f,true);
+
                 climb|=p.Climbing;
             }
+            p.InputDriver=null;
             Log("Climb "+climb+" "+p.transform.position);
             city.SetMenu(true);
             for(int i=0;i<60;i++)yield return null;

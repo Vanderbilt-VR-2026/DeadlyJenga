@@ -122,6 +122,71 @@ namespace DeadlyJenga.CastlePrototype
                 stations.Add(socket);
             }
         }
+        readonly List<Transform> fleet=new List<Transform>();
+        byte[] roads;
+        float speed;
+        Transform car;
+        void LoadFleet()
+        {
+            using var road=Open("Lanes");
+            roads=road.ReadBytes(2048*2048*2);
+            using var r=Open("Fleet");
+            for(int j=0;j<3;j++)
+            {
+                BuildPiece(r,-1);
+                var t=transform.GetChild(transform.childCount-1);
+                fleet.Add(t);
+                var box=t.gameObject.AddComponent<BoxCollider>();
+                box.center=Vector3.up*.7f;
+                box.size=new Vector3(j==0?2.5f:1.9f,1.4f,j==1?4.6f:3.2f);
+                t.gameObject.layer=Layers.Surface;
+                foreach(float side in new[]{-1f,1f})
+                {
+                    var door=new GameObject("Drive "+t.name+"|drive").transform;
+                    door.SetParent(t,false);
+                    door.localPosition=new Vector3(side*1.65f,.15f,0);
+                    stations.Add(door);
+                }
+            }
+        }
+        static int RoadIndex(Vector3 pos)
+        {
+            int x=Mathf.RoundToInt(pos.x*10)+1024,z=Mathf.RoundToInt(pos.z*10)+1024;
+            return x<0||z<0||x>=2048||z>=2048?-1:z*2048+x;
+        }
+        void Drive()
+        {
+            var keyboard=Keyboard.current;
+            var stick=Gamepad.current?.leftStick.ReadValue()??Vector2.zero;
+            if(keyboard!=null)
+            {
+                if(keyboard.wKey.isPressed)stick.y=1;
+                if(keyboard.sKey.isPressed)stick.y=-1;
+                if(keyboard.aKey.isPressed)stick.x=-1;
+                if(keyboard.dKey.isPressed)stick.x=1;
+            }
+            if(IsVR&&UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.LeftHand)
+                .TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis,out var axis))stick=axis;
+            int type=fleet.IndexOf(car);
+            float dt=Mathf.Min(Time.deltaTime,.06f);
+            speed=Mathf.MoveTowards(speed,Mathf.Clamp(stick.y,-.35f,1)*(11+type*2),dt*(stick.y==0?10:7));
+            var yaw=car.rotation*Quaternion.Euler(0,stick.x*Mathf.Clamp(speed*22,-100,100)*dt,0);
+            var pos=car.position+yaw*Vector3.forward*(speed*dt);
+            int i=RoadIndex(pos);
+            var front=yaw*Vector3.forward*(type==1?1.4f:.8f);
+            int a=RoadIndex(pos+front),b=RoadIndex(pos-front);
+            bool clear=i>=0&&a>=0&&b>=0&&roads[i]>=95&&roads[a]>=95&&roads[b]>=95;
+            foreach(var t in fleet)if(t!=car&&(pos-t.position).sqrMagnitude<15)clear=false;
+            foreach(var c in residents)
+                if((pos-c.body.position).sqrMagnitude<4.6f&&(pos-c.body.position).sqrMagnitude<(car.position-c.body.position).sqrMagnitude)clear=false;
+            if(clear)
+            {
+                pos.y=2+roads[i+4194304]*.01f;
+                car.SetPositionAndRotation(pos,yaw);
+            }
+            else speed=0;
+            Player.transform.SetPositionAndRotation(car.position+Vector3.up*.58f,car.rotation);
+        }
         void TickTown()
         {
             var player=Player.transform;
@@ -172,19 +237,27 @@ namespace DeadlyJenga.CastlePrototype
                 engaged=!engaged;
                 if(engaged)
                 {
+                    if(station.name.EndsWith("|drive"))car=station.parent;
                     returnPoint=player.position;returnFacing=player.rotation;
                     Player.InputSuspended=true;
                 }
                 else
                 {
+                    if(car)
+                    {
+                        returnPoint=station.position;
+                        returnFacing=car.rotation;
+                        car=null;speed=0;
+                    }
                     Player.InputSuspended=false;
                     Player.Place(returnPoint,returnFacing);
                 }
             }
-            if(engaged)
+            if(engaged&&car)Drive();
+            else if(engaged)
             {
                 string k=station.name.Split('|')[1];
-                float down=k=="sit"||k=="bed"||k=="boat"||k=="cup"||k=="wheel"||k=="pony"?.55f:0;
+                float down=k=="sit"||k=="sleep"||k=="boat"||k=="cup"||k=="wheel"||k=="pony"?.55f:0;
                 player.SetPositionAndRotation(station.position-Vector3.up*down,station.rotation);
             }
             focus.name=engaged?"Activity • Leave":station?"Activity • "+station.name.Split('|')[0]:"Activity";
@@ -225,6 +298,7 @@ namespace DeadlyJenga.CastlePrototype
             if(aim.sqrMagnitude>.0001f)c.body.rotation=Quaternion.Slerp(c.body.rotation,Quaternion.LookRotation(-aim),dt*6);
             var point=Vector3.MoveTowards(from,c.destination,c.speed*dt);
             bool blocked=(point-Player.transform.position).sqrMagnitude<.64f;
+            foreach(var t in fleet)if((point-t.position).sqrMagnitude<4.6f&&(point-t.position).sqrMagnitude<(from-t.position).sqrMagnitude)blocked=true;
             foreach(var other in residents)
             {
                 if(c==other)continue;

@@ -40,7 +40,7 @@ namespace DeadlyJenga.CastlePrototype
         public float Radius => 180;
         public float StepHeight => 1;
         public Bounds PlayableBounds => new Bounds(Vector3.up*30,new Vector3(340,100,340));
-        Vector3 spawn = new Vector3(-16,3.1f,-31);
+        Vector3 spawn = new Vector3(-18.65f,3.1f,-31);
         readonly List<Mesh> meshes = new List<Mesh>();
         readonly Dictionary<string,Transform> mounts = new Dictionary<string,Transform>();
         readonly Dictionary<int,Transform> animated = new Dictionary<int,Transform>();
@@ -118,6 +118,7 @@ namespace DeadlyJenga.CastlePrototype
             Parcel(-12,-26,2.35f);
             Parcel(-12,-23.8f,5.6f);
             LoadTown();
+            LoadFleet();
             yield return null;
             Physics.SyncTransforms();
             if(Physics.Raycast(spawn+Vector3.up,Vector3.down,out var hit,3,1<<Layers.Surface))
@@ -189,7 +190,7 @@ namespace DeadlyJenga.CastlePrototype
             Player.InputSuspended=false;
             Player.Place(spawn,Quaternion.identity);
         }
-        void Update()
+        void LateUpdate()
         {
             if(leaving)return;
             if(Keyboard.current?.escapeKey.wasPressedThisFrame==true||Gamepad.current?.startButton.wasPressedThisFrame==true||Player?.MenuPressed==true)

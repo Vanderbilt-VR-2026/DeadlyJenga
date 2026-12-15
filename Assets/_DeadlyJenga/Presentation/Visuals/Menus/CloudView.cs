@@ -72,6 +72,14 @@ namespace DeadlyJenga.Presentation
                     voices.Add(new Voice{actor=f.transform,last=f.transform.position,visual=renderer,
                         type=int.Parse(f.name.Split(' ')[1]),next=Time.time+Random.value*3});
                 }
+                else if(f.name=="Hole Shot"||f.name=="Split Decision"||f.name=="Roller Bonbon")
+                {
+                    var motor=Speaker(f.transform.position,4,.24f);
+                    motor.transform.SetParent(f.transform,true);
+                    motor.clip=Resources.Load<AudioClip>("CloudSocial/"+f.name);
+                    motor.loop=true;
+                    StartCoroutine(Engine(motor));
+                }
                 else if(renderer.bounds.size.sqrMagnitude>9000)renderer.shadowCastingMode=ShadowCastingMode.Off;
             }
             foreach(var box in GetComponentsInChildren<BoxCollider>())
@@ -123,6 +131,19 @@ namespace DeadlyJenga.Presentation
             }
             for(int i=0;i<pool.Length;i++)pool[i]=Speaker(Vector3.zero,3,.26f);
             InvokeRepeating(nameof(Refresh),0,.15f);
+        }
+        IEnumerator Engine(AudioSource speaker)
+        {
+            Vector3 previous=speaker.transform.position;
+            while(speaker)
+            {
+                yield return null;
+                float speed=(speaker.transform.position-previous).magnitude/Mathf.Max(.001f,Time.deltaTime);
+                previous=speaker.transform.position;
+                speaker.pitch=.75f+Mathf.Clamp01(speed/14)*1.2f;
+                if(speed>.1f&&!speaker.isPlaying)speaker.Play();
+                else if(speed<=.1f&&speaker.isPlaying)speaker.Stop();
+            }
         }
         void Refresh()
         {
