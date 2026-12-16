@@ -112,6 +112,41 @@ namespace DeadlyJenga.Presentation
             weaponHand?.SetLeftHanded(left);
             nextSample=0;feedbackUntil=Time.unscaledTime+2;
         }
+        static readonly (string key, string title, float initial, float[] values)[] DesktopOptions =
+        {
+            ("CandyLook.Mouse", "Mouse speed", 1f, new[] { .35f,.5f,.65f,.8f,.9f,1f,1.1f,1.25f,1.5f,2f }),
+            ("DeadlyJenga.GamepadLookSpeed", "Stick speed", 225f, new[] { 90f,120f,150f,180f,225f,270f,315f,360f }),
+            ("CandyLook.Aim", "Zoom sensitivity", 1f, new[] { .5f,.65f,.8f,.9f,1f,1.1f,1.25f }),
+            ("CandyLook.Vertical", "Vertical stick speed", .82f, new[] { .6f,.7f,.82f,.9f,1f,1.1f }),
+            ("CandyLook.Curve", "Stick curve", .62f, new[] { 0f,.35f,.62f,.85f }),
+            ("CandyLook.Deadzone", "Look dead zone", .11f, new[] { .04f,.07f,.11f,.15f,.2f,.25f })
+        };
+
+        static string DesktopTitle(int index)
+        {
+            var option = DesktopOptions[index];
+            float value = PlayerPrefs.GetFloat(option.key, option.initial);
+            string label = index == 1 ? value.ToString("0") + " deg/s" :
+                index == 4 ? (value == 0 ? "Linear" : value < .5f ? "Light" : value < .8f ? "Balanced" : "Fine") :
+                Mathf.RoundToInt(value * 100) + "%";
+            return option.title + " / " + label;
+        }
+
+        static void CycleDesktop(int index)
+        {
+            var option = DesktopOptions[index];
+            float current = PlayerPrefs.GetFloat(option.key, option.initial);
+            foreach (float value in option.values)
+                if (value > current + .001f)
+                {
+                    PlayerPrefs.SetFloat(option.key, value);
+                    PlayerPrefs.Save();
+                    return;
+                }
+            PlayerPrefs.SetFloat(option.key, option.values[0]);
+            PlayerPrefs.Save();
+        }
+
         static string LookDirectionLabel()
         {
             bool x = PlayerPrefs.GetInt("SurvivorVR.InvertLookX") != 0;
@@ -223,21 +258,22 @@ namespace DeadlyJenga.Presentation
                         controllerCount++;
                         singleLeft=HasUsage(device,CommonUsages.LeftHand);
                     }
-                string input=!wasVr?"Keyboard + mouse":controllerCount==1?"One "+(singleLeft?"LEFT":"RIGHT")+" controller"+(session?.Player?.HasHandTracking==true?" + tracked hand":""):
+                string input=!wasVr?(MenuGamepad.Current!=null?"Gamepad":"Keyboard + mouse"):controllerCount==1?"One "+(singleLeft?"LEFT":"RIGHT")+" controller"+(session?.Player?.HasHandTracking==true?" + tracked hand":""):
                     controllerCount>1?"VR controllers":session?.Player?.HasHandTracking==true?"Hand tracking":"VR / waiting for tracking";
                 mode.text="Preferred dominant hand: "+(PreferredLeft?"LEFT":"RIGHT")+" / "+input;
-                leftRoles.text=Roles(true);rightRoles.text=Roles(false);
+                leftRoles.text=wasVr?Roles(true):"MOUSE & KEYBOARD\nDirect mouse look\nRight click to aim";
+                rightRoles.text=wasVr?Roles(false):"GAMEPAD\nLeft stick to move\nRight stick to look";
                 bindings.text=!wasVr&&MenuGamepad.Current!=null?"L stick: move / click sprint. R stick: look / click bash. Start: menu.\nBottom: jump / climb. Left: interact. Top: equip. LT/RT: aim/fire. LB: drop. RB: mode.\nLobby D-pad: Right switches view. Tap Left to zoom. Hold Left + R stick to orbit.":!wasVr?"WASD: move. Mouse: look. Space: jump / hold climb. Left Shift: sprint.\nClick: fire. V: equip / holster. R: weapon mode. Delete: drop. Esc: back.\nLobby: F5 view. Wheel zoom. Hold middle mouse to orbit.":home?"Preference saves for Game and Demo. Look speed and comfort are also available in Lobby / Pause.":
                     controllerCount==1?"One controller: stick moves; grip + stick looks. Your preferred hand stays saved.\nJump: controller primary button. Fire: trigger. Add both controllers for the layout above.":
                     settings?.TurnLabel=="PhysicalOnly"?"JOYSTICK LOOK IS OFF: physical turning selected. Choose Enable stick look.\nTurn your head freely. Menu: bare left Y / native; right-only Grip + B.":
                     "Dominant stick looks left/right. Seated vertical look: "+(SeatedPitch?"On":"Off")+". Non-dominant stick moves.\nJump: dominant X / A. Fire: dominant trigger. Menu: bare left Y / native.";
                 for(int i=0;i<buttons.Count;i++)
                 {
-                    buttons[i].GetComponentInChildren<Text>().text=titles[i]();
-                    buttons[i].gameObject.SetActive(!home||i<2||i>=10);
-                    buttons[i].interactable=i<2?weaponHand!=null:i>=8||settings!=null;
+                    buttons[i].GetComponentInChildren<Text>().text = !wasVr && i >= 2 && i < 8 ? DesktopTitle(i-2) : titles[i]();
+                    buttons[i].gameObject.SetActive(!wasVr||!home||i<2||i>=10);
+                    buttons[i].interactable=i<2?weaponHand!=null:!wasVr||i>=8||settings!=null;
                 }
-                buttons[7].interactable=wasVr&&settings!=null&&!settings.StandingPlay;
+                buttons[7].interactable=!wasVr||settings!=null&&!settings.StandingPlay;
                 feedback.text=Time.unscaledTime<feedbackUntil?"Preference applied locally.":weaponHand==null?"Hand preference provider unavailable.":"Select either dominant hand. This remains available in every game mode.";
             }
             if(!readyToSelect)
@@ -273,7 +309,10 @@ namespace DeadlyJenga.Presentation
                 buttons[i].GetComponentInChildren<Text>().color=hover||selected?CandyHudVisuals.Ink:Color.white;
                 if(pressed&&hover)
                 {
-                    MenuAim.Consume();actions[i]();readyToSelect=false;nextSample=0;
+                    MenuAim.Consume();
+                    if (!wasVr && i >= 2 && i < 8) CycleDesktop(i-2);
+                    else actions[i]();
+                    readyToSelect=false;nextSample=0;
                     if(i<8)feedbackUntil=Time.unscaledTime+1.5f;
                     return;
                 }

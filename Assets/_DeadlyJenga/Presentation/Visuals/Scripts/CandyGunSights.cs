@@ -67,7 +67,15 @@ namespace DeadlyJenga.Presentation
             vr=session?.IsVR==true;state=player?.gameObject.GetComponent<IEquipmentControls>()?.Equipment;
             visible=eye&&player!=null&&player.gameObject.GetComponent<IModeActor>()?.Alive!=false&&!player.InputSuspended&&!session.MenuOpen&&!session.PlayingHand&&state?.drawn==true&&SupportsAim(state);
             aiming=visible&&!vr&&(Mouse.current?.rightButton.isPressed==true||DeadlyJenga.Presentation.MenuGamepad.Current?.leftTrigger.isPressed==true);
-            if(!vr&&aiming){if(!zoomed)originalFov=eye.fieldOfView;zoomed=true;eye.fieldOfView=Mathf.Lerp(eye.fieldOfView,originalFov/Magnification,1-Mathf.Exp(-20*Time.unscaledDeltaTime));}
+            if (visible && !vr && (aiming || zoomed))
+            {
+                if (!zoomed) originalFov = eye.fieldOfView;
+                zoomed = true;
+                float target = aiming ? originalFov / Magnification : originalFov;
+                float rate = aiming ? 24f : 32f;
+                eye.fieldOfView = Mathf.Lerp(eye.fieldOfView, target, 1 - Mathf.Exp(-rate * Time.unscaledDeltaTime));
+                if (!aiming && Mathf.Abs(originalFov - eye.fieldOfView) < .05f) RestoreFov();
+            }
             else RestoreFov();
             if(!visible||!vr){if(lens)lens.SetActive(false);return;}
             if(state.kind!=EquipmentKind.Blaster&&state.kind!=EquipmentKind.DualRifle&&state.kind!=EquipmentKind.SheriffHammer)

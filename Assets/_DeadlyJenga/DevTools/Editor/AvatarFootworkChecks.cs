@@ -55,9 +55,37 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.EnterPlaymode();
         }
 
+        static void CheckDesktopResponse()
+        {
+            float last = 0;
+            for (int i = 0; i <= 100; i++)
+            {
+                var raw = new Vector2(.6f, .8f) * (i / 100f);
+                var result = DesktopGamepad.ShapeStick(raw, .11f, .62f);
+                if (result.magnitude + .00001f < last || result.magnitude > 1.0001f ||
+                    (i <= 11 && result.sqrMagnitude > 1e-10f) ||
+                    (i >= 95 && result.magnitude < .9999f) ||
+                    Mathf.Abs(result.x * .8f - result.y * .6f) > .00001f)
+                    throw new InvalidOperationException("Stick response at " + i);
+                last = result.magnitude;
+            }
+            foreach (int fps in new[] {30, 60, 120, 240})
+            {
+                var delta = DesktopGamepad.DesktopLookDelta(new Vector2(0, 500f / fps), Vector2.right,
+                    .12f, 225f, 1f / fps, 1f, .82f) * fps;
+                if ((delta - new Vector2(225, 60)).magnitude > .001f)
+                    throw new InvalidOperationException("Frame-dependent look at " + fps);
+            }
+            float scale = DesktopGamepad.ZoomScale(90, 45, 1);
+            if (Mathf.Abs(scale - .414214f) > .0001f || DesktopGamepad.ZoomScale(90,90,.5f) != 1)
+                throw new InvalidOperationException("Zoom projection mismatch");
+            Debug.Log("PASS Desktop response, 101 stick positions, 30/60/120/240 Hz and zoom projection");
+        }
+
         static System.Collections.Generic.IEnumerator<object> GameTrial()
         {
             Time.captureFramerate = 30;
+            CheckDesktopResponse();
             const string preference = "DeadlyJenga.PreferredControlMode";
             bool saved = PlayerPrefs.HasKey(preference);
             int old = PlayerPrefs.GetInt(preference);
@@ -112,6 +140,8 @@ namespace DeadlyJenga.DevTools.Editor
                 var start = player.transform.position;
                 float distance = 0, lift = 0;
                 int samples = 0, stickFrames = 0;
+                float turn = 0, drift = 0;
+                float previousYaw = player.transform.eulerAngles.y;
                 for (int i = 0; i < 72; i++)
                 {
                     // A headless window cannot retain cursor lock. Simulate an unpaused
@@ -122,6 +152,11 @@ namespace DeadlyJenga.DevTools.Editor
                     InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = move,
                         rightStick = i >= 24 && i < 52 ? Vector2.right : Vector2.zero });
                     yield return null;
+                    float yaw = player.transform.eulerAngles.y;
+                    float change = Mathf.Abs(Mathf.DeltaAngle(previousYaw, yaw));
+                    if (i >= 24 && i < 52) turn += change;
+                    if (i >= 56) drift += change;
+                    previousYaw = yaw;
                     if (pad.leftStick.ReadValue().sqrMagnitude > .5f) stickFrames++;
                     if (i % 12 == 3)
                         Debug.Log($"Pad frame {i} stick={pad.leftStick.ReadValue()} suspended={player.InputSuspended} grounded={player.Grounded} position={player.transform.position} dt={Time.deltaTime}");
@@ -134,6 +169,8 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 CheckMatchFinish(rig);
                 Debug.Log($"Game avatar distance={distance:F3} stick={stickFrames} active={samples}/72 foot separation Y={lift:F3}");
+                Debug.Log($"Desktop pad yaw travel={turn:F2} released drift={drift:F3}");
+                if (turn < 15 || drift > .25f) throw new InvalidOperationException("Desktop look response or release drift");
                 if (distance < .15f || stickFrames < 40 || samples < 12 || lift < .03f)
                     throw new InvalidOperationException("Gamepad did not drive the spawned survivor gait");
                 Debug.Log("PASS Game.unity survivor uses default glaze and adaptive gamepad locomotion");
