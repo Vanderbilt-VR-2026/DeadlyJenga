@@ -65,11 +65,18 @@ namespace DeadlyJenga.Presentation
             RenderSettings.sun=light;
             BuildKingdom();
             glaze=new Material(Resources.Load<Shader>("CloudSocial/Confection"));
-            foreach(var f in GetComponentsInChildren<MeshFilter>())
+            glaze.SetTexture("_SkyTex",sky.GetTexture("_SkyTex"));
+            var filters=GetComponentsInChildren<MeshFilter>();
+            FinishCity(filters);
+            foreach(var f in filters)
             {
                 if(f.GetComponent<MeshRenderer>())continue;
+                // The new shore covers the coarse fringe. The panorama supplies the distant cloud floor.
+                if(ReplacedCloud(f.name))continue;
                 var renderer=f.gameObject.AddComponent<MeshRenderer>();
                 renderer.sharedMaterial=glaze;
+                FinishShop(renderer);
+                StreetFinish(renderer);
                 if(f.name.Contains("Interior")||f.name.Contains(" | Near")||f.name.Contains("Ground floor")||f.name.Contains("Upper floor"))rooms.Add(renderer);
                 if(f.name.StartsWith("Resident "))
                 {
@@ -78,6 +85,7 @@ namespace DeadlyJenga.Presentation
                 }
                 else if(f.name=="Hole Shot"||f.name=="Split Decision"||f.name=="Roller Bonbon")
                 {
+                    if(f.TryGetComponent<BoxCollider>(out var body))cars.Add(body);
                     var motor=Speaker(f.transform.position,4,.24f);
                     motor.transform.SetParent(f.transform,true);
                     motor.clip=Resources.Load<AudioClip>("CloudSocial/"+f.name);
@@ -102,6 +110,7 @@ namespace DeadlyJenga.Presentation
                     for(int j=0;j<colors.Length;j++)colors[j]=i>0?new Color32(255,197,65,231):
                         box.size.y<3?new Color32(15,213,196,155):new Color32(245,60,119,160);
                     mesh.colors32=colors;
+                    mesh.uv2=null;
                     foil.GetComponent<Renderer>().sharedMaterial=glaze;
                     parcels.Add(mesh);
                 }
@@ -155,6 +164,7 @@ namespace DeadlyJenga.Presentation
         {
             if(!eye)return;
             var pos=eye.transform.position;
+            GardenDistance(pos);
             foreach(var room in rooms)
                 room.enabled=room.bounds.SqrDistance(pos)<(room.enabled?45*45:40*40);
             hint.text=activity&&activity.name.Length>8?(Services.Session.IsVR?"Select":"E / X")+"   "+activity.name.Substring(11):
@@ -181,6 +191,7 @@ namespace DeadlyJenga.Presentation
         }
         void OnDestroy()
         {
+            ClearStudioLight();
             EndActivity();
             foreach(var m in parcels)Destroy(m);
             foreach(var mat in skylineMaterials)Destroy(mat);

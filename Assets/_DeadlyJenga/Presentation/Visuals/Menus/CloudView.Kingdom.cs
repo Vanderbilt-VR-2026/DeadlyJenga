@@ -41,6 +41,8 @@ namespace DeadlyJenga.Presentation
 
         void District(Transform parent,Shader shader,string title,float x,float y,float z,float width,float curve,float slope)
         {
+            var texture=Resources.Load<Texture2D>("CloudSocial/"+title);
+            float height=width*texture.height/texture.width;
             var mesh=new Mesh{name=title};
             var vertices=new Vector3[2*(Segments+1)];
             var uv=new Vector2[vertices.Length];
@@ -52,7 +54,7 @@ namespace DeadlyJenga.Presentation
                 {
                     uv[2*k+j]=new Vector2(u,j);
                     vertices[2*k+j]=title=="02-Viaduct"?Rail(u,j):
-                        new Vector3(x+t*width,y+j*width/3,z+4*curve*t*t+slope*t);
+                        new Vector3(x+t*width,y+j*height,z+4*curve*t*t+slope*t);
                 }
                 if(k==Segments)break;
                 int a=k*2,b=k*6;
@@ -62,7 +64,7 @@ namespace DeadlyJenga.Presentation
             mesh.vertices=vertices;mesh.uv=uv;mesh.triangles=indices;
             mesh.RecalculateNormals();
             var mat=SkylineMaterial(shader,null);
-            mat.mainTexture=Resources.Load<Texture2D>("CloudSocial/"+title);
+            mat.mainTexture=texture;
             Scenery(parent,title,mesh,mat);
         }
 
@@ -133,10 +135,122 @@ namespace DeadlyJenga.Presentation
             shape.Coach();
             tram=Scenery(root,"Berry tram",shape.Bake(),SkylineMaterial(shader,"COACH")).transform;
             MoveSkyline();
+
+            Transform Island(string title,Vector3 at,float scale)
+            {
+                var island=new GameObject(title).transform;
+                island.SetParent(transform,false);
+                island.position=at;
+                island.rotation=Quaternion.LookRotation(new Vector3(at.x,0,at.z));
+                island.localScale=scale*Vector3.one;
+                return island;
+            }
+
+            var pier=Island("Sorbet Pier",new Vector3(-146,53,-160),1.35f);
+            District(pier,shader,"SorbetHills",21,5,9,68,3,-4);
+            District(pier,shader,"SorbetPier",-17,0,0,77,4,1);
+            shape=new SkylineShape();
+            Bank(-24,-5,6,22,7,5,12);
+            Bank(-44,-1,1,14,6,4,10);
+            Bank(-9,-1,3,17,6,4,10);
+            Bank(7,2,2,15,5,4,11);
+            Bank(22,0,7,18,8,6,14);
+            Bank(39,5,6,16,6,5,12);
+            Bank(52,8,5,6,5,4,7);
+            Bank(-29,2,-2,11,2,2,6);
+            Scenery(pier,"Sorbet bank",shape.Bake(),bank);
+            shape=new SkylineShape();
+            Bank(-50,4,-3,6,2,2,4);
+            Bank(12,6,-1,8,2,2,5);
+            Bank(34,9,1,7,2,3,4);
+            pierMist=Scenery(pier,"Pier mist",shape.Bake(),bank).transform;
+
+            var prism=Island("Prism City",new Vector3(364,66,188),2.35f);
+            District(prism,shader,"PrismTowers",5,-3,9,94,5,-3);
+            District(prism,shader,"PrismQuay",-19,-4,0,58,3,2);
+            shape=new SkylineShape();
+            Bank(-34,-4,3,17,7,6,11);
+            Bank(-11,-7,6,20,9,5,11);
+            Bank(8,-9,8,16,10,6,12);
+            Bank(26,-4,8,19,8,6,11);
+            Bank(43,0,8,12,5,4,8);
+            Bank(4,0,4,14,5,4,8);
+            Bank(-45,0,0,7,4,3,6);
+            Bank(-20,-1,-2,16,3,3,7);
+            Scenery(prism,"Prism bank",shape.Bake(),bank);
+            shape=new SkylineShape();
+            Bank(29,3,0,14,2,2,6);
+            Bank(-4,5,5,10,2,2,6);
+            Bank(-31,12,6,6,1.5f,2,5);
+            prismMist=Scenery(prism,"Tower mist",shape.Bake(),bank).transform;
+
+            var paint=tram.GetComponent<MeshRenderer>().sharedMaterial;
+            shape=new SkylineShape();
+            shape.Aerostat(false);
+            balloon=Scenery(pier,"Sherbet balloon",shape.Bake(),paint).transform;
+            shape=new SkylineShape();
+            shape.Aerostat(true);
+            airship=Scenery(prism,"Prism express",shape.Bake(),paint).transform;
+            MoveIslands();
+            // One shared turn keeps the three skyline bearings separated at every radius.
+            orbit=new GameObject("Cloud orbit").transform;
+            orbit.SetParent(transform,false);
+            orbit.SetPositionAndRotation(Vector3.zero,Quaternion.identity);
+            satellites=new[]{pier,root,prism};
+            for(int i=0;i<satellites.Length;i++)
+            {
+                satellites[i].SetParent(orbit,true);
+                restHeights[i]=satellites[i].localPosition.y;
+            }
+            orbitStart=Time.timeAsDouble;
+            MoveOrbit();
+        }
+
+        Transform orbit;
+        Transform[] satellites;
+        readonly float[] restHeights=new float[3];
+        double orbitStart;
+
+        void MoveOrbit()
+        {
+            if(!orbit)return;
+            double seconds=Time.timeAsDouble-orbitStart;
+            orbit.rotation=Quaternion.AngleAxis((float)(seconds%720)*.5f,Vector3.up);
+            Bob(0,1.5f,21,0);
+            Bob(1,2.1f,27,2.1f);
+            Bob(2,2.8f,32,4.3f);
+
+            void Bob(int index,float amplitude,float period,float phase)
+            {
+                float angle=(float)(seconds%period)*(2*Mathf.PI/period)+phase;
+                var island=satellites[index];
+                var pos=island.localPosition;
+                pos.y=restHeights[index]+amplitude*Mathf.Sin(angle);
+                island.localPosition=pos;
+            }
+        }
+
+        Transform balloon,airship,pierMist,prismMist;
+        void MoveIslands()
+        {
+            if(!airship)return;
+            float t=Time.timeSinceLevelLoad;
+            pierMist.localPosition=new Vector3(2*Mathf.Sin(t*.11f),.24f*Mathf.Sin(t*.21f),0);
+            prismMist.localPosition=new Vector3(3*Mathf.Cos(t*.09f),.38f*Mathf.Cos(t*.15f),0);
+            balloon.localPosition=new Vector3(-52+3*Mathf.Sin(t*.13f),24+2*Mathf.Cos(t*.22f),-4+2*Mathf.Cos(t*.13f));
+            balloon.localRotation=Quaternion.Euler(0,5*t,3*Mathf.Sin(t*.42f));
+            float phase=t*.049f;
+            airship.localPosition=new Vector3(55*Mathf.Sin(phase),25+3*Mathf.Cos(phase*2),5-23*Mathf.Cos(phase));
+            airship.localRotation=Quaternion.LookRotation(new Vector3(23*Mathf.Sin(phase),0,-55*Mathf.Cos(phase)));
         }
 
         static readonly float[] trackHeight={.425f,.442f,.46f,.475f,.488f,.498f,.508f,.518f,.526f,.535f,.548f,.565f,.61f};
-        void Update()=>MoveSkyline();
+        void Update()
+        {
+            MoveOrbit();
+            MoveSkyline();
+            MoveIslands();
+        }
 
         void MoveSkyline()
         {
@@ -175,7 +289,7 @@ namespace DeadlyJenga.Presentation
                 return m;
             }
             int puffIndex;
-            public void Puff(Vector3 center,Vector3 radius)
+            public void Puff(Vector3 center,Vector3 radius,Quaternion? orientation=null)
             {
                 int start=points.Count;
                 int tile=puffIndex++%4;
@@ -186,7 +300,7 @@ namespace DeadlyJenga.Presentation
                     float u=(float)i/steps,v=(float)j/steps;
                     float x=(u-.5f)*3.24f,y=(v-.5f)*3.24f;
                     float depth=Mathf.Sqrt(Mathf.Max(0,1-(x*x+y*y)*.57f));
-                    points.Add(center+Vector3.Scale(radius,new Vector3(x,y,-depth)));
+                    points.Add(center+(orientation??Quaternion.identity)*Vector3.Scale(radius,new Vector3(x,y,-depth)));
                     normals.Add(Vector3.back);
                     tint.Add(Color.white);
                     uvs.Add(new Vector2((tile%2+u)*.5f,(tile/2+v)*.5f));
@@ -212,6 +326,47 @@ namespace DeadlyJenga.Presentation
                     Face(b,b+1,b+2,b+3);
                 }
             }
+            public void Aerostat(bool express)
+            {
+                const int rings=12, sides=24;
+                var berry=new Color(.95f,.022f,.095f,0);
+                var mint=new Color(.015f,.62f,.78f,0);
+                var cream=new Color(1,.77f,.38f,0);
+                var hull=new Color(.13f,.045f,.025f,0);
+                for(int j=0;j<rings;j++)
+                for(int i=0;i<sides;i++)
+                {
+                    int b=points.Count;
+                    Color band=express?(j==2||j==9?berry:i%4<2?mint:cream):i%4<2?berry:cream;
+                    for(int k=0;k<4;k++)
+                    {
+                        float a=(i+(k==1||k==2?1:0))*Mathf.PI*2/sides;
+                        float lat=((j+(k>=2?1:0))/(float)rings-.5f)*Mathf.PI;
+                        float h=Mathf.Sin(lat),r=Mathf.Cos(lat);
+                        Vector3 n=new Vector3(Mathf.Cos(a)*r,h,Mathf.Sin(a)*r);
+                        if(express)n=new Vector3(n.y,n.x,n.z);
+                        float width=2.05f+.58f*h;
+                        points.Add(Vector3.Scale(n,express?new Vector3(5,1.8f,1.8f):new Vector3(width,2.65f,width)));
+                        normals.Add(n);
+                        tint.Add(band);
+                    }
+                    Face(b,b+1,b+2,b+3);
+                }
+                if(express)
+                {
+                    Box(new Vector3(-4,0,0),new Vector3(1.25f,4,.22f),berry);
+                    Box(new Vector3(-4,0,0),new Vector3(1.25f,.22f,4),berry);
+                    Box(new Vector3(.4f,-1.8f,0),new Vector3(3,.76f,1),hull);
+                    Box(new Vector3(.4f,-1.78f,0),new Vector3(2.7f,.32f,1.05f),Color.white);
+                }
+                else
+                {
+                    Box(Vector3.down*3.5f,new Vector3(.94f,.8f,.94f),hull);
+                    for(int sign=-1;sign<=1;sign+=2)
+                        Box(new Vector3(.4f*sign,-2.75f,0),new Vector3(.07f,1.1f,.07f),cream);
+                }
+            }
+
             public void Coach()
             {
                 var red=new Color(.68f,.016f,.035f,0);
