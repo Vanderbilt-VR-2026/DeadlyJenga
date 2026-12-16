@@ -196,6 +196,10 @@ namespace DeadlyJenga.CastlePrototype
             ReadFraming(dt, inputFocused && !Player.InputSuspended && !MenuAim.InputConsumed && !recovering);
             if (!FollowPose(eye.transform, dt, out var position, out var rotation))
             {
+#if UNITY_EDITOR
+                if (Application.isBatchMode && !recovering)
+                    Debug.Log($"Follow obstruction {cameraName}: eye={eye.transform.position}, boom={boomLength}, attempted={position}");
+#endif
                 Release(true);
                 return;
             }

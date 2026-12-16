@@ -236,7 +236,14 @@ namespace DeadlyJenga.DevTools.Editor
                         var visitor = Services.Session?.Player;
                         if (visitor == null) throw new InvalidOperationException("No player in " + city);
                         visitor.gameObject.SendMessage("OnApplicationFocus", true);
-                        for (int frame = 0; frame < 100; frame++) yield return null;
+                        // City startup can span frames, particularly during first-time resource streaming.
+                        float readyBy = Time.realtimeSinceStartup + 30;
+                        for (int frame = 0; frame < 360 && Time.realtimeSinceStartup < readyBy; frame++)
+                        {
+                            yield return null;
+                            if (frame >= 12 && !visitor.InputSuspended && !visitor.ViewCamera.enabled) break;
+                        }
+                        Debug.Log($"Arrival {city}: session={Services.Session.GetType().Name} eye={visitor.ViewCamera.enabled} suspended={visitor.InputSuspended} vr={visitor.IsVR} pos={visitor.transform.position} cams={string.Join(",", Camera.allCameras.Select(c => c.name))}");
                         var cam = GameObject.Find(city == "CLOUD CITY" ? "Cloud follow camera" : "Mainland follow camera")?.GetComponent<Camera>();
                         if (!cam || !cam.enabled || visitor.ViewCamera.enabled) throw new InvalidOperationException("No third person in " + city);
                         foreach (var step in FreeLook(visitor, cam, pad, city)) yield return step;
