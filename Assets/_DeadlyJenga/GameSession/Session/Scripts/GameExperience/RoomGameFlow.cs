@@ -385,6 +385,13 @@ namespace DeadlyJenga.CastlePrototype
             if (!Owns(term) || !Transitioning || data.operationId != operation || data.pending != destination) return false;
             if (data.phase != GameFlowPhase.LoadingGame && data.phase != GameFlowPhase.LoadingLobby && data.phase != GameFlowPhase.Failed) return false;
             bool game = destination == GameFlowEffect.LoadGame;
+            if (game && data.playerPlaylist && !data.automatic && data.playChoice.Length == 0)
+            {
+                // Stop Play clears the persisted choice. The current authority must honor it after load.
+                Begin(GameFlowEffect.ReturnLobby, GameFlowPhase.LoadingLobby, data.timings.sceneTimeout);
+                Changed();
+                return true;
+            }
             // A manual pick plays once; back in the lobby the player chooses Play Again or something else.
             if (!game && data.playChoice == PlayMenuRules.Manual) data.automatic = false;
             ClearOperation(); data.phase = game ? GameFlowPhase.Playing : data.automatic ? GameFlowPhase.Choosing : GameFlowPhase.Idle;

@@ -198,6 +198,9 @@ namespace DeadlyJenga.CastlePrototype
             if(!paused){lastConfiguration="";return;}
             waiting=false;requestRows=Array.Empty<NearbyJoinRequest>();
 #if UNITY_ANDROID && !UNITY_EDITOR
+            scanWhenReady |= enabledNearby && (rooms.Count > 0 || bridge != null);
+            rooms.Clear();
+            roomRows=Array.Empty<NearbyRoomInfo>();
             bridge?.Call("close");bridge?.Dispose();bridge=null;
 #endif
         }

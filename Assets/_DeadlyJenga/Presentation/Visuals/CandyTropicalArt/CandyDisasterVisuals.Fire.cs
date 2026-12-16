@@ -31,6 +31,8 @@ namespace DeadlyJenga.CandyArt
         readonly List<Matrix4x4> smoulders=new List<Matrix4x4>(192),fireSmokePuffs=new List<Matrix4x4>(MaxFireSmokePuffs);
         const int MaxFireSmokePuffs=160;
         Material fireSmoke;
+        internal static event System.Action<Renderer> FireAppearanceChanged;
+
         sealed class BurnSurface
         {
             public Material source;
@@ -395,6 +397,7 @@ namespace DeadlyJenga.CandyArt
             }
             look.appliedBurn = look.burn;
             look.appliedHeat = look.heat;
+            FireAppearanceChanged?.Invoke(renderer);
         }
 
         static void PrepareBurnMaterial(MaterialPropertyBlock coating, Material source, Bounds bounds)
@@ -451,6 +454,7 @@ namespace DeadlyJenga.CandyArt
             }
             if (look.crate) look.crate.ChangeBurnPalette = null;
             look.surfaces = null;
+            FireAppearanceChanged?.Invoke(look.renderer);
         }
         void ClearCharred(){if(fireGlow)fireGlow.enabled=false;fireShells.Clear();smoulders.Clear();fireSmokePuffs.Clear();nearFlameSubjects.Clear();nearFireBodies.Clear();detailedFireCounts.Clear();oldNearFireBodies.Clear();flameSubjects.Clear();fireTips.Clear();fireLowTips.Clear();FireTongueTriangleCount=0;foreach(var look in charred.Values)RestoreCharred(look);charred.Clear();burnRenderers.Clear();seenCharred.Clear();}
         public void ReleaseFireSurfaces()=>ClearCharred();

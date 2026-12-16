@@ -162,7 +162,7 @@ namespace DeadlyJenga.CastlePrototype
                 skylinePieces.Add(body,piece);
                 SetBodyMotion(body,true);
                 var member=body.GetComponent<MayhemStructuralMember>();
-                member.StructuralLoad=force=>LoadSkylinePiece(piece,force);
+                member.StructuralLoad=(force,_)=>LoadSkylinePiece(piece,force);
                 body.gameObject.AddComponent<SkylineImpactReceiver>().Member=member;
                 return piece;
             }

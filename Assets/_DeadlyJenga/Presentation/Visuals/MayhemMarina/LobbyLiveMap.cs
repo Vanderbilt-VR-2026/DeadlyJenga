@@ -38,6 +38,9 @@ namespace DeadlyJenga.Presentation
         }
 
         readonly List<ReplicaMesh> terrain = new();
+        readonly Dictionary<Renderer, ReplicaMesh> terrainByRenderer = new();
+        readonly HashSet<ReplicaMesh> fireAppearanceDirty = new();
+        readonly List<Material> replicaMaterials = new();
         readonly Dictionary<string, Participant> participants = new();
         readonly HashSet<string> seen = new();
         readonly List<string> departed = new();
@@ -271,6 +274,9 @@ namespace DeadlyJenga.Presentation
             if (sampleScenery) nextScenerySample = now + .5;
             foreach (var mesh in terrain)
                 if (mesh.moves || sampleScenery) UpdateMesh(mesh, true);
+            foreach (var mesh in fireAppearanceDirty)
+                if (mesh.source && mesh.copy) CopyAppearance(mesh, true);
+            fireAppearanceDirty.Clear();
             UpdatePlayers(current);
         }
 
@@ -303,6 +309,7 @@ namespace DeadlyJenga.Presentation
                 if (CopyMesh(renderer, miniature, null) is not { } mesh) return;
                 mesh.moves = renderer.GetComponentInParent<Rigidbody>();
                 terrain.Add(mesh);
+                terrainByRenderer.Add(renderer, mesh);
             }
 
             foreach (var renderer in renderers) Add(renderer);
@@ -410,13 +417,34 @@ namespace DeadlyJenga.Presentation
                 copy = replica.gameObject.AddComponent<MeshRenderer>();
             }
 
-            copy.sharedMaterials = source.sharedMaterials;
             Configure(copy);
             var result = new ReplicaMesh { source = source, copy = copy };
-            source.GetPropertyBlock(appearance);
-            copy.SetPropertyBlock(appearance);
+            CopyAppearance(result, false);
             UpdateMesh(result, bones == null);
             return result;
+        }
+
+        void MarkFireAppearanceDirty(Renderer source)
+        {
+            if (terrainByRenderer.TryGetValue(source, out var replica)) fireAppearanceDirty.Add(replica);
+        }
+
+        void CopyAppearance(ReplicaMesh mesh, bool fireChanged)
+        {
+            mesh.source.GetSharedMaterials(replicaMaterials);
+            mesh.copy.SetSharedMaterials(replicaMaterials);
+            mesh.source.GetPropertyBlock(appearance);
+            mesh.copy.SetPropertyBlock(appearance);
+
+            if (!fireChanged && !replicaMaterials.Exists(material =>
+                    material && material.shader && material.shader.name == "Candy Tropical/Charred Block"))
+                return;
+
+            for (int i = 0; i < replicaMaterials.Count; i++)
+            {
+                mesh.source.GetPropertyBlock(appearance, i);
+                mesh.copy.SetPropertyBlock(appearance.isEmpty ? null : appearance, i);
+            }
         }
 
         void UpdateMesh(ReplicaMesh mesh, bool mapMesh)
@@ -458,6 +486,8 @@ namespace DeadlyJenga.Presentation
             if (islandMesh) Destroy(islandMesh);
             islandMesh = null;
             terrain.Clear();
+            terrainByRenderer.Clear();
+            fireAppearanceDirty.Clear();
             participants.Clear();
             map = null;
             runtime = null;

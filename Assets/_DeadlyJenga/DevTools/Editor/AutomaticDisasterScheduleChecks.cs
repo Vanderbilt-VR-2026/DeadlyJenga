@@ -49,7 +49,8 @@ namespace DeadlyJenga.DevTools.Editor
             Need(restored.NextIn(12) == 40, "Restore must use the captured cadence for the safety delay.");
             Need(!restored.Tick(51, 5, Ready, Silent, UnexpectedLaunch), "Restored slot opened early.");
             Need(restored.Tick(52, 5, Ready, Silent, UnexpectedLaunch), "Configured slot did not open on time.");
-            Need(AutomaticDisasterSchedule.NormalizeCadence(float.NaN) == 60 &&
+            Need(AutomaticDisasterSchedule.NormalizeCadence(30) == 30 &&
+                AutomaticDisasterSchedule.NormalizeCadence(float.NaN) == 60 &&
                 AutomaticDisasterSchedule.NormalizeCadence(1) == 35 &&
                 AutomaticDisasterSchedule.NormalizeCadence(400) == 180, "Cadence bounds must reject unsafe settings.");
         }

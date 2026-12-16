@@ -27,7 +27,7 @@ namespace DeadlyJenga.CastlePrototype
             piece.Map = this;
             piece.Body = body;
             piece.Rest = position;
-            member.StructuralLoad = force => { if (force.magnitude >= 4) piece.Unseat(); };
+            member.StructuralLoad = piece.ApplyStructuralLoad;
             pieces.Add(piece);
             bodies.Add(body);
             return piece;
@@ -233,6 +233,7 @@ namespace DeadlyJenga.CastlePrototype
             float height = center.y - .32f;
             var post = Unit("Right crossover pier post", V(center.x, height / 2, center.z),
                 Box(Vector3.zero, V(.72f, height, .72f), Green));
+            post.SustainedBearing = true;
             Land(center.x, center.z, .95f, .95f);
             // Separate rigid bodies release together when this pier is removed.
             var left = Vector3.Lerp(start, end, .32f);
@@ -315,6 +316,7 @@ namespace DeadlyJenga.CastlePrototype
                     Brace(heading * -1.65f + V(0, .3f, 0), V(0, 3.4f, 0), .9f, Green),
                     Brace(heading * 1.65f + V(0, .3f, 0), V(0, 3.4f, 0), .9f, Green),
                     Box(V(0, 3.53f, 0), V(1.05f, .84f, .81f), Yellow, yaw));
+                fork.SustainedBearing = true;
                 Land(basePoint.x, basePoint.z, 1.6f, 2.4f);
                 if (side < 0) Hinge(rotor, fork, center, axis, 0, 11);
                 else
@@ -368,6 +370,7 @@ namespace DeadlyJenga.CastlePrototype
                     shapes.Add(Brace(cheek + heading + V(0, .16f, 0), cheek + V(0, pivot, 0), .48f, finish));
                 }
                 var mount = Unit(name + " cradle " + i, pos, shapes.ToArray());
+                mount.SustainedBearing = true;
                 Land(pos.x, pos.z, spacing * .57f, 2.15f);
                 var panel = Unit(name + " panel " + i, hingePoint + Vector3.up * .08f,
                     Box(Vector3.zero, V(width, .4f, length), Red, yaw),
@@ -405,6 +408,7 @@ namespace DeadlyJenga.CastlePrototype
             Join("Sweeper deck 0", "East high turn", 2.5f);
             Join("Sweeper low landing", "Sweeper deck -4");
             var axle = Unit("Sweeper axle", V(x, top + .38f, z), Box(Vector3.zero, V(1.28f, .76f, 1.28f), Purple));
+            axle.SustainedBearing = true;
             core.Supported.Add(axle);
             var arms = new List<MayhemShape>();
             for (int i = 0; i < 4; i++)

@@ -14,6 +14,7 @@ namespace DeadlyJenga.CandyAudio
             bool announced,bool sameSession)
         {
             var world=Services.World;
+            bool visitingLobby = Services.Session is ILobbyMatchVisitControls { VisitingLobby: true };
             bool sameContext=sameSession&&ReferenceEquals(outageAudioWorld,world);
             outageAudioWorld=world;
             if(!sameContext)
@@ -28,7 +29,7 @@ namespace DeadlyJenga.CandyAudio
             var pos=engine.Listener.position;
             if(!active)
             {
-                if(outageAudible)
+                if(outageAudible && !visitingLobby)
                     engine.Play(CandySound.PowerUp,pos,.9f,GetInstanceID(),local:true);
                 outageAudible=false;
                 nearOutageNeon=false;
@@ -41,7 +42,7 @@ namespace DeadlyJenga.CandyAudio
                 outageAudible=true;
                 nextFailedRestart=now+4f;
                 nextNeonScan=now+1.8f;
-                if(sameContext||announced)
+                if(!visitingLobby && (sameContext||announced))
                     engine.Play(CandySound.PowerDown,pos,1f,GetInstanceID(),local:true);
             }
 

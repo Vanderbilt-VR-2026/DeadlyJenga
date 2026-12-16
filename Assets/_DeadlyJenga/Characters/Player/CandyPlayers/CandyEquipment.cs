@@ -13,6 +13,7 @@ namespace DeadlyJenga.CandyPlayers
         bool left,armed,sheriffShotgun,primaryJumpReserved;float nextHandSync;float nextFire,lastAttackTime=float.NegativeInfinity;EquipmentKind lastPower;
         EquipmentKind lastAttackKind;
         bool handReady, offhandReady;
+        bool bareTriggerWasActive;
         Vector3 desktopAimTarget;
         readonly RaycastHit[] aimHits=new RaycastHit[32];
         EffectType speedEffect,jumpEffect;
@@ -28,6 +29,16 @@ namespace DeadlyJenga.CandyPlayers
             }
             return primaryJumpReserved;
         }
+        bool BareWeaponHand => motor.IsVR && avatar.tracking && HybridXRInput.SingleController &&
+            !HybridXRInput.ControllerTracked(left) && avatar.tracking.WorldHand(left).skeletonTracked;
+
+        bool UsesBareMatchTrigger(EquipmentState state) => practice == null && BareWeaponHand &&
+            state.drawn && state.kind >= EquipmentKind.Blaster &&
+            state.kind is not (EquipmentKind.DualUzi or EquipmentKind.PoweredArmor or EquipmentKind.FlyingHand) &&
+            !EquipmentSpecifications.Get(state.kind).melee;
+
+        internal bool ReservesJumpPinch() => BareWeaponHand && UsesBareMatchTrigger(Equipment);
+
         IEquipmentRuntime Runtime => practice != null ? practice : MatchRuntime.Current as IEquipmentRuntime;
         public EquipmentState Equipment => ReadEquipment(null);
         readonly EquipmentState handsEquipment = new EquipmentState();
@@ -817,8 +828,11 @@ namespace DeadlyJenga.CandyPlayers
             bool vr = motor.IsVR;
             bool pressed = vr && trigger.WasPressedThisFrame();
             bool held = vr ? trigger.IsPressed() : DesktopGamepad.ReadDesktopFire(armed, out pressed);
-            if(practice!=null && vr && !HybridXRInput.ControllerTracked(left) && avatar.tracking)
-                held=left?avatar.tracking.LeftPinching:avatar.tracking.RightPinching;
+            bool bareMatchTrigger = UsesBareMatchTrigger(state);
+            if (bareMatchTrigger && !bareTriggerWasActive) armed = false;
+            bareTriggerWasActive = bareMatchTrigger;
+            if (bareMatchTrigger || practice != null && vr && !HybridXRInput.ControllerTracked(left) && avatar.tracking)
+                held = left ? avatar.tracking.LeftPinching : avatar.tracking.RightPinching;
             if(!held)armed=true;
            if (TryPvpWeaponSelect(state, holsterPressed, vr))
             {

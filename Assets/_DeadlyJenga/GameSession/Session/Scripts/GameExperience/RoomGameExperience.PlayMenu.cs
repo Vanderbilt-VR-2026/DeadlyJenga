@@ -9,7 +9,6 @@ namespace DeadlyJenga.CastlePrototype
     // so the lobby terminal and the in-match tablet use the same rules.
     public sealed partial class RoomGameExperience
     {
-        bool stopAfterLoad;
 
         internal bool PlayMenuActive=>PlayerPlaylist;
         internal bool CanChoosePlay=>CanQueuePlay;
@@ -88,7 +87,7 @@ namespace DeadlyJenga.CastlePrototype
             get
             {
                 var s=State;
-                if(s==null||!s.playerPlaylist||!room||!room.LocalIsLobbyHost||!IsAuthority||TransportRecovering||stopAfterLoad)return false;
+                if(s==null||!s.playerPlaylist||!room||!room.LocalIsLobbyHost||!IsAuthority||TransportRecovering)return false;
                 if(s.phase is GameFlowPhase.Choosing or GameFlowPhase.Selected or GameFlowPhase.WaitingReady)return true;
                 return PlayMenuRules.IsAuto(s.playChoice)&&s.automatic;
             }
@@ -102,22 +101,6 @@ namespace DeadlyJenga.CastlePrototype
         }
 
         // Host side of STOP. Returns true when the room flow changed.
-        bool StopPlayCommand()
-        {
-            var s=State;
-            bool loading=s.phase==GameFlowPhase.LoadingGame;
-            if(!flow.StopPlay(s.authorityTerm))return false;
-            if(loading)stopAfterLoad=true;
-            return true;
-        }
-
-        // A STOP pressed while the match was loading takes effect once it has loaded.
-        void FinishStopAfterLoad()
-        {
-            if(!stopAfterLoad)return;
-            var s=State;
-            if(!s.playerPlaylist||s.phase==GameFlowPhase.Idle||s.phase==GameFlowPhase.LoadingLobby){stopAfterLoad=false;return;}
-            if(s.phase==GameFlowPhase.Playing&&!room.RoomSceneBusy&&flow.ReturnToLobby(s.authorityTerm)){stopAfterLoad=false;CommitFlow();}
-        }
+        bool StopPlayCommand() => flow.StopPlay(State.authorityTerm);
     }
 }

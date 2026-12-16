@@ -62,6 +62,7 @@ namespace DeadlyJenga.DevTools.Editor
         public static void RunTerminalClarity() => Begin("terminal-clarity", false);
         public static void RunPvpLoadout() => Begin("pvp-loadout", false);
         public static void RunPvpDisasters() => Begin("pvp-disasters", false);
+        public static void RunPvpFirstDisasters() => Begin("pvp-first-disasters", false);
         public static void RunTeamEliminationRoster() => Begin("team-elimination-roster", false);
         public static void RunSprintBalance() => Begin("sprint-balance", false);
         public static void RunPvpLoadoutNetwork() => Begin("pvp-loadout-network", false);
@@ -249,6 +250,7 @@ namespace DeadlyJenga.DevTools.Editor
                 case "terminal-clarity": CheckTerminalClarity(); break;
                 case "pvp-loadout": yield return PvpLoadout(); break;
                 case "pvp-disasters": yield return PvpDisasters(); break;
+                case "pvp-first-disasters": yield return PvpDisasters(true); break;
                 case "team-elimination-roster": yield return TeamEliminationRoster(); break;
                 case "sprint-balance": yield return IceCastleSurvival(); yield return PvpLoadout(); break;
                 case "pvp-loadout-network": yield return PvpLoadout(); break;
@@ -1860,7 +1862,7 @@ namespace DeadlyJenga.DevTools.Editor
             yield return EndMatchToLobby("Team Elimination roster", true);
         }
 
-        static IEnumerator PvpDisasters()
+        static IEnumerator PvpDisasters(bool firstOnly = false)
         {
             const string mapId = "castle";
             foreach (string mode in new[] { "vip", "teamtickets" })
@@ -1888,17 +1890,27 @@ namespace DeadlyJenga.DevTools.Editor
                 GameEvents.HazardEnded += Ended;
                 try
                 {
-                    float deadline = Time.realtimeSinceStartup + cadence * 2 + 60;
+                    int expectedStarts = firstOnly ? 1 : 2;
+                    float deadline = Time.realtimeSinceStartup + cadence * expectedStarts + 65;
                     while (Time.realtimeSinceStartup < deadline && runtime.Frame.phase == RoundPhase.Playing &&
-                           (starts.Count < 2 || !ends.Any(item => item.type == starts[0].type)))
+                           (starts.Count < expectedStarts || !firstOnly && !ends.Any(item => item.type == starts[0].type)))
                         yield return null;
 
-                    Require(starts.Count >= 2, mode + " launches two real map disasters");
-                    Check(Mathf.Abs(starts[0].at - cadence) <= 1f && Mathf.Abs(starts[1].at - cadence * 2) <= 1f,
-                        $"{mode} launches at {starts[0].at:F2}s and {starts[1].at:F2}s");
-                    var firstEnd = ends.Find(item => item.type == starts[0].type);
-                    Check(firstEnd.type && Mathf.Abs(firstEnd.at - starts[0].at - 30) <= 1f,
-                        $"{mode} first disaster ends at {firstEnd.at:F2}s");
+                    if (firstOnly)
+                    {
+                        Require(starts.Count >= 1, mode + " launches a real first disaster");
+                        Check(Mathf.Abs(starts[0].at - cadence) <= 1f,
+                            $"{mode} first live disaster launches at {starts[0].at:F2}s (expected {cadence:F0}s)");
+                    }
+                    else
+                    {
+                        Require(starts.Count >= 2, mode + " launches two real map disasters");
+                        Check(Mathf.Abs(starts[0].at - cadence) <= 1f && Mathf.Abs(starts[1].at - cadence * 2) <= 1f,
+                            $"{mode} launches at {starts[0].at:F2}s and {starts[1].at:F2}s");
+                        var firstEnd = ends.Find(item => item.type == starts[0].type);
+                        Check(firstEnd.type && Mathf.Abs(firstEnd.at - starts[0].at - 30) <= 1f,
+                            $"{mode} first disaster ends at {firstEnd.at:F2}s");
+                    }
                 }
                 finally
                 {
