@@ -103,8 +103,7 @@ namespace DeadlyJenga.CandyPlayers
                 return;
             }
 
-            bool shooting = (Mouse.current?.leftButton.isPressed == true || DesktopGamepad.FireHeld) &&
-                (Cursor.lockState == CursorLockMode.Locked || DesktopGamepad.Current != null);
+            bool shooting = DesktopGamepad.ReadDesktopFire(armed, out _);
             bool available = DesktopGamepad.Current != null ||
                 Mouse.current != null && Mouse.current.enabled && Cursor.lockState == CursorLockMode.Locked;
             int source = DesktopGamepad.Current?.deviceId ?? Mouse.current?.deviceId ?? 0;

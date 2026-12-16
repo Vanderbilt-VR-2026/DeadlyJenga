@@ -88,6 +88,15 @@ namespace DeadlyJenga.CandyPlayers
         public static bool SprintHeld=>Current?.leftStickButton.isPressed==true;
         public static bool FirePressed=>Current?.rightTrigger.wasPressedThisFrame==true;
         public static bool FireHeld=>Current?.rightTrigger.isPressed==true;
+        public static bool ReadDesktopFire(bool armed, out bool pressed)
+        {
+            var mouse = Cursor.lockState == CursorLockMode.Locked ? Mouse.current : null;
+            var pad = Current;
+            pressed = mouse?.leftButton.wasPressedThisFrame == true || pad?.rightTrigger.wasPressedThisFrame == true;
+            // Keep a press/release inside one input update for exactly this frame.
+            return mouse?.leftButton.isPressed == true || pad?.rightTrigger.isPressed == true || (armed && pressed);
+        }
+
         public static bool AimHeld=>Current?.leftTrigger.isPressed==true;
         public static bool InteractPressed=>Current?.buttonWest.wasPressedThisFrame==true;
         public static bool InteractHeld=>Current?.buttonWest.isPressed==true;

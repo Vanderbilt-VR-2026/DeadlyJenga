@@ -137,6 +137,18 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                 }
                 Debug.Log($"Batch focus menu={session.MenuOpen} cursor={Cursor.lockState} suspended={player.InputSuspended}");
+                // Subscribe to the press edge before a down/up pair in the same update.
+                DesktopGamepad.ReadDesktopFire(true, out _);
+                InputSystem.QueueStateEvent(pad, new GamepadState { rightTrigger = 1 });
+                InputSystem.QueueStateEvent(pad, new GamepadState());
+                yield return null;
+                if (!DesktopGamepad.ReadDesktopFire(true, out bool pressed) || !pressed ||
+                    DesktopGamepad.ReadDesktopFire(false, out _) || DesktopGamepad.FireHeld)
+                    throw new InvalidOperationException("Same-frame trigger tap or disarm failure");
+                yield return null;
+                if (DesktopGamepad.ReadDesktopFire(true, out _))
+                    throw new InvalidOperationException("Released tap repeated");
+                Debug.Log("PASS Desktop fast tap retained for one armed frame");
                 var start = player.transform.position;
                 float distance = 0, lift = 0;
                 int samples = 0, stickFrames = 0;
