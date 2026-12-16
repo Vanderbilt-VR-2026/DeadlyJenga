@@ -61,8 +61,12 @@ namespace DeadlyJenga.DevTools.Editor
             };
         }
 
-        public static void Run()
+        public static void Run() => StartCapture(false);
+        public static void RunFidelity() => StartCapture(true);
+
+        static void StartCapture(bool focused)
         {
+            SessionState.SetBool(Key + "Focused", focused);
             for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
                 if (UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).isDirty)
                     throw new InvalidOperationException("Save edited scenes first.");
@@ -122,6 +126,53 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.ExitPlaymode();
         }
 
+        static void CheckSelector()
+        {
+            var menu = Object.FindFirstObjectByType<CastleWorldMenu>(FindObjectsInactive.Include);
+            Check(menu, "Player tablet exists");
+            if (!menu) return;
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            object Read(string field) => typeof(CastleWorldMenu).GetField(field, flags).GetValue(menu);
+            var slots = (Array)Read("tabletWheelSlotButtons");
+            var wheel = (Transform)Read("tabletDeveloperWeapons");
+            var actions = ((IEnumerable)Read("tabletActions")).Cast<object>();
+            T Field<T>(object item,string key) => (T)item.GetType().GetField(key).GetValue(item);
+            UnityEngine.UI.Button Button(object item) => Field<UnityEngine.UI.Button>(item,"Button");
+            var items = slots.Cast<object>().ToArray();
+            Check(items.Length == EquipmentSpecifications.All.Length - 1, "Tablet covers every kind except None");
+            var visible = new HashSet<object>();
+            void Inspect()
+            {
+                var cells = items.Where(item => Button(item).gameObject.activeSelf).ToArray();
+                var positions = cells.Select(item => Field<Vector2>(item,"BasePosition")).ToArray();
+                Check(positions.Distinct().Count() == positions.Length && positions.All(p => p.y >= -110 && p.y <= 170),
+                    "No overlapping or overflowing weapon rows");
+                visible.UnionWith(cells);
+            }
+            Inspect();
+            foreach (var next in actions.Where(item => Button(item).transform.parent == wheel &&
+                         Field<Func<string>>(item,"Title")() == "Next"))
+            {
+                float x = Field<Vector2>(next,"BasePosition").x;
+                string field = x < 100 ? "rangedPage" : "meleePage";
+                var previous = actions.Single(item => Button(item).transform.parent == wheel &&
+                    Field<Func<string>>(item,"Title")() == "Previous" &&
+                    Mathf.Abs(Field<Vector2>(item,"BasePosition").x - (x - 236)) < 1);
+                int start = (int)Read(field);
+                Field<Action>(previous,"Select")();
+                Check((int)Read(field) != start, field + " wraps backwards");
+                Field<Action>(next,"Select")();
+                Check((int)Read(field) == start, field + " returns to start");
+                for (int i=0; i<items.Length; i++)
+                {
+                    Field<Action>(next,"Select")();
+                    Inspect();
+                    if ((int)Read(field) == start) break;
+                }
+            }
+            Check(visible.Count == items.Length, "Every tablet weapon or power is reachable");
+        }
+
         static IEnumerator Capture()
         {
             var session = Object.FindFirstObjectByType<CastlePlaySession>();
@@ -171,6 +222,11 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 var kinds = Enum.GetValues(typeof(EquipmentKind)).Cast<EquipmentKind>()
                     .Where(kind => kind >= EquipmentKind.Blaster && kind != EquipmentKind.FlyingHand);
+                bool focused = SessionState.GetBool(Key + "Focused", false);
+                if (focused) CheckSelector();
+                if (focused)
+                    kinds = new[] { EquipmentKind.DualUzi, EquipmentKind.MelonRush, EquipmentKind.BreakTimeAR,
+                        EquipmentKind.MapleWaffleSix, EquipmentKind.JawbreakerLMG };
                 foreach (var kind in kinds)
                 {
                     index++;
@@ -240,17 +296,81 @@ namespace DeadlyJenga.DevTools.Editor
                         Quaternion.LookRotation((wall.transform.position - (eyePoint + front * .4f)).normalized));
                     int before = runtime.Frame.equipmentSequence;
                     var held = (IHeldEquipmentRuntime)runtime;
+                    var rest = eye.InverseTransformPoint(model.position);
+                    var restRotation = Quaternion.Inverse(eye.rotation) * model.rotation;
+                    var pair = focused && kind == EquipmentKind.DualUzi ? player.transform.Find("Visual - paired DualUzi") : null;
+                    var pairRest = pair ? eye.InverseTransformPoint(pair.position) : Vector3.zero;
+                    float travel = 0, tilt = 0, pairTravel = 0;
+                    void SampleGrip()
+                    {
+                        var position = eye.InverseTransformPoint(model.position);
+                        travel = Mathf.Max(travel, (rest - position).z);
+                        if (pair) pairTravel = Mathf.Max(pairTravel, (pairRest - eye.InverseTransformPoint(pair.position)).z);
+                        tilt = Mathf.Max(tilt, Quaternion.Angle(restRotation, Quaternion.Inverse(eye.rotation) * model.rotation));
+                    }
                     bool fired;
                     if (spec.charge > 0 || spec.automatic)
                     {
                         fired = held.RequestEquipmentTrigger(true, aim);
                         float holdUntil = Time.time + spec.charge + .25f;
-                        while (Time.time < holdUntil) { held.RequestEquipmentTrigger(true, aim); yield return new WaitForSeconds(.06f); }
+                        while (Time.time < holdUntil)
+                        {
+                            fired |= held.RequestEquipmentTrigger(true, aim);
+                            if (focused) { yield return null; SampleGrip(); }
+                            else yield return new WaitForSeconds(.06f);
+                        }
                     }
                     else fired = runtime.RequestEquipmentAttack(aim);
-                    yield return new WaitForSeconds(.06f);
+                    if (focused)
+                    {
+                        for (int step = 0; step < 3; step++) { yield return null; SampleGrip(); }
+                        // The coroutine resumes before CandyEquipment.LateUpdate. Stop the burst, then
+                        // compare the committed round count to the frame actually presented to the eye.
+                        if (spec.charge > 0 || spec.automatic) held.RequestEquipmentTrigger(false, aim);
+                        int committed = runtime.EquipmentFor(runtime.LocalActorId).rounds;
+                        yield return null;
+                        var stateAfterShot = runtime.EquipmentFor(runtime.LocalActorId);
+                        Check(committed == stateAfterShot.rounds, kind + " stable rounds across presentation");
+                        Check(fired && stateAfterShot.rounds < spec.magazine, kind + " accepted and spent ammo");
+                        File.AppendAllText(Report, $"MOTION {kind} retreat={travel:F5} angle={tilt:F3} rounds={stateAfterShot.rounds}\n");
+                        Check(travel > .001f || tilt > .4f, kind + " held model responds to fire");
+                        if (kind == EquipmentKind.DualUzi)
+                        {
+                            File.AppendAllText(Report, $"PAIR retreat={pairTravel:F5} left={stateAfterShot.spikerLeftSpent} right={stateAfterShot.spikerRightSpent}\n");
+                            Check(pair && stateAfterShot.spikerLeftSpent > 0 && stateAfterShot.spikerRightSpent > 0 &&
+                                travel > .001f && pairTravel > .001f, "Both Spikers recoil as their own crystals deplete");
+                        }
+                        if (kind != EquipmentKind.DualUzi)
+                        {
+                            var surface = model.GetComponentsInChildren<MeshRenderer>().First(r => r.sharedMaterial.HasProperty("_CandySpent"));
+                            var block = new MaterialPropertyBlock();
+                            surface.GetPropertyBlock(block);
+                            float expected = 1 - stateAfterShot.rounds / (float)spec.magazine;
+                            File.AppendAllText(Report, $"FILL {kind} shader={block.GetFloat("_CandySpent"):F5} expected={expected:F5}\n");
+                            if (kind == EquipmentKind.MelonRush)
+                            {
+                                // Each numbered seed group owns a mesh child with the same name.
+                                var groups = model.GetComponentsInChildren<Transform>(true)
+                                    .First(t => t.name == "Animated ammunition assembly").parent;
+                                int seeds = 0;
+                                bool matches = true;
+                                for (int i = 1; i <= spec.magazine; i++)
+                                {
+                                    var group = groups.Find("Seed " + i);
+                                    bool visible = group && group.gameObject.activeInHierarchy &&
+                                        group.GetComponentsInChildren<MeshRenderer>().Any(r => r.enabled);
+                                    if (visible) seeds++;
+                                    matches &= group != null && visible == (i > spec.magazine - committed);
+                                }
+                                Check(matches && seeds == committed, $"Melon Rush visible seed pairs {seeds} match {committed} rounds");
+                            }
+                            Check(Mathf.Abs(block.GetFloat("_CandySpent") - expected) < .0001f,
+                                kind + " visible depletion matches actual magazine");
+                        }
+                    }
+                    else yield return new WaitForSeconds(.06f);
                     ShootFirstPerson(view, close, rt, pixels, kind + "-6-fire.jpg");
-                    if (spec.charge > 0 || spec.automatic) held.RequestEquipmentTrigger(false, aim);
+                    if (!focused && (spec.charge > 0 || spec.automatic)) held.RequestEquipmentTrigger(false, aim);
                     File.AppendAllText(Report, $"  {kind} fire request accepted {fired}\n");
 
                     if (spec.projectileSpeed > 0)
@@ -291,7 +411,7 @@ namespace DeadlyJenga.DevTools.Editor
 
                     if (spec.magazine > 0 && spec.reloadSeconds > 0)
                     {
-                        float reloadDeadline = Time.time + 3f;
+                        float reloadDeadline = Time.time + (focused ? 12f : 3f);
                         while (runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining <= 0 && Time.time < reloadDeadline)
                         {
                             if (spec.charge > 0 || spec.automatic) held.RequestEquipmentTrigger(true, aim);
@@ -302,13 +422,36 @@ namespace DeadlyJenga.DevTools.Editor
                         var state = runtime.EquipmentFor(runtime.LocalActorId);
                         if (state.reloadRemaining > 0)
                         {
-                            yield return new WaitForSeconds(spec.reloadSeconds * .45f);
+                            if (focused && kind == EquipmentKind.MelonRush)
+                            {
+                                foreach (float fraction in new[] { .28f, .48f })
+                                {
+                                    float deadline = Time.realtimeSinceStartup + 6;
+                                    while (Time.realtimeSinceStartup < deadline &&
+                                        runtime.EquipmentFor(runtime.LocalActorId).reloadRemaining > spec.reloadSeconds * (1-fraction))
+                                        yield return null;
+                                    var fruit = BoundsOf(model.gameObject);
+                                    close.transform.position = fruit.center + (front + side * .22f + Vector3.up * .18f).normalized * distance;
+                                    close.transform.LookAt(fruit.center);
+                                    Shoot(close, rt, pixels, kind + "-bite-" + Mathf.RoundToInt(fraction*100) + ".jpg");
+                                }
+                            }
+                            else yield return new WaitForSeconds(spec.reloadSeconds * .45f);
+                            if (focused)
+                            {
+                                var current = BoundsOf(model.gameObject);
+                                close.transform.position = current.center + (kind == EquipmentKind.MelonRush
+                                    ? front + side * .18f + Vector3.up * .22f
+                                    : side + front * .18f + Vector3.up * .28f).normalized * distance;
+                                close.transform.LookAt(current.center);
+                                Shoot(close, rt, pixels, kind + "-9-reload-detail.jpg");
+                            }
                             close.transform.position = body.center + (front * 1f + side * .45f + Vector3.up * .2f).normalized *
                                 (body.extents.magnitude / Mathf.Sin(close.fieldOfView * Mathf.Deg2Rad * .5f));
                             close.transform.LookAt(body.center);
                             Shoot(close, rt, pixels, kind + "-9-reload.jpg");
                         }
-                        else File.AppendAllText(Report, $"  {kind} did not reach a reload within 3 s\n");
+                        else File.AppendAllText(Report, $"  {kind} did not reach a reload before timeout\n");
                     }
                     yield return null;
                 }
@@ -416,8 +559,21 @@ namespace DeadlyJenga.DevTools.Editor
                     (c.transform.position - camera.transform.position).sqrMagnitude < 36)
                 .Select(c => c.gameObject).ToList();
             foreach (var tablet in tablets) tablet.SetActive(false);
+            // Previous grants leave overlapping drop auras at the player. Only mask them during held shots.
+            var hidden = new System.Collections.Generic.List<Renderer>();
             try
             {
+                if (!file.EndsWith("-world-pickup.jpg"))
+                    foreach (var root in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None))
+                    {
+                        if (!root.name.StartsWith("Visual - ") || !root.name.EndsWith(" pickup")) continue;
+                        foreach (var part in root.GetComponentsInChildren<Renderer>())
+                        {
+                            if (part.forceRenderingOff) continue;
+                            hidden.Add(part);
+                            part.forceRenderingOff = true;
+                        }
+                    }
                 camera.targetTexture = rt;
                 camera.Render();
                 // A full-screen UI image draws white texture tinted by its material, blended over the picture.
@@ -434,6 +590,7 @@ namespace DeadlyJenga.DevTools.Editor
             }
             finally
             {
+                foreach (var part in hidden) if (part) part.forceRenderingOff = false;
                 camera.targetTexture = oldTarget;
                 RenderTexture.active = oldActive;
                 foreach (var tablet in tablets) if (tablet) tablet.SetActive(true);

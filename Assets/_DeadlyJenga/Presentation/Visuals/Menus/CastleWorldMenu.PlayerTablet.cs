@@ -104,7 +104,8 @@ namespace DeadlyJenga.CastlePrototype
         float tabletRefreshAt;
         RectTransform tabletDeveloperGrid, tabletDeveloperWeapons;
         bool tabletWeaponsOpen;
-        int tabletWeaponCategory, tabletWeaponOffset;
+        const int WeaponsPerPage = 10;
+        int rangedPage, meleePage;
         EquipmentKind tabletWeaponSelected = EquipmentKind.Blaster;
         bool tabletGiveAll, tabletRepeat;
         Text tabletSelectedWeaponTitle, tabletSelectedWeaponStats;
@@ -886,55 +887,55 @@ namespace DeadlyJenga.CastlePrototype
             tabletWheelSlotPictures = new RawImage[totalSlots];
             int slotIdx = 0;
 
-            // Keep the existing three groups visible with readable, aligned choices.
-            Vector2 rangedCenter = new Vector2(420, -218);
-            for (int i = 0; i < rangedItems.Length; i++)
+            void BuildGroup(EquipmentKind[] items, float center, bool ranged)
             {
-                var kind = rangedItems[i];
-                Vector2 pos = new Vector2(-402 + (i % 2) * 184, 160 - (i / 2) * Mathf.Min(60, 362 / Mathf.Max(1,(rangedItems.Length-1)/2)));
-                string name = CleanWeaponSlotName(kind);
-                int cur = slotIdx++;
-                var slot = TabletControl(tabletActions, tabletDeveloperWeapons, () => name,
-                    pos, new Vector2(176, Mathf.Min(54, 352 / Mathf.Max(1,(rangedItems.Length-1)/2))), () => SelectWeaponKind(kind),
-                    selected: () => tabletWeaponSelected == kind, font: 16);
-                slot.Label.resizeTextForBestFit = true;
-                slot.Label.resizeTextMinSize = 15;
-                slot.Label.resizeTextMaxSize = 16;
-                slot.Label.rectTransform.anchoredPosition = new Vector2(28, 0);
-                slot.Label.rectTransform.sizeDelta = new Vector2(112, 49);
-                var pic = TabletPicture((RectTransform)slot.Button.transform, null, new Vector2(-57, 0), new Vector2(52, 46));
-                tabletWheelSlotButtons[cur] = slot;
-                tabletWheelSlotPictures[cur] = pic;
-                SetPictureSprite(pic, CandyWeaponIcons.Get(kind), kind);
+                int pages = Mathf.Max(1, (items.Length + WeaponsPerPage - 1) / WeaponsPerPage);
+                int Page() => ranged ? rangedPage : meleePage;
+                void ChangePage(int delta)
+                {
+                    int next = (Page() + delta + pages) % pages;
+                    if (ranged) rangedPage = next;
+                    else meleePage = next;
+                    RefreshWeaponPages();
+                }
+                for (int i = 0; i < items.Length; i++)
+                {
+                    int cell = i % WeaponsPerPage;
+                    var kind = items[i];
+                    string title = CleanWeaponSlotName(kind);
+                    var pos = new Vector2(center - 92 + (cell % 2) * 184, 161 - (cell / 2) * 61);
+                    var slot = TabletControl(tabletActions, tabletDeveloperWeapons, () => title,
+                        pos, new Vector2(176, 54), () => SelectWeaponKind(kind),
+                        selected: () => tabletWeaponSelected == kind, font: 16);
+                    slot.Label.resizeTextForBestFit = true;
+                    slot.Label.resizeTextMinSize = 13;
+                    slot.Label.resizeTextMaxSize = 16;
+                    slot.Label.rectTransform.anchoredPosition = new Vector2(28, 0);
+                    slot.Label.rectTransform.sizeDelta = new Vector2(112, 48);
+                    var pic = TabletPicture((RectTransform)slot.Button.transform, null, new Vector2(-57, 0), new Vector2(50, 44));
+                    tabletWheelSlotButtons[slotIdx] = slot;
+                    tabletWheelSlotPictures[slotIdx++] = pic;
+                    SetPictureSprite(pic, CandyWeaponIcons.Get(kind), kind);
+                }
+                if (pages == 1) return;
+                TabletControl(tabletActions, tabletDeveloperWeapons, () => "Previous",
+                    new Vector2(center - 118, -144), new Vector2(122, 42), () => ChangePage(-1), font: 17);
+                TabletControl(tabletActions, tabletDeveloperWeapons, () => $"{Page()+1} / {pages}",
+                    new Vector2(center, -144), new Vector2(98, 42), () => ChangePage(1), font: 17, accent: TabletPanel);
+                TabletControl(tabletActions, tabletDeveloperWeapons, () => "Next",
+                    new Vector2(center + 118, -144), new Vector2(122, 42), () => ChangePage(1), font: 17);
             }
+            BuildGroup(rangedItems, -310, true);
+            BuildGroup(meleeItems, 66, false);
+            RefreshWeaponPages();
 
             TabletControl(tabletActions, tabletDeveloperWeapons, () => tabletGiveAll ? "Target: everyone" : "Target: myself",
-                rangedCenter, new Vector2(210, 40), () => {
+                new Vector2(420, -218), new Vector2(210, 40), () => {
                     tabletGiveAll = !tabletGiveAll;
                     if (!tabletGiveAll) tabletRepeat = false;
                 }, font: 17, accent: TabletPanel);
 
             Vector2 meleeCenter = new Vector2(-430, -214);
-            for (int i = 0; i < meleeItems.Length; i++)
-            {
-                var kind = meleeItems[i];
-                Vector2 pos = new Vector2(-26 + (i % 2) * 184, 154 - (i / 2) * 74);
-                string name = CleanWeaponSlotName(kind);
-                int cur = slotIdx++;
-                var slot = TabletControl(tabletActions, tabletDeveloperWeapons, () => name,
-                    pos, new Vector2(176, 66), () => SelectWeaponKind(kind),
-                    selected: () => tabletWeaponSelected == kind, font: 16);
-                slot.Label.resizeTextForBestFit = true;
-                slot.Label.resizeTextMinSize = 15;
-                slot.Label.resizeTextMaxSize = 16;
-                slot.Label.rectTransform.anchoredPosition = new Vector2(28, 0);
-                slot.Label.rectTransform.sizeDelta = new Vector2(112, 56);
-                var pic = TabletPicture((RectTransform)slot.Button.transform, null, new Vector2(-57, 0), new Vector2(52, 46));
-                tabletWheelSlotButtons[cur] = slot;
-                tabletWheelSlotPictures[cur] = pic;
-                SetPictureSprite(pic, CandyWeaponIcons.Get(kind), kind);
-            }
-
             var centerBtn = TabletControl(tabletActions, tabletDeveloperWeapons, () => "",
                 meleeCenter, new Vector2(96, 60), GiveSelectedWeapon, font: 11, accent: TabletPanel);
             tabletCenterWeaponPicture = TabletPicture((RectTransform)centerBtn.Button.transform, null, Vector2.zero, new Vector2(80, 48));
@@ -980,6 +981,17 @@ namespace DeadlyJenga.CastlePrototype
             tabletWeaponSelected = kind;
             SetPictureSprite(tabletCenterWeaponPicture, CandyWeaponIcons.Get(tabletWeaponSelected), tabletWeaponSelected);
             RefreshWeaponWheelStats();
+        }
+
+        void RefreshWeaponPages()
+        {
+            int slot = 0;
+            for (int group = 0; group < 2; group++)
+            {
+                int page = group == 0 ? rangedPage : meleePage;
+                for (int i = 0; i < WheelGroups[group].Length; i++)
+                    tabletWheelSlotButtons[slot++].Button.gameObject.SetActive(i / WeaponsPerPage == page);
+            }
         }
 
         void OpenWeaponWheel()

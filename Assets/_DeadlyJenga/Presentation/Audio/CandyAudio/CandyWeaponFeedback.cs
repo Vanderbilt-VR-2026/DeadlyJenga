@@ -94,12 +94,18 @@ namespace DeadlyJenga.CandyAudio
             practiceBat.Contact(item);
         }
 
+        readonly System.Collections.Generic.HashSet<EquipmentKind> warmedMelee = new();
+
         void Present(EquipmentActionFrame item) => Present(item, false);
 
         void Present(EquipmentActionFrame item, bool tutorial)
         {
             ConsumedActions++;
             CandyFeedback.Weapon(item);
+            if (item.action is EquipmentAction.Pickup or EquipmentAction.Swap or EquipmentAction.Draw or EquipmentAction.ModeSwitch &&
+                (tutorial || item.actor == runtime?.LocalActorId) && EquipmentSpecifications.Get(item.kind).melee &&
+                !item.shotgun && warmedMelee.Add(item.kind))
+                StartCoroutine(CandyWeaponSuite.WarmMelee(item));
             if (tutorial && item.kind == EquipmentKind.Blaster && item.action == EquipmentAction.Shot &&
                 item.endpoints.Length > 0)
             {
@@ -133,7 +139,7 @@ namespace DeadlyJenga.CandyAudio
             {
                 if(CandyWeaponImpacts.VisibleToAnyCamera(item.position,90))
                 {
-                    var start=item.kind==EquipmentKind.StockPistol?CandyArsenalEffects.SnapToMuzzle(runtime,item):item.position;
+                    var start=CandyArsenalEffects.SnapToMuzzle(runtime,item);
                     trails.Fire(start,item.endpoints,item.shotgun,item.kind,CandyWeaponImpacts.SidearmOwnerColor(runtime,item));
                 }
             }

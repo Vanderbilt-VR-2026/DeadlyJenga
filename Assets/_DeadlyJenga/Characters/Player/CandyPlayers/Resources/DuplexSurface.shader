@@ -5,6 +5,8 @@ Shader "DeadlyJenga/DuplexSurface"
         [HideInInspector] _SrcBlend("Source Blend", Float) = 1
         [HideInInspector] _DstBlend("Destination Blend", Float) = 0
         [HideInInspector] _ZWrite("Depth Write", Float) = 1
+        [HideInInspector] _CandySpent("Candy spent", Float) = 0
+        [HideInInspector] _BitePhase("Bite phase", Float) = 0
         [HideInInspector] _IndicatorLevel("Indicator level", Float) = 1
         [HideInInspector] _BlasterBodyTint("Blaster body tint", Color) = (1, 1, 1, 0)
         [HideInInspector] _BlasterCharge("Blaster remaining charge", Float) = 1
@@ -37,6 +39,8 @@ Shader "DeadlyJenga/DuplexSurface"
 
             CBUFFER_START(UnityPerMaterial)
             half _IndicatorLevel;
+            float _CandySpent;
+            float _BitePhase;
             half4 _BlasterBodyTint;
             half _BlasterCharge;
             half _BlasterVentFlash;
@@ -72,6 +76,59 @@ Shader "DeadlyJenga/DuplexSurface"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                // The five pulp meshes share coordinates. Carve a continuous scalloped
+                // edge across their seams, retaining the curved flesh against the rind.
+                float tag = input.finish.w;
+                float3 p = input.positionOS;
+                if (tag == 12 && _BitePhase > 0)
+                {
+                    float u = (p.z + .030) / .086;
+                    // Blend adjacent bite times over the leading edge, even across section boundaries.
+                    float station = clamp(floor(u), 0, 4);
+                    float d = u - station;
+                    float localTime = _BitePhase - station * .1;
+                    float first = smoothstep(.207, .247, localTime);
+                    float next = smoothstep(.307, .347, localTime);
+                    float span = saturate((d - .20) / .46);
+                    float blend = span * span * (3 - 2 * span);
+                    float bite = station < 4 ? lerp(first, next, blend) : first;
+                    float grow = smoothstep(.69, .823, _BitePhase - saturate(u/4) * .113);
+                    float cut = bite * (1 - grow);
+                    float arc = saturate(abs((p.z - .143) / .216));
+                    float floorY = .044 + .057 * arc * arc + .036 * pow(arc, 8);
+                    float tooth = .0026 * cos(31.416*u + 14*p.x);
+                    float scallop = .011 * (1 - cos(6.2832*u));
+                    float edge = min(.165, floorY + .006 + scallop + tooth + .005 * abs(p.x)*16);
+                    float depth = saturate((p.y - floorY) / (.165 - floorY));
+                    input.positionOS.y = lerp(p.y, min(p.y, lerp(floorY, edge, depth)), cut);
+                    input.positionOS.x *= 1 - cut * .17;
+                    float slope = .804*sin(6.2832*u) - .95*sin(31.416*u + 14*p.x);
+                    if (station < 4)
+                        slope += (first - next) * 6*span*(1-span) * (.165-edge) / .03956;
+                    input.normalOS = normalize(lerp(input.normalOS, float3(.1*sign(p.x),1,-slope),
+                        saturate(cut * 2) * saturate(input.normalOS.y)));
+                    input.color.rgb = lerp(input.color.rgb, half3(1,.26,.19), cut*depth);
+                }
+                // Indexed jawbreakers, toffee rounds and paired candy charges.
+                if (tag >= 30)
+                {
+                    float threshold = tag >= 50 ? (tag-49)/6 : (tag-29)/14;
+                    if (_CandySpent + .0001 >= threshold) input.positionOS = float3(0,0,0);
+                }
+                if (tag == 18 && _CandySpent > 0)
+                    input.positionOS.y = lerp(p.y, .064, .94 * _CandySpent);
+                if (tag == 15 && _CandySpent > 0)
+                    input.positionOS.y = lerp(p.y, .104, .95 * _CandySpent);
+                if (tag == 14 && _CandySpent > 0)
+                {
+                    float angle = _CandySpent * TWO_PI;
+                    float2 q = p.xz - float2(0,.146);
+                    input.positionOS.xz = float2(q.x*cos(angle)-q.y*sin(angle), q.x*sin(angle)+q.y*cos(angle)) + float2(0,.146);
+                    float2 n = input.normalOS.xz;
+                    input.normalOS.xz = float2(n.x*cos(angle)-n.y*sin(angle), n.x*sin(angle)+n.y*cos(angle));
+                }
+                if ((tag == 16 && _CandySpent >= .5) || (tag == 17 && _CandySpent >= 1))
+                    input.color.rgb *= .18;
                 VertexPositionInputs position = GetVertexPositionInputs(input.positionOS);
                 output.positionCS = position.positionCS;
                 output.positionWS = position.positionWS;
@@ -177,7 +234,34 @@ Shader "DeadlyJenga/DuplexSurface"
                         emission += paint.rgb * paint.a * .30;
                     }
                 #else
-                    if (input.finish.w >= 1.5)
+                    if (input.finish.w >= 9.5)
+                    {
+                        // Interpolation can move a constant material code by a fraction of an ULP.
+                        input.finish.w = round(input.finish.w);
+                        float3 p = input.positionOS;
+                        float2 uv = p.zy + p.x * float2(.37,.71);
+                        if (input.finish.w == 10)
+                        {
+                            half4 fleck = Splat(uv, 106, .74);
+                            albedo = lerp(albedo, fleck.rgb, fleck.a);
+                        }
+                        else if (input.finish.w == 11)
+                        {
+                            float2 waffle = float2(uv.x + uv.y, uv.x - uv.y) * 82;
+                            float2 cell = abs(frac(waffle) - .5);
+                            half ridge = smoothstep(.32,.47,max(cell.x,cell.y));
+                            half clarity = saturate(1 - max(fwidth(waffle.x), fwidth(waffle.y)));
+                            albedo *= lerp(1, .68 + .52*ridge, clarity);
+                        }
+                        else if (input.finish.w == 12 || input.finish.w == 13)
+                        {
+                            half crystal = Hash(floor(uv*420));
+                            half clarity = saturate(1 - length(fwidth(uv))*300);
+                            albedo *= 1 + (crystal-.5)*.32*clarity;
+                            albedo += step(.94,crystal)*.21*clarity;
+                        }
+                    }
+                    else if (input.finish.w >= 1.5)
                     {
                         // The bat packs the unwrapped candy stripe phase per corner.
                         float phase = frac(input.finish.z);
@@ -226,6 +310,9 @@ Shader "DeadlyJenga/DuplexSurface"
                 surface.smoothness = input.finish.y;
                 surface.normalTS = half3(0,0,1);
                 half heat = smoothstep(.18, .96, _ChaingunBarrelHeat);
+                // Keep colored coatings readable under low ambient light.
+                half rim = 1 - saturate(dot(normal,view));
+                emission += albedo * (.055 + .12 * rim * rim * surface.smoothness);
                 surface.emission = emission + half3(1.25, .20, .035) * (heat * heat);
                 surface.occlusion = 1;
                 surface.alpha = opacity;
