@@ -814,8 +814,9 @@ namespace DeadlyJenga.CandyPlayers
             if(state.kind==EquipmentKind.PoweredArmor){ResetBashTracking();CancelBashPresentation();UpdateSuit(state);return;}
             if(TryManualReload(state)){ResetBashTracking();CancelBashPresentation();return;}
             if(practice==null) UpdateWeaponBash(state);
-            bool vr=motor.IsVR,pressed=vr?trigger.WasPressedThisFrame():(Mouse.current?.leftButton.wasPressedThisFrame==true||DesktopGamepad.FirePressed);
-            bool held=vr?trigger.IsPressed():(Cursor.lockState==CursorLockMode.Locked||DesktopGamepad.Current!=null)&&(Mouse.current?.leftButton.isPressed==true||DesktopGamepad.FireHeld);
+            bool vr = motor.IsVR;
+            bool pressed = vr && trigger.WasPressedThisFrame();
+            bool held = vr ? trigger.IsPressed() : DesktopGamepad.ReadDesktopFire(armed, out pressed);
             if(practice!=null && vr && !HybridXRInput.ControllerTracked(left) && avatar.tracking)
                 held=left?avatar.tracking.LeftPinching:avatar.tracking.RightPinching;
             if(!held)armed=true;

@@ -182,6 +182,8 @@ namespace DeadlyJenga.CastlePrototype
             held = movementController == null ? available : HybridXRInput.MoveClickHeld(movementController);
         }
 
+        float desktopFov, queuedJumpUntil;
+
         void Update()
         {
             using var measure = MotorUpdateMarker.Auto();
@@ -201,6 +203,7 @@ namespace DeadlyJenga.CastlePrototype
                 if (Mathf.Abs(Capsule.height - StandingHeight) > .001f) Capsule.height = StandingHeight;
                 if ((Capsule.center - Vector3.up * StandingHeight * .5f).sqrMagnitude > .000001f) Capsule.center = Vector3.up * StandingHeight * .5f;
             }
+            bool desktopInput = false;
             EmoteLook = Vector2.zero;
             Vector2 walking = Vector2.zero;
             bool pressed = false,held=false,sprintClick=false,sprintHeld=false,sprintInput=false;
@@ -259,7 +262,10 @@ namespace DeadlyJenga.CastlePrototype
                         held=k.spaceKey.isPressed;
                         sprintInput=true;sprintClick=k.leftShiftKey.wasPressedThisFrame;sprintHeld=k.leftShiftKey.isPressed;
                     }
-                    walking=Vector2.ClampMagnitude(walking+DesktopGamepad.Move,1);
+                    var pad = DesktopGamepad.Current;
+                    Vector2 move = pad == null ? Vector2.zero :
+                        DesktopGamepad.ShapeStick(pad.leftStick.ReadUnprocessedValue(), PlayerPrefs.GetFloat("CandyLook.MoveZone", .14f), 0);
+                    walking = Vector2.ClampMagnitude(walking + move, 1);
                     pressed|=DesktopGamepad.JumpPressed;held|=DesktopGamepad.JumpHeld;
                     sprintInput|=DesktopGamepad.Current!=null;sprintClick|=DesktopGamepad.SprintPressed;sprintHeld|=DesktopGamepad.SprintHeld;
                     // Only the desktop lobby follow view borrows look input for a held orbit.
@@ -269,8 +275,20 @@ namespace DeadlyJenga.CastlePrototype
                         (m?.middleButton.isPressed == true || DesktopGamepad.Current?.dpad.left.isPressed == true);
                     if (!RouteEmoteLook(DesktopGamepad.Look, walking.sqrMagnitude > .001f || pressed) && !orbit)
                     {
-                        Vector2 delta = m!=null&&Cursor.lockState==CursorLockMode.Locked?m.delta.ReadValue()*mouseSensitivity:Vector2.zero;
-                        delta+=DesktopGamepad.Look*PlayerPrefs.GetFloat("DeadlyJenga.GamepadLookSpeed",180f)*Time.deltaTime;
+                        desktopInput = true;
+                        Vector2 mouse = m != null && Cursor.lockState == CursorLockMode.Locked ? m.delta.ReadValue() : Vector2.zero;
+                        Vector2 stick = pad == null ? Vector2.zero : DesktopGamepad.ShapeStick(
+                            pad.rightStick.ReadUnprocessedValue(), PlayerPrefs.GetFloat("CandyLook.Deadzone", .11f),
+                            PlayerPrefs.GetFloat("CandyLook.Curve", .62f));
+                        if (PlayerPrefs.GetInt("SurvivorVR.InvertLookX", 0) != 0) stick.x = -stick.x;
+                        float fov = viewCamera.fieldOfView;
+                        if (desktopFov <= 0 || fov >= desktopFov || equipmentControls?.Equipment?.drawn != true)
+                            desktopFov = fov;
+                        float zoom = DesktopGamepad.ZoomScale(desktopFov, fov, PlayerPrefs.GetFloat("CandyLook.Aim", 1f));
+                        var delta = DesktopGamepad.DesktopLookDelta(mouse, stick,
+                            mouseSensitivity * PlayerPrefs.GetFloat("CandyLook.Mouse", 1f),
+                            PlayerPrefs.GetFloat("DeadlyJenga.GamepadLookSpeed", 225f), Time.unscaledDeltaTime,
+                            zoom, PlayerPrefs.GetFloat("CandyLook.Vertical", .82f));
                         transform.Rotate(0, delta.x, 0);
                         float invertLook = PlayerPrefs.GetInt("SurvivorVR.InvertLookY", 0) != 0 ? -1f : 1f;
                         pitch = Mathf.Clamp(pitch - delta.y * invertLook, -85, 85);
@@ -279,6 +297,11 @@ namespace DeadlyJenga.CastlePrototype
                 }
             }
             else ResetVRJump();
+            if (!desktopInput || GodModeEnabled || !Alive || Sinking || Vaulting || Climbing)
+            {
+                queuedJumpUntil = 0;
+                if (!desktopInput) desktopFov = 0;
+            }
             if(GodModeEnabled)
             {
                 MoveDeveloperFlight(walking,held,sprintHeld,Time.deltaTime);
@@ -290,7 +313,12 @@ namespace DeadlyJenga.CastlePrototype
             UpdateSprintToggle(sprintInput&&Alive&&!Vaulting&&!Sinking&&modeRules?.downed!=true,
                 sprintClick,sprintHeld);
             UpdatePunch();
+            bool canQueue = desktopInput && !flyingSuit && Alive && !Sinking && !Climbing && !Vaulting &&
+                modeRules?.canJump != false && Time.deltaTime > 0;
+            if (!canQueue) queuedJumpUntil = 0;
+            else if (pressed && !Grounded && verticalSpeed < 0) queuedJumpUntil = Time.time + .1f;
             Simulate(walking, pressed, Time.deltaTime,held);
+            if (Climbing || Vaulting || verticalSpeed > 0 || Sinking) queuedJumpUntil = 0;
         }
 
         public void Teleport(Vector3 feet, Quaternion rotation)
@@ -300,6 +328,7 @@ namespace DeadlyJenga.CastlePrototype
             Physics.SyncTransforms(); Capsule.enabled = !spectatorPhysicsSuspended; Physics.SyncTransforms();
             iceVelocity = Vector3.zero; verticalSpeed = 0; Grounded = false; Vaulting = false; jumped = false; support = null; slopeVelocity = Vector3.zero; GroundNormal = Vector3.up;
             waveCarryUntil = 0;
+            queuedJumpUntil = desktopFov = 0;
             ClearSprint();lastGrounded = -100; ActionStatus = "Spawned on top";
             ResetClimb(true);
             ResetVRJump();
@@ -353,6 +382,10 @@ namespace DeadlyJenga.CastlePrototype
             ApplyFallImpact();
             if (Grounded)
             {
+                // Consume a tap only on actual ground, after the normal climb and vault checks.
+                if (!externallyDriven && !IsVR && !InputSuspended && queuedJumpUntil > Time.time)
+                    jumpPressed = true;
+                queuedJumpUntil = 0;
                 lastGrounded = Time.time; jumped = false;
                 if (verticalSpeed < 0) verticalSpeed = -1;
             }

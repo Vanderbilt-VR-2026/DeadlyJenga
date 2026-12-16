@@ -115,8 +115,8 @@ namespace DeadlyJenga.CastlePrototype
         void UpdateDesktopSprint(IPlayerView view, Component session, bool running, float dt)
         {
             if (sprintView && sprintView != view.ViewCamera) ClearDesktopSprint();
-            if (view.IsVR || view.ViewCamera.stereoEnabled ||
-                (session && session.TryGetComponent<CandyGunSights>(out var sights) && sights.Aiming))
+            if (view.IsVR || view.ViewCamera.stereoEnabled || PlayerPrefs.GetInt(CandyDesktopCameraMotion.PrefKey, 1) == 0 ||
+                (session && session.TryGetComponent<CandyGunSights>(out var sights) && sights.SteadyView))
             {
                 ClearDesktopSprint();
                 return;

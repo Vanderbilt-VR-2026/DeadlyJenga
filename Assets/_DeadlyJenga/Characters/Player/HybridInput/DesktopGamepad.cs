@@ -54,12 +54,49 @@ namespace DeadlyJenga.CandyPlayers
         }
         public static Vector2 Move=>Current?.leftStick.ReadValue()??Vector2.zero;
         public static Vector2 Look=>Current?.rightStick.ReadValue()??Vector2.zero;
+        // Raw values avoid applying Unity's default dead zone before the player's own.
+        public static Vector2 ShapeStick(Vector2 raw, float inner, float curve)
+        {
+            float length = raw.magnitude;
+            inner = Mathf.Clamp(inner, .02f, .35f);
+            if (length <= inner) return Vector2.zero;
+            float t = Mathf.InverseLerp(inner, .95f, length);
+            float gain = Mathf.Lerp(t, t * t, curve);
+            return raw * (gain / length);
+        }
+
+        public static Vector2 DesktopLookDelta(Vector2 mousePixels, Vector2 stick, float mouseGain,
+            float degreesPerSecond, float dt, float lensScale, float verticalScale)
+        {
+            // Pointer events already accumulate per frame. Only stick input is a rate.
+            Vector2 pad = stick * (degreesPerSecond * Mathf.Clamp(dt, 0, .05f));
+            pad.y *= verticalScale;
+            return (mousePixels * mouseGain + pad) * lensScale;
+        }
+
+        public static float ZoomScale(float normalFov, float currentFov, float aimGain)
+        {
+            if (normalFov < 1f || currentFov >= normalFov) return 1f;
+            float ratio = Mathf.Tan(currentFov * Mathf.Deg2Rad * .5f) /
+                Mathf.Tan(normalFov * Mathf.Deg2Rad * .5f);
+            return ratio * Mathf.Lerp(1, aimGain, Mathf.SmoothStep(0, 1, (1 - ratio) * 5));
+        }
+
         public static bool JumpPressed=>Current?.buttonSouth.wasPressedThisFrame==true;
         public static bool JumpHeld=>Current?.buttonSouth.isPressed==true;
         public static bool SprintPressed=>Current?.leftStickButton.wasPressedThisFrame==true;
         public static bool SprintHeld=>Current?.leftStickButton.isPressed==true;
         public static bool FirePressed=>Current?.rightTrigger.wasPressedThisFrame==true;
         public static bool FireHeld=>Current?.rightTrigger.isPressed==true;
+        public static bool ReadDesktopFire(bool armed, out bool pressed)
+        {
+            var mouse = Cursor.lockState == CursorLockMode.Locked ? Mouse.current : null;
+            var pad = Current;
+            pressed = mouse?.leftButton.wasPressedThisFrame == true || pad?.rightTrigger.wasPressedThisFrame == true;
+            // Keep a press/release inside one input update for exactly this frame.
+            return mouse?.leftButton.isPressed == true || pad?.rightTrigger.isPressed == true || (armed && pressed);
+        }
+
         public static bool AimHeld=>Current?.leftTrigger.isPressed==true;
         public static bool InteractPressed=>Current?.buttonWest.wasPressedThisFrame==true;
         public static bool InteractHeld=>Current?.buttonWest.isPressed==true;

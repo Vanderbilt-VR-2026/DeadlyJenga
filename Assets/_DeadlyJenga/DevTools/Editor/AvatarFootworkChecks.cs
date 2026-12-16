@@ -6,6 +6,7 @@ using DeadlyJenga.CandyPlayers;
 using DeadlyJenga.CastlePrototype;
 using DeadlyJenga.Core;
 using DeadlyJenga.Modes;
+using DeadlyJenga.Presentation;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEditor;
@@ -55,14 +56,83 @@ namespace DeadlyJenga.DevTools.Editor
             EditorApplication.EnterPlaymode();
         }
 
+        static void CheckDesktopResponse()
+        {
+            float last = 0;
+            for (int i = 0; i <= 100; i++)
+            {
+                var raw = new Vector2(.6f, .8f) * (i / 100f);
+                var result = DesktopGamepad.ShapeStick(raw, .11f, .62f);
+                if (result.magnitude + .00001f < last || result.magnitude > 1.0001f ||
+                    (i <= 11 && result.sqrMagnitude > 1e-10f) ||
+                    (i >= 95 && result.magnitude < .9999f) ||
+                    Mathf.Abs(result.x * .8f - result.y * .6f) > .00001f)
+                    throw new InvalidOperationException("Stick response at " + i);
+                last = result.magnitude;
+            }
+            foreach (int fps in new[] {30, 60, 120, 240})
+            {
+                var delta = DesktopGamepad.DesktopLookDelta(new Vector2(0, 500f / fps), Vector2.right,
+                    .12f, 225f, 1f / fps, 1f, .82f) * fps;
+                if ((delta - new Vector2(225, 60)).magnitude > .001f)
+                    throw new InvalidOperationException("Frame-dependent look at " + fps);
+            }
+            float scale = DesktopGamepad.ZoomScale(90, 45, 1);
+            if (Mathf.Abs(scale - .414214f) > .0001f || DesktopGamepad.ZoomScale(90,90,.5f) != 1)
+                throw new InvalidOperationException("Zoom projection mismatch");
+            Debug.Log("PASS Desktop response, 101 stick positions, 30/60/120/240 Hz and zoom projection");
+        }
+
+        static void CheckDesktopLens(CastlePlaySession session, Camera eye)
+        {
+            var sights = session.GetComponent<CandyGunSights>();
+            if (!sights || !eye) throw new InvalidOperationException("Missing gameplay lens");
+            var update = typeof(CandyGunSights).GetMethod("UpdateZoom", Private);
+            void Step(bool visible, bool aim, float power, float dt) =>
+                update.Invoke(sights, new object[] { visible, aim, power, dt });
+            float baseline = eye.fieldOfView;
+            try
+            {
+                foreach (int hz in new[] {30, 60, 120, 240})
+                {
+                    float dt = 1f / hz;
+                    for (int i = 0; i < hz / 2; i++) Step(true, true, 4, dt);
+                    float projected = DesktopGamepad.ZoomScale(baseline, eye.fieldOfView, 1);
+                    if (Mathf.Abs(projected - .25f) > .001f)
+                        throw new InvalidOperationException("Scope ratio " + projected);
+                    float tight = eye.fieldOfView;
+                    Step(true, false, 4, dt);
+                    float opening = eye.fieldOfView;
+                    Step(true, true, 4, dt);
+                    if (!(tight < opening && opening < baseline && eye.fieldOfView < opening))
+                        throw new InvalidOperationException("Mid-transition aim reversal failed");
+                    for (int i = 0; i < hz / 2; i++) Step(true, false, 4, dt);
+                    if (!Mathf.Approximately(eye.fieldOfView, baseline))
+                        throw new InvalidOperationException("Zoom release drift");
+                    Step(true, true, 1.5f, dt);
+                    Step(false, false, 1, dt);
+                    if (!Mathf.Approximately(eye.fieldOfView, baseline))
+                        throw new InvalidOperationException("Interrupted zoom leaked");
+                }
+            }
+            finally { Step(false, false, 1, 0); }
+            Debug.Log($"PASS Desktop lens at {baseline} degrees, projection, reversal and interruption");
+        }
+
         static System.Collections.Generic.IEnumerator<object> GameTrial()
         {
             Time.captureFramerate = 30;
+            CheckDesktopResponse();
             const string preference = "DeadlyJenga.PreferredControlMode";
             bool saved = PlayerPrefs.HasKey(preference);
             int old = PlayerPrefs.GetInt(preference);
             var pad = InputSystem.AddDevice<Gamepad>();
             CandyPlayerAvatar avatar = null;
+            GameObject platform = null;
+            const string fovKey = "CandyLook.Fov";
+            string[] options = { "CandyLook.Mouse", "DeadlyJenga.GamepadLookSpeed", "CandyLook.Aim",
+                "CandyLook.Vertical", "CandyLook.Curve", "CandyLook.Deadzone", fovKey, "CandyLook.MoveZone" };
+            var previous = Array.ConvertAll(options, key => PlayerPrefs.HasKey(key) ? PlayerPrefs.GetFloat(key) : (float?)null);
             AvatarAppearance original = default;
             var selection = typeof(CandyPlayerAvatar).GetField("appearance", Private);
             try
@@ -109,9 +179,39 @@ namespace DeadlyJenga.DevTools.Editor
                     yield return null;
                 }
                 Debug.Log($"Batch focus menu={session.MenuOpen} cursor={Cursor.lockState} suspended={player.InputSuspended}");
+                // Subscribe to the press edge before a down/up pair in the same update.
+                DesktopGamepad.ReadDesktopFire(true, out _);
+                InputSystem.QueueStateEvent(pad, new GamepadState { rightTrigger = 1 });
+                InputSystem.QueueStateEvent(pad, new GamepadState());
+                yield return null;
+                if (!DesktopGamepad.ReadDesktopFire(true, out bool pressed) || !pressed ||
+                    DesktopGamepad.ReadDesktopFire(false, out _) || DesktopGamepad.FireHeld)
+                    throw new InvalidOperationException("Same-frame trigger tap or disarm failure");
+                yield return null;
+                if (DesktopGamepad.ReadDesktopFire(true, out _))
+                    throw new InvalidOperationException("Released tap repeated");
+                Debug.Log("PASS Desktop fast tap retained for one armed frame");
+                // The desktop capsule excludes Block colliders in split physics. Keep the
+                // support body on Block for mode rules and expose a walkable Surface.
+                platform = new GameObject("Desktop movement stand");
+                platform.layer = Layers.Block;
+                platform.transform.position = player.transform.position + Vector3.up * 3;
+                var floor = new GameObject("Stand surface");
+                floor.layer = Layers.Surface;
+                floor.transform.SetParent(platform.transform, false);
+                floor.AddComponent<BoxCollider>().size = new Vector3(32, .2f, 32);
+                var support = platform.AddComponent<Rigidbody>();
+                support.useGravity = false;
+                support.isKinematic = true;
+                Physics.SyncTransforms();
+                var deck = platform.transform.position + Vector3.up * .1f;
+                player.Place(deck + Vector3.up * .02f, Quaternion.identity);
+                int supported = 0;
                 var start = player.transform.position;
                 float distance = 0, lift = 0;
                 int samples = 0, stickFrames = 0;
+                float turn = 0, drift = 0;
+                float previousYaw = player.transform.eulerAngles.y;
                 for (int i = 0; i < 72; i++)
                 {
                     // A headless window cannot retain cursor lock. Simulate an unpaused
@@ -122,6 +222,12 @@ namespace DeadlyJenga.DevTools.Editor
                     InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = move,
                         rightStick = i >= 24 && i < 52 ? Vector2.right : Vector2.zero });
                     yield return null;
+                    if (player.Grounded && player.StandingBody == support) supported++;
+                    float yaw = player.transform.eulerAngles.y;
+                    float change = Mathf.Abs(Mathf.DeltaAngle(previousYaw, yaw));
+                    if (i >= 24 && i < 52) turn += change;
+                    if (i >= 56) drift += change;
+                    previousYaw = yaw;
                     if (pad.leftStick.ReadValue().sqrMagnitude > .5f) stickFrames++;
                     if (i % 12 == 3)
                         Debug.Log($"Pad frame {i} stick={pad.leftStick.ReadValue()} suspended={player.InputSuspended} grounded={player.Grounded} position={player.transform.position} dt={Time.deltaTime}");
@@ -134,15 +240,102 @@ namespace DeadlyJenga.DevTools.Editor
                 }
                 CheckMatchFinish(rig);
                 Debug.Log($"Game avatar distance={distance:F3} stick={stickFrames} active={samples}/72 foot separation Y={lift:F3}");
+                Debug.Log($"Desktop pad yaw travel={turn:F2} released drift={drift:F3}");
+                if (turn < 15 || drift > .25f) throw new InvalidOperationException("Desktop look response or release drift");
                 if (distance < .15f || stickFrames < 40 || samples < 12 || lift < .03f)
                     throw new InvalidOperationException("Gamepad did not drive the spawned survivor gait");
-                Debug.Log("PASS Game.unity survivor uses default glaze and adaptive gamepad locomotion");
+                if (supported < 70) throw new InvalidOperationException($"Supported only {supported}/72 frames");
+                Debug.Log($"PASS Game.unity survivor uses default glaze and adaptive gamepad locomotion on stand {supported}/72");
+
+                // Drop from above the probe range, then tap before touching the stand.
+                player.Place(deck + Vector3.up * .8f, Quaternion.identity);
+                int tapped = -1, launched = -1;
+                for (int i = 0; i < 30; i++)
+                {
+                    if (session.MenuOpen) session.SetMenu(false);
+                    player.InputSuspended = false;
+                    var input = new GamepadState();
+                    float gap = player.transform.position.y - deck.y;
+                    if (tapped < 0 && !player.Grounded && player.VerticalSpeed < -1 && gap < .37f && gap > .15f)
+                    {
+                        tapped = i;
+                        input = input.WithButton(GamepadButton.South);
+                    }
+                    InputSystem.QueueStateEvent(pad, input);
+                    yield return null;
+                    if (player.VerticalSpeed > 1) { launched = i; break; }
+                }
+                if (tapped < 0 || launched <= tapped || launched - tapped > 3)
+                    throw new InvalidOperationException($"Landing jump tap={tapped} launch={launched} grounded={player.Grounded}");
+                Debug.Log($"PASS Buffered landing jump tap={tapped} launch={launched}");
+
+                player.Place(deck + Vector3.up * .02f, Quaternion.identity);
+                for (int i = 0; i < 16; i++)
+                {
+                    if (session.MenuOpen) session.SetMenu(false);
+                    player.InputSuspended = false;
+                    float before = player.transform.position.x;
+                    float direction = (i / 4) % 2 == 0 ? 1 : -1;
+                    InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = direction * Vector2.right });
+                    yield return null;
+                    if ((player.transform.position.x - before) * direction < .01f)
+                        throw new InvalidOperationException("Strafe reversal missed frame " + i);
+                }
+                Debug.Log("PASS Three strafe reversals responded on the first simulation frame");
+                InputSystem.QueueStateEvent(pad, new GamepadState());
+                session.SetMenu(true);
+                CandyComfortPanel.Open(session);
+                var panel = session.GetComponent<CandyComfortPanel>();
+                panel.SendMessage("OnApplicationFocus", true);
+                for (int i = 0; i < 4; i++) yield return null;
+                if (!CandyComfortPanel.Showing(session)) throw new InvalidOperationException("Comfort menu unavailable");
+                var buttons = (System.Collections.Generic.List<UnityEngine.UI.Button>)
+                    typeof(CandyComfortPanel).GetField("buttons", Private).GetValue(panel);
+                var actions = (System.Collections.Generic.List<Action>)
+                    typeof(CandyComfortPanel).GetField("actions", Private).GetValue(panel);
+                foreach (int index in new[] { 2,3,4,5,6,7,13,14 })
+                {
+                    var button = buttons[index];
+                    if (!button.isActiveAndEnabled || !button.interactable ||
+                        string.IsNullOrEmpty(button.GetComponentInChildren<UnityEngine.UI.Text>().text))
+                        throw new InvalidOperationException("Hidden desktop option " + index);
+                }
+                var camera = player.viewCamera;
+                PlayerPrefs.DeleteKey(fovKey);
+                yield return null;
+                float baseline = camera.fieldOfView;
+                CheckDesktopLens(session, camera);
+                float requested = baseline < 80 ? 85 : 65;
+                PlayerPrefs.SetFloat(fovKey, requested - 5);
+                for (int i = 0; i < options.Length; i++)
+                {
+                    float priorValue = PlayerPrefs.GetFloat(options[i], -1);
+                    actions[i < 6 ? i + 2 : i + 7]();
+                    if (Mathf.Approximately(priorValue, PlayerPrefs.GetFloat(options[i], -1)))
+                        throw new InvalidOperationException("Unresponsive desktop control " + options[i]);
+                }
+                yield return null;
+                if (!Mathf.Approximately(camera.fieldOfView, requested))
+                    throw new InvalidOperationException("FOV selection did not reach player camera " + camera.fieldOfView);
+                CheckDesktopLens(session, camera);
+                PlayerPrefs.SetFloat(fovKey, 90);
+                actions[13]();
+                yield return null;
+                if (!Mathf.Approximately(camera.fieldOfView, baseline))
+                    throw new InvalidOperationException("Default lens was not restored");
+                Debug.Log($"PASS Eight desktop actions applied, FOV {baseline} to {requested} to {camera.fieldOfView}");
+                panel.SendMessage("Close");
             }
             finally
             {
+                for (int i = 0; i < options.Length; i++)
+                    if (previous[i].HasValue) PlayerPrefs.SetFloat(options[i], previous[i].Value);
+                    else PlayerPrefs.DeleteKey(options[i]);
+                if (platform) Object.Destroy(platform);
                 if (avatar) selection.SetValue(avatar, original);
                 InputSystem.RemoveDevice(pad);
                 if (saved) PlayerPrefs.SetInt(preference, old); else PlayerPrefs.DeleteKey(preference);
+                PlayerPrefs.Save();
             }
         }
 

@@ -19,7 +19,10 @@ namespace DeadlyJenga.Presentation
         float fallSpeed, dip, dipVelocity, shake, bobPhase, bobWeight, sway, swayVelocity;
         readonly Vector3[] gripLast = new Vector3[2];
         readonly bool[] gripMoving = new bool[2];
+        CandyGunSights sights;
         Camera shifted;
+        bool sampled;
+        float lean;
         Vector3 offset, lastPosition;
         Quaternion tilt = Quaternion.identity;
 
@@ -44,13 +47,21 @@ namespace DeadlyJenga.Presentation
             float dt = Mathf.Min(Time.deltaTime, .05f);
             bool active = motor != null && view != null && view.ControlledHere && !view.IsVR &&
                 !motor.InputPaused && PlayerPrefs.GetInt(PrefKey, 1) != 0;
-            if (!active)
+            if (!sights && Services.Session is Component session) session.TryGetComponent(out sights);
+            if (!active || (sights && sights.SteadyView))
             {
-                dip = dipVelocity = shake = bobWeight = sway = swayVelocity = 0;
+                sampled = wasClimbing = gripMoving[0] = gripMoving[1] = false;
+                dip = dipVelocity = shake = bobWeight = sway = swayVelocity = fallSpeed = lean = 0;
                 offset = Vector3.zero; tilt = Quaternion.identity;
                 return;
             }
 
+            if (!sampled)
+            {
+                lastPosition = transform.position;
+                wasGrounded = motor.Grounded;
+                sampled = true;
+            }
             float scale = Mathf.Max(.2f, motor.Scale);
             // Landing: remember the fastest fall, then kick the view down by how hard we hit.
             if (!motor.Grounded && !motor.Climbing) fallSpeed = Mathf.Max(fallSpeed, -motor.VerticalSpeed);
@@ -74,7 +85,9 @@ namespace DeadlyJenga.Presentation
             float speed = moved.magnitude > 2f ? 0 : moved.magnitude / Mathf.Max(dt, .001f) / scale;
             bool walking = motor.Grounded && !motor.Climbing && !motor.Vaulting && speed > 1.2f;
             bobWeight = Mathf.MoveTowards(bobWeight, walking ? Mathf.Clamp01(speed / 7f) : 0, dt * 4f);
-            bobPhase += speed * dt * 2.1f;
+            if (walking) bobPhase = Mathf.Repeat(bobPhase + Mathf.Min(speed, 12f) * dt * 2.1f, 2 * Mathf.PI);
+            float strafe = walking ? Vector3.Dot(moved, transform.right) / (scale * Mathf.Max(.001f, dt)) : 0;
+            lean = Mathf.Lerp(lean, -.42f * Mathf.Clamp(strafe / 5f, -1f, 1f), 1 - Mathf.Exp(-16f * dt));
 
             // Climbing: each hand that plants nudges the view toward it.
             if (motor.Climbing)
@@ -98,13 +111,13 @@ namespace DeadlyJenga.Presentation
             sway += swayVelocity * dt;
 
             float bobUp = Mathf.Abs(Mathf.Sin(bobPhase)) * .016f * bobWeight;
-            float bobSide = Mathf.Sin(bobPhase) * .008f * bobWeight;
+            float bobSide = Mathf.Sin(bobPhase) * .004f * bobWeight;
             float jitter = shake * shake;
             float t = Time.time * 38f;
             offset = new Vector3(bobSide, dip * .055f + bobUp - .008f * bobWeight, 0) * scale;
             tilt = Quaternion.Euler(-dip * 3.2f + (Mathf.PerlinNoise(t, 1.3f) - .5f) * 2.4f * jitter,
                 (Mathf.PerlinNoise(2.1f, t) - .5f) * 1.6f * jitter,
-                Mathf.Sin(bobPhase) * .35f * bobWeight + sway + (Mathf.PerlinNoise(t, 7.7f) - .5f) * 1.8f * jitter);
+                lean + Mathf.Sin(bobPhase) * .16f * bobWeight + sway + (Mathf.PerlinNoise(t, 7.7f) - .5f) * 1.8f * jitter);
         }
 
         void BeforeCamera(ScriptableRenderContext context, Camera camera)

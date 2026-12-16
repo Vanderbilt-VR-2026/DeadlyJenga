@@ -13,7 +13,24 @@ namespace DeadlyJenga.Presentation
     {
         Camera eye,scopeCamera;RenderTexture texture;Material lensMaterial;GameObject lens;
         Transform optic,aperture,owner;EquipmentKind lastKind;bool lastShotgun;
-        float originalFov;bool zoomed,visible,aiming,vr;float nextRender,findAfter;
+        float originalFov, defaultFov, customFov;
+        bool zoomed,visible,aiming,vr;
+
+        public static float ZoomFov(float degrees, float magnification) =>
+            2 * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan(degrees * Mathf.Deg2Rad * .5f) / Mathf.Max(1, magnification));
+
+        void SetDesktopFov(float requested)
+        {
+            if (Mathf.Approximately(requested, customFov)) return;
+            RestoreFov();
+            if (eye)
+            {
+                if (customFov == 0) defaultFov = eye.fieldOfView;
+                if (requested > 0 || Mathf.Approximately(eye.fieldOfView, customFov))
+                    eye.fieldOfView = requested > 0 ? requested : defaultFov;
+            }
+            customFov = requested;
+        }float nextRender,findAfter;
         EquipmentState state;
         Renderer[] scopeHidden;bool[] scopeWasHidden;
         Renderer lensRenderer;readonly Stack<bool> cameraVisibility=new Stack<bool>();
@@ -42,6 +59,7 @@ namespace DeadlyJenga.Presentation
             return b*Mathf.Sqrt(Mathf.Max(0,1-c*c/difference));
         }
         public bool Aiming=>aiming;
+        internal bool SteadyView => aiming || zoomed;
         public float Magnification=>state?.kind switch
         {
             EquipmentKind.DualRifle=>state.shotgun?1:4,
@@ -60,15 +78,33 @@ namespace DeadlyJenga.Presentation
         }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Listen()=>GameEvents.SessionStarted+=go=>{if(!go.GetComponent<CandyGunSights>())go.AddComponent<CandyGunSights>();};
+        void UpdateZoom(bool allowed, bool aim, float magnification, float dt)
+        {
+            if (!allowed || (!aim && !zoomed))
+            {
+                RestoreFov();
+                return;
+            }
+            if (!zoomed) originalFov = eye.fieldOfView;
+            zoomed = true;
+            float target = aim ? ZoomFov(originalFov, magnification) : originalFov;
+            float rate = aim ? 24f : 32f;
+            eye.fieldOfView = Mathf.Lerp(eye.fieldOfView, target, 1 - Mathf.Exp(-rate * dt));
+            if (!aim && Mathf.Abs(originalFov - eye.fieldOfView) < .05f) RestoreFov();
+        }
+
         void LateUpdate()
         {
             var session=Services.Session;var player=session?.Player;var camera=session?.ActiveCamera;
-            if(camera!=eye){RestoreFov();if(lens)lens.SetActive(false);eye=camera;originalFov=eye?eye.fieldOfView:60;}
+            if(camera!=eye){RestoreFov();SetDesktopFov(0);if(lens)lens.SetActive(false);eye=camera;originalFov=eye?eye.fieldOfView:60;}
             vr=session?.IsVR==true;state=player?.gameObject.GetComponent<IEquipmentControls>()?.Equipment;
+            bool localEye = eye && !vr && !eye.stereoEnabled && !eye.orthographic && !session.PlayingHand &&
+                player != null && player.gameObject.GetComponent<IPlayerView>()?.ViewCamera == eye;
+            float requested = localEye ? PlayerPrefs.GetFloat("CandyLook.Fov", 0) : 0;
+            SetDesktopFov(requested > 0 ? Mathf.Clamp(requested, 55, 90) : 0);
             visible=eye&&player!=null&&player.gameObject.GetComponent<IModeActor>()?.Alive!=false&&!player.InputSuspended&&!session.MenuOpen&&!session.PlayingHand&&state?.drawn==true&&SupportsAim(state);
             aiming=visible&&!vr&&(Mouse.current?.rightButton.isPressed==true||DeadlyJenga.Presentation.MenuGamepad.Current?.leftTrigger.isPressed==true);
-            if(!vr&&aiming){if(!zoomed)originalFov=eye.fieldOfView;zoomed=true;eye.fieldOfView=Mathf.Lerp(eye.fieldOfView,originalFov/Magnification,1-Mathf.Exp(-20*Time.unscaledDeltaTime));}
-            else RestoreFov();
+            UpdateZoom(visible && localEye, aiming, Magnification, Time.unscaledDeltaTime);
             if(!visible||!vr){if(lens)lens.SetActive(false);return;}
             if(state.kind!=EquipmentKind.Blaster&&state.kind!=EquipmentKind.DualRifle&&state.kind!=EquipmentKind.SheriffHammer)
             {
@@ -213,7 +249,7 @@ namespace DeadlyJenga.Presentation
         }
         static void Line(float x,float y,float width,float height)=>GUI.DrawTexture(new Rect(x,y,width,height),Texture2D.whiteTexture);
         void RestoreFov(){if(zoomed&&eye)eye.fieldOfView=originalFov;zoomed=false;}
-        void OnDisable(){RenderPipelineManager.beginCameraRendering-=BeginCamera;RenderPipelineManager.endCameraRendering-=EndCamera;cameraVisibility.Clear();if(lensRenderer)lensRenderer.forceRenderingOff=false;RestoreFov();aiming=visible=false;if(lens)lens.SetActive(false);}
+        void OnDisable(){RenderPipelineManager.beginCameraRendering-=BeginCamera;RenderPipelineManager.endCameraRendering-=EndCamera;cameraVisibility.Clear();if(lensRenderer)lensRenderer.forceRenderingOff=false;RestoreFov();SetDesktopFov(0);aiming=visible=false;if(lens)lens.SetActive(false);}
         void ReleaseLens(){if(lens){lens.SetActive(false);Destroy(lens.GetComponent<MeshFilter>().sharedMesh);Destroy(lens);}lens=null;lensRenderer=null;cameraVisibility.Clear();}
         void OnDestroy(){RestoreFov();ReleaseLens();if(scopeCamera)Destroy(scopeCamera.gameObject);if(texture){texture.Release();Destroy(texture);}if(lensMaterial)Destroy(lensMaterial);}
     }
