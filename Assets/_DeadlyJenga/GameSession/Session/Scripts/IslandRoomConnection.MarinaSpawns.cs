@@ -49,15 +49,32 @@ namespace DeadlyJenga.CastlePrototype
                 if(!lobby.ApplyReservedMarinaSpawn(hostPose)){reason="Waiting for the host lobby body.";return MarinaSpawnResult.Wait;}
                 marinaHostPlaced=true;marinaPlacedLobby=lobby;marinaPlacedFloor=lobby.MarinaFloorRevision;
             }
-            if(marinaSlots.TryGetValue(participant,out int existing))
-                return lobby.TryMarinaSpawnPose(existing,out pose,out reason,participant==Runner.LocalPlayer?lobby.Player.gameObject:lobby.MarinaParticipantRoot(participant.ToString()));
-            bool free=false;string waiting="";
+            var actor=participant==Runner.LocalPlayer?lobby.Player.gameObject:lobby.MarinaParticipantRoot(participant.ToString());
+            bool reserved=marinaSlots.TryGetValue(participant,out int existing);
+            if(reserved)
+            {
+                var current=lobby.TryMarinaSpawnPose(existing,out pose,out reason,actor);
+                if(current!=MarinaSpawnResult.Wait||participant==Runner.LocalPlayer)return current;
+            }
+            // A bot can enter a reserved slot while the guest loads. Keep the old reservation
+            // until another unclaimed slot passes the full floor and occupancy checks.
+            bool free=reserved;string waiting=reason;
             for(int slot=0;slot<10;slot++)
             {
-                if(marinaSlots.Values.Contains(slot))continue;free=true;
-                var result=lobby.TryMarinaSpawnPose(slot,out pose,out reason,lobby.MarinaParticipantRoot(participant.ToString()));
-                if(result==MarinaSpawnResult.Accepted){marinaSlots.Add(participant,slot);return result;}
-                if(result==MarinaSpawnResult.Rejected)return result;
+                if(marinaSlots.Values.Contains(slot))continue;
+                free=true;
+                var result=lobby.TryMarinaSpawnPose(slot,out pose,out reason,actor);
+                if(result==MarinaSpawnResult.Accepted)
+                {
+                    marinaSlots[participant]=slot;
+                    if(reserved&&Debug.isDebugBuild)Debug.Log($"Marina guest moved from occupied slot {existing} to clear slot {slot}");
+                    return result;
+                }
+                if(result==MarinaSpawnResult.Rejected)
+                {
+                    if(!reserved)return result;
+                    continue;
+                }
                 waiting=reason;
             }
             reason=free?waiting:"This ten-player lobby has no unreserved slots.";

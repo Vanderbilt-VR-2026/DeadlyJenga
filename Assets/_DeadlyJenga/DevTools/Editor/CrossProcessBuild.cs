@@ -88,7 +88,7 @@ namespace DeadlyJenga.CastlePrototype.Editor
         static void StartPreDemoPeer(string role, string map)
         {
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                "Codex", "PreDemoPeer", map == "ember-wardrobe" ? "ember-wardrobe-1215-round2-a8ba" : "egypt-survival-arrival-budget");
+                "Codex", "PreDemoPeer", map == "ember-wardrobe" ? "ember-wardrobe-1215-round2-pip" : "egypt-survival-arrival-budget");
             if (File.Exists(Path.Combine(folder, role + ".txt")))
                 throw new InvalidOperationException("The exact peer test already owns this evidence directory.");
             // Register through the static Play Mode hook so the request survives domain reload.
