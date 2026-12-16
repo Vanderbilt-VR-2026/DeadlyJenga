@@ -150,11 +150,15 @@ namespace DeadlyJenga.DevTools.Editor
                 if (DesktopGamepad.ReadDesktopFire(true, out _))
                     throw new InvalidOperationException("Released tap repeated");
                 Debug.Log("PASS Desktop fast tap retained for one armed frame");
-                platform = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                platform.name = "Desktop movement stand";
+                // The desktop capsule excludes Block colliders in split physics. Keep the
+                // support body on Block for mode rules and expose a walkable Surface.
+                platform = new GameObject("Desktop movement stand");
                 platform.layer = Layers.Block;
-                platform.transform.localScale = new Vector3(32, .2f, 32);
                 platform.transform.position = player.transform.position + Vector3.up * 3;
+                var floor = new GameObject("Stand surface");
+                floor.layer = Layers.Surface;
+                floor.transform.SetParent(platform.transform, false);
+                floor.AddComponent<BoxCollider>().size = new Vector3(32, .2f, 32);
                 var support = platform.AddComponent<Rigidbody>();
                 support.useGravity = false;
                 support.isKinematic = true;
