@@ -4,6 +4,33 @@ from pathlib import Path
 import numpy as np
 
 
+def inside_out(verts, faces):
+    # Weld identical positions just for connectivity across UV and shading seams.
+    points, ids = np.unique(verts[:, :3], axis=0, return_inverse=True)
+    tri = ids.reshape(-1)[faces]
+    roots = np.arange(len(points))
+    a, b, c = tri.T
+    while True:
+        lo = np.minimum(np.minimum(roots[a], roots[b]), roots[c])
+        hi = np.maximum(np.maximum(roots[a], roots[b]), roots[c])
+        if np.array_equal(lo, hi):
+            break
+        np.minimum.at(roots, hi, lo)
+        roots = roots[roots]
+    group = roots[a]
+    pos = points[tri].astype(np.float64) - points[group,None,:]
+    normals = np.cross(pos[:,1]-pos[:,0], pos[:,2]-pos[:,0])
+    volume = np.bincount(group, (pos[:,0]*normals).sum(axis=1)) / 6
+    # Only orient closed shells. Every edge must have exactly one opposite partner.
+    edges = np.concatenate((tri[:,[0,1]],tri[:,[1,2]],tri[:,[2,0]]))
+    start, end = edges.T
+    key = np.minimum(start,end) * np.int64(len(points)) + np.maximum(start,end)
+    unique, inv, counts = np.unique(key, return_inverse=True, return_counts=True)
+    bad = (counts != 2) | (np.bincount(inv, np.sign(start-end)) != 0)
+    volume[roots[unique[bad] // len(points)]] = 0
+    return volume[group] < -1e-10
+
+
 def check_faces(path, repair=False):
     data = bytearray(path.read_bytes())
     magic, count = struct.unpack_from("<4sI", data)
@@ -37,9 +64,14 @@ def check_faces(path, repair=False):
         # A reflected Blender object can reverse just one piece within a section.
         dot = np.sum(normal * corners[:, :, 3:6].sum(axis=1), axis=1)
         reverse = dot < 0
-        changed += int(reverse.sum())
-        if repair:
-            faces[reverse] = faces[reverse, ::-1]
+        faces[reverse] = faces[reverse, ::-1]
+        # Signed volume catches a whole shell with both normals and winding inverted.
+        inverted = inside_out(verts, faces)
+        if inverted.any():
+            verts[np.unique(faces[inverted]), 3:6] *= -1
+            faces[inverted] = faces[inverted, ::-1]
+            corrected_normals = True
+        changed += int((reverse ^ inverted).sum())
     if offset != len(data) or len(palette) < 2:
         raise ValueError(f"Unexpected length or missing palette in {path}")
     if changed or corrected_normals:
