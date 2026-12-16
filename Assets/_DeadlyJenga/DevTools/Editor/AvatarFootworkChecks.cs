@@ -91,6 +91,7 @@ namespace DeadlyJenga.DevTools.Editor
             int old = PlayerPrefs.GetInt(preference);
             var pad = InputSystem.AddDevice<Gamepad>();
             CandyPlayerAvatar avatar = null;
+            GameObject platform = null;
             AvatarAppearance original = default;
             var selection = typeof(CandyPlayerAvatar).GetField("appearance", Private);
             try
@@ -149,6 +150,18 @@ namespace DeadlyJenga.DevTools.Editor
                 if (DesktopGamepad.ReadDesktopFire(true, out _))
                     throw new InvalidOperationException("Released tap repeated");
                 Debug.Log("PASS Desktop fast tap retained for one armed frame");
+                platform = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                platform.name = "Desktop movement stand";
+                platform.layer = Layers.Block;
+                platform.transform.localScale = new Vector3(32, .2f, 32);
+                platform.transform.position = player.transform.position + Vector3.up * 3;
+                var support = platform.AddComponent<Rigidbody>();
+                support.useGravity = false;
+                support.isKinematic = true;
+                Physics.SyncTransforms();
+                var deck = platform.transform.position + Vector3.up * .1f;
+                player.Place(deck + Vector3.up * .02f, Quaternion.identity);
+                int supported = 0;
                 var start = player.transform.position;
                 float distance = 0, lift = 0;
                 int samples = 0, stickFrames = 0;
@@ -164,6 +177,7 @@ namespace DeadlyJenga.DevTools.Editor
                     InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = move,
                         rightStick = i >= 24 && i < 52 ? Vector2.right : Vector2.zero });
                     yield return null;
+                    if (player.Grounded && player.StandingBody == support) supported++;
                     float yaw = player.transform.eulerAngles.y;
                     float change = Mathf.Abs(Mathf.DeltaAngle(previousYaw, yaw));
                     if (i >= 24 && i < 52) turn += change;
@@ -185,10 +199,34 @@ namespace DeadlyJenga.DevTools.Editor
                 if (turn < 15 || drift > .25f) throw new InvalidOperationException("Desktop look response or release drift");
                 if (distance < .15f || stickFrames < 40 || samples < 12 || lift < .03f)
                     throw new InvalidOperationException("Gamepad did not drive the spawned survivor gait");
-                Debug.Log("PASS Game.unity survivor uses default glaze and adaptive gamepad locomotion");
+                if (supported < 70) throw new InvalidOperationException($"Supported only {supported}/72 frames");
+                Debug.Log($"PASS Game.unity survivor uses default glaze and adaptive gamepad locomotion on stand {supported}/72");
+
+                // Drop from above the probe range, then tap before touching the stand.
+                player.Place(deck + Vector3.up * .8f, Quaternion.identity);
+                int tapped = -1, launched = -1;
+                for (int i = 0; i < 30; i++)
+                {
+                    if (session.MenuOpen) session.SetMenu(false);
+                    player.InputSuspended = false;
+                    var input = new GamepadState();
+                    float gap = player.transform.position.y - deck.y;
+                    if (tapped < 0 && !player.Grounded && player.VerticalSpeed < -1 && gap < .37f && gap > .15f)
+                    {
+                        tapped = i;
+                        input = input.WithButton(GamepadButton.South);
+                    }
+                    InputSystem.QueueStateEvent(pad, input);
+                    yield return null;
+                    if (player.VerticalSpeed > 1) { launched = i; break; }
+                }
+                if (tapped < 0 || launched <= tapped || launched - tapped > 3)
+                    throw new InvalidOperationException($"Landing jump tap={tapped} launch={launched} grounded={player.Grounded}");
+                Debug.Log($"PASS Buffered landing jump tap={tapped} launch={launched}");
             }
             finally
             {
+                if (platform) Object.Destroy(platform);
                 if (avatar) selection.SetValue(avatar, original);
                 InputSystem.RemoveDevice(pad);
                 if (saved) PlayerPrefs.SetInt(preference, old); else PlayerPrefs.DeleteKey(preference);
