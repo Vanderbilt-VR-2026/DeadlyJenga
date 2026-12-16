@@ -130,8 +130,9 @@ namespace DeadlyJenga.DevTools.Editor
             CandyPlayerAvatar avatar = null;
             GameObject platform = null;
             const string fovKey = "CandyLook.Fov";
-            bool savedFov = PlayerPrefs.HasKey(fovKey);
-            float oldFov = PlayerPrefs.GetFloat(fovKey);
+            string[] options = { "CandyLook.Mouse", "DeadlyJenga.GamepadLookSpeed", "CandyLook.Aim",
+                "CandyLook.Vertical", "CandyLook.Curve", "CandyLook.Deadzone", fovKey, "CandyLook.MoveZone" };
+            var previous = Array.ConvertAll(options, key => PlayerPrefs.HasKey(key) ? PlayerPrefs.GetFloat(key) : (float?)null);
             AvatarAppearance original = default;
             var selection = typeof(CandyPlayerAvatar).GetField("appearance", Private);
             try
@@ -300,19 +301,36 @@ namespace DeadlyJenga.DevTools.Editor
                         throw new InvalidOperationException("Hidden desktop option " + index);
                 }
                 var camera = player.viewCamera;
-                CheckDesktopLens(session, camera);
-                PlayerPrefs.SetFloat(fovKey, 70);
-                actions[13]();
+                PlayerPrefs.DeleteKey(fovKey);
                 yield return null;
-                if (!Mathf.Approximately(camera.fieldOfView, 75))
+                float baseline = camera.fieldOfView;
+                CheckDesktopLens(session, camera);
+                float requested = baseline < 80 ? 85 : 65;
+                PlayerPrefs.SetFloat(fovKey, requested - 5);
+                for (int i = 0; i < options.Length; i++)
+                {
+                    float old = PlayerPrefs.GetFloat(options[i], -1);
+                    actions[i < 6 ? i + 2 : i + 7]();
+                    if (Mathf.Approximately(old, PlayerPrefs.GetFloat(options[i], -1)))
+                        throw new InvalidOperationException("Unresponsive desktop control " + options[i]);
+                }
+                yield return null;
+                if (!Mathf.Approximately(camera.fieldOfView, requested))
                     throw new InvalidOperationException("FOV selection did not reach player camera " + camera.fieldOfView);
                 CheckDesktopLens(session, camera);
-                Debug.Log("PASS Eight desktop options active and FOV action applied");
+                PlayerPrefs.SetFloat(fovKey, 90);
+                actions[13]();
+                yield return null;
+                if (!Mathf.Approximately(camera.fieldOfView, baseline))
+                    throw new InvalidOperationException("Default lens was not restored");
+                Debug.Log($"PASS Eight desktop actions applied, FOV {baseline} to {requested} to {camera.fieldOfView}");
                 panel.SendMessage("Close");
             }
             finally
             {
-                if (savedFov) PlayerPrefs.SetFloat(fovKey, oldFov); else PlayerPrefs.DeleteKey(fovKey);
+                for (int i = 0; i < options.Length; i++)
+                    if (previous[i].HasValue) PlayerPrefs.SetFloat(options[i], previous[i].Value);
+                    else PlayerPrefs.DeleteKey(options[i]);
                 if (platform) Object.Destroy(platform);
                 if (avatar) selection.SetValue(avatar, original);
                 InputSystem.RemoveDevice(pad);
