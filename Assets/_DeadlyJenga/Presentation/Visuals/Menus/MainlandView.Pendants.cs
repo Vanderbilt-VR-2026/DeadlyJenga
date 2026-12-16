@@ -24,7 +24,7 @@ namespace DeadlyJenga.Presentation
         }
 
         // One additional mesh per loaded venue, following the Blender hoop on each floor.
-        void HangPendants(Transform parent,int index)
+        static Piece MakeFittings(int index,int floors)
         {
             var v=new List<Vector3>();
             var c=new List<Color32>();
@@ -58,9 +58,10 @@ namespace DeadlyJenga.Presentation
             }
 
             Vector3 up=Vector3.up;
-            int floors=(index+1<floorIndex.Length?floorIndex[index+1]:178)-floorIndex[index];
+            var gallery=new Gallery(v,f,c);
             for(int floor=0;floor<floors;floor++)
             {
+                gallery.Build(index+1,floor,floors>1);
                 var kind=floor==0?Fixture(index+1):(Pendant)((index+floor)%8);
                 var origin=new Vector3(0,3.79f+4.8f*floor,-.2f);
                 int count=kind switch {Pendant.Flutes=>36,Pendant.Prism=>22,Pendant.Petals=>18,
@@ -123,8 +124,8 @@ namespace DeadlyJenga.Presentation
                     }
                 }
             }
-            Upload(parent,new Piece{points=v.ToArray(),colors=c.ToArray(),vertices=v.Count,
-                indices=f.ToArray(),elements=f.Count},index);
+            return new Piece{points=v.ToArray(),colors=c.ToArray(),vertices=v.Count,
+                indices=f.ToArray(),elements=f.Count};
         }
     }
 }

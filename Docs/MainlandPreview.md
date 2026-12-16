@@ -23,3 +23,5 @@ Clearance.bytes indexes close mesh vertex ranges by batch. Always regenerate wit
 Run pack.py with the two standard arguments and --district or --decor to rebuild only distant streets or surface tags from matching source meshes. Full packing also writes both. The desktop route samples ten buildings and a view down the hotel boulevard. Carpet stitching, inlaid tile, paneled ceilings and enamel skies use the actual tagged Blender surfaces. The shader limits each building to its own baked floors.
 
 The loaded interiors add one mesh per venue with eight fixture families at the 178 original Main hoop centers. Far glazing uses simulated room depth, shelving and lights. The physical room geometry takes over with the rest of the close model.
+
+The close interior batch combines the chandelier with decorative arches, canopies and plaques. It uses the 7.6 m single-storey rear wall or 9.6 m stair layout from the current catalog. Check those dimensions when changing the source buildings. Fittings are generated alongside decompression, with mesh creation on the main thread.

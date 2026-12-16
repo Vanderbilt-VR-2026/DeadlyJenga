@@ -551,8 +551,11 @@ namespace DeadlyJenga.Presentation
                 yield return request;
                 double begin=Time.realtimeSinceStartupAsDouble;
                 var job=Read((TextAsset)request.asset,1);
+                int building=next;
+                int levels=(building+1<floorIndex.Length?floorIndex[building+1]:178)-floorIndex[building];
+                var fittings=Task.Run(()=>MakeFittings(building,levels));
                 PeakReadMs=Mathf.Max(PeakReadMs,(float)((Time.realtimeSinceStartupAsDouble-begin)*1000));
-                while(!job.IsCompleted)yield return null;
+                while(!job.IsCompleted || !fittings.IsCompleted)yield return null;
                 if(eye && site.bounds.SqrDistance(eye.transform.position)>51*51)continue;
                 ClearCeilings(job.Result[0],next);
                 DressRooms(job.Result[0],next);
@@ -572,7 +575,7 @@ namespace DeadlyJenga.Presentation
                 }
                 if(group.transform.childCount!=job.Result[0].Length){Release(site);continue;}
                 DressPlanters(group.transform,next);
-                HangPendants(group.transform,next);
+                Upload(group.transform,fittings.Result,next);
                 site.loaded=true;
                 if(site.bounds.SqrDistance(point)<24*24){site.proxy.SetActive(false);group.SetActive(true);}
                 yield return null;
