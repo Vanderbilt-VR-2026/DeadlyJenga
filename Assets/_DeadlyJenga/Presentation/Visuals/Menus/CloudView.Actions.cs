@@ -125,6 +125,7 @@ namespace DeadlyJenga.Presentation
             TrackCars();
             TrackShoppers();
             TrackPedestrians();
+            UpdateCamera();
             if(!activity||!guest)return;
             var anchor=activity.parent;
             if(anchor==transform||!anchor)

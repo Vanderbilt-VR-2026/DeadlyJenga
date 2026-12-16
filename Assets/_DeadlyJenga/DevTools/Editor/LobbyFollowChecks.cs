@@ -1,6 +1,9 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 using DeadlyJenga.Core;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
@@ -21,7 +24,11 @@ namespace DeadlyJenga.DevTools.Editor
             {
                 if (!SessionState.GetBool(Key, false)) return;
                 if (state == PlayModeStateChange.EnteredPlayMode)
-                    new GameObject(Key).AddComponent<MayhemMarinaChecksDriver>().StartCoroutine(Check());
+                {
+                    var driver = new GameObject(Key).AddComponent<MayhemMarinaChecksDriver>();
+                    if (SessionState.GetBool(Key + "Cities", false)) Object.DontDestroyOnLoad(driver.gameObject);
+                    driver.StartCoroutine(Check());
+                }
                 if (state != PlayModeStateChange.EnteredEditMode) return;
                 SessionState.SetBool(Key, false);
                 int code = SessionState.GetInt(Key + "Exit", 2);
@@ -31,9 +38,12 @@ namespace DeadlyJenga.DevTools.Editor
             };
         }
 
-        public static void RunBatch()
+        public static void RunBatch() => StartTrial(false);
+        public static void RunSocial() => StartTrial(true);
+        static void StartTrial(bool cities)
         {
             if (!Application.isBatchMode) throw new InvalidOperationException("Batch only");
+            SessionState.SetBool(Key + "Cities", cities);
             EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
             SessionState.SetInt(Key + "Exit", 2);
             SessionState.SetBool(Key, true);
@@ -135,6 +145,7 @@ namespace DeadlyJenga.DevTools.Editor
                 if (Range() < standard * 1.25f) throw new InvalidOperationException("No wide view");
                 Capture(follow, "wide");
 
+                foreach (var step in FreeLook(player, follow, pad, "Lobby")) yield return step;
                 var heading = eye.transform.rotation;
                 var rear = follow.transform.position - eye.transform.position;
                 SetButton(pad.dpad.left, true);
@@ -189,7 +200,7 @@ namespace DeadlyJenga.DevTools.Editor
                 float travel = 0, yaw = 0;
                 for (int i = 0; i < 150 && yaw < 160; i++)
                 {
-                    InputState.Change(pad.leftStick, travel < .55f ? Vector2.up : Vector2.zero);
+                    InputState.Change(pad.leftStick, Vector2.up);
                     InputState.Change(pad.rightStick, travel < .35f ? Vector2.zero : Vector2.right);
                     yield return null;
                     travel = Mathf.Max(travel, Vector3.Distance(start, player.transform.position));
@@ -205,9 +216,52 @@ namespace DeadlyJenga.DevTools.Editor
                 if (travel < .35f || yaw < 140 || alignment > 15)
                     throw new InvalidOperationException("Follow lost the moving player");
                 Capture(follow, "turn");
-                GameEvents.RaiseDepartureStarted(2);
-                yield return null;
-                Verify(false, "departure");
+                if (SessionState.GetBool(Key + "Cities", false))
+                {
+                    SceneManager.LoadScene("Home");
+                    foreach (string city in new[] { "CLOUD CITY", "CANDY MAINLAND" })
+                    {
+                        float timeout = Time.realtimeSinceStartup + 150;
+                        Button button = null;
+                        while (!button && Time.realtimeSinceStartup < timeout)
+                        {
+                            yield return null;
+                            button = Object.FindObjectsByType<Button>(FindObjectsSortMode.None)
+                                .FirstOrDefault(b => b.GetComponentInChildren<Text>()?.text == city);
+                        }
+                        if (!button) throw new InvalidOperationException("Missing " + city);
+                        button.onClick.Invoke();
+                        yield return null;
+                        while (Services.Session?.Player == null && Time.realtimeSinceStartup < timeout) yield return null;
+                        var visitor = Services.Session?.Player;
+                        if (visitor == null) throw new InvalidOperationException("No player in " + city);
+                        visitor.gameObject.SendMessage("OnApplicationFocus", true);
+                        for (int frame = 0; frame < 100; frame++) yield return null;
+                        var cam = GameObject.Find(city == "CLOUD CITY" ? "Cloud follow camera" : "Mainland follow camera")?.GetComponent<Camera>();
+                        if (!cam || !cam.enabled || visitor.ViewCamera.enabled) throw new InvalidOperationException("No third person in " + city);
+                        foreach (var step in FreeLook(visitor, cam, pad, city)) yield return step;
+                        visitor.InputSuspended = true;
+                        yield return null;
+                        yield return null;
+                        if (!visitor.ViewCamera.enabled || cam.enabled) throw new InvalidOperationException("Suspended view " + city);
+                        visitor.InputSuspended = false;
+                        for (int frame = 0; frame < 12; frame++) yield return null;
+                        if (!cam.enabled) throw new InvalidOperationException("Resume failed " + city);
+                        SetButton(keys.f5Key, true);
+                        yield return null;
+                        yield return null;
+                        SetButton(keys.f5Key, false);
+                        if (!visitor.ViewCamera.enabled || cam.enabled) throw new InvalidOperationException("F5 failed " + city);
+                        Services.Session.SetMenu(true);
+                        yield return null;
+                    }
+                }
+                else
+                {
+                    GameEvents.RaiseDepartureStarted(2);
+                    yield return null;
+                    Verify(false, "departure");
+                }
             }
             finally
             {
@@ -221,6 +275,43 @@ namespace DeadlyJenga.DevTools.Editor
             if (InputSystem.settings != original || original.hideFlags != flags)
                 throw new InvalidOperationException("Input settings were not restored");
             Debug.Log("PASS Lobby follow, zoom, orbit, recenter, F5, D-pad, menu, obstruction recovery, travel and input restoration");
+        }
+
+        static System.Collections.Generic.IEnumerable<object> FreeLook(IPlayableCharacter player, Camera camera, Gamepad pad, string area)
+        {
+            var eye = player.ViewCamera.transform;
+            var heading = eye.rotation;
+            var rear = camera.transform.position - eye.position;
+            float arc = 0;
+            pad.MakeCurrent();
+            for (int i = 0; i < 120 && arc < 40; i++)
+            {
+                InputState.Change(pad.rightStick, Vector2.right);
+                yield return null;
+                arc = Vector3.Angle(rear, camera.transform.position - eye.position);
+            }
+            InputState.Change(pad.rightStick, Vector2.zero);
+            float yaw = Quaternion.Angle(heading, eye.rotation);
+            Debug.Log($"Social orbit {area}: arc={arc:F1}, eye turn={yaw:F2}, routed={(player as ISocialOrbit)?.Orbiting}");
+            if (arc < 30 || yaw > 1 || !camera.enabled) throw new InvalidOperationException("Free look " + area);
+            var origin = player.transform.position;
+            for (int i = 0; i < 10; i++)
+            {
+                InputState.Change(pad.leftStick, Vector2.up * .36f);
+                InputState.Change(pad.rightStick, Vector2.left * .42f);
+                yield return null;
+            }
+            InputState.Change(pad.leftStick, Vector2.zero);
+            InputState.Change(pad.rightStick, Vector2.zero);
+            float travel = Vector3.Distance(origin, player.transform.position);
+            Debug.Log($"Social slow walk {area}: travel={travel:F3}, eye turn={Quaternion.Angle(heading, eye.rotation):F2}");
+            if (travel < .005f || Quaternion.Angle(heading, eye.rotation) > 1)
+                throw new InvalidOperationException("Slow look " + area);
+            InputState.Change(pad.leftStick, Vector2.up);
+            yield return null;
+            yield return null;
+            InputState.Change(pad.leftStick, Vector2.zero);
+            for (int i = 0; i < 60; i++) yield return null;
         }
 
         static void Capture(Camera camera, string view)
