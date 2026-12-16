@@ -309,9 +309,9 @@ namespace DeadlyJenga.DevTools.Editor
                 PlayerPrefs.SetFloat(fovKey, requested - 5);
                 for (int i = 0; i < options.Length; i++)
                 {
-                    float old = PlayerPrefs.GetFloat(options[i], -1);
+                    float priorValue = PlayerPrefs.GetFloat(options[i], -1);
                     actions[i < 6 ? i + 2 : i + 7]();
-                    if (Mathf.Approximately(old, PlayerPrefs.GetFloat(options[i], -1)))
+                    if (Mathf.Approximately(priorValue, PlayerPrefs.GetFloat(options[i], -1)))
                         throw new InvalidOperationException("Unresponsive desktop control " + options[i]);
                 }
                 yield return null;
