@@ -20,6 +20,7 @@ namespace DeadlyJenga.Presentation
         LineRenderer aimBeam;
         RectTransform panel;
         Text mode,bindings,feedback,leftRoles,rightRoles;
+        readonly List<GameObject> diagrams = new List<GameObject>();
         bool home; Camera homeCamera; bool homeVr,inputFocused=true;
         readonly List<Button> buttons=new List<Button>();
         readonly List<Action> actions=new List<Action>();
@@ -101,6 +102,8 @@ namespace DeadlyJenga.Presentation
             feedback=Label("",new Vector2(0,-340),new Vector2(980,30),20);
             Add(new Vector2(-250,-390),()=>home?"Back to Home":"Back",Close);
             Add(new Vector2(250,-390),()=>home?"Done":"Resume",()=>{Close();session?.SetMenu(false);});
+            Add(new Vector2(-250,157), () => DesktopTitle(6), () => CycleDesktop(6));
+            Add(new Vector2(250,157), () => DesktopTitle(7), () => CycleDesktop(7));
             aimDot=MenuAim.CreateReticle(panel);
             rightSelect=MenuAim.SelectAction("Comfort right select",false);
             leftSelect=MenuAim.SelectAction("Comfort left select",true);
@@ -119,14 +122,17 @@ namespace DeadlyJenga.Presentation
             ("CandyLook.Aim", "Zoom sensitivity", 1f, new[] { .5f,.65f,.8f,.9f,1f,1.1f,1.25f }),
             ("CandyLook.Vertical", "Vertical stick speed", .82f, new[] { .6f,.7f,.82f,.9f,1f,1.1f }),
             ("CandyLook.Curve", "Stick curve", .62f, new[] { 0f,.35f,.62f,.85f }),
-            ("CandyLook.Deadzone", "Look dead zone", .11f, new[] { .04f,.07f,.11f,.15f,.2f,.25f })
+            ("CandyLook.Deadzone", "Look dead zone", .11f, new[] { .04f,.07f,.11f,.15f,.2f,.25f }),
+            ("CandyLook.Fov", "Vertical FOV", 0f, new[] { 0f,55f,60f,65f,70f,75f,80f,85f,90f }),
+            ("CandyLook.MoveZone", "Move dead zone", .14f, new[] { .06f,.1f,.14f,.18f,.22f,.28f })
         };
 
         static string DesktopTitle(int index)
         {
             var option = DesktopOptions[index];
             float value = PlayerPrefs.GetFloat(option.key, option.initial);
-            string label = index == 1 ? value.ToString("0") + " deg/s" :
+            string label = index == 6 ? (value == 0 ? "Default" : value.ToString("0") + " degrees") :
+                index == 1 ? value.ToString("0") + " deg/s" :
                 index == 4 ? (value == 0 ? "Linear" : value < .5f ? "Light" : value < .8f ? "Balanced" : "Fine") :
                 Mathf.RoundToInt(value * 100) + "%";
             return option.title + " / " + label;
@@ -196,6 +202,7 @@ namespace DeadlyJenga.Presentation
         void ControllerPicture(bool left,Vector2 position)
         {
             var image=new GameObject(left?"Left controller":"Right controller",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
+            diagrams.Add(image.gameObject);
             image.transform.SetParent(panel,false);image.rectTransform.anchoredPosition=position;
             image.rectTransform.sizeDelta=new Vector2(86,112);image.texture=CandyHudVisuals.ControllerDiagram(0,left);image.raycastTarget=false;
         }
@@ -209,6 +216,9 @@ namespace DeadlyJenga.Presentation
             if(!canvas||!home&&session==null)return;
             worldPoseSet = false;
             eye=home?homeCamera:session.ActiveCamera;wasVr=home?homeVr:session.IsVR;
+            foreach (var diagram in diagrams) diagram.SetActive(wasVr);
+            leftRoles.gameObject.SetActive(wasVr);
+            rightRoles.gameObject.SetActive(wasVr);
             canvas.renderMode=wasVr?RenderMode.WorldSpace:RenderMode.ScreenSpaceOverlay;
             canvas.worldCamera=wasVr?eye:null;
             var root=(RectTransform)canvas.transform;
@@ -261,8 +271,7 @@ namespace DeadlyJenga.Presentation
                 string input=!wasVr?(MenuGamepad.Current!=null?"Gamepad":"Keyboard + mouse"):controllerCount==1?"One "+(singleLeft?"LEFT":"RIGHT")+" controller"+(session?.Player?.HasHandTracking==true?" + tracked hand":""):
                     controllerCount>1?"VR controllers":session?.Player?.HasHandTracking==true?"Hand tracking":"VR / waiting for tracking";
                 mode.text="Preferred dominant hand: "+(PreferredLeft?"LEFT":"RIGHT")+" / "+input;
-                leftRoles.text=wasVr?Roles(true):"MOUSE & KEYBOARD\nDirect mouse look\nRight click to aim";
-                rightRoles.text=wasVr?Roles(false):"GAMEPAD\nLeft stick to move\nRight stick to look";
+                if (wasVr) { leftRoles.text = Roles(true); rightRoles.text = Roles(false); }
                 bindings.text=!wasVr&&MenuGamepad.Current!=null?"L stick: move / click sprint. R stick: look / click bash. Start: menu.\nBottom: jump / climb. Left: interact. Top: equip. LT/RT: aim/fire. LB: drop. RB: mode.\nLobby D-pad: Right switches view. Tap Left to zoom. Hold Left + R stick to orbit.":!wasVr?"WASD: move. Mouse: look. Space: jump / hold climb. Left Shift: sprint.\nClick: fire. V: equip / holster. R: weapon mode. Delete: drop. Esc: back.\nLobby: F5 view. Wheel zoom. Hold middle mouse to orbit.":home?"Preference saves for Game and Demo. Look speed and comfort are also available in Lobby / Pause.":
                     controllerCount==1?"One controller: stick moves; grip + stick looks. Your preferred hand stays saved.\nJump: controller primary button. Fire: trigger. Add both controllers for the layout above.":
                     settings?.TurnLabel=="PhysicalOnly"?"JOYSTICK LOOK IS OFF: physical turning selected. Choose Enable stick look.\nTurn your head freely. Menu: bare left Y / native; right-only Grip + B.":
@@ -270,7 +279,7 @@ namespace DeadlyJenga.Presentation
                 for(int i=0;i<buttons.Count;i++)
                 {
                     buttons[i].GetComponentInChildren<Text>().text = !wasVr && i >= 2 && i < 8 ? DesktopTitle(i-2) : titles[i]();
-                    buttons[i].gameObject.SetActive(!wasVr||!home||i<2||i>=10);
+                    buttons[i].gameObject.SetActive(!wasVr || (i < 13 && (!home || i < 2 || i >= 10)));
                     buttons[i].interactable=i<2?weaponHand!=null:!wasVr||i>=8||settings!=null;
                 }
                 buttons[7].interactable=!wasVr||settings!=null&&!settings.StandingPlay;
@@ -310,10 +319,9 @@ namespace DeadlyJenga.Presentation
                 if(pressed&&hover)
                 {
                     MenuAim.Consume();
-                    if (!wasVr && i >= 2 && i < 8) CycleDesktop(i-2);
-                    else actions[i]();
+                    actions[i]();
                     readyToSelect=false;nextSample=0;
-                    if(i<8)feedbackUntil=Time.unscaledTime+1.5f;
+                    if(i<8 || i>=13)feedbackUntil=Time.unscaledTime+1.5f;
                     return;
                 }
             }
@@ -342,7 +350,12 @@ namespace DeadlyJenga.Presentation
             rect.SetParent(panel,false);rect.anchoredPosition=position;rect.sizeDelta=new Vector2(width,76);
             var button=rect.GetComponent<Button>();button.image.sprite=CandyHudVisuals.Pill;button.image.type=Image.Type.Sliced;button.image.color=CandyHudVisuals.Panel;button.image.raycastTarget=false;
             var label=Label(title(),Vector2.zero,new Vector2(width-22,68),width<300?20:24);label.transform.SetParent(rect,false);
-            buttons.Add(button);titles.Add(title);actions.Add(action);
+            int option = buttons.Count - 2;
+            buttons.Add(button);
+            titles.Add(title);
+            if (option >= 0 && option < 6)
+                actions.Add(() => { if (IsVrView) action(); else CycleDesktop(option); });
+            else actions.Add(action);
         }
         void OnApplicationFocus(bool focused){inputFocused=focused;if(!focused){readyToSelect=false;if(aimDot)aimDot.gameObject.SetActive(false);}}
         void OnDisable(){Close();rightSelect?.Disable();leftSelect?.Disable();}

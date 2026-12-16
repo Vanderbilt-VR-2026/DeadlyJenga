@@ -116,7 +116,7 @@ namespace DeadlyJenga.CastlePrototype
         {
             if (sprintView && sprintView != view.ViewCamera) ClearDesktopSprint();
             if (view.IsVR || view.ViewCamera.stereoEnabled || PlayerPrefs.GetInt(CandyDesktopCameraMotion.PrefKey, 1) == 0 ||
-                (session && session.TryGetComponent<CandyGunSights>(out var sights) && sights.Aiming))
+                (session && session.TryGetComponent<CandyGunSights>(out var sights) && sights.SteadyView))
             {
                 ClearDesktopSprint();
                 return;

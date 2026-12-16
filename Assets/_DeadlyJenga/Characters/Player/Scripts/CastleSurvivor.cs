@@ -264,7 +264,7 @@ namespace DeadlyJenga.CastlePrototype
                     }
                     var pad = DesktopGamepad.Current;
                     Vector2 move = pad == null ? Vector2.zero :
-                        DesktopGamepad.ShapeStick(pad.leftStick.ReadUnprocessedValue(), .14f, 0);
+                        DesktopGamepad.ShapeStick(pad.leftStick.ReadUnprocessedValue(), PlayerPrefs.GetFloat("CandyLook.MoveZone", .14f), 0);
                     walking = Vector2.ClampMagnitude(walking + move, 1);
                     pressed|=DesktopGamepad.JumpPressed;held|=DesktopGamepad.JumpHeld;
                     sprintInput|=DesktopGamepad.Current!=null;sprintClick|=DesktopGamepad.SprintPressed;sprintHeld|=DesktopGamepad.SprintHeld;

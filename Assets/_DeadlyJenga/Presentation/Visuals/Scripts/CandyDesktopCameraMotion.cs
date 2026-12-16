@@ -48,7 +48,7 @@ namespace DeadlyJenga.Presentation
             bool active = motor != null && view != null && view.ControlledHere && !view.IsVR &&
                 !motor.InputPaused && PlayerPrefs.GetInt(PrefKey, 1) != 0;
             if (!sights && Services.Session is Component session) session.TryGetComponent(out sights);
-            if (!active || (sights && sights.Aiming))
+            if (!active || (sights && sights.SteadyView))
             {
                 sampled = wasClimbing = gripMoving[0] = gripMoving[1] = false;
                 dip = dipVelocity = shake = bobWeight = sway = swayVelocity = fallSpeed = lean = 0;
