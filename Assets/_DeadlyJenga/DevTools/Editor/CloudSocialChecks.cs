@@ -342,6 +342,39 @@ namespace DeadlyJenga.DevTools.Editor
             for(int k=0;k<paving.Length;k++)paving[k].SetPropertyBlock(originalPaving[k]);
             Pavers(false);
 
+            var walkers=renderers.Where(r=>r.name.EndsWith(" Roamer")&&r.HasPropertyBlock()).ToArray();
+            var starts=walkers.ToDictionary(r=>r,r=>r.transform.position);
+            yield return new WaitForSeconds(.28f);
+            var streetGuest=walkers.OrderByDescending(r=>(r.transform.position-starts[r]).sqrMagnitude>.015f)
+                .ThenBy(r=>(r.transform.position-new Vector3(29,2.7f,-14)).sqrMagnitude).First();
+            p.Teleport(streetGuest.transform.position+new Vector3(1,.25f,-2),Quaternion.identity);
+            Physics.SyncTransforms();
+            yield return new WaitForSeconds(.35f);
+            bool Follows()
+            {
+                var data=glaze.GetVectorArray("_Walkers");
+                if(data==null||data.Length!=6)return false;
+                var where=streetGuest.transform.position;
+                for(int j=0;j<6;j+=3)
+                    for(int k=0;k<4;k++)
+                        if(data[j+2][k]>.9f&&Mathf.Abs(data[j][k]-where.x)<.3f&&
+                           Mathf.Abs(data[j+1][k]-where.z)<.3f)return true;
+                return false;
+            }
+            var footStart=streetGuest.transform.position;
+            bool follows=Follows();
+            yield return new WaitForSeconds(.65f);
+            follows&=Follows();
+            var footEnd=streetGuest.transform.position;
+            Log($"Roamers {walkers.Length}, floor tracking {follows}, sampled motion {Vector3.Distance(footStart,footEnd)}");
+            ok&=walkers.Length==90&&follows;
+            var savedWalkers=glaze.GetVectorArray("_Walkers");
+            var walkingEye=footEnd+new Vector3(1.35f,1.54f,-2.58f);
+            var walkingAim=footEnd+Vector3.up*.57f;
+            glaze.SetVectorArray("_Walkers",new Vector4[6]);
+            View("footsteps-plain",walkingEye,walkingAim);
+            glaze.SetVectorArray("_Walkers",savedWalkers);
+            View("footsteps",walkingEye,walkingAim);
             var piping=renderers.Where(r=>r.name=="Patisserie trim").ToArray();
             var rolls=renderers.Where(r=>r.name.StartsWith("Cinnamon scrolls ")&&r.HasPropertyBlock()).ToArray();
             Log($"Street trim {piping.Length}, glazed roofs {rolls.Length}");

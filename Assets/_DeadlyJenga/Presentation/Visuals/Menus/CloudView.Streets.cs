@@ -18,8 +18,49 @@ namespace DeadlyJenga.Presentation
             new(168,85,142,183),new(33,143,139,183)
         };
 
+        readonly System.Collections.Generic.List<Transform> walkers=new();
+        readonly Vector3[] nearby=new Vector3[8];
+        readonly Vector4[] walkerData=new Vector4[6];
+
+        void TrackPedestrians()
+        {
+            if(!eye||!glaze)return;
+            var origin=eye.transform.position;
+            for(int k=0;k<nearby.Length;k++)nearby[k]=new Vector3(0,400,0);
+            foreach(var walker in walkers)
+            {
+                var pos=walker.position;
+                float distance=(pos-origin).sqrMagnitude;
+                if(distance>=nearby[7].y||Mathf.Abs(pos.y-2.75f)>.36f)continue;
+                int j=7;
+                while(j>0&&nearby[j-1].y>distance)
+                {
+                    nearby[j]=nearby[j-1];
+                    j--;
+                }
+                nearby[j]=new Vector3(pos.x,distance,pos.z);
+            }
+            // Two groups of four centers. Fade at the edge of the local budget.
+            for(int k=0;k<8;k++)
+            {
+                int group=k/4*3,lane=k%4;
+                walkerData[group][lane]=nearby[k].x;
+                walkerData[group+1][lane]=nearby[k].z;
+                walkerData[group+2][lane]=Mathf.Clamp01((400-nearby[k].y)/210);
+            }
+            glaze.SetVectorArray("_Walkers",walkerData);
+        }
+
         void StreetFinish(MeshRenderer renderer)
         {
+            if(renderer.name.EndsWith(" Roamer",System.StringComparison.Ordinal))
+            {
+                walkers.Add(renderer.transform);
+                var coat=new MaterialPropertyBlock();
+                coat.SetFloat("_Roamer",1);
+                renderer.SetPropertyBlock(coat);
+                return;
+            }
             if(renderer.name.StartsWith("Island ",System.StringComparison.Ordinal))
             {
                 int style=renderer.name.Contains(" | Pavers|")?1:renderer.name.Contains(" | Promenade|")?2:0;

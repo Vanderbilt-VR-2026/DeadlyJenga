@@ -23,7 +23,8 @@ Shader "CloudSocial/Confection"
    #pragma multi_compile_fragment _ _SHADOWS_SOFT
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
    float4 _ReadingLight, _Icing;
-   float _Street, _Piped;
+   float _Street, _Piped, _Roamer;
+   float4 _Walkers[6];
    float4 _Shop, _ShopAxis, _Shopper[10];
    float4 _Axles[3];
    TEXTURE2D(_SkyTex); SAMPLER(sampler_SkyTex);
@@ -146,7 +147,7 @@ Shader "CloudSocial/Confection"
     }
     float contact=1-.65*smoothstep(.025,.99,i.finish.x);
     float3 bake=SAMPLE_TEXTURE2D(_Terrace,sampler_Terrace,p.xz*.005+.5).rgb;
-    float ground=(1-_ShopAxis.w)*(1-smoothstep(.18,.31,abs(p.y-2.71)))*smoothstep(.8,.98,N.y);
+    float ground=(1-_ShopAxis.w-_Roamer)*(1-smoothstep(.18,.31,abs(p.y-2.71)))*smoothstep(.8,.98,N.y);
     float nearField=1-smoothstep(15,55,dist);
     float3 grainUV=p*2.6;
     float crumb=0;
@@ -312,6 +313,24 @@ Shader "CloudSocial/Confection"
       float toe=exp2(-38*min(dot(a,a),dot(b,b)));
       color*=1-float3(.76,.83,.87)*(.51*under+.48*toe);
      }
+    }
+    if(ground>.1 && dist<22 && _Shop.z==0)
+    {
+     float4 shade=0;
+     [unroll] for(int k=0;k<6;k+=3)
+     {
+      float4 x=p.x-_Walkers[k],z=p.z-_Walkers[k+1];
+      float4 r=x*x+z*z;
+      float4 soft=saturate(1-1.68*r);
+      float4 tight=saturate(1-8.5*r);
+      shade=max(shade,(.38*soft*soft+.45*tight*tight)*_Walkers[k+2]);
+     }
+     color*=1-ground*max(max(shade.x,shade.y),max(shade.z,shade.w))*float3(.82,.88,.95);
+    }
+    if(_Roamer>0)
+    {
+     float catchLight=pow(saturate(dot(R,float3(.36,.8,-.48))),24);
+     color+=base*(.12+.12*saturate(N.y))+.15*edge*float3(1,.69,.42)+.27*catchLight*gloss;
     }
     color+=_Piped*(base*.26+float3(.086,.04,.01)*edge);
     color=temper(color);
