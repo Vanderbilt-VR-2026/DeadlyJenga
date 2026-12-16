@@ -44,7 +44,7 @@ namespace DeadlyJenga.DevTools.Editor
         {
             if (!Application.isBatchMode) throw new InvalidOperationException("Batch only");
             SessionState.SetBool(Key + "Cities", cities);
-            EditorSceneManager.OpenScene(ProjectPath.Find("Lobby.unity"));
+            EditorSceneManager.OpenScene(ProjectPath.Find(cities ? "Home.unity" : "Lobby.unity"));
             SessionState.SetInt(Key + "Exit", 2);
             SessionState.SetBool(Key, true);
             EditorApplication.EnterPlaymode();
@@ -90,6 +90,60 @@ namespace DeadlyJenga.DevTools.Editor
                 pad = InputSystem.AddDevice<Gamepad>();
                 keys = InputSystem.AddDevice<Keyboard>();
                 PlayerPrefs.SetInt(pref, 4);
+                if (SessionState.GetBool(Key + "Cities", false))
+                {
+                    // Enter through Home before creating the persistent Marina session.
+                    foreach (string city in new[] { "CLOUD CITY", "CANDY MAINLAND" })
+                    {
+                        float timeout = Time.realtimeSinceStartup + 150;
+                        Button button = null;
+                        while ((!button || Services.Session != null) && Time.realtimeSinceStartup < timeout)
+                        {
+                            yield return null;
+                            button = Object.FindObjectsByType<Button>(FindObjectsSortMode.None)
+                                .FirstOrDefault(b => b.GetComponentInChildren<Text>()?.text == city);
+                        }
+                        if (!button || Services.Session != null) throw new InvalidOperationException("Missing " + city);
+                        button.onClick.Invoke();
+                        yield return null;
+                        while (Services.Session?.Player == null && Time.realtimeSinceStartup < timeout) yield return null;
+                        var visitor = Services.Session?.Player;
+                        if (visitor == null || Services.Session is ILobbyControls) throw new InvalidOperationException("No player in " + city);
+                        visitor.gameObject.SendMessage("OnApplicationFocus", true);
+                        // City startup can span frames, particularly during first-time resource streaming.
+                        float readyBy = Time.realtimeSinceStartup + 30;
+                        for (int frame = 0; frame < 360 && Time.realtimeSinceStartup < readyBy; frame++)
+                        {
+                            yield return null;
+                            if (frame >= 12 && !visitor.InputSuspended && !visitor.ViewCamera.enabled) break;
+                        }
+                        Debug.Log($"Arrival {city}: session={Services.Session.GetType().Name} eye={visitor.ViewCamera.enabled} suspended={visitor.InputSuspended} vr={visitor.IsVR} pos={visitor.transform.position} cams={string.Join(",", Camera.allCameras.Select(c => c.name))}");
+                        var cam = GameObject.Find(city == "CLOUD CITY" ? "Cloud follow camera" : "Mainland follow camera")?.GetComponent<Camera>();
+                        if (!cam || !cam.enabled || visitor.ViewCamera.enabled) throw new InvalidOperationException("No third person in " + city);
+                        foreach (var step in FreeLook(visitor, cam, pad, city)) yield return step;
+                        visitor.InputSuspended = true;
+                        yield return null;
+                        yield return null;
+                        if (!visitor.ViewCamera.enabled || cam.enabled) throw new InvalidOperationException("Suspended view " + city);
+                        visitor.InputSuspended = false;
+                        for (int frame = 0; frame < 12; frame++) yield return null;
+                        if (!cam.enabled) throw new InvalidOperationException("Resume failed " + city);
+                        SetButton(keys.f5Key, true);
+                        yield return null;
+                        yield return null;
+                        SetButton(keys.f5Key, false);
+                        if (!visitor.ViewCamera.enabled || cam.enabled) throw new InvalidOperationException("F5 failed " + city);
+                        Services.Session.SetMenu(true);
+                        yield return null;
+                    }
+                    float homeBy = Time.realtimeSinceStartup + 90;
+                    while ((Services.Session != null || SceneManager.GetActiveScene().name != "Home") &&
+                           Time.realtimeSinceStartup < homeBy) yield return null;
+                    if (Services.Session != null || SceneManager.GetActiveScene().name != "Home")
+                        throw new InvalidOperationException("No return to Home");
+                    SceneManager.LoadScene("Lobby");
+                    yield return null;
+                }
                 for (int i = 0; i < 90; i++) yield return null;
                 var session = Services.Session;
                 var player = session.Player;
@@ -216,59 +270,10 @@ namespace DeadlyJenga.DevTools.Editor
                 if (travel < .35f || yaw < 140 || alignment > 15)
                     throw new InvalidOperationException("Follow lost the moving player");
                 Capture(follow, "turn");
-                if (SessionState.GetBool(Key + "Cities", false))
-                {
-                    SceneManager.LoadScene("Home");
-                    foreach (string city in new[] { "CLOUD CITY", "CANDY MAINLAND" })
-                    {
-                        float timeout = Time.realtimeSinceStartup + 150;
-                        Button button = null;
-                        while (!button && Time.realtimeSinceStartup < timeout)
-                        {
-                            yield return null;
-                            button = Object.FindObjectsByType<Button>(FindObjectsSortMode.None)
-                                .FirstOrDefault(b => b.GetComponentInChildren<Text>()?.text == city);
-                        }
-                        if (!button) throw new InvalidOperationException("Missing " + city);
-                        button.onClick.Invoke();
-                        yield return null;
-                        while (Services.Session?.Player == null && Time.realtimeSinceStartup < timeout) yield return null;
-                        var visitor = Services.Session?.Player;
-                        if (visitor == null) throw new InvalidOperationException("No player in " + city);
-                        visitor.gameObject.SendMessage("OnApplicationFocus", true);
-                        // City startup can span frames, particularly during first-time resource streaming.
-                        float readyBy = Time.realtimeSinceStartup + 30;
-                        for (int frame = 0; frame < 360 && Time.realtimeSinceStartup < readyBy; frame++)
-                        {
-                            yield return null;
-                            if (frame >= 12 && !visitor.InputSuspended && !visitor.ViewCamera.enabled) break;
-                        }
-                        Debug.Log($"Arrival {city}: session={Services.Session.GetType().Name} eye={visitor.ViewCamera.enabled} suspended={visitor.InputSuspended} vr={visitor.IsVR} pos={visitor.transform.position} cams={string.Join(",", Camera.allCameras.Select(c => c.name))}");
-                        var cam = GameObject.Find(city == "CLOUD CITY" ? "Cloud follow camera" : "Mainland follow camera")?.GetComponent<Camera>();
-                        if (!cam || !cam.enabled || visitor.ViewCamera.enabled) throw new InvalidOperationException("No third person in " + city);
-                        foreach (var step in FreeLook(visitor, cam, pad, city)) yield return step;
-                        visitor.InputSuspended = true;
-                        yield return null;
-                        yield return null;
-                        if (!visitor.ViewCamera.enabled || cam.enabled) throw new InvalidOperationException("Suspended view " + city);
-                        visitor.InputSuspended = false;
-                        for (int frame = 0; frame < 12; frame++) yield return null;
-                        if (!cam.enabled) throw new InvalidOperationException("Resume failed " + city);
-                        SetButton(keys.f5Key, true);
-                        yield return null;
-                        yield return null;
-                        SetButton(keys.f5Key, false);
-                        if (!visitor.ViewCamera.enabled || cam.enabled) throw new InvalidOperationException("F5 failed " + city);
-                        Services.Session.SetMenu(true);
-                        yield return null;
-                    }
-                }
-                else
-                {
-                    GameEvents.RaiseDepartureStarted(2);
-                    yield return null;
-                    Verify(false, "departure");
-                }
+                GameEvents.RaiseDepartureStarted(2);
+                yield return null;
+                Verify(false, "departure");
+
             }
             finally
             {
