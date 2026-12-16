@@ -18,3 +18,11 @@ Verified candidate 48b763f44ffa3782076bea1ab8517fc788d44418 supersedes b21892807
 - A same-frame trigger tap registered for one armed frame only. This check covers input and does not assert an authoritative hit.
 - Actual Game trial at 30 Hz capture stayed supported 72/72 frames, travelled 8.04 units and measured 0.000 degrees yaw drift after release. The jump tapped on frame 7 launched on frame 9.
 - Pending integration by MAIN. Verify physical mouse, gamepad, menu interaction, quick zoom, aim tracking, controller wear, live comfort and multiplayer separately. No headset or build claim.
+
+## Desktop follow-up
+
+Use verified remote candidate 143535b681583287f7c98ac28de752130bc91d69 in place of the earlier candidate above. Last runtime change 630777daab11a703f27261b058004bfc429730b5. Take the full branch including the test repair following 9307c702aaf8694b84a9ab3417a9b1ede6969f72.
+
+Desktop Comfort now also offers a movement dead zone (14 percent default) and vertical field of view (original lens or 55 through 90 degrees). Scope magnification uses the camera projection and camera motion stays suppressed through zoom release. The Game trial passed eight checks with the virtual gamepad. All three strafe reversals responded on the first simulation frame. Support held for 72/72 frames and yaw drift after release measured 0.000 degrees. Landing jump and tap checks passed again.
+
+The fixture invoked all eight menu actions and verified preference changes. The Game camera changed from 75 to 85 degrees and returned to 75. The lens routine passed projection, reversal and cancellation tests at both angles using simulated 30, 60, 120 and 240 Hz steps. Physical pointer navigation, live controller comfort, actual frame rates, multiplayer and builds remain unverified. Pending MAIN integration.
