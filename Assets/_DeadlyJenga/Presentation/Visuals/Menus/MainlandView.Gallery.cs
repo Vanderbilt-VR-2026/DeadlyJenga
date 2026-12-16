@@ -118,6 +118,14 @@ namespace DeadlyJenga.Presentation
                         }
                         Disc(center+Vector3.down*.31f+front*6,.19f,brass);
                         break;
+                    case Pendant.Wings when number==126:
+                        Disc(center+Vector3.up*.22f,.59f,coral);
+                        Disc(center+front+Vector3.up*.22f,.46f,cream);
+                        Disc(center+2*front+Vector3.up*.22f,.32f,pink);
+                        for(int i=-1;i<=1;i+=2)
+                            Beam(center+new Vector3(i*.32f,-.22f,0),center+new Vector3(i*.14f,-.61f,0),.052f,.027f,brass);
+                        Plaque(center+new Vector3(0,-.68f,-.03f),.39f,.23f,.045f,brass);
+                        break;
                     case Pendant.Wings:
                         for(int i=-1;i<=1;i+=2)
                         {
@@ -194,7 +202,7 @@ namespace DeadlyJenga.Presentation
                 for(int i=0;i<count;i++)
                 {
                     var a=Arch(i);var b=Arch(i+1);
-                    var top=new Vector3(0,floor+4.51f,z+.02f);
+                    var top=new Vector3(0,floor+4.585f,z+.02f);
                     Quad(a+Vector3.forward*.02f,b+Vector3.forward*.02f,
                          top+Vector3.right*b.x,top+Vector3.right*a.x,rail);
                     Beam(a,b,.134f,.23f,brass);
@@ -205,10 +213,12 @@ namespace DeadlyJenga.Presentation
                 for(int i=-1;i<=1;i+=2)
                 {
                     var end=new Vector3(2.3f*i,floor+3.06f,z-.015f);
-                    Plaque(end+Vector3.up*.71f,.23f,1.43f,.29f,rail);
+                    Plaque(end+Vector3.up*.76f,.23f,1.54f,.29f,rail);
                     Plaque(end+Vector3.back*.022f,.37f,.115f,.33f,brass);
                     Plaque(end+Vector3.up*.17f+Vector3.back*.023f,.29f,.064f,.32f,cream);
                     Disc(end+Vector3.up*.37f+Vector3.back*.024f,.085f,brass,12);
+                    Plaque(end+new Vector3(0,1.34f,-.06f),.54f,.29f,.49f,brass);
+                    Plaque(end+new Vector3(0,1.45f,-.11f),.71f,.195f,.62f,rail);
                 }
             }
 
@@ -222,21 +232,23 @@ namespace DeadlyJenga.Presentation
                     var center=new Vector3(-2.38f,floor+3.12f,9.445f);
                     if(kind==Pendant.Globe)
                     {
+                        center+=new Vector3(-1.38f,.25f,0);
                         for(int i=-4;i<=4;i++)
                         {
-                            float w=2.35f-.15f*Mathf.Abs(i);
+                            float w=1.47f-.095f*Mathf.Abs(i);
                             Plaque(center+new Vector3(0,i*.185f,0),2*w,.068f,.03f,i%2==0?brass:green);
                         }
-                        Clock(center+Vector3.back*.018f,1.13f);
+                        Clock(center+Vector3.back*.018f,.91f);
                     }
                     else
                     {
+                        center+=new Vector3(-1.17f,.2f,0);
                         for(int j=0;j<19;j++)
                         {
-                            float x=(j-9)*.24f;
-                            float h=2.96f-.18f*Mathf.Abs(j-9);
-                            var p=center+new Vector3(x,-.22f,0);
-                            Plaque(p,.218f,h,.032f,j%2==0?dark:ink);
+                            float x=(j-9)*.18f;
+                            float h=2.36f-.15f*Mathf.Abs(j-9);
+                            var p=center+new Vector3(x,0,0);
+                            Plaque(p,.165f,h,.032f,j%2==0?dark:ink);
                             Plaque(p+Vector3.back*.012f,.045f,h-.06f,.012f,brass);
                         }
                         Disc(center+Vector3.back*.035f,.87f,brass);
@@ -247,22 +259,54 @@ namespace DeadlyJenga.Presentation
                     }
                 }
                 else Seal(new Vector3(0,floor+2.83f,7.11f),kind);
-                if(kind==Pendant.Lantern || kind==Pendant.Petals)
+                if(kind==Pendant.Petals)
+                {
+                    // Botanical lattice on two brass ceiling rails.
+                    for(int j=-8;j<=8;j++)
+                    {
+                        float x=j*.31f;
+                        float drop=.34f+.62f*Mathf.Pow(x/2.48f,2);
+                        var p=new Vector3(x,floor+4.51f,4.28f);
+                        Beam(p,p-Vector3.up*drop,.035f,.055f,brass);
+                        p-=Vector3.up*drop;
+                        for(int k=-1;k<=1;k+=2)
+                        {
+                            var tip=p+new Vector3(k*.153f,.176f,.01f);
+                            Quad(p,tip-Vector3.right*.11f,tip+Vector3.up*.075f,tip+Vector3.right*.07f,k<0?green:mint);
+                        }
+                        Disc(p+Vector3.back*.021f,.098f,j%2==0?pink:coral);
+                        Disc(p+Vector3.back*.033f,.038f,cream,10);
+                    }
+                    Plaque(new Vector3(0,floor+4.46f,4.22f),5.56f,.2f,.38f,green);
+                    Plaque(new Vector3(0,floor+4.32f,4.19f),5.61f,.08f,.43f,brass);
+                }
+                else if(kind==Pendant.Lantern)
                 {
                     for(int j=-7;j<=7;j++)
                     {
                         var p=new Vector3(j*.358f,floor+3.83f,4.49f);
-                        var cloth=j%2==0?cream:kind==Pendant.Petals?green:pink;
+                        var cloth=j%2==0?cream:pink;
                         Plaque(p,.357f,.59f,.52f,cloth);
                         Disc(p+Vector3.down*.292f+Vector3.back*.009f,.178f,cloth,22);
                     }
                     Plaque(new Vector3(0,floor+4.16f,4.445f),5.46f,.13f,.63f,brass);
-                    Plaque(new Vector3(0,floor+4.36f,4.53f),5.26f,.31f,.49f,dark);
+                    Plaque(new Vector3(0,floor+4.39f,4.53f),5.26f,.38f,.49f,dark);
                 }
                 else
                 {
                     Arcade(floor,stairs?4.95f:4.33f,kind);
-                    if(kind==Pendant.Globe || kind==Pendant.Wings)Arcade(floor,2.44f,kind);
+                    if(kind==Pendant.Globe || kind==Pendant.Wings)
+                    {
+                        float end=stairs?4.95f:4.33f;
+                        for(int side=-1;side<=1;side+=2)
+                        {
+                            float x=2.3f*side;
+                            Plaque(new Vector3(x,floor+4.36f,-2.69f),.29f,.4f,end+2.9f,ink);
+                            Plaque(new Vector3(x,floor+4.13f,-2.7f),.33f,.065f,end+2.91f,brass);
+                            for(int k=0;k<9;k++)
+                                Plaque(new Vector3(x,floor+4.08f,-2.56f+.74f*k),.115f,.041f,.46f,glow);
+                        }
+                    }
                 }
             }
         }

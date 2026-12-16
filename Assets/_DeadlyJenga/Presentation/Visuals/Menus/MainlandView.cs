@@ -33,6 +33,7 @@ namespace DeadlyJenga.Presentation
                 mainlandPipeline.renderScale=1;
                 mainlandPipeline.msaaSampleCount=2;
                 mainlandPipeline.supportsHDR=true;
+                mainlandPipeline.colorGradingMode=ColorGradingMode.HighDynamicRange;
                 mainlandPipeline.shadowDistance=36;
                 mainlandPipeline.shadowCascadeCount=2;
                 mainlandPipeline.cascade2Split=.42f;
