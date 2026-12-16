@@ -11,6 +11,7 @@ def check_faces(path, repair=False):
         raise ValueError(f"Invalid weapon header in {path}")
     offset = 8
     changed = 0
+    corrected_normals = False
     palette = set()
     for _ in range(count):
         part, layer, n, m = struct.unpack_from("<BBII", data, offset)
@@ -22,6 +23,14 @@ def check_faces(path, repair=False):
         if not n or not m or faces.max() >= n or not np.isfinite(verts).all():
             raise ValueError(f"Invalid mesh {path} section {part}")
         palette.update(map(tuple, np.round(verts[:, 6:9], 3)))
+        # The two pulp faces can wind consistently while both point into the slice.
+        if path.stem == "MelonRush" and 16 <= part <= 20:
+            inward = (verts[:, 13] == 12) & (verts[:, 0] * verts[:, 3] < 0)
+            if inward.any():
+                if not repair:
+                    raise ValueError(f"Inward watermelon flesh in {path} section {part}")
+                verts[inward, 3:6] *= -1
+                corrected_normals = True
         corners = verts[faces]
         pos = corners[:, :, :3]
         normal = np.cross(pos[:, 1]-pos[:, 0], pos[:, 2]-pos[:, 0])
@@ -33,7 +42,7 @@ def check_faces(path, repair=False):
             faces[reverse] = faces[reverse, ::-1]
     if offset != len(data) or len(palette) < 2:
         raise ValueError(f"Unexpected length or missing palette in {path}")
-    if changed:
+    if changed or corrected_normals:
         if not repair:
             raise ValueError(f"{path} has {changed} inward triangles")
         path.write_bytes(data)
