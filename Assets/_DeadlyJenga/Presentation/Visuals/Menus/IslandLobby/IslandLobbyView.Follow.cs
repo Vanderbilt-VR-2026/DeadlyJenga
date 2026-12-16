@@ -56,7 +56,7 @@ namespace DeadlyJenga.CastlePrototype
         public bool Active => followedEye && followCamera && followCamera.enabled;
         public bool LookingAround => Active && (OrbitButton || Mathf.Abs(orbitYaw) > 4 || Mathf.Abs(orbitPitch) > 4);
         IPlayableCharacter Player;
-        bool automatic;
+        bool automatic, resetAfterDrag;
         Camera followCamera, followedEye;
         bool preferFirstPerson, keyHeld, padHeld;
         float boomLength;
@@ -98,7 +98,11 @@ namespace DeadlyJenga.CastlePrototype
             var routed = Player as ISocialOrbit;
             bool available = canRead && routed?.Orbiting == true;
             Vector2 delta = available ? routed.LookDelta : Vector2.zero;
-            if (!available || drag || left) automatic = false;
+            // A held orbit ends on release. Ignore trailing stick input until recentered.
+            if (orbitHeld) resetAfterDrag = true;
+            else if (resetAfterDrag && delta.sqrMagnitude <= .00001f &&
+                     Mathf.Abs(orbitYaw) < 1 && Mathf.Abs(orbitPitch) < 1) resetAfterDrag = false;
+            if (!available || drag || left || resetAfterDrag) automatic = false;
             else if (delta.sqrMagnitude > .00001f) automatic = true;
             orbitHeld = available && (orbitHeld || automatic);
             if (orbitHeld)
@@ -225,7 +229,7 @@ namespace DeadlyJenga.CastlePrototype
 
         public void Release(bool blocked = false)
         {
-            automatic = false;
+            automatic = resetAfterDrag = false;
             recovering = blocked;
             if (!blocked) boomLength = 0;
             padHold = orbitYaw = orbitPitch = orbitWeight = 0;
