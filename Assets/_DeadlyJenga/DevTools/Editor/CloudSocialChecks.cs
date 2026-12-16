@@ -343,9 +343,9 @@ namespace DeadlyJenga.DevTools.Editor
             Pavers(false);
 
             var walkers=renderers.Where(r=>r.name.EndsWith(" Roamer")&&r.HasPropertyBlock()).ToArray();
-            var starts=walkers.ToDictionary(r=>r,r=>r.transform.position);
+            var pedestrianStarts=walkers.ToDictionary(r=>r,r=>r.transform.position);
             yield return new WaitForSeconds(.28f);
-            var streetGuest=walkers.OrderByDescending(r=>(r.transform.position-starts[r]).sqrMagnitude>.015f)
+            var streetGuest=walkers.OrderByDescending(r=>(r.transform.position-pedestrianStarts[r]).sqrMagnitude>.015f)
                 .ThenBy(r=>(r.transform.position-new Vector3(29,2.7f,-14)).sqrMagnitude).First();
             p.Teleport(streetGuest.transform.position+new Vector3(1,.25f,-2),Quaternion.identity);
             Physics.SyncTransforms();
