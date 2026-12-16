@@ -78,7 +78,7 @@ namespace DeadlyJenga.Presentation
                 Disc(center+6*front,.09f*radius,pink,12);
             }
 
-            void Seal(Vector3 center,Pendant kind)
+            void Seal(Vector3 center,Pendant kind,int number)
             {
                 var front=Vector3.back*.012f;
                 Color32 body=kind switch {
@@ -258,7 +258,7 @@ namespace DeadlyJenga.Presentation
                         Disc(center+Vector3.back*.073f,.31f,brass);
                     }
                 }
-                else Seal(new Vector3(0,floor+2.83f,7.11f),kind);
+                else Seal(new Vector3(0,floor+2.83f,7.11f),kind,number);
                 if(kind==Pendant.Petals)
                 {
                     // Botanical lattice on two brass ceiling rails.
